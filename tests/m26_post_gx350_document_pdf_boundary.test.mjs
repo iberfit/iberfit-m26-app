@@ -43,3 +43,26 @@ test('PG17 synthetic fixture verifies current, stale, forged, foreign, service a
  const fixture=read('qa/sql/connected360-document/pdf_boundary.sql');for(const x of ['current original Coach PDF','stale issuance revision denied','forged snapshot denied','owner current PDF','foreign owner PDF denied','non-service finalization denied','service original Coach proof','service foreign actor denied','withdrawn owner PDF denied','withdrawn service replay denied','GX_DOCUMENT_PDF_BOUNDARY_PG17_OK'])assert.ok(fixture.includes(x),x);
  assert.ok(read('scripts/data-safety/gx_document_consent_isolated_pg17.sh').includes('pdf_boundary_generated.sql'));
 });
+
+test('PDF patch table preserves ordered signatures, inverse anchors, baseline hashes and shared guard',()=>{
+ const rows=s=>Array.from(s.matchAll(/\((\d+),'([^']+)',\n   \$anchor\$([\s\S]*?)\$anchor\$,\n   \$replacement\$([\s\S]*?)\$replacement\$,\n   \$baseline\$([\s\S]*?)\$baseline\$,'([0-9a-f]{32})'\)/gu),m=>m.slice(1));
+ const forward=rows(sql),back=rows(undo);
+ assert.deepEqual(forward.map(r=>r[0]),['1','2','3','4','5']);
+ assert.equal(new Set(forward.map(r=>r[1])).size,5);
+ assert.deepEqual(back,forward.map(([n,fn,a,b,baseline,hash])=>[n,fn,b,a,baseline,hash]));
+ for(const source of [sql,undo]){
+  assert.match(source,/ORDER BY ordinal LOOP/u);
+  assert.match(source,/length\(d\)-length\(replace\(d,step\.prior,''\)\)<>length\(step\.prior\)/u);
+  assert.match(source,/restored:=replace\(d,step\.prior,step\.replacement\)/u);
+  assert.ok(source.indexOf('IS DISTINCT FROM step.baseline_md5')<source.indexOf('EXECUTE restored'));
+  assert.equal((source.match(/EXECUTE restored;/gu)||[]).length,1);
+ }
+ assert.match(sql,/md5\(replace\(d,step\.prior,step\.baseline\)\) IS DISTINCT FROM step\.baseline_md5/u);
+ assert.match(undo,/md5\(replace\(restored,step\.replacement,step\.baseline\)\) IS DISTINCT FROM step\.baseline_md5/u);
+ for(const [,fn,prior,replacement,baseline] of forward){
+  const original=fn+'\n'+prior+'\nEND';
+  const patched=original.replace(prior,replacement);
+  assert.equal(patched.replace(replacement,prior),original);
+  assert.equal(original.replace(prior,baseline),patched.replace(replacement,baseline));
+ }
+});
