@@ -146,3 +146,22 @@ test('dual QA discards in-flight data when the selected owner changes',async()=>
  await assert.rejects(x.transport.connected360DualCoachCandidateDays(token,clientId,{stillCurrent:()=>live}),/STALE_COACH_SCOPE/);
  assert.ok(x.calls.length>=1&&x.calls.length<=2);
 });
+
+test('weekly and longitudinal Apple RPCs reject late cancelled responses independently',async()=>{
+ for(const [method,params] of [
+  ['connected360AppleCandidateCoachRecipients',[token,clientId]],
+  ['connected360AppleCandidateCoachTrendRecipients',[token,clientId]],
+  ['connected360AppleCandidateCoachExerciseDays',[token,clientId]],
+  ['connected360AppleCandidateCoachTrends',[token,clientId,28]],
+  ['setConnected360AppleCandidateCoachConsent',[token,decision]],
+  ['setConnected360AppleCandidateCoachTrendConsent',[token,decision]],
+ ]){
+  const abort=new AbortController(),x=fixture(qa,true,result=>{abort.abort();return result;});
+  await assert.rejects(x.transport[method](...params,{confirmed:true,signal:abort.signal}),/REQUEST_CANCELLED/);
+  assert.equal(x.calls.length,1);
+ }
+ const x=fixture(qa,true,result=>({...result,purpose:'coaching-apple-exercise-days-v1'}));
+ await assert.rejects(x.transport.connected360AppleCandidateCoachTrendRecipients(token,clientId),/COACH_ACTIVITY_INVALID/);
+ const y=fixture(qa,true,result=>({...result,purpose:'coaching-apple-trends-v1'}));
+ await assert.rejects(y.transport.connected360AppleCandidateCoachRecipients(token,clientId),/COACH_ACTIVITY_INVALID/);
+});

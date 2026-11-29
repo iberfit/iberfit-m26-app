@@ -1830,30 +1830,30 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     const raw=await request('/rest/v1/rpc/m26_wearable_v55_apple_owner_history_v1',{method:'POST',token,body:JSON.stringify(params),signal});
     return connected360AppleActivityPage(appleCandidateResponse(raw),{cursor});
   }
+  // Each caller retains its own QA gate, endpoint and purpose validator.
+  async function appleCandidateScopedRpc(rpc,token,params,signal){
+    const raw=await request('/rest/v1/rpc/'+rpc,{method:'POST',token,body:JSON.stringify(params),signal});
+    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+    return appleCandidateResponse(raw);
+  }
   // V56 requires the explicit Apple certification harness. These are not
   // exposed through production flags or the legacy Health Connect interface.
   async function connected360AppleCandidateOwnerTrends(token,clientId,days,{signal}={}){
     assertAppleExerciseCandidate(token);
     connected360CoachActivityParams(clientId);
     const params=connected360AppleOwnerTrendParams(days);
-    const raw=await request('/rest/v1/rpc/m26_wearable_v57_apple_owner_trends_v1',{method:'POST',token,body:JSON.stringify(params),signal});
-    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
-    return connected360AppleOwnerTrends(appleCandidateResponse(raw),{clientId,days});
+    return connected360AppleOwnerTrends(await appleCandidateScopedRpc('m26_wearable_v57_apple_owner_trends_v1',token,params,signal),{clientId,days});
   }
   async function connected360AppleCandidateCoachRecipients(token,clientId,{signal}={}){
     assertAppleExerciseCandidate(token);
     connected360CoachActivityParams(clientId);
-    const raw=await request('/rest/v1/rpc/m26_wearable_v56_my_apple_coach_recipients_v1',{method:'POST',token,body:'{}',signal});
-    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
-    return verifyConnected360AppleCoachRecipients(appleCandidateResponse(raw),{clientId});
+    return verifyConnected360AppleCoachRecipients(await appleCandidateScopedRpc('m26_wearable_v56_my_apple_coach_recipients_v1',token,{},signal),{clientId});
   }
   async function setConnected360AppleCandidateCoachConsent(token,decision,{confirmed=false,signal}={}){
     assertAppleExerciseCandidate(token);
     if(confirmed!==true)throw Error('M26_V56_EXPLICIT_CONSENT_REQUIRED');
     const params=connected360CoachConsentParams(decision);
-    const raw=await request('/rest/v1/rpc/m26_wearable_v56_set_apple_coach_consent_v1',{method:'POST',token,body:JSON.stringify(params),signal});
-    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
-    return verifyConnected360AppleCoachConsentReceipt(appleCandidateResponse(raw),params);
+    return verifyConnected360AppleCoachConsentReceipt(await appleCandidateScopedRpc('m26_wearable_v56_set_apple_coach_consent_v1',token,params,signal),params);
   }
   // Explicit, same-project QA certification only. Both RPCs independently
   // enforce the live Coach, assignment, assurance and source consent.
@@ -1888,31 +1888,23 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
   async function connected360AppleCandidateCoachExerciseDays(token,clientId,{signal}={}){
     assertAppleExerciseCandidate(token);
     const params=connected360CoachActivityParams(clientId);
-    const raw=await request('/rest/v1/rpc/m26_wearable_v56_apple_coach_exercise_days_v1',{method:'POST',token,body:JSON.stringify(params),signal});
-    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
-    return verifyConnected360AppleCoachExerciseDays(appleCandidateResponse(raw),{clientId});
+    return verifyConnected360AppleCoachExerciseDays(await appleCandidateScopedRpc('m26_wearable_v56_apple_coach_exercise_days_v1',token,params,signal),{clientId});
   }
   async function connected360AppleCandidateCoachTrendRecipients(token,clientId,{signal}={}){
     assertAppleExerciseCandidate(token);
     connected360CoachActivityParams(clientId);
-    const raw=await request('/rest/v1/rpc/m26_wearable_v58_my_apple_coach_trend_recipients_v1',{method:'POST',token,body:'{}',signal});
-    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
-    return verifyConnected360AppleCoachTrendRecipients(appleCandidateResponse(raw),{clientId});
+    return verifyConnected360AppleCoachTrendRecipients(await appleCandidateScopedRpc('m26_wearable_v58_my_apple_coach_trend_recipients_v1',token,{},signal),{clientId});
   }
   async function setConnected360AppleCandidateCoachTrendConsent(token,decision,{confirmed=false,signal}={}){
     assertAppleExerciseCandidate(token);
     if(confirmed!==true)throw Error('M26_V58_EXPLICIT_CONSENT_REQUIRED');
     const params=connected360CoachConsentParams(decision);
-    const raw=await request('/rest/v1/rpc/m26_wearable_v58_set_apple_coach_trend_consent_v1',{method:'POST',token,body:JSON.stringify(params),signal});
-    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
-    return verifyConnected360AppleCoachTrendConsentReceipt(appleCandidateResponse(raw),params);
+    return verifyConnected360AppleCoachTrendConsentReceipt(await appleCandidateScopedRpc('m26_wearable_v58_set_apple_coach_trend_consent_v1',token,params,signal),params);
   }
   async function connected360AppleCandidateCoachTrends(token,clientId,days,{signal}={}){
     assertAppleExerciseCandidate(token);
     const params={...connected360CoachActivityParams(clientId),...connected360AppleOwnerTrendParams(days)};
-    const raw=await request('/rest/v1/rpc/m26_wearable_v58_apple_coach_trends_v1',{method:'POST',token,body:JSON.stringify(params),signal});
-    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
-    return verifyConnected360AppleCoachTrends(appleCandidateResponse(raw),{clientId,days});
+    return verifyConnected360AppleCoachTrends(await appleCandidateScopedRpc('m26_wearable_v58_apple_coach_trends_v1',token,params,signal),{clientId,days});
   }
   async function connected360DailyProduction(token){
     assertConnected360Production();
