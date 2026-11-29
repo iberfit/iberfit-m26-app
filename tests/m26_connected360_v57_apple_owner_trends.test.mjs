@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {connected360AppleOwnerTrends,connected360AppleOwnerTrendParams} from '../src/m26/wearables/v46-production-summary.js';
+import {verifyConnected360AppleCoachTrends} from '../src/m26/wearables/v49-coach-activity-contract.js';
 const now=new Date('2026-11-28T14:00:00Z'),clientId='11111111-1111-4111-8111-111111111111';
 const measures={observedDays:3,currentOnlyDays:1,retainedOnlyDays:1,mixedDays:1};
 const payload={ok:true,schema:'iberfit.connected360.apple-owner-trends.v1',provider:'apple_health',clientId,windowDays:7,coverage:'observed-only',periods:[
@@ -52,4 +53,17 @@ test('owner trend authorization invariants accept every valid three-day two-disc
   const disciplines=[{sport:'running',...tally(a)},{sport:'swimming',...tally(b)}].filter(d=>d.observedDays>0);
   assert.equal(verify(ownerTrendWith(overall,disciplines)).periods[0].observedDays,overall.observedDays);
  }
+});
+
+test('shared closed-period traversal retains distinct owner and Coach trend contracts',()=>{
+ const options={clientId,days:7,now};
+ const professional={...payload,schema:'iberfit.connected360.apple-coach-trends.v1',purpose:'coaching-apple-trends-v1',
+  periods:payload.periods.map(({currentOnlyDays,retainedOnlyDays,mixedDays,disciplines,...row})=>({...row,disciplines:disciplines.map(({sport,observedDays})=>({sport,observedDays}))}))};
+ const owner=connected360AppleOwnerTrends(payload,options),coach=verifyConnected360AppleCoachTrends(professional,options);
+ assert.deepEqual(owner.periods.map(({kind,periodStart,periodEnd,observedDays})=>({kind,periodStart,periodEnd,observedDays})),coach.periods.map(({kind,periodStart,periodEnd,observedDays})=>({kind,periodStart,periodEnd,observedDays})));
+ assert.ok(Object.isFrozen(coach.periods)&&Object.isFrozen(coach.periods[0].disciplines[0]));
+ assert.throws(()=>verifyConnected360AppleCoachTrends(payload,options),/M26_V49_COACH_ACTIVITY_INVALID/);
+ assert.throws(()=>connected360AppleOwnerTrends(professional,options),/M26_V57_APPLE_TRENDS_INVALID/);
+ assert.throws(()=>verifyConnected360AppleCoachTrends({...professional,periods:[{...professional.periods[0],disciplines:payload.periods[0].disciplines},professional.periods[1]]},options));
+ for(const bad of [{periodEnd:'2026-11-28'},{disciplines:[{sport:'running',observedDays:2},{sport:'running',observedDays:1}]}])assert.throws(()=>verifyConnected360AppleCoachTrends({...professional,periods:[{...professional.periods[0],...bad},professional.periods[1]]},options));
 });

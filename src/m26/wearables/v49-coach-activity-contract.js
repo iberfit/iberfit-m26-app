@@ -1,5 +1,5 @@
 import {reportCivilDate,parseCivilDate} from '../domain/civil-date.js';
-import {connected360ActivityContinuity,connected360ObservedDayContinuity} from './v46-production-summary.js';
+import {connected360ActivityContinuity,connected360ObservedDayContinuity,mapClosedAppleTrendPeriods,mapAppleTrendDisciplines} from './v46-production-summary.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const SPORTS=new Set(['running','interval_running','hiit','cycling','walking','strength','swimming','other']);
@@ -237,20 +237,17 @@ export function verifyConnected360AppleCoachTrends(value,{clientId,days,now=new 
  ||value.ok!==true||value.schema!=='iberfit.connected360.apple-coach-trends.v1'
  ||value.provider!=='apple_health'||value.clientId!==clientId||value.purpose!==APPLE_TREND_PURPOSE
  ||value.windowDays!==days||value.coverage!=='observed-only'||!Array.isArray(value.periods)||value.periods.length!==2)fail();
- const shift=(day,n)=>{const date=new Date(day+'T00:00:00Z');date.setUTCDate(date.getUTCDate()+n);return date.toISOString().slice(0,10);};
- const periods=value.periods.map((row,index)=>{
-  const last=shift(end,-1-index*days),first=shift(last,1-days),kind=index?'previous':'recent';
+ const periods=mapClosedAppleTrendPeriods(value.periods,end,days,(row,{kind,first,last})=>{
   if(!exact(row,['kind','periodStart','periodEnd','observedDays','disciplines'])||row.kind!==kind
     ||row.periodStart!==first||row.periodEnd!==last||!Number.isInteger(row.observedDays)||row.observedDays<0||row.observedDays>days
     ||!Array.isArray(row.disciplines)||row.disciplines.length>SPORTS.size)fail();
-  const seen=new Set();
-  const disciplines=row.disciplines.map(d=>{
+  const disciplines=mapAppleTrendDisciplines(row.disciplines,(d,seen)=>{
    if(!exact(d,['sport','observedDays'])||!SPORTS.has(d.sport)||d.sport==='interval_running'||seen.has(d.sport)
      ||!Number.isInteger(d.observedDays)||d.observedDays<1||d.observedDays>row.observedDays)fail();
-   seen.add(d.sport);return Object.freeze({...d});
+   return {...d};
   });
   if(disciplines.reduce((sum,d)=>sum+d.observedDays,0)<row.observedDays)fail();
-  return Object.freeze({...row,disciplines:Object.freeze(disciplines)});
+  return Object.freeze({...row,disciplines});
  });
- return Object.freeze({provider:'apple_health',purpose:APPLE_TREND_PURPOSE,windowDays:days,coverage:'observed-only',periods:Object.freeze(periods),automaticPlanChange:false});
+ return Object.freeze({provider:'apple_health',purpose:APPLE_TREND_PURPOSE,windowDays:days,coverage:'observed-only',periods,automaticPlanChange:false});
 }

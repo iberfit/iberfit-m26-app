@@ -378,6 +378,24 @@ export function connected360AppleActivityPage(p,{cursor=null,now=new Date()}={})
  });
 }
 
+// Calendar and discipline iteration only: callers retain separate DTO shapes,
+// generation constraints, consent purposes and error codes.
+export function mapClosedAppleTrendPeriods(periods,today,days,parse){
+ const shift=(day,n)=>{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+ return Object.freeze(periods.map((period,index)=>{
+  const last=shift(today,-1-index*days),first=shift(last,1-days),kind=index?'previous':'recent';
+  return parse(period,{kind,first,last});
+ }));
+}
+export function mapAppleTrendDisciplines(rows,parse){
+ const seen=new Set();
+ return Object.freeze(rows.map(row=>{
+  const value=parse(row,seen);
+  seen.add(row.sport);
+  return Object.freeze(value);
+ }));
+}
+
 const APPLE_TREND_WINDOWS=new Set([7,28,90,365]);
 const APPLE_TREND_SPORTS=new Set(['running','cycling','walking','strength','hiit','swimming','other']);
 export function connected360AppleOwnerTrendParams(days){
@@ -394,28 +412,26 @@ export function connected360AppleOwnerTrends(value,{clientId,days,now=new Date()
  ||value.schema!=='iberfit.connected360.apple-owner-trends.v1'||value.provider!=='apple_health'
  ||value.clientId!==clientId||value.windowDays!==days||value.coverage!=='observed-only'
  ||!Array.isArray(value.periods)||value.periods.length!==2)fail();
- const shift=(day,n)=>{const d=new Date(day+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
- const end=shift(localWorkoutDay(now.getTime()),-1);
+ const today=localWorkoutDay(now.getTime());
  const keys=['observedDays','currentOnlyDays','retainedOnlyDays','mixedDays'];
  function counts(row,limit){
   if(keys.some(k=>!Number.isInteger(row[k])||row[k]<0||row[k]>limit)
   ||row.currentOnlyDays+row.retainedOnlyDays+row.mixedDays!==row.observedDays)fail();
   return Object.fromEntries(keys.map(k=>[k,row[k]]));
  }
- const periods=value.periods.map((period,index)=>{
-  const last=shift(end,-index*days),first=shift(last,1-days),kind=index?'previous':'recent';
+ const periods=mapClosedAppleTrendPeriods(value.periods,today,days,(period,{kind,first,last})=>{
   if(!exact(period,['kind','periodStart','periodEnd',...keys,'disciplines'])||period.kind!==kind
   ||period.periodStart!==first||period.periodEnd!==last||!Array.isArray(period.disciplines)||period.disciplines.length>APPLE_TREND_SPORTS.size)fail();
-  const totals=counts(period,days),seen=new Set();
-  const disciplines=period.disciplines.map(d=>{
+  const totals=counts(period,days);
+  const disciplines=mapAppleTrendDisciplines(period.disciplines,(d,seen)=>{
    if(!exact(d,['sport',...keys])||!APPLE_TREND_SPORTS.has(d.sport)||seen.has(d.sport)||!d.observedDays)fail();
-   seen.add(d.sport);const measures=counts(d,totals.observedDays);
+   const measures=counts(d,totals.observedDays);
    // A mixed day within one discipline must also be mixed globally.
    // Single-generation discipline days can overlap a globally mixed day.
    if(measures.mixedDays>totals.mixedDays
    ||measures.currentOnlyDays+measures.mixedDays>totals.currentOnlyDays+totals.mixedDays
    ||measures.retainedOnlyDays+measures.mixedDays>totals.retainedOnlyDays+totals.mixedDays)fail();
-   return Object.freeze({sport:d.sport,...measures});
+   return {sport:d.sport,...measures};
   });
   // Each global observed day (including each authorization generation) must
   // be represented by at least one discipline. Never sum as an activity total:
@@ -423,7 +439,7 @@ export function connected360AppleOwnerTrends(value,{clientId,days,now=new Date()
   if(disciplines.reduce((sum,d)=>sum+d.observedDays,0)<totals.observedDays
   ||disciplines.reduce((sum,d)=>sum+d.currentOnlyDays+d.mixedDays,0)<totals.currentOnlyDays+totals.mixedDays
   ||disciplines.reduce((sum,d)=>sum+d.retainedOnlyDays+d.mixedDays,0)<totals.retainedOnlyDays+totals.mixedDays)fail();
-  return Object.freeze({kind,periodStart:first,periodEnd:last,...totals,disciplines:Object.freeze(disciplines)});
+  return Object.freeze({kind,periodStart:first,periodEnd:last,...totals,disciplines});
  });
- return Object.freeze({provider:'apple_health',windowDays:days,coverage:'observed-only',periods:Object.freeze(periods),automaticPlanChange:false});
+ return Object.freeze({provider:'apple_health',windowDays:days,coverage:'observed-only',periods,automaticPlanChange:false});
 }
