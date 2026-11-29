@@ -610,6 +610,7 @@ export function createWearableController({
   const coachSharingPanels=new Set();
   const retireCoachSharingPanels=()=>{for(const item of coachSharingPanels)item.retire();coachSharingPanels.clear();};
   const productionSummaryReader=createConnected360SummaryReader();
+  let productionReceiptEpoch=0;
 
   const tasks=createLatestTaskCoordinator();
 
@@ -658,6 +659,7 @@ export function createWearableController({
     ?createConnected360ProductionSync({
       transport,native:productionNative,getIdentity:qaClientIdentity,
       getToken,isOnline,refreshState,
+      onPersisted:()=>{productionReceiptEpoch++;productionSummaryReader.clear();},
     }):null;
   const appleQaNative=createAppleHealthQaNativeChannel({
     scope:globalThis,
@@ -1376,6 +1378,7 @@ export function createWearableController({
     const results=[];
     if(productionSync&&!signal?.aborted){
       let savedPage=false,pendingPage=false;
+      const receiptEpoch=productionReceiptEpoch;
       const canContinue=()=>{
         const doc=root.ownerDocument||globalThis.document;
         if(!mounted||productionHistoryRetired||productionHistoryMutationDepth>0||!isOnline()
@@ -1409,11 +1412,12 @@ export function createWearableController({
         }
       }catch(error){
         if(signal?.aborted||!canContinue())return results;
-        if(pendingPage){
+        if(pendingPage||productionReceiptEpoch!==receiptEpoch){
           const wrap=root.querySelector?.('[data-prod-connected360]');
           const note=wrap?.querySelector?.('[data-prod-connected360-status]');
           if(note)note.textContent='La recuperación del historial se ha interrumpido. Continuará en una próxima sincronización.';
-          if(savedPage&&wrap?.isConnected)void refreshProductionSummary(wrap,{supersede:true});
+          if((savedPage||productionReceiptEpoch!==receiptEpoch)&&wrap?.isConnected)
+            void refreshProductionSummary(wrap,{supersede:true});
         }
         markRetry();
         emitDiagnostic('connected360-prod-foreground',error);

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createConnected360ProductionSync} from '../src/m26/wearables/v46-production-sync.js';
+import {createConnected360SummaryReader} from '../src/m26/wearables/v46-production-summary.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable}
   from '../src/m26/wearables/v46-prod-native-channel.js';
 
@@ -12,7 +13,7 @@ const observed='2026-10-12T14:00:00Z';
 const clock=Date.parse(observed);
 function fixture({
   enabled=true,authorized=true,scopes=['generalHeartRate','exerciseSessions'],
-  switchOwnerOnRead=false,midreadRevoke=false,
+  switchOwnerOnRead=false,midreadRevoke=false,refreshState=async()=>{},onPersisted=()=>{},switchOwnerOnAck=false,
 }={}){
   let identity={role:'client',ownerId:OWNER,clientId:CLIENT};
   let state={authorized,grantId:authorized?GRANT:null,revocationCursor:0,scopes};
@@ -47,6 +48,7 @@ function fixture({
     importConnected360Production:async(_token,grant,payload)=>{
       events.push('import');
       writes.push({grant,payload});
+      if(switchOwnerOnAck)identity={...identity,ownerId:'44444444-4444-4444-8444-444444444444'};
       return {ok:true,persisted:true,automatic:false,inserted:
         payload.heartRateDaily.length+payload.exerciseEvidence.length,
         updated:0,unchanged:0};
@@ -66,7 +68,7 @@ function fixture({
   const api=createConnected360ProductionSync({
     transport,native,getIdentity:()=>identity,
     getToken:async()=> 'synthetic-production-JWT-for-unit-tests',
-    isOnline:()=>true,now:()=>clock,refreshState:async()=>{},
+    isOnline:()=>true,now:()=>clock,refreshState,onPersisted,
   });
   return {api,events,writes,setState:x=>{state=x;}};
 }
@@ -538,4 +540,30 @@ test('Android history resets malformed or self-repeating page metadata without l
     assert.deepEqual(reads,[null,cursor,null,cursor]);
     api.destroy();
   }
+});
+
+test('durable workout ACK retires cached history even when app refresh fails or no activity view is mounted',async()=>{
+  let reads=0;
+  const cache=createConnected360SummaryReader({now:()=>clock});
+  const load=async()=>({count:++reads});
+  await cache.read('owner',load);
+  const x=fixture({onPersisted:()=>cache.clear(),refreshState:async()=>{throw Error('REFRESH_FAILED');}});
+  await assert.rejects(x.api.sync(),/REFRESH_FAILED/u);
+  assert.equal(x.writes.length,1);
+  assert.equal((await cache.read('owner',load)).count,2);
+  x.api.destroy();
+});
+test('an obsolete owner receipt never invalidates or republishes the next owner history',async()=>{
+  let receipts=0;
+  const x=fixture({switchOwnerOnAck:true,onPersisted:()=>receipts++});
+  await assert.rejects(x.api.sync(),/OWNER_CHANGED/u);
+  assert.equal(x.writes.length,1);
+  assert.equal(receipts,0);
+  x.api.destroy();
+});
+test('controller retires memory cache independently of mounted view and recovers a partially acknowledged sync',()=>{
+  const c=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+  assert.match(c,/onPersisted:\(\)=>\{productionReceiptEpoch\+\+;productionSummaryReader\.clear\(\);\}/u);
+  assert.match(c,/if\(pendingPage\|\|productionReceiptEpoch!==receiptEpoch\)/u);
+  assert.match(c,/\(savedPage\|\|productionReceiptEpoch!==receiptEpoch\)&&wrap\?\.isConnected/u);
 });

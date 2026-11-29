@@ -12,11 +12,11 @@ function scoped(scopes){return Array.isArray(scopes)&&scopes.length>0&&scopes.le
 export function createConnected360ProductionSync({
   transport,native,getIdentity,getToken,
   isOnline=()=>globalThis.navigator?.onLine!==false,
-  now=()=>Date.now(),refreshState=async()=>{},
+  now=()=>Date.now(),refreshState=async()=>{},onPersisted=()=>{},
 }={}){
   if(!transport||typeof transport.connected360ProductionAuthorizationStatus!=='function'
     ||typeof native?.readLocal!=='function'
-    ||typeof getIdentity!=='function'||typeof getToken!=='function')
+    ||typeof getIdentity!=='function'||typeof getToken!=='function'||typeof onPersisted!=='function')
     throw new Error('M26_V46_PROD_DEPENDENCIES_MISSING');
   let dead=false,inflight=null,generation=0,lastSuccess=null;
   let workoutSweep=null;
@@ -165,14 +165,19 @@ export function createConnected360ProductionSync({
           receipt.inserted+receipt.updated+receipt.unchanged!==rows.heartRateDaily.length+rows.exerciseEvidence.length))
           throw new Error('M26_V46_PROD_HISTORY_ACK_INVALID');
         results.push(receipt);
+        // Retire owner summaries as soon as a durable acknowledgement arrives,
+        // even if the next category or app refresh subsequently fails.
+        if(receipt?.ok===true&&receipt.persisted===true)onPersisted();
       }
       if(dailyHealth.length){
         if(typeof transport.importConnected360DailyProduction!=='function')
           throw new Error('M26_V47_DAILY_IMPORT_UNAVAILABLE');
-        results.push(await transport.importConnected360DailyProduction(
+        const receipt=await transport.importConnected360DailyProduction(
           await getTokenFor(expected,version,signal),status.grantId,dailyHealth
-        ));
+        );
         assertCurrent(expected,version,signal);
+        results.push(receipt);
+        if(receipt?.ok===true&&receipt.persisted===true)onPersisted();
       }
       // Empty pages can advance after the fresh grant check without a write.
       // For nonempty pages, the existing transport already verifies all ACKs.
