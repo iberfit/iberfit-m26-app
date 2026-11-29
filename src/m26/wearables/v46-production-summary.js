@@ -202,29 +202,39 @@ export function connected360ActivityPageParams(cursor=null){
 function strictlyEarlier(a,b){
   return a.startedAt<b.startedAt||(a.startedAt===b.startedAt&&a.id<b.id);
 }
-export function connected360ActivityPage(p,{cursor=null,now=new Date()}={}){
-  const fail=()=>{throw new Error('M26_V48_ACTIVITY_PAGE_INVALID');};
-  if(p?.ok!==true||p.schema!=='iberfit.connected360.activity-page.v1'
-    ||p.provider!=='health_connect'||!Array.isArray(p.exerciseEvidence)
-    ||p.exerciseEvidence.length>CONNECTED360_ACTIVITY_PAGE_SIZE
-    ||!Object.hasOwn(p,'nextCursor')||!Number.isFinite(now?.getTime?.()))fail();
+// Shared keyset mechanics only. Provider-specific envelope, fields, metrics
+// and error contracts stay in their separate validators.
+function collectObservedActivityPage(p,cursor,{fail,formatRow,validateRow,validateNext}){
   let previous=cursor===null?null:activityCursor(cursor);
   const rows=[],seen=new Set();
   for(const row of p.exerciseEvidence){
+    validateRow?.(row);
     const key=activityCursor(row);
     if(seen.has(key.id)||(previous&&!strictlyEarlier(key,previous)))fail();
-    const formatted=connected360WorkoutHistory({ok:true,provider:'health_connect',exerciseEvidence:[row]},{now});
-    if(formatted.length!==1)fail();
-    seen.add(key.id);previous=key;rows.push(formatted[0]);
+    rows.push(formatRow(row));
+    seen.add(key.id);previous=key;
   }
   let nextCursor=null;
   if(p.nextCursor!==null){
+    validateNext?.(p.nextCursor);
     const next=activityCursor(p.nextCursor);
     if(rows.length!==CONNECTED360_ACTIVITY_PAGE_SIZE||!previous
       ||next.id!==previous.id||next.startedAt!==previous.startedAt)fail();
     nextCursor=next;
   }
   return Object.freeze({rows:Object.freeze(rows),nextCursor});
+}
+export function connected360ActivityPage(p,{cursor=null,now=new Date()}={}){
+  const fail=()=>{throw new Error('M26_V48_ACTIVITY_PAGE_INVALID');};
+  if(p?.ok!==true||p.schema!=='iberfit.connected360.activity-page.v1'
+    ||p.provider!=='health_connect'||!Array.isArray(p.exerciseEvidence)
+    ||p.exerciseEvidence.length>CONNECTED360_ACTIVITY_PAGE_SIZE
+    ||!Object.hasOwn(p,'nextCursor')||!Number.isFinite(now?.getTime?.()))fail();
+  return collectObservedActivityPage(p,cursor,{fail,formatRow:row=>{
+    const formatted=connected360WorkoutHistory({ok:true,provider:'health_connect',exerciseEvidence:[row]},{now});
+    if(formatted.length!==1)fail();
+    return formatted[0];
+  }});
 }
 // Describe only the bounded list received from the server, not the user's
 // total activity. Do not sum durations or distances across potential overlaps.
@@ -339,16 +349,17 @@ export function connected360AppleActivityPage(p,{cursor=null,now=new Date()}={})
  ||p.schema!=='iberfit.connected360.apple.activity-page.v1'||p.provider!=='apple_health'
  ||!Array.isArray(p.exerciseEvidence)||p.exerciseEvidence.length>CONNECTED360_ACTIVITY_PAGE_SIZE
  ||!Number.isFinite(now?.getTime?.()))fail();
- let previous=cursor===null?null:activityCursor(cursor);
- const rows=[],seen=new Set();
- for(const row of p.exerciseEvidence){
+ return collectObservedActivityPage(p,cursor,{fail,
+ validateRow:row=>{
   if(!exact(row,['id','sport','startedAt','endedAt','activeSeconds','distanceMeters','authorizationState','linkedToTraining'])
   ||!['running','cycling','walking','strength','hiit','swimming','other'].includes(row.sport)
   ||!['current','retained'].includes(row.authorizationState)||row.linkedToTraining!==false
   ||!HISTORY_UTC.test(row.endedAt||''))fail();
-  const k=activityCursor(row),start=observedInstant(row.startedAt),end=observedInstant(row.endedAt);
+ },
+ formatRow:row=>{
+  const start=observedInstant(row.startedAt),end=observedInstant(row.endedAt);
   const elapsed=(end-start)/1000,active=row.activeSeconds,distance=row.distanceMeters;
-  if(seen.has(k.id)||(previous&&!strictlyEarlier(k,previous))||start===null||end===null
+  if(start===null||end===null
   ||elapsed<=0||elapsed>86400||end>now.getTime()||(active!==null&&(typeof active!=='number'||!Number.isFinite(active)||active<=0||active>elapsed+1))
   ||(distance!==null&&(typeof distance!=='number'||!Number.isFinite(distance)||distance<0||distance>500000)))fail();
   const unit=row.sport==='swimming'?100:row.sport==='running'?1000:null;
@@ -357,21 +368,14 @@ export function connected360AppleActivityPage(p,{cursor=null,now=new Date()}={})
   const details=[active===null?null:'Duración activa '+observedDuration(active*1000),'Duración total '+observedDuration(end-start),
    distance===null?null:decimal.format(distance>=1000?distance/1000:distance)+(distance>=1000?' km':' m'),
    validPace===null?null:'Ritmo activo estimado '+formatPace(validPace)+(unit===100?' min/100 m':' min/km')].filter(Boolean);
-  rows.push(Object.freeze({source:'imported',provider:'apple_health',orderAt:start,label:WORKOUT_SPORTS[row.sport],authorizationState:row.authorizationState,
+  return Object.freeze({source:'imported',provider:'apple_health',orderAt:start,label:WORKOUT_SPORTS[row.sport],authorizationState:row.authorizationState,
    measurements:Object.freeze({elapsedSeconds:elapsed,activeSeconds:active,distanceMeters:distance,
     ...(unit===100?{activePaceSecondsPer100m:validPace}:unit===1000?{activePaceSecondsPerKm:validPace}:{})}),
    dayKey:localWorkoutDay(start),dayLabel:workoutDayLabel.format(start),
-   dayDetail:[workoutTime.format(start),...details].join(' · '),detail:[workoutDate.format(start),...details].join(' · ')}));
-  seen.add(k.id);previous=k;
- }
- let nextCursor=null;
- if(p.nextCursor!==null){
-  if(!exact(p.nextCursor,['id','startedAt']))fail();
-  const next=activityCursor(p.nextCursor);
-  if(rows.length!==CONNECTED360_ACTIVITY_PAGE_SIZE||!previous||next.id!==previous.id||next.startedAt!==previous.startedAt)fail();
-  nextCursor=next;
- }
- return Object.freeze({rows:Object.freeze(rows),nextCursor});
+   dayDetail:[workoutTime.format(start),...details].join(' · '),detail:[workoutDate.format(start),...details].join(' · ')});
+ },
+ validateNext:cursor=>{if(!exact(cursor,['id','startedAt']))fail();}
+ });
 }
 
 const APPLE_TREND_WINDOWS=new Set([7,28,90,365]);

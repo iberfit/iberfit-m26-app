@@ -46,3 +46,25 @@ test('Apple history preserves missing active duration without fabricating active
  assert.ok(!a.dayDetail.includes('Duración activa'));assert.ok(!a.dayDetail.includes('Ritmo activo'));
  for(const activeSeconds of [0,-1,'3000',undefined])assert.throws(()=>connected360AppleActivityPage({...page,exerciseEvidence:[{...row,activeSeconds}]},{now}));
 });
+
+test('shared keyset invariants keep provider-specific history contracts and error codes',()=>{
+ const apple=Array.from({length:20},(_,i)=>({...row,id:id(20-i)}));
+ const android=apple.map(({activeSeconds,...item})=>item);
+ const cursor={id:apple.at(-1).id,startedAt:row.startedAt};
+ const cases=[
+  [connected360AppleActivityPage,page,apple,/M26_V55_APPLE_HISTORY_INVALID/],
+  [connected360ActivityPage,{...page,provider:'health_connect',schema:'iberfit.connected360.activity-page.v1'},android,/M26_V48_ACTIVITY_PAGE_INVALID/],
+ ];
+ for(const [read,base,items,invalid] of cases){
+  const full=read({...base,exerciseEvidence:items,nextCursor:cursor},{now});
+  assert.deepEqual(full.nextCursor,cursor);
+  assert.equal(full.rows.length,20);
+  assert.ok(Object.isFrozen(full)&&Object.isFrozen(full.rows)&&Object.isFrozen(full.nextCursor));
+  for(const exerciseEvidence of [items.slice().reverse(),[items[0],items[0]],items.slice(0,19)])
+   assert.throws(()=>read({...base,exerciseEvidence,nextCursor:cursor},{now}),invalid);
+  assert.throws(()=>read({...base,exerciseEvidence:[items[0]]},{now,cursor}),invalid);
+  assert.equal(read({...base,exerciseEvidence:[],nextCursor:null},{now,cursor}).rows.length,0);
+ }
+ assert.throws(()=>connected360AppleActivityPage({...page,exerciseEvidence:apple,nextCursor:{...cursor,extra:true}},{now}),/M26_V55_APPLE_HISTORY_INVALID/);
+ assert.deepEqual(connected360ActivityPage({...cases[1][1],exerciseEvidence:android,nextCursor:{...cursor,extra:true}},{now}).nextCursor,cursor);
+});
