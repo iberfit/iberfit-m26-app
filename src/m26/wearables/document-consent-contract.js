@@ -8,19 +8,31 @@ const uuid=v=>typeof v==='string'&&UUID.test(v);
 const digest=v=>typeof v==='string'&&SHA.test(v);
 const text=(v,limit)=>typeof v==='string'&&v.trim().length>0&&v.length<=limit&&!/[\u0000-\u001f\u007f]/u.test(v);
 const fail=()=>{throw Error('GX_DOCUMENT_REVIEW_INVALID');};
+const validReportRevision=v=>Number.isSafeInteger(v)&&v>=1&&v<=2147483647;
+const validProvider=v=>['health_connect','apple_health'].includes(v);
+// Shared receipt semantics only; each public verifier retains its exact shape,
+// subject binding and purpose-specific authorization requirements.
+function validRequestReceipt(v){
+ return uuid(v.requestId)&&uuid(v.reportId)&&validReportRevision(v.reportRevision)
+  &&validProvider(v.provider)&&Object.hasOwn(DECISION_REVISION,v.decision)
+  &&v.revision===DECISION_REVISION[v.decision];
+}
+function closedObservationDays(v,today){
+ const {periodStart:start,periodEnd:end}=v;
+ if(typeof start!=='string'||typeof end!=='string'||parseCivilDate(start)?.iso!==start
+  ||parseCivilDate(end)?.iso!==end||end>=today||start>end)fail();
+ const days=1+(Date.parse(end)-Date.parse(start))/86400000;
+ if(days<1||days>7)fail();
+ return days;
+}
 // The server is authoritative. This minimized DTO must never be persisted in
 // a generic collection or interpreted as publication authorization.
 export function verifyConnected360DocumentReview(value,{clientId,requestId,now=new Date()}={}){
  const today=Number.isFinite(now?.getTime?.())?reportCivilDate(now):null;
  if(!uuid(clientId)||!uuid(requestId)||!today||!exact(value,['schema','requestId','reportId','reportRevision','clientId','provider','periodStart','periodEnd','draftSha256','evidenceSha256','revision','decision','preview'])
- ||value.schema!=='iberfit.connected360.document-review.v1'||value.clientId!==clientId||value.requestId!==requestId||!uuid(value.reportId)
- ||!Number.isSafeInteger(value.reportRevision)||value.reportRevision<1||value.reportRevision>2147483647
- ||!['health_connect','apple_health'].includes(value.provider)||!digest(value.draftSha256)||!digest(value.evidenceSha256)
- ||!Object.hasOwn(DECISION_REVISION,value.decision)||value.revision!==DECISION_REVISION[value.decision]
- ||typeof value.periodStart!=='string'||typeof value.periodEnd!=='string'||parseCivilDate(value.periodStart)?.iso!==value.periodStart||parseCivilDate(value.periodEnd)?.iso!==value.periodEnd
- ||value.periodEnd>=today||value.periodStart>value.periodEnd)fail();
- const days=1+(Date.parse(value.periodEnd)-Date.parse(value.periodStart))/86400000;
- if(days<1||days>7)fail();
+ ||value.schema!=='iberfit.connected360.document-review.v1'||value.clientId!==clientId||value.requestId!==requestId
+ ||!validRequestReceipt(value)||!digest(value.draftSha256)||!digest(value.evidenceSha256))fail();
+ const days=closedObservationDays(value,today);
  if(value.preview===null)return Object.freeze({...value});
  const p=value.preview;
  if(value.decision!=='pending'||!exact(p,['reportTitle','coachName','reportType','evidence'])||!text(p.reportTitle,140)||!text(p.coachName,160)||p.reportType!=='weekly')fail();
@@ -60,11 +72,8 @@ export function verifyConnected360DocumentInbox(value,{clientId,after=null,now=n
  const seen=new Set();
  const items=value.items.map(item=>{
   if(!exact(item,['requestId','reportId','reportRevision','provider','periodStart','periodEnd','revision','decision'])
-  ||!uuid(item.requestId)||!uuid(item.reportId)||item.requestId===after||seen.has(item.requestId)
-  ||!Number.isSafeInteger(item.reportRevision)||item.reportRevision<1||item.reportRevision>2147483647
-  ||!['health_connect','apple_health'].includes(item.provider)||!Object.hasOwn(DECISION_REVISION,item.decision)||item.revision!==DECISION_REVISION[item.decision]
-  ||typeof item.periodStart!=='string'||typeof item.periodEnd!=='string'||parseCivilDate(item.periodStart)?.iso!==item.periodStart||parseCivilDate(item.periodEnd)?.iso!==item.periodEnd
-  ||item.periodStart>item.periodEnd||item.periodEnd>=today||(Date.parse(item.periodEnd)-Date.parse(item.periodStart))/86400000>6)fail();
+  ||!validRequestReceipt(item)||item.requestId===after||seen.has(item.requestId))fail();
+  closedObservationDays(item,today);
   seen.add(item.requestId);return Object.freeze({...item});
  });
  if(value.nextAfter!==null&&(items.length!==20||value.nextAfter!==items.at(-1)?.requestId))fail();
@@ -74,12 +83,10 @@ export function verifyConnected360DocumentInbox(value,{clientId,after=null,now=n
 // An historical receipt from the Coach request operation, not proof of
 // current permission. Bind all selected report identity fields to the response.
 export function verifyConnected360DocumentCoachReceipt(value,{reportId,clientId,reportRevision,provider}={}){
- if(!uuid(reportId)||!uuid(clientId)||!Number.isSafeInteger(reportRevision)||reportRevision<1||reportRevision>2147483647
- ||!['apple_health','health_connect'].includes(provider)
+ if(!uuid(reportId)||!uuid(clientId)||!validReportRevision(reportRevision)||!validProvider(provider)
  ||!exact(value,['schema','requestId','reportId','clientId','reportRevision','provider','revision','decision'])
- ||value.schema!=='iberfit.connected360.document-coach-receipt.v1'||!uuid(value.requestId)
- ||value.reportId!==reportId||value.clientId!==clientId||value.reportRevision!==reportRevision||value.provider!==provider
- ||!Object.hasOwn(DECISION_REVISION,value.decision)||value.revision!==DECISION_REVISION[value.decision])fail();
+ ||value.schema!=='iberfit.connected360.document-coach-receipt.v1'||!validRequestReceipt(value)
+ ||value.reportId!==reportId||value.clientId!==clientId||value.reportRevision!==reportRevision||value.provider!==provider)fail();
  return Object.freeze({...value});
 }
 
