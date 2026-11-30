@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createM26Transport,M26_QA_PROJECT_REF,M26_PRODUCTION_PROJECT_REF} from '../src/m26/supabase-transport.js';
 import {reportCivilDate} from '../src/m26/domain/civil-date.js';
-import {verifyConnected360AppleCoachDetailRecipients,verifyConnected360AppleCoachDetailConsentReceipt,verifyConnected360AppleCoachExerciseDays,verifyConnected360AppleCoachRecipients,verifyConnected360AppleCoachConsentReceipt,verifyConnected360AppleCoachTrendConsentReceipt,verifyConnected360AppleCoachTrendRecipients,verifyConnected360AppleCoachTrends,verifyConnected360CoachExerciseDays,verifyConnected360CoachRecipients,connected360MultiProviderCoachActivityView} from '../src/m26/wearables/v49-coach-activity-contract.js';
-import {connected360AppleCoachActivityPage} from '../src/m26/wearables/v46-production-summary.js';
+import {verifyConnected360AndroidCoachDetailRecipients,verifyConnected360AndroidCoachDetailConsentReceipt,verifyConnected360AppleCoachDetailRecipients,verifyConnected360AppleCoachDetailConsentReceipt,verifyConnected360AppleCoachExerciseDays,verifyConnected360AppleCoachRecipients,verifyConnected360AppleCoachConsentReceipt,verifyConnected360AppleCoachTrendConsentReceipt,verifyConnected360AppleCoachTrendRecipients,verifyConnected360AppleCoachTrends,verifyConnected360CoachExerciseDays,verifyConnected360CoachRecipients,connected360MultiProviderCoachActivityView} from '../src/m26/wearables/v49-coach-activity-contract.js';
+import {connected360AppleCoachActivityPage,connected360AndroidCoachActivityPage} from '../src/m26/wearables/v46-production-summary.js';
 const clientId='11111111-1111-4111-8111-111111111111',coachId='22222222-2222-4222-8222-222222222222',assignmentId='33333333-3333-4333-8333-333333333333';
 const token='synthetic-test-jwt';
 const now=new Date('2026-11-28T18:00:00Z');
@@ -219,4 +219,23 @@ test('V59 transport requires exact QA, confirmation, scope and dedicated RPCs',a
  await assert.rejects(late.transport.connected360AppleCandidateCoachActivityPage(token,clientId,null,{stillCurrent:()=>live}),/STALE_COACH_SCOPE/);
  const abort=new AbortController(),cancel=fixture(qa,true,r=>{abort.abort();return r;});
  await assert.rejects(cancel.transport.connected360AppleCandidateCoachActivityPage(token,clientId,null,{stillCurrent:()=>true,signal:abort.signal}),/REQUEST_CANCELLED/);
+});
+
+test('Android detail candidate is provider, purpose and metric isolated from Apple and owner history',()=>{
+ const purpose='coaching-health-connect-activity-detail-v1';
+ const row={id:coachId,sport:'swimming',startedAt:'2026-11-28T10:00:00.123456Z',endedAt:'2026-11-28T11:00:00.123456Z',distanceMeters:1000};
+ const dto={...detailDto(now,[row]),provider:'health_connect',schema:'iberfit.connected360.android-coach-activity-page.v1',purpose};
+ const opts={clientId,now},page=connected360AndroidCoachActivityPage(dto,opts),metrics=page.rows[0].measurements;
+ assert.equal(metrics.elapsedSeconds,3600);assert.equal(metrics.elapsedPaceSecondsPer100m,360);
+ assert.equal(Object.hasOwn(metrics,'activeSeconds'),false);assert.equal(Object.hasOwn(metrics,'averageBpm'),false);
+ assert.equal(connected360AndroidCoachActivityPage({...dto,exerciseEvidence:[{...row,distanceMeters:null}]},opts).rows[0].measurements.distanceMeters,null);
+ for(const x of [{...dto,provider:'apple_health'},{...dto,purpose:detailPurpose},{...dto,clientId:coachId},{...dto,exerciseEvidence:[{...row,avgBpm:150}]},{...dto,exerciseEvidence:[{...row,activeSeconds:1800}]},{...dto,exerciseEvidence:[{...row,distanceMeters:'1000'}]},{...dto,exerciseEvidence:[{...row,authorizationState:'retained'}]},{...dto,exerciseEvidence:[row,row]},{...dto,exerciseEvidence:[{...row,endedAt:'2026-11-29T11:00:00.123456Z'}]}])assert.throws(()=>connected360AndroidCoachActivityPage(x,opts));
+ assert.throws(()=>connected360AppleCoachActivityPage(dto,opts));
+ const r={...detailRecipients(),provider:'health_connect',schema:'iberfit.connected360.android-coach-detail-recipients.v1',purpose};
+ assert.equal(verifyConnected360AndroidCoachDetailRecipients(r,{clientId}).purpose,purpose);
+ assert.throws(()=>verifyConnected360AppleCoachDetailRecipients(r,{clientId}));
+ assert.throws(()=>verifyConnected360CoachRecipients(r,{clientId}));
+ const ack={ok:true,provider:'health_connect',purpose,shared:true,revision:1},params={p_allow:true,p_expected_revision:0};
+ assert.equal(verifyConnected360AndroidCoachDetailConsentReceipt(ack,params).purpose,purpose);
+ assert.throws(()=>verifyConnected360AppleCoachDetailConsentReceipt(ack,params));
 });

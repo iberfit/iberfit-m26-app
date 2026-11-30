@@ -408,6 +408,41 @@ export function connected360AppleCoachActivityPage(p,{clientId,cursor=null,now=n
  return Object.freeze({...page,provider:'apple_health',purpose:p.purpose,coverage:'partial',periodStart:p.periodStart,periodEnd:p.periodEnd});
 }
 
+// V60 Android detail candidate contract. The professional purpose is distinct
+// from owner history, weekly dates and Apple detail. No pulse or active-time
+// fields: Health Connect elapsed observations are not moving time.
+export function connected360AndroidCoachActivityPage(p,{clientId,cursor=null,now=new Date()}={}){
+ const fail=()=>{throw Error('M26_V60_ANDROID_COACH_DETAIL_INVALID');};
+ const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+ if(!Number.isFinite(now?.getTime?.())||typeof clientId!=='string'||!HISTORY_UUID.test(clientId)
+ ||!exact(p,['ok','schema','provider','clientId','purpose','coverage','periodStart','periodEnd','exerciseEvidence','nextCursor'])
+ ||p.ok!==true||p.schema!=='iberfit.connected360.android-coach-activity-page.v1'||p.provider!=='health_connect'
+ ||p.clientId!==clientId||p.purpose!=='coaching-health-connect-activity-detail-v1'||p.coverage!=='partial'
+ ||!Array.isArray(p.exerciseEvidence)||p.exerciseEvidence.length>CONNECTED360_ACTIVITY_PAGE_SIZE)fail();
+ const today=localWorkoutDay(now.getTime()),first=new Date(today+'T00:00:00Z');
+ first.setUTCDate(first.getUTCDate()-29);
+ if(p.periodEnd!==today||p.periodStart!==first.toISOString().slice(0,10))fail();
+ if(cursor!==null&&!exact(cursor,['id','startedAt']))fail();
+ const page=collectObservedActivityPage(p,cursor,{fail,
+  validateRow:row=>{
+   if(!exact(row,['id','sport','startedAt','endedAt','distanceMeters'])||!Object.hasOwn(WORKOUT_SPORTS,row.sport)
+   ||!HISTORY_UTC.test(row.endedAt||''))fail();
+   const start=observedInstant(row.startedAt),end=observedInstant(row.endedAt),distance=row.distanceMeters;
+   if(start===null||end===null||end<=start||end-start>86400000||end>now.getTime()
+   ||localWorkoutDay(start)<p.periodStart||localWorkoutDay(start)>today
+   ||(distance!==null&&(typeof distance!=='number'||!Number.isFinite(distance)||distance<0||distance>500000)))fail();
+  },
+  formatRow:row=>{
+   const formatted=connected360WorkoutHistory({ok:true,provider:'health_connect',exerciseEvidence:[{...row,authorizationState:'current',linkedToTraining:false}]},{now});
+   if(formatted.length!==1)fail();
+   const {averageBpm,...measurements}=formatted[0].measurements;
+   return Object.freeze({...formatted[0],provider:'health_connect',measurements:Object.freeze(measurements)});
+  },
+  validateNext:next=>{if(!exact(next,['id','startedAt']))fail();}
+ });
+ return Object.freeze({...page,provider:'health_connect',purpose:p.purpose,coverage:'partial',periodStart:p.periodStart,periodEnd:p.periodEnd});
+}
+
 // Calendar and discipline iteration only: callers retain separate DTO shapes,
 // generation constraints, consent purposes and error codes.
 export function mapClosedAppleTrendPeriods(periods,today,days,parse){

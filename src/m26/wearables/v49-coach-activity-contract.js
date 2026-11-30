@@ -92,13 +92,16 @@ export function verifyConnected360AppleCoachTrendRecipients(value,options={}){
 export function verifyConnected360AppleCoachDetailRecipients(value,options={}){
   return verifyProviderRecipients(value,'apple_health',options,false,true);
 }
+export function verifyConnected360AndroidCoachDetailRecipients(value,options={}){
+  return verifyProviderRecipients(value,'health_connect',options,false,true);
+}
 function verifyProviderRecipients(value,provider,{clientId}={},longitudinal=false,detail=false){
   const apple=provider==='apple_health',keys=['ok','schema','clientId','purpose','recipients'];
-  if(apple)keys.push('provider');
+  if(apple||detail)keys.push('provider');
   if(!uuid(clientId)||!exact(value,keys)
-    ||value.ok!==true||value.schema!==(detail?'iberfit.connected360.apple-coach-detail-recipients.v1':longitudinal?'iberfit.connected360.apple-coach-trend-recipients.v1':apple?'iberfit.connected360.apple-coach-recipients.v1':'iberfit.connected360.coach-recipients.v1')
-    ||(apple&&value.provider!==provider)
-    ||value.clientId!==clientId||value.purpose!==(detail?'coaching-apple-activity-detail-v1':longitudinal?APPLE_TREND_PURPOSE:apple?'coaching-apple-exercise-days-v1':PURPOSE)
+    ||value.ok!==true||value.schema!==(detail?(apple?'iberfit.connected360.apple-coach-detail-recipients.v1':'iberfit.connected360.android-coach-detail-recipients.v1'):longitudinal?'iberfit.connected360.apple-coach-trend-recipients.v1':apple?'iberfit.connected360.apple-coach-recipients.v1':'iberfit.connected360.coach-recipients.v1')
+    ||((apple||detail)&&value.provider!==provider)
+    ||value.clientId!==clientId||value.purpose!==(detail?(apple?'coaching-apple-activity-detail-v1':'coaching-health-connect-activity-detail-v1'):longitudinal?APPLE_TREND_PURPOSE:apple?'coaching-apple-exercise-days-v1':PURPOSE)
     ||!Array.isArray(value.recipients)||value.recipients.length>20)fail();
   const seen=new Set();
   const recipients=value.recipients.map(row=>{
@@ -259,4 +262,10 @@ export function verifyConnected360AppleCoachDetailConsentReceipt(value,params){
  if(!exact(value,['ok','provider','purpose','shared','revision'])||value.purpose!=='coaching-apple-activity-detail-v1')fail();
  const {purpose,...receipt}=value;
  return Object.freeze({...verifyConnected360AppleCoachConsentReceipt(receipt,params),purpose});
+}
+
+export function verifyConnected360AndroidCoachDetailConsentReceipt(value,params){
+ if(!exact(value,['ok','provider','purpose','shared','revision'])||value.provider!=='health_connect'||value.purpose!=='coaching-health-connect-activity-detail-v1')fail();
+ const {purpose,provider,...receipt}=value;
+ return Object.freeze({...verifyConnected360CoachConsentReceipt(receipt,params),purpose,provider});
 }
