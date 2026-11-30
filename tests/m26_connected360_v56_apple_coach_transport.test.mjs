@@ -22,12 +22,12 @@ function trendDto(days,clock=now){
 const decision={coachId,assignmentId,expectedRevision:0,allow:true};
 const qa={enabled:true,qaOnly:true,host:'m26-canary.iberfit.cl',canary:true,projectRef:M26_QA_PROJECT_REF,url:'https://'+M26_QA_PROJECT_REF+'.supabase.co',publishableKey:'sb_publishable_QA_test_not_a_real_key'};
 const prod={enabled:true,qaOnly:false,host:'app.iberfit.cl',projectRef:M26_PRODUCTION_PROJECT_REF,url:'https://'+M26_PRODUCTION_PROJECT_REF+'.supabase.co',publishableKey:'sb_publishable_PROD_test_not_a_real_key'};
-function fixture(runtime=qa,enabled=true,override=null,dual=false){
+function fixture(runtime=qa,enabled=true,override=null,dual=false,android=false){
  const calls=[];
- const transport=createM26Transport(runtime,{connected360AppleCandidate:enabled,connected360DualCoachCandidate:dual,fetchImpl:async(url,init)=>{
+ const transport=createM26Transport(runtime,{connected360AppleCandidate:enabled,connected360DualCoachCandidate:dual,connected360AndroidDetailCandidate:android,fetchImpl:async(url,init)=>{
   const path=new URL(url).pathname,body=JSON.parse(init.body);
   calls.push({path,body,method:init.method,authorization:init.headers.authorization});
-  let result=path.endsWith('my_apple_coach_detail_recipients_v1')?detailRecipients():path.endsWith('set_apple_coach_detail_consent_v1')?{ok:true,provider:'apple_health',purpose:detailPurpose,shared:body.p_allow,revision:body.p_expected_revision+1}:path.endsWith('apple_coach_activity_page_v1')?detailDto(new Date()):path.endsWith('my_apple_coach_trend_recipients_v1')?trendRecipients():path.endsWith('set_apple_coach_trend_consent_v1')?{ok:true,provider:'apple_health',purpose:trendPurpose,shared:body.p_allow,revision:body.p_expected_revision+1}:path.endsWith('apple_coach_trends_v1')?trendDto(body.p_days,new Date()):path.endsWith('my_apple_coach_recipients_v1')?recipients():path.endsWith('set_apple_coach_consent_v1')?{ok:true,provider:'apple_health',shared:body.p_allow,revision:body.p_expected_revision+1}:daysDto(path.endsWith('/m26_wearable_v49_coach_exercise_days_v1')?'health_connect':'apple_health',[],new Date());
+  let result=path.endsWith('my_android_coach_detail_recipients_v1')?{...detailRecipients(),provider:'health_connect',purpose:'coaching-health-connect-activity-detail-v1',schema:'iberfit.connected360.android-coach-detail-recipients.v1'}:path.endsWith('set_android_coach_detail_consent_v1')?{ok:true,provider:'health_connect',purpose:'coaching-health-connect-activity-detail-v1',shared:body.p_allow,revision:body.p_expected_revision+1}:path.endsWith('android_coach_activity_page_v1')?{...detailDto(new Date()),provider:'health_connect',purpose:'coaching-health-connect-activity-detail-v1',schema:'iberfit.connected360.android-coach-activity-page.v1'}:path.endsWith('my_apple_coach_detail_recipients_v1')?detailRecipients():path.endsWith('set_apple_coach_detail_consent_v1')?{ok:true,provider:'apple_health',purpose:detailPurpose,shared:body.p_allow,revision:body.p_expected_revision+1}:path.endsWith('apple_coach_activity_page_v1')?detailDto(new Date()):path.endsWith('my_apple_coach_trend_recipients_v1')?trendRecipients():path.endsWith('set_apple_coach_trend_consent_v1')?{ok:true,provider:'apple_health',purpose:trendPurpose,shared:body.p_allow,revision:body.p_expected_revision+1}:path.endsWith('apple_coach_trends_v1')?trendDto(body.p_days,new Date()):path.endsWith('my_apple_coach_recipients_v1')?recipients():path.endsWith('set_apple_coach_consent_v1')?{ok:true,provider:'apple_health',shared:body.p_allow,revision:body.p_expected_revision+1}:daysDto(path.endsWith('/m26_wearable_v49_coach_exercise_days_v1')?'health_connect':'apple_health',[],new Date());
   if(override)result=override(result);
   return {ok:true,status:200,headers:{get:k=>k==='content-type'?'application/json':null},json:async()=>result};
  }});
@@ -238,4 +238,26 @@ test('Android detail candidate is provider, purpose and metric isolated from App
  const ack={ok:true,provider:'health_connect',purpose,shared:true,revision:1},params={p_allow:true,p_expected_revision:0};
  assert.equal(verifyConnected360AndroidCoachDetailConsentReceipt(ack,params).purpose,purpose);
  assert.throws(()=>verifyConnected360AppleCoachDetailConsentReceipt(ack,params));
+});
+
+test('V60 transport requires independent explicit QA gate, consent, and current scope',async()=>{
+ for(const x of [fixture(qa,true),fixture(prod,true,null,false,true)]){
+  assert.equal(x.transport.connected360AndroidDetailCandidateAvailable(),false);
+  await assert.rejects(x.transport.connected360AndroidCandidateCoachDetailRecipients(token,clientId));
+  await assert.rejects(x.transport.setConnected360AndroidCandidateCoachDetailConsent(token,decision,{confirmed:true}));
+  await assert.rejects(x.transport.connected360AndroidCandidateCoachActivityPage(token,clientId,null,{stillCurrent:()=>true}));
+  assert.equal(x.calls.length,0);
+ }
+ const x=fixture(qa,false,null,false,true);
+ assert.equal(x.transport.connected360AndroidDetailCandidateAvailable(),true);
+ assert.equal(x.transport.connected360AppleCandidateAvailable(),false);
+ await assert.rejects(x.transport.setConnected360AndroidCandidateCoachDetailConsent(token,decision),/EXPLICIT_CONSENT_REQUIRED/);
+ await assert.rejects(x.transport.connected360AndroidCandidateCoachActivityPage(token,clientId),/STALE_COACH_SCOPE/);
+ await x.transport.connected360AndroidCandidateCoachDetailRecipients(token,clientId);
+ await x.transport.setConnected360AndroidCandidateCoachDetailConsent(token,decision,{confirmed:true});
+ await x.transport.connected360AndroidCandidateCoachActivityPage(token,clientId,null,{stillCurrent:()=>true});
+ await x.transport.connected360AndroidCandidateCoachExerciseDays(token,clientId);
+ assert.deepEqual(x.calls.map(c=>c.path),['/rest/v1/rpc/m26_wearable_v60_my_android_coach_detail_recipients_v1','/rest/v1/rpc/m26_wearable_v60_set_android_coach_detail_consent_v1','/rest/v1/rpc/m26_wearable_v60_android_coach_activity_page_v1','/rest/v1/rpc/m26_wearable_v49_coach_exercise_days_v1']);
+ let live=true;const stale=fixture(qa,false,r=>{live=false;return r;},false,true);
+ await assert.rejects(stale.transport.connected360AndroidCandidateCoachActivityPage(token,clientId,null,{stillCurrent:()=>live}),/STALE_COACH_SCOPE/);
 });

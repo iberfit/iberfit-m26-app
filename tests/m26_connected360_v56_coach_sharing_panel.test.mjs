@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mountConnected360CoachSharingPanel,mountConnected360AppleTrendsPanel,mountConnected360AppleCoachDetailPanel} from '../src/m26/wearables/controller.js';
+import {mountConnected360CoachSharingPanel,mountConnected360AppleTrendsPanel,mountConnected360AppleCoachDetailPanel,mountConnected360AndroidCoachDetailPanel} from '../src/m26/wearables/controller.js';
 const clientId='11111111-1111-4111-8111-111111111111',coachId='22222222-2222-4222-8222-222222222222',assignmentId='33333333-3333-4333-8333-333333333333';
 class Node{
  constructor(document,tag){this.ownerDocument=document;this.tag=tag;this.children=[];this.parent=null;this.dataset={};this.textContent='';this.events={};this.disabled=false;}
@@ -144,4 +144,24 @@ test('V59 detail refuses owner history and allows explicit retry',async()=>{
  const view=mountConnected360AppleCoachDetailPanel(root,{transport,stillCurrent:()=>true,readProfessional:async()=>({provider:'apple_health',rows:[],nextCursor:null})});
  root.find("Consultar entrenamientos individuales").click();await flush();assert.ok(root.find("No se pudieron consultar los entrenamientos autorizados. Comprueba el permiso específico y vuelve a intentarlo."));
  assert.equal(root.find("Consultar entrenamientos individuales").disabled,false);view.retire();
+});
+
+test('V60 detail consent and view do not inherit Apple or weekly permissions',async()=>{
+ const doc={createElement:tag=>new Node(doc,tag)},root=new Node(doc,'root'),calls=[];
+ const wrong=()=>{throw Error('wrong purpose');},purpose='coaching-health-connect-activity-detail-v1';
+ const transport={connected360AndroidDetailCandidateAvailable:()=>true,connected360AppleCandidateAvailable:()=>false,connected360ProductionCoachRecipients:wrong,setConnected360ProductionCoachConsent:wrong,
+ connected360AndroidCandidateCoachDetailRecipients:async()=>({ok:true,schema:'iberfit.connected360.android-coach-detail-recipients.v1',provider:'health_connect',clientId,purpose,recipients:[{coachId,assignmentId,displayName:'Coach prueba',eligible:true,recorded:false,effective:false,revision:0}]}),
+ setConnected360AndroidCandidateCoachDetailConsent:async(token,decision,opts)=>calls.push({decision,opts}),
+ connected360AndroidCandidateCoachActivityPage:wrong};
+ const options={provider:'health_connect',detail:true,clientId,stillCurrent:()=>true,getToken:async()=>'token',transport};
+ assert.throws(()=>mountConnected360CoachSharingPanel(root,{...options,transport:{...transport,connected360AndroidDetailCandidateAvailable:()=>false}}));
+ const view=mountConnected360CoachSharingPanel(root,options);
+ assert.equal(view.panel.dataset.qaAndroidCoachDetailSharing,'true');
+ root.find('Gestionar permiso de entrenamientos individuales').click();await flush();root.find('Autorizar actividad compartida').click();assert.equal(calls.length,0);
+ root.find('Confirmar permiso').click();await flush();assert.equal(calls.length,1);view.retire();
+ let page={provider:'apple_health',purpose:'coaching-apple-activity-detail-v1',coverage:'partial',rows:[],nextCursor:null};
+ const panel=mountConnected360AndroidCoachDetailPanel(root,{transport,stillCurrent:()=>true,readProfessional:async()=>page,setTimer:()=>1,clearTimer:()=>{}});
+ root.find('Consultar entrenamientos individuales').click();await flush();assert.ok(root.find('No se pudieron consultar los entrenamientos autorizados. Comprueba el permiso específico y vuelve a intentarlo.'));
+ page={provider:'health_connect',purpose,coverage:'partial',rows:[{provider:'health_connect',authorizationState:'current',dayKey:'2026-11-28',dayLabel:'28 noviembre',label:'Natación',dayDetail:'10:00 · 1000 m'}],nextCursor:null};
+ root.find('Consultar entrenamientos individuales').click();await flush();assert.ok(root.find('Natación'));panel.retire();
 });

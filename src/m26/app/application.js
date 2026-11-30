@@ -530,7 +530,7 @@ export function preserveLoginInputsDuringMount(root,render){
   return restored;
 }
 
-export async function createM26Application({root=document.querySelector('#app'),runtimeConfig=globalThis.__IBERFIT_M26_RUNTIME__||{},locationLike=globalThis.location,historyLike=globalThis.history,connected360AppleCertificationHarness=false,connected360DualCoachCertificationHarness=false,connected360DocumentCertificationHarness=false}={}){
+export async function createM26Application({root=document.querySelector('#app'),runtimeConfig=globalThis.__IBERFIT_M26_RUNTIME__||{},locationLike=globalThis.location,historyLike=globalThis.history,connected360AppleCertificationHarness=false,connected360AndroidDetailCertificationHarness=false,connected360DualCoachCertificationHarness=false,connected360DocumentCertificationHarness=false}={}){
   if(!root)throw new Error('M26_APP_ROOT_REQUIRED');
   const runtime=resolveM26Runtime(runtimeConfig,locationLike);const vault=createSessionVault();
   const posthogObserver=createIberfitPosthogObserver({
@@ -1758,21 +1758,26 @@ export async function createM26Application({root=document.querySelector('#app'),
     // This UI gate is not authorization; RPC repeats live session/consent checks.
     function coachActivityScope(){
       const apple=transport?.connected360AppleCandidateAvailable?.()===true;
-      if(!apple&&(runtimeConfig?.connected360CoachActivityCertified!==true
+      const android=transport?.connected360AndroidDetailCandidateAvailable?.()===true;
+      if(!apple&&!android&&(runtimeConfig?.connected360CoachActivityCertified!==true
         ||runtime.environment!=='production'||runtime.qaOnly!==false))return null;
       const area=store.getRouteAuthorizationSnapshot().activeArea;
       const auth=professionalReportSelectionScope();
       return auth&&['expediente','sesion'].includes(area)?{...auth,area,provider:apple?'apple_health':'health_connect'}:null;
     }
-    async function readCoachActivity(scope,stillCurrent,{signal,trendDays=null,detailPage=false,cursor=null}={}){
+    async function readCoachActivity(scope,stillCurrent,{signal,trendDays=null,detailPage=false,androidDetailPage=false,cursor=null}={}){
       const check=()=>{if(signal?.aborted||!stillCurrent()||!sameConnected360CoachScope(scope,coachActivityScope()))
         throw Error('M26_V49_STALE_COACH_SCOPE');};
       check();
-      if(typeof detailPage!=='boolean'||(detailPage&&(trendDays!==null||scope.area!=='expediente'||scope.provider!=='apple_health'))||(!detailPage&&cursor!==null))throw Error('M26_V59_SCOPE_INVALID');
+      if(typeof detailPage!=='boolean'||(detailPage&&(trendDays!==null||scope.area!=='expediente'||scope.provider!=='apple_health'))||(!detailPage&&!androidDetailPage&&cursor!==null))throw Error('M26_V59_SCOPE_INVALID');
+      if(typeof androidDetailPage!=='boolean'||(androidDetailPage&&(detailPage||trendDays!==null||scope.area!=='expediente'||transport.connected360AndroidDetailCandidateAvailable?.()!==true)))throw Error('M26_V60_SCOPE_INVALID');
       if(trendDays!==null&&(scope.area!=='expediente'||scope.provider!=='apple_health'||![7,28,90,365].includes(trendDays)))throw Error('M26_V58_SCOPE_INVALID');
       await refreshSessionIfNeeded();check();
       const token=currentToken();
       await ensurePrivilegedActionAssurance({transport,token,userId:scope.actorId,friendlyName:'IBERFIT · seguimiento profesional'});check();
+      if(androidDetailPage){
+        const result=await transport.connected360AndroidCandidateCoachActivityPage(token,scope.clientId,cursor,{signal,stillCurrent:()=>{check();return true;}});check();return result;
+      }
       if(detailPage){
         const result=await transport.connected360AppleCandidateCoachActivityPage(token,scope.clientId,cursor,{signal,stillCurrent:()=>{check();return true;}});check();return result;
       }
@@ -1790,7 +1795,12 @@ export async function createM26Application({root=document.querySelector('#app'),
         const now=new Date(),confirmedRows=confirmedCoachTrainingRows(store.getRenderSnapshot(),scope.clientId,{now});
         check();return connected360MultiProviderCoachActivityView(payloads,{clientId:scope.clientId,now,confirmedRows});
       }
-      const payload=await transport.connected360ProductionCoachExerciseDays(token,scope.clientId);check();
+      let payload;
+      if(transport.connected360AndroidDetailCandidateAvailable?.()===true){
+        payload=await transport.connected360AndroidCandidateCoachExerciseDays(token,scope.clientId,{signal});check();
+      }else{
+        payload=await transport.connected360ProductionCoachExerciseDays(token,scope.clientId);check();
+      }
       const now=new Date();
       const confirmedRows=confirmedCoachTrainingRows(store.getRenderSnapshot(),scope.clientId,{now});
       check();return connected360CoachActivityView(payload,{clientId:scope.clientId,now,confirmedRows});
@@ -2967,7 +2977,7 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
   function mount() {
   sanitizePendingIriExternalReportIntent();
   transport = runtime.enabled
-    ? createM26Transport(runtime,{connected360AppleCandidate:connected360AppleCertificationHarness===true,connected360DualCoachCandidate:connected360DualCoachCertificationHarness===true,connected360DocumentCandidate:connected360DocumentCertificationHarness===true})
+    ? createM26Transport(runtime,{connected360AppleCandidate:connected360AppleCertificationHarness===true,connected360AndroidDetailCandidate:connected360AndroidDetailCertificationHarness===true,connected360DualCoachCandidate:connected360DualCoachCertificationHarness===true,connected360DocumentCandidate:connected360DocumentCertificationHarness===true})
     : null;
 
   sessionForegroundRefresh?.destroy?.();

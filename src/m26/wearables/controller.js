@@ -30,7 +30,7 @@ import {createConnected360ProductionSync} from './v46-production-sync.js';
 import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360WorkoutDays,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
-import {connected360RecipientDecision,verifyConnected360CoachRecipients,verifyConnected360AppleCoachRecipients,verifyConnected360AppleCoachTrendRecipients,verifyConnected360AppleCoachDetailRecipients,sameConnected360CoachScope} from './v49-coach-activity-contract.js';
+import {connected360RecipientDecision,verifyConnected360CoachRecipients,verifyConnected360AppleCoachRecipients,verifyConnected360AppleCoachTrendRecipients,verifyConnected360AndroidCoachDetailRecipients,verifyConnected360AppleCoachDetailRecipients,sameConnected360CoachScope} from './v49-coach-activity-contract.js';
 import {confirmedSessionExecutionsForClient,sessionExecutionIsCompleted,sessionExecutionCompletionDate} from '../domain/session-execution-truth.js';
 import {
   createLatestTaskCoordinator,
@@ -408,24 +408,25 @@ function supersededError(error){
 
 export function mountConnected360CoachSharingPanel(wrap,{provider,clientId,stillCurrent,getToken,transport,longitudinal=false,detail=false}={}){
     const apple=provider==='apple_health';
-    if(typeof longitudinal!=='boolean'||typeof detail!=='boolean'||(longitudinal&&detail)||((longitudinal||detail)&&!apple))throw Error('M26_COACH_SHARING_PURPOSE_INVALID');
+    if(typeof longitudinal!=='boolean'||typeof detail!=='boolean'||(longitudinal&&detail)||(longitudinal&&!apple))throw Error('M26_COACH_SHARING_PURPOSE_INVALID');
     if(!['apple_health','health_connect'].includes(provider))throw Error('M26_COACH_SHARING_PROVIDER_INVALID');
     if(apple&&transport.connected360AppleCandidateAvailable?.()!==true)throw Error('M26_V56_CANDIDATE_DISABLED');
-    const readRemote=detail?transport.connected360AppleCandidateCoachDetailRecipients:longitudinal?transport.connected360AppleCandidateCoachTrendRecipients:apple?transport.connected360AppleCandidateCoachRecipients:transport.connected360ProductionCoachRecipients;
-    const writeRemote=detail?transport.setConnected360AppleCandidateCoachDetailConsent:longitudinal?transport.setConnected360AppleCandidateCoachTrendConsent:apple?transport.setConnected360AppleCandidateCoachConsent:transport.setConnected360ProductionCoachConsent;
+    if(detail&&!apple&&transport.connected360AndroidDetailCandidateAvailable?.()!==true)throw Error('M26_V60_CANDIDATE_DISABLED');
+    const readRemote=detail?(apple?transport.connected360AppleCandidateCoachDetailRecipients:transport.connected360AndroidCandidateCoachDetailRecipients):longitudinal?transport.connected360AppleCandidateCoachTrendRecipients:apple?transport.connected360AppleCandidateCoachRecipients:transport.connected360ProductionCoachRecipients;
+    const writeRemote=detail?(apple?transport.setConnected360AppleCandidateCoachDetailConsent:transport.setConnected360AndroidCandidateCoachDetailConsent):longitudinal?transport.setConnected360AppleCandidateCoachTrendConsent:apple?transport.setConnected360AppleCandidateCoachConsent:transport.setConnected360ProductionCoachConsent;
     if(typeof readRemote!=='function'||typeof writeRemote!=='function')throw Error('M26_COACH_SHARING_UNAVAILABLE');
     const document=wrap.ownerDocument;
     const panel=document.createElement('section');
-    if(detail)panel.dataset.qaAppleCoachDetailSharing='true';else if(longitudinal)panel.dataset.qaAppleCoachTrendSharing='true';else if(apple)panel.dataset.qaAppleCoachSharing='true';else panel.dataset.prodConnected360CoachSharing='true';
-    const title=document.createElement('h4');title.textContent=detail?"Compartir entrenamientos individuales · Apple Salud (QA)":longitudinal?"Compartir tendencias de Apple Salud · QA":apple?'Compartir actividad de Apple Salud · QA':'Compartir actividad con mi entrenador';
+    if(detail){if(apple)panel.dataset.qaAppleCoachDetailSharing='true';else panel.dataset.qaAndroidCoachDetailSharing='true';}else if(longitudinal)panel.dataset.qaAppleCoachTrendSharing='true';else if(apple)panel.dataset.qaAppleCoachSharing='true';else panel.dataset.prodConnected360CoachSharing='true';
+    const title=document.createElement('h4');title.textContent=detail?(apple?"Compartir entrenamientos individuales · Apple Salud (QA)":"Compartir entrenamientos individuales · Health Connect (QA)"):longitudinal?"Compartir tendencias de Apple Salud · QA":apple?'Compartir actividad de Apple Salud · QA':'Compartir actividad con mi entrenador';
     const description=document.createElement('p');
-    description.textContent=detail?"Permiso independiente para compartir entrenamientos de Apple Salud de los últimos 30 días: fecha, hora, deporte, duración y distancia. Solo registros de la autorización vigente. No incluye biometría, rutas ni informes. Retirar el permiso no borra tu historial.":longitudinal?"Permiso independiente para comparar días y disciplinas de Apple Salud en dos periodos de hasta 365 días cada uno (hasta 730 días en total). Solo registros de la autorización vigente. No incluye biometría, rutas ni publicación de informes.":apple?"Puedes compartir los días y tipos de deporte de Apple Salud de los últimos 7 días con el entrenador que elijas. No incluye frecuencia cardíaca, distancia, rutas ni informes. Retirar el permiso no borra tu historial.":"Puedes compartir los días y tipos de deporte de Health Connect de los últimos 7 días con el entrenador que elijas. No incluye frecuencia cardíaca, distancia, rutas ni informes. Retirar el permiso no borra tu historial.";
+    description.textContent=detail?(apple?"Permiso independiente para compartir entrenamientos de Apple Salud de los últimos 30 días: fecha, hora, deporte, duración y distancia. Solo registros de la autorización vigente. No incluye biometría, rutas ni informes. Retirar el permiso no borra tu historial.":"Permiso independiente para compartir entrenamientos de Health Connect de los últimos 30 días: fecha, hora, deporte, duración total y distancia. Solo registros de la autorización vigente. No incluye biometría, rutas ni informes. Retirar el permiso no borra tu historial."):longitudinal?"Permiso independiente para comparar días y disciplinas de Apple Salud en dos periodos de hasta 365 días cada uno (hasta 730 días en total). Solo registros de la autorización vigente. No incluye biometría, rutas ni publicación de informes.":apple?"Puedes compartir los días y tipos de deporte de Apple Salud de los últimos 7 días con el entrenador que elijas. No incluye frecuencia cardíaca, distancia, rutas ni informes. Retirar el permiso no borra tu historial.":"Puedes compartir los días y tipos de deporte de Health Connect de los últimos 7 días con el entrenador que elijas. No incluye frecuencia cardíaca, distancia, rutas ni informes. Retirar el permiso no borra tu historial.";
     const status=document.createElement('p');status.setAttribute('role','status');
     const content=document.createElement('div');
     const open=document.createElement('button');open.type='button';open.textContent=detail?"Gestionar permiso de entrenamientos individuales":longitudinal?"Gestionar permisos de tendencias":'Gestionar permisos del entrenador';
     panel.append(title,description,open,status,content);wrap.append(panel);
     let busy=false,retired=false,controller=null;
-    const active=()=>!retired&&stillCurrent()&&panel.isConnected&&(!apple||transport.connected360AppleCandidateAvailable?.()===true);
+    const active=()=>!retired&&stillCurrent()&&panel.isConnected&&(!apple||transport.connected360AppleCandidateAvailable?.()===true)&&(!detail||apple||transport.connected360AndroidDetailCandidateAvailable?.()===true);
     const retire=()=>{if(retired)return;retired=true;controller?.abort();controller=null;content.replaceChildren();status.textContent='';panel.remove();};
     function button(label,handler){
       const el=document.createElement('button');el.type='button';el.textContent=label;
@@ -433,7 +434,7 @@ export function mountConnected360CoachSharingPanel(wrap,{provider,clientId,still
       return el;
     }
     function renderRecipients(value){
-      const verified=(detail?verifyConnected360AppleCoachDetailRecipients:longitudinal?verifyConnected360AppleCoachTrendRecipients:apple?verifyConnected360AppleCoachRecipients:verifyConnected360CoachRecipients)(value,{clientId});
+      const verified=(detail?(apple?verifyConnected360AppleCoachDetailRecipients:verifyConnected360AndroidCoachDetailRecipients):longitudinal?verifyConnected360AppleCoachTrendRecipients:apple?verifyConnected360AppleCoachRecipients:verifyConnected360CoachRecipients)(value,{clientId});
       content.replaceChildren();
       if(!verified.recipients.length){status.textContent='No hay entrenadores disponibles para compartir actividad.';return;}
       status.textContent='Selecciona el permiso que quieras gestionar.';
@@ -446,7 +447,7 @@ export function mountConnected360CoachSharingPanel(wrap,{provider,clientId,still
         function confirm(allow){
           if(!active())return;
           const confirmation=document.createElement('p');
-          confirmation.textContent=detail?(allow?"Confirma el acceso de este entrenador al detalle de entrenamientos de Apple Salud de los últimos 30 días. Los otros permisos no cambian.":"Confirma la retirada del permiso de entrenamientos individuales. No cambia los otros permisos ni se borra tu historial."):longitudinal?(allow?"Confirma el acceso de este entrenador a las comparaciones de Apple Salud de hasta 730 días. El permiso semanal no cambia.":"Confirma la retirada del permiso de tendencias. No cambia el permiso semanal ni se borra tu historial."):apple?(allow?"Confirma que quieres compartir los datos de Apple Salud con este entrenador.":"Confirma que quieres retirar el permiso de Apple Salud sin borrar tu historial."):(allow?'Confirma que quieres compartir estos datos con este entrenador.':'Confirma que quieres retirar este permiso sin borrar tu historial.');
+          confirmation.textContent=detail?(allow?(apple?"Confirma el acceso de este entrenador al detalle de entrenamientos de Apple Salud de los últimos 30 días. Los otros permisos no cambian.":"Confirma el acceso de este entrenador al detalle de entrenamientos de Health Connect de los últimos 30 días. Los otros permisos no cambian."):"Confirma la retirada del permiso de entrenamientos individuales. No cambia los otros permisos ni se borra tu historial."):longitudinal?(allow?"Confirma el acceso de este entrenador a las comparaciones de Apple Salud de hasta 730 días. El permiso semanal no cambia.":"Confirma la retirada del permiso de tendencias. No cambia el permiso semanal ni se borra tu historial."):apple?(allow?"Confirma que quieres compartir los datos de Apple Salud con este entrenador.":"Confirma que quieres retirar el permiso de Apple Salud sin borrar tu historial."):(allow?'Confirma que quieres compartir estos datos con este entrenador.':'Confirma que quieres retirar este permiso sin borrar tu historial.');
           row.replaceChildren(name,state,confirmation,
             button(allow?'Confirmar permiso':'Confirmar retirada',()=>write(recipient,allow)),
             button('Cancelar',()=>renderRecipients(verified)));
@@ -575,26 +576,36 @@ export function mountConnected360AppleTrendsPanel(wrap,{clientId,stillCurrent,ge
 
 // Demand-only professional activity detail. Retire all visible data on scope
 // change, failure or lease expiry; no health cache and no background reads.
-export function mountConnected360AppleCoachDetailPanel(wrap,{stillCurrent,readProfessional,transport,setTimer=setTimeout,clearTimer=clearTimeout}={}){
- if(transport?.connected360AppleCandidateAvailable?.()!==true||typeof transport.connected360AppleCandidateCoachActivityPage!=='function'||typeof readProfessional!=='function'||typeof stillCurrent!=='function')throw Error('M26_V59_CANDIDATE_DISABLED');
+export function mountConnected360AppleCoachDetailPanel(wrap,options={}){
+ return mountConnected360CoachDetailPanel(wrap,{...options,provider:'apple_health'});
+}
+export function mountConnected360AndroidCoachDetailPanel(wrap,options={}){
+ return mountConnected360CoachDetailPanel(wrap,{...options,provider:'health_connect'});
+}
+function mountConnected360CoachDetailPanel(wrap,{provider,stillCurrent,readProfessional,transport,setTimer=setTimeout,clearTimer=clearTimeout}={}){
+ const apple=provider==='apple_health';
+ const available=()=>apple?transport?.connected360AppleCandidateAvailable?.()===true:transport?.connected360AndroidDetailCandidateAvailable?.()===true;
+ const read=apple?transport?.connected360AppleCandidateCoachActivityPage:transport?.connected360AndroidCandidateCoachActivityPage;
+ const purpose=apple?'coaching-apple-activity-detail-v1':'coaching-health-connect-activity-detail-v1';
+ if(!available()||typeof read!=='function'||typeof readProfessional!=='function'||typeof stillCurrent!=='function')throw Error('M26_V59_CANDIDATE_DISABLED');
  const document=wrap.ownerDocument,panel=document.createElement('section');
- panel.dataset.qaAppleCoachActivityDetail='true';
+ if(apple)panel.dataset.qaAppleCoachActivityDetail='true';else panel.dataset.qaAndroidCoachActivityDetail='true';
  const el=(tag,copy='')=>{const node=document.createElement(tag);node.textContent=copy;return node;};
  const button=copy=>{const node=el('button',copy);node.type='button';return node;};
  const open=button("Consultar entrenamientos individuales"),previous=button("Página anterior"),next=button("Página siguiente");
  const status=el('p');status.setAttribute('role','status');
  const content=el('div'),nav=el('div');nav.append(previous,next);
- panel.append(el('h4',"Entrenamientos individuales compartidos · Apple Salud (QA)"),el('p',"Actividad autorizada de los últimos 30 días. Los ritmos son estimaciones; no son sesiones confirmadas de IBERFIT."),open,status,content,nav);wrap.append(panel);
+ panel.append(el('h4',apple?"Entrenamientos individuales compartidos · Apple Salud (QA)":"Entrenamientos individuales compartidos · Health Connect (QA)"),el('p',"Actividad autorizada de los últimos 30 días. Los ritmos son estimaciones; no son sesiones confirmadas de IBERFIT."),open,status,content,nav);wrap.append(panel);
  let retired=false,epoch=0,abort=null,timer=null,trail=[],cursor=null,following=null;
- const active=()=>!retired&&panel.isConnected&&stillCurrent()&&transport.connected360AppleCandidateAvailable?.()===true;
+ const active=()=>!retired&&panel.isConnected&&stillCurrent()&&available();
  const controls=()=>{const busy=abort!==null;open.disabled=busy;previous.disabled=busy||!trail.length;next.disabled=busy||following===null;};
  const clear=()=>{epoch++;abort?.abort();abort=null;if(timer!==null){clearTimer(timer);timer=null;}trail=[];cursor=null;following=null;content.replaceChildren();status.textContent='';controls();};
  const retire=()=>{if(retired)return;retired=true;clear();panel.remove();};
  function render(page){
-  if(page?.provider!=='apple_health'||page.purpose!=='coaching-apple-activity-detail-v1'||page.coverage!=='partial'||!Array.isArray(page.rows)||page.rows.length>20||!Object.hasOwn(page,'nextCursor'))throw Error('M26_V59_VIEW_INVALID');
+  if(page?.provider!==provider||page.purpose!==purpose||page.coverage!=='partial'||!Array.isArray(page.rows)||page.rows.length>20||!Object.hasOwn(page,'nextCursor'))throw Error('M26_V59_VIEW_INVALID');
   let day=null,list=null;
   for(const row of page.rows){
-   if(row?.provider!=='apple_health'||row.authorizationState!=='current'||typeof row.dayKey!=='string'||typeof row.dayLabel!=='string'||typeof row.label!=='string'||typeof row.dayDetail!=='string')throw Error('M26_V59_VIEW_INVALID');
+   if(row?.provider!==provider||row.authorizationState!=='current'||typeof row.dayKey!=='string'||typeof row.dayLabel!=='string'||typeof row.label!=='string'||typeof row.dayDetail!=='string')throw Error('M26_V59_VIEW_INVALID');
    if(row.dayKey!==day){day=row.dayKey;list=el('ul');content.append(el('h5',row.dayLabel),list);}
    const item=el('li');item.append(el('strong',row.label),el('p',row.dayDetail));list.append(item);
   }
@@ -616,7 +627,7 @@ export function mountConnected360AppleCoachDetailPanel(wrap,{stillCurrent,readPr
  open.addEventListener('click',()=>void load(null,[]));
  previous.addEventListener('click',()=>{if(trail.length)void load(trail[trail.length-1],trail.slice(0,-1));});
  next.addEventListener('click',()=>{if(following!==null)void load(following,[...trail,cursor]);});
- controls();return Object.freeze({panel,provider:'apple_health',active,clear,retire});
+ controls();return Object.freeze({panel,provider,active,clear,retire});
 }
 
 // Deliberate certification only; native DEBUG requires one-shot local approval.
@@ -1794,7 +1805,7 @@ export function createWearableController({
   }
 
   function clearQaSensitiveSurface(){
-    for(const item of coachSharingPanels){if(item.provider==='apple_health'){item.retire();coachSharingPanels.delete(item);}}
+    for(const item of coachSharingPanels){if(item.provider==='apple_health'||item.panel?.dataset?.qaAndroidCoachDetailSharing==='true'){item.retire();coachSharingPanels.delete(item);}}
     root.querySelectorAll?.('[data-apple-qa-workouts]')?.forEach?.(node=>node.replaceChildren());
     root.querySelectorAll?.('[data-apple-qa-status]')?.forEach?.(node=>{
       node.textContent='';
@@ -1959,15 +1970,16 @@ export function createWearableController({
     const action=document.createElement('button');action.type='button';action.textContent='Consultar actividad compartida';
     const status=document.createElement('p');status.setAttribute('role','status');
     const body=document.createElement('div');
-    let epoch=0,timer=null,abort=null,trendPanel=null,detailPanel=null;
+    let epoch=0,timer=null,abort=null,trendPanel=null,detailPanel=null,androidDetailPanel=null;
     const clear=()=>{
       trendPanel?.clear();
       detailPanel?.clear();
+      androidDetailPanel?.clear();
       abort?.abort();abort=null;
       epoch+=1;if(timer!==null){clearTimeout(timer);timer=null;}
       body.replaceChildren();status.textContent='';action.disabled=false;
     };
-    const retire=()=>{clear();trendPanel?.retire();detailPanel?.retire();host.hidden=true;host.replaceChildren();};
+    const retire=()=>{clear();trendPanel?.retire();detailPanel?.retire();androidDetailPanel?.retire();host.hidden=true;host.replaceChildren();};
     const active=()=>mounted&&!productionHistoryRetired&&host.isConnected&&isOnline()
       &&document.visibilityState!=='hidden'&&sameConnected360CoachScope(scope,getCoachActivityScope());
     action.addEventListener('click',async()=>{
@@ -2034,6 +2046,10 @@ export function createWearableController({
       &&transport.connected360AppleCandidateAvailable?.()===true&&typeof transport.connected360AppleCandidateCoachActivityPage==='function'){
       detailPanel=mountConnected360AppleCoachDetailPanel(host,{stillCurrent:active,transport,
         readProfessional:(cursor,live,{signal})=>readCoachActivity(scope,live,{signal,detailPage:true,cursor})});
+    }
+    if(scope.area==='expediente'&&transport.connected360AndroidDetailCandidateAvailable?.()===true&&typeof transport.connected360AndroidCandidateCoachActivityPage==='function'){
+      androidDetailPanel=mountConnected360AndroidCoachDetailPanel(host,{stillCurrent:active,transport,
+        readProfessional:(cursor,live,{signal})=>readCoachActivity(scope,live,{signal,androidDetailPage:true,cursor})});
     }
   }
   function enhanceDocumentConsent(){
@@ -2364,6 +2380,21 @@ export function createWearableController({
       const expected=qaClientIdentity(),identityEpoch=nativeIdentityEpoch;
       if(expected.role==='client'&&expected.ownerId&&expected.clientId){
         appendCoachSharing(appleSharingCard,{clientId:expected.clientId,provider:'apple_health',detail:true,stillCurrent:()=>{
+          const current=qaClientIdentity();
+          return mounted&&!productionHistoryRetired&&isOnline()&&root.ownerDocument?.visibilityState!=='hidden'
+            &&identityEpoch===nativeIdentityEpoch&&current.role==='client'&&current.ownerId===expected.ownerId&&current.clientId===expected.clientId;
+        }});
+      }
+    }
+
+    if(healthConnectCard&&mounted&&!productionHistoryRetired&&isOnline()&&root.ownerDocument?.visibilityState!=='hidden'
+      &&transport.connected360AndroidDetailCandidateAvailable?.()===true
+      &&typeof transport.connected360AndroidCandidateCoachDetailRecipients==='function'
+      &&typeof transport.setConnected360AndroidCandidateCoachDetailConsent==='function'
+      &&!healthConnectCard.querySelector?.('[data-qa-android-coach-detail-sharing]')){
+      const expected=qaClientIdentity(),identityEpoch=nativeIdentityEpoch;
+      if(expected.role==='client'&&expected.ownerId&&expected.clientId){
+        appendCoachSharing(healthConnectCard,{clientId:expected.clientId,provider:'health_connect',detail:true,stillCurrent:()=>{
           const current=qaClientIdentity();
           return mounted&&!productionHistoryRetired&&isOnline()&&root.ownerDocument?.visibilityState!=='hidden'
             &&identityEpoch===nativeIdentityEpoch&&current.role==='client'&&current.ownerId===expected.ownerId&&current.clientId===expected.clientId;

@@ -1,8 +1,8 @@
 import {createPrivilegedHistoryAssembler,__u36HistoryInternals} from './domain/privileged-history-assembler.js';
 import {verifyAppleExerciseStatus,appleExerciseConsentParams,verifyAppleExerciseConsentReceipt,appleExerciseImportParams,verifyAppleExerciseImportReceipt} from './wearables/v53-apple-authorization-contract.js';
 import {CONNECTED360_PRODUCTION_WORKOUT_BATCH_LIMIT} from './wearables/measurement-capability-contract.js';
-import {connected360AppleCoachActivityPage,connected360AppleOwnerTrends,connected360AppleOwnerTrendParams,connected360AppleActivityPage,connected360ActivityPage,connected360ActivityPageParams} from './wearables/v46-production-summary.js';
-import {verifyConnected360AppleCoachDetailRecipients,verifyConnected360AppleCoachDetailConsentReceipt,connected360CoachActivityParams,connected360CoachConsentParams,connected360CoachConsentStatusParams,verifyConnected360CoachExerciseDays,verifyConnected360CoachConsentStatus,verifyConnected360CoachConsentReceipt,verifyConnected360CoachRecipients,verifyConnected360AppleCoachExerciseDays,verifyConnected360AppleCoachRecipients,verifyConnected360AppleCoachConsentReceipt,verifyConnected360AppleCoachTrendRecipients,verifyConnected360AppleCoachTrendConsentReceipt,verifyConnected360AppleCoachTrends} from './wearables/v49-coach-activity-contract.js';
+import {connected360AndroidCoachActivityPage,connected360AppleCoachActivityPage,connected360AppleOwnerTrends,connected360AppleOwnerTrendParams,connected360AppleActivityPage,connected360ActivityPage,connected360ActivityPageParams} from './wearables/v46-production-summary.js';
+import {verifyConnected360AndroidCoachDetailRecipients,verifyConnected360AndroidCoachDetailConsentReceipt,verifyConnected360AppleCoachDetailRecipients,verifyConnected360AppleCoachDetailConsentReceipt,connected360CoachActivityParams,connected360CoachConsentParams,connected360CoachConsentStatusParams,verifyConnected360CoachExerciseDays,verifyConnected360CoachConsentStatus,verifyConnected360CoachConsentReceipt,verifyConnected360CoachRecipients,verifyConnected360AppleCoachExerciseDays,verifyConnected360AppleCoachRecipients,verifyConnected360AppleCoachConsentReceipt,verifyConnected360AppleCoachTrendRecipients,verifyConnected360AppleCoachTrendConsentReceipt,verifyConnected360AppleCoachTrends} from './wearables/v49-coach-activity-contract.js';
 import {verifyConnected360DocumentInbox,verifyConnected360DocumentReview,verifyConnected360DocumentDecisionReceipt,verifyConnected360DocumentCoachReceipt,verifyConnected360DocumentTransitionReceipt} from './wearables/document-consent-contract.js';
 import {verifyInvitationReceipt} from './workflows/coach-invitation-outcome.js';
 import {createQaInFlightReadGate} from './domain/qa-inflight-read-gate.js';
@@ -1749,6 +1749,14 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
   }
   // Only an explicitly enabled certification harness on the exact QA project
   // can invoke candidate Apple RPCs. No production or automatic retry.
+  function connected360AndroidDetailCandidateAvailable(){
+    return dependencies.connected360AndroidDetailCandidate===true&&runtime.qaOnly===true&&runtime.canary===true
+      &&runtime.projectRef===M26_QA_PROJECT_REF&&runtime.url===M26_QA_SUPABASE_ORIGIN;
+  }
+  function assertAndroidDetailCandidate(token){
+    if(!connected360AndroidDetailCandidateAvailable())throw Error('M26_V60_ANDROID_CANDIDATE_QA_ONLY');
+    if(typeof token!=='string'||!token.trim())throw Error('M26_AUTH_REQUIRED');
+  }
   function connected360AppleCandidateAvailable(){
     return dependencies.connected360AppleCandidate===true&&runtime.qaOnly===true&&runtime.canary===true
       &&runtime.projectRef===M26_QA_PROJECT_REF&&runtime.url===M26_QA_SUPABASE_ORIGIN;
@@ -1930,6 +1938,36 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     check();
     const page=connected360AppleCoachActivityPage(raw,{clientId,cursor});
     check();return page;
+  }
+  async function connected360AndroidCandidateCoachDetailRecipients(token,clientId,{signal}={}){
+    assertAndroidDetailCandidate(token);
+    connected360CoachActivityParams(clientId);
+    return verifyConnected360AndroidCoachDetailRecipients(await appleCandidateScopedRpc('m26_wearable_v60_my_android_coach_detail_recipients_v1',token,{},signal),{clientId});
+  }
+  async function setConnected360AndroidCandidateCoachDetailConsent(token,decision,{confirmed=false,signal}={}){
+    assertAndroidDetailCandidate(token);
+    if(confirmed!==true)throw Error('M26_V60_EXPLICIT_CONSENT_REQUIRED');
+    const params=connected360CoachConsentParams(decision);
+    return verifyConnected360AndroidCoachDetailConsentReceipt(await appleCandidateScopedRpc('m26_wearable_v60_set_android_coach_detail_consent_v1',token,params,signal),params);
+  }
+  async function connected360AndroidCandidateCoachActivityPage(token,clientId,cursor=null,{signal,stillCurrent}={}){
+    assertAndroidDetailCandidate(token);
+    const check=()=>{
+      if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+      if(typeof stillCurrent!=='function'||stillCurrent()!==true)throw Error('M26_V49_STALE_COACH_SCOPE');
+    };
+    check();
+    if(cursor!==null&&(!cursor||typeof cursor!=='object'||Array.isArray(cursor)||Object.keys(cursor).length!==2||!Object.hasOwn(cursor,'id')||!Object.hasOwn(cursor,'startedAt')))throw Error('M26_V60_ANDROID_COACH_DETAIL_INVALID');
+    const params={...connected360CoachActivityParams(clientId),...connected360ActivityPageParams(cursor)};
+    const raw=await appleCandidateScopedRpc('m26_wearable_v60_android_coach_activity_page_v1',token,params,signal);
+    check();
+    const page=connected360AndroidCoachActivityPage(raw,{clientId,cursor});
+    check();return page;
+  }
+  async function connected360AndroidCandidateCoachExerciseDays(token,clientId,{signal}={}){
+    assertAndroidDetailCandidate(token);
+    const params=connected360CoachActivityParams(clientId);
+    return verifyConnected360CoachExerciseDays(await appleCandidateScopedRpc(CONNECTED360_RPC.prodCoachDays,token,params,signal),{clientId});
   }
   async function connected360DailyProduction(token){
     assertConnected360Production();
@@ -2478,6 +2516,11 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     connected360DocumentCandidateInbox,
     connected360DocumentCandidateReview,
     connected360DocumentCandidateDecide,
+    connected360AndroidDetailCandidateAvailable,
+    connected360AndroidCandidateCoachDetailRecipients,
+    setConnected360AndroidCandidateCoachDetailConsent,
+    connected360AndroidCandidateCoachActivityPage,
+    connected360AndroidCandidateCoachExerciseDays,
     connected360AppleCandidateAvailable,
     connected360AppleCandidateStatus,
     connected360AppleCandidateHistory,

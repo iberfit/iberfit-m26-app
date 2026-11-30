@@ -87,8 +87,8 @@ test('professional activity panel remains gated, demand-only and retired with th
   const route=readFileSync(new URL('../src/m26/modules/route-render.js',import.meta.url),'utf8');
   assert.match(application,/runtimeConfig\?\.connected360CoachActivityCertified!==true/u);
   assert.match(application,/ensurePrivilegedActionAssurance\(\{transport,token,userId:scope.actorId[\s\S]*?connected360ProductionCoachExerciseDays\(token,scope.clientId\);check\(\)/u);
-  assert.match(controller,/const retire=\(\)=>\{clear\(\);trendPanel\?\.retire\(\);detailPanel\?\.retire\(\);host.hidden=true;host.replaceChildren\(\);\}/u);
-  assert.match(controller,/const clear=\(\)=>\{\s*trendPanel\?\.clear\(\);\s*detailPanel\?\.clear\(\);/u);
+  assert.match(controller,/const retire=\(\)=>\{clear\(\);trendPanel\?\.retire\(\);detailPanel\?\.retire\(\);androidDetailPanel\?\.retire\(\);host.hidden=true;host.replaceChildren\(\);\}/u);
+  assert.match(controller,/const clear=\(\)=>\{\s*trendPanel\?\.clear\(\);\s*detailPanel\?\.clear\(\);\s*androidDetailPanel\?\.clear\(\);/u);
   assert.match(controller,/coachActivityPanel\?\.retire\(\);coachActivityPanel=null/u);
   assert.match(controller,/timer=setTimeout\(\(\)=>\{if\(request===epoch\)clear\(\);\},30000\)/u);
   assert.match(route,/data-connected360-coach-activity hidden/u);
