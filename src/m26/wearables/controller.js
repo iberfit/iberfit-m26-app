@@ -583,11 +583,15 @@ export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,get
  const el=(tag,copy)=>{const n=document.createElement(tag);if(copy!==undefined)n.textContent=copy;return n;};
  const status=el('p');status.setAttribute('role','status');
  const content=el('div'),check=el('input');check.type='checkbox';
+ const navigation=el('div'),previous=el('button','Anterior'),next=el('button','Siguiente');
+ previous.type=next.type='button';navigation.hidden=true;navigation.append(previous,next);
+ let historyCursor=null,previousCursors=[],nextCursor=null;
+ const clearHistory=()=>{historyCursor=null;previousCursors=[];nextCursor=null;content.replaceChildren();navigation.hidden=true;};
  const label=el('label');label.append(check,el('span','Autorizo guardar las actividades del dispositivo de certificación en esta cuenta de pruebas.'));
  const consent=el('button','Registrar permiso de actividades (QA)'),sync=el('button','Importar actividades (QA)'),history=el('button','Consultar historial guardado (QA)');
  for(const button of [consent,sync,history])button.type='button';
  consent.disabled=true;
- panel.append(el('h4','Certificación de actividad Apple Salud'),el('p','Solo Canary y cuenta de pruebas autorizada. Autoriza la prueba local de historial en el iPhone. El permiso de IBERFIT es independiente. No es sincronización automática de producción.'),label,consent,sync,history,status,content);
+ panel.append(el('h4','Certificación de actividad Apple Salud'),el('p','Solo Canary y cuenta de pruebas autorizada. Autoriza la prueba local de historial en el iPhone. El permiso de IBERFIT es independiente. No es sincronización automática de producción.'),label,consent,sync,history,status,content,navigation);
  wrap.append(panel);
  let retired=false,epoch=0,abort=null;
  const expected=getIdentity();
@@ -598,8 +602,11 @@ export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,get
    &&expected.ownerId===current.ownerId&&expected.clientId===current.clientId;
  };
  const coordinator=createAppleExerciseCandidateSync({transport,native,getIdentity,getToken,canRun:active});
- const controls=busy=>{consent.disabled=busy||!check.checked;sync.disabled=history.disabled=check.disabled=busy;};
- const retire=()=>{if(retired)return;retired=true;epoch++;abort?.abort();abort=null;coordinator.destroy();content.replaceChildren();panel.remove();};
+ const controls=busy=>{
+  consent.disabled=busy||!check.checked;sync.disabled=history.disabled=check.disabled=busy;
+  previous.disabled=busy||previousCursors.length===0;next.disabled=busy||nextCursor===null;
+ };controls(false);
+ const retire=()=>{if(retired)return;retired=true;epoch++;abort?.abort();abort=null;coordinator.destroy();clearHistory();panel.remove();};
  const run=async(work)=>{
   if(!active()||abort)return;
   const request=++epoch,controller=new AbortController();abort=controller;controls(true);
@@ -620,21 +627,28 @@ export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,get
   }
   status.textContent='Permiso de actividades registrado. Autoriza la lectura local de historial en el iPhone antes de importar.';
  }));
- async function readHistory({signal,live}){
+ async function readHistory({signal,live},cursor=null,trail=[]){
   const token=await getToken();if(!live())return;
-  const page=await transport.connected360AppleCandidateHistory(token,null,{signal});if(!live())return;
-  if(!Array.isArray(page?.rows))throw Error('M26_V55_APPLE_HISTORY_INVALID');
-  const nodes=connected360WorkoutDays(page.rows).map(day=>{
-   const group=el('section'),list=el('ul');group.append(el('h5',day.label));
+  const page=await transport.connected360AppleCandidateHistory(token,cursor,{signal});if(!live())return;
+  if(!Array.isArray(page?.rows)||!Object.hasOwn(page,'nextCursor'))throw Error('M26_V55_APPLE_HISTORY_INVALID');
+  const nodes=connected360WorkoutDays(page.rows,{beforeStartedAt:cursor?.startedAt??null}).map(day=>{
+   const group=el('section'),list=el('ul');group.append(el('h5',day.label+(day.continued?' · continuación':'')));
    for(const row of day.rows)list.append(el('li',row.label+' · '+row.dayDetail+(row.authorizationState==='retained'?' · Registro conservado':'')));
    group.append(list);return group;
   });
   content.replaceChildren(...nodes);
-  status.textContent=nodes.length?(page.nextCursor?'Primeras 20 actividades guardadas; hay más registros.':'Actividades guardadas en la cuenta de pruebas.'):'No hay actividades guardadas disponibles.';
+  historyCursor=cursor;previousCursors=trail;nextCursor=page.nextCursor;
+  navigation.hidden=!previousCursors.length&&nextCursor===null;
+  status.textContent=nodes.length?'Actividades guardadas en la cuenta de pruebas.':'No hay actividades guardadas disponibles.';
  }
- history.addEventListener('click',()=>run(async args=>{content.replaceChildren();status.textContent='Consultando historial guardado…';await readHistory(args);}));
+ function loadHistory(cursor,trail){
+  return run(async args=>{status.textContent='Consultando historial guardado…';await readHistory(args,cursor,trail);});
+ }
+ history.addEventListener('click',()=>loadHistory(null,[]));
+ previous.addEventListener('click',()=>{if(previousCursors.length)return loadHistory(previousCursors.at(-1),previousCursors.slice(0,-1));});
+ next.addEventListener('click',()=>{if(nextCursor!==null)return loadHistory(nextCursor,[...previousCursors,historyCursor]);});
  sync.addEventListener('click',()=>run(async({signal,live})=>{
-  content.replaceChildren();status.textContent='Importando actividades autorizadas…';
+  clearHistory();status.textContent='Importando actividades autorizadas…';
   const result=await runConnected360ForegroundPages({runPage:()=>coordinator.runPage({signal}),canRun:live,signal});
   if(!live())return;
   if(result?.ok!==true){status.textContent='No se ha iniciado la importación. Comprueba el permiso del servidor y la autorización local.';return;}

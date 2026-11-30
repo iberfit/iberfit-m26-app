@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {mountConnected360AppleExerciseQaPanel} from '../src/m26/wearables/controller.js';
 import {verifyAppleExerciseStatus,appleExerciseConsentParams,verifyAppleExerciseConsentReceipt,appleExerciseImportParams,verifyAppleExerciseImportReceipt,createAppleExerciseCandidateSync} from '../src/m26/wearables/v53-apple-authorization-contract.js';
 const old='00000000-0000-4000-8000-000000000001',fresh='00000000-0000-4000-8000-000000000002';
 const base={ok:true,provider:'apple_health',serverEnabled:true,authorized:false,reason:'consent-required',grantId:old,revocationCursor:8,scopes:[]};
@@ -124,7 +125,7 @@ test('explicit QA exercise panel uses existing coordinator, no production or for
  assert.match(panel,/if\(!check.checked\)return/);
  assert.match(panel,/authorizeConnected360AppleCandidate\(freshToken,current,\{confirmed:true,signal\}\)/);
  assert.match(panel,/runConnected360ForegroundPages\(\{runPage:\(\)=>coordinator.runPage\(\{signal\}\)/);
- assert.match(panel,/connected360AppleCandidateHistory\(token,null,\{signal\}\)/);
+ assert.match(panel,/connected360AppleCandidateHistory\(token,cursor,\{signal\}\)/);
  assert.match(panel,/coordinator.destroy\(\)/);
  assert.doesNotMatch(panel,/setInterval|setTimeout|productionSync|localStorage/);
  const foreground=source.slice(source.indexOf('async function autoSyncNativeProviders'),source.indexOf('const foregroundSync=createWearableForegroundSync'));
@@ -146,4 +147,35 @@ test('Apple reopens 30-day recovery after a long pause, clock rollback or stale 
  continuation=next;await sync.runPage();time+=10*86400000;continuation=null;await sync.runPage();
  assert.deepEqual(reads,[[30,null],[7,null],[30,null],[30,null],[7,null],[30,null]]);
  sync.destroy();
+});
+
+test('Apple saved history navigates exact cursors, retains the prior page on error and retires on identity change',async()=>{
+ class Node{
+  constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.listeners={};this.isConnected=true;this.disabled=false;this.checked=false;this.hidden=false;this.textContent='';}
+  append(...nodes){this.children.push(...nodes);}replaceChildren(...nodes){this.children=nodes;}
+  setAttribute(){}addEventListener(name,fn){this.listeners[name]=fn;}remove(){this.isConnected=false;}
+  click(){if(!this.disabled)return this.listeners.click?.();}
+ }
+ const all=(n,tag)=>[...(n.tag===tag?[n]:[]),...n.children.flatMap(x=>all(x,tag))];
+ const wrap=new Node('div');wrap.ownerDocument={createElement:tag=>new Node(tag)};
+ const cursor={id:next,startedAt:'2026-11-28T10:00:00.123456Z'};
+ const reads=[];let fail=false,account=owner,retired=0;
+ const row={source:'imported',provider:'apple_health',label:'Carrera',dayKey:'2026-11-28',dayLabel:'28 nov',dayDetail:'07:00 · 4 km',authorizationState:'current'};
+ const transport={connected360AppleCandidateAvailable:()=>true,connected360AppleCandidateStatus:async()=>active,
+  authorizeConnected360AppleCandidate:async()=>{throw Error('unexpected consent');},
+  importConnected360AppleCandidate:async()=>{throw Error('unexpected import');},
+  connected360AppleCandidateHistory:async(_token,value)=>{reads.push(value);if(fail)throw Error('network');
+   return {rows:[{...row,dayDetail:value?'06:00 · 3 km':'07:00 · 4 km'}],nextCursor:value?null:cursor};}};
+ const native={available:()=>true,readCandidatePage:async()=>{throw Error('unexpected native read');},invalidate:()=>retired++};
+ const panel=mountConnected360AppleExerciseQaPanel(wrap,{transport,native,getIdentity:()=>({role:'client',ownerId:account,clientId}),
+  getToken:async()=>'test-token-only',stillCurrent:()=>true});
+ const [, ,history,previous,nextButton]=all(panel.panel,'button');
+ assert.equal(reads.length,0);assert.equal(previous.disabled,true);assert.equal(nextButton.disabled,true);
+ await history.click();assert.deepEqual(reads,[null]);assert.equal(nextButton.disabled,false);
+ fail=true;await nextButton.click();assert.equal(all(panel.panel,'li')[0].textContent,'Carrera · 07:00 · 4 km');
+ assert.equal(nextButton.disabled,false);fail=false;await nextButton.click();
+ assert.equal(all(panel.panel,'li')[0].textContent,'Carrera · 06:00 · 3 km');assert.equal(previous.disabled,false);assert.equal(nextButton.disabled,true);
+ await previous.click();assert.deepEqual(reads,[null,cursor,cursor,null]);
+ account=fresh;await nextButton.click();assert.equal(reads.length,4);
+ panel.retire();assert.equal(retired,1);assert.equal(all(panel.panel,'li').length,0);
 });
