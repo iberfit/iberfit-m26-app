@@ -62,3 +62,9 @@ test('physical iPhone architecture preflight is unsigned, non-distributable and 
   assert.match(workflow,/iphoneos-unsigned-/u);
   assert.match(workflow,/retention-days: 7/u);
 });
+
+test('QA health purpose distinguishes local preview from separately authorized Canary imports',()=>{
+ assert.match(project,/La vista local no envía registros/u);
+ assert.match(project,/solo las actividades pueden guardarse en una cuenta de pruebas mediante autorización adicional y una acción expresa/u);
+ assert.match(app,/panel may explicitly import workouts with independent server consent/u);
+});

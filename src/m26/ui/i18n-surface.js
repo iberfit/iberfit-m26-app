@@ -5,6 +5,9 @@ import {iberfitExtraSurfaceTranslate} from './i18n-surface-extra.js';
 // Static, deterministic surface catalogue. Spanish is the canonical source text;
 // EN/FR/PT values are committed with the application and never generated at runtime.
 const ROWS=Object.freeze([
+ ["Anterior","Previous","Précédent","Anterior"],
+ ["Siguiente","Next","Suivant","Seguinte"],
+ ["· continuación","· continued","· suite","· continuação"],
  ["Autorizo guardar las actividades del dispositivo de certificación en esta cuenta de pruebas.","I authorize saving activities from the certification device to this test account.","J’autorise l’enregistrement des activités de l’appareil de certification dans ce compte de test.","Autorizo guardar as atividades do dispositivo de certificação nesta conta de teste."],
  ["Registrar permiso de actividades (QA)","Register activity permission (QA)","Enregistrer l’autorisation d’activité (QA)","Registar autorização de atividades (QA)"],
  ["Importar actividades (QA)","Import activities (QA)","Importer les activités (QA)","Importar atividades (QA)"],

@@ -3,7 +3,9 @@ import IBERFITWebBridge
 
 // QA ONLY. The isolated local tab has no server access. A separate opt-in
 // Canary tab may open an authenticated HTTPS page and return local, sanitized
-// HealthKit summaries. Neither tab uploads data or enables background reads.
+// HealthKit summaries. The local tab never uploads; the gated Canary web
+// panel may explicitly import workouts with independent server consent.
+// Neither tab enables automatic or background reads.
 // A Release configuration must never produce a distributable app.
 #if !DEBUG
 #error("IBERFIT Connected360 QA cannot be built for distribution.")

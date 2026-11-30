@@ -175,7 +175,7 @@ final class IBERFITAppleCanaryQAState: ObservableObject {
                         guard !Task.isCancelled, let self, self.generation == lease else { return }
                         self.clearCandidate()
                     }
-                    self.status = "Historial local disponible para la prueba; no sincronizado."
+                    self.status = "Historial local disponible. Solo la importación expresa en Canary puede guardarlo."
                     self.sendCandidatePage(requestId: requestId, days: days, cursor: nil, in: activeView)
                 }
             }
@@ -336,7 +336,7 @@ final class IBERFITAppleCanaryQAState: ObservableObject {
         workoutApproved = false
         clearCandidate()
         workoutReader.invalidate()
-        status = "Autorización local retirada. No se enviaron datos."
+        status = "Autorización local retirada. Los registros que ya hayas guardado en Canary se conservan."
     }
 }
 
