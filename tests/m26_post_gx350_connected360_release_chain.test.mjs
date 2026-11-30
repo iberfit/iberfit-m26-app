@@ -18,7 +18,7 @@ test('provider release chain harness only permits disposable local PG17',()=>{
 });
 test('provider chain runs every unmodified candidate in order and retains the two original jobs',()=>{
  const stages=[...source.matchAll(/-f \/repo\/supabase\/release-procedures\/connected360_v(\d+)_\w+_v1\.sql/g)].map(m=>Number(m[1]));
- assert.deepEqual(stages,Array.from({length:11},(_,i)=>48+i));
+ assert.deepEqual(stages,Array.from({length:12},(_,i)=>48+i));
  assert.match(source,/baseline_fingerprints\.sql/u);
  assert.match(source,/role_lifecycle\.sql/u);
  assert.match(source,/android_isolation\.sql/u);

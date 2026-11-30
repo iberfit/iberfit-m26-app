@@ -55,9 +55,11 @@ psql_synthetic -f /repo/supabase/release-procedures/connected360_v55_apple_owner
 psql_synthetic -f /repo/supabase/release-procedures/connected360_v56_apple_coach_consent_v1.sql
 psql_synthetic -f /repo/supabase/release-procedures/connected360_v57_apple_owner_trends_v1.sql
 psql_synthetic -f /repo/supabase/release-procedures/connected360_v58_apple_coach_trends_v1.sql
-echo 'CONNECTED360_V48_V58_EXACT_INSTALLERS_SUCCESS'
+psql_synthetic -f /repo/supabase/release-procedures/connected360_v59_apple_coach_activity_detail_v1.sql
+echo 'CONNECTED360_V48_V59_EXACT_INSTALLERS_SUCCESS'
 psql_synthetic -f /repo/qa/sql/connected360-release-chain/role_lifecycle.sql
 psql_synthetic -f /repo/qa/sql/connected360-release-chain/android_isolation.sql
+psql_synthetic -f /repo/supabase/release-procedures/connected360_v59_apple_coach_activity_detail_v1.rollback.sql
 psql_synthetic -f /repo/supabase/release-procedures/connected360_v58_apple_coach_trends_v1.rollback.sql
 psql_synthetic -f /repo/supabase/release-procedures/connected360_v57_apple_owner_trends_v1.rollback.sql
 psql_synthetic -f /repo/supabase/release-procedures/connected360_v56_apple_coach_consent_v1.rollback.sql
@@ -65,4 +67,4 @@ psql_synthetic -f /repo/supabase/release-procedures/connected360_v55_apple_owner
 psql_synthetic -f /repo/supabase/release-procedures/connected360_v54_apple_exercise_import_v1.rollback.sql
 psql_synthetic -f /repo/supabase/release-procedures/connected360_v49_coach_activity_consent_v1.rollback.sql
 psql_synthetic -f /repo/qa/sql/connected360-release-chain/disabled_surfaces.sql
-echo 'CONNECTED360_V48_V58_SYNTHETIC_ROLE_LIFECYCLE_AND_DISABLE_SUCCESS'
+echo 'CONNECTED360_V48_V59_SYNTHETIC_ROLE_LIFECYCLE_AND_DISABLE_SUCCESS'

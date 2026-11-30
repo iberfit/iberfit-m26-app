@@ -17,7 +17,7 @@ CREATE TABLE private.m26_wearable_coach_consent_v49(
   purpose text NOT NULL,
   CONSTRAINT m26_v49_consent_provider_purpose_check CHECK (
     (provider='health_connect' AND purpose='coaching-exercise-days-v1')
-    OR (provider='apple_health' AND purpose IN ('coaching-apple-exercise-days-v1','coaching-apple-trends-v1'))
+    OR (provider='apple_health' AND purpose IN ('coaching-apple-exercise-days-v1','coaching-apple-trends-v1','coaching-apple-activity-detail-v1'))
   ),
   granted_at timestamptz NOT NULL DEFAULT now(),
   revoked_at timestamptz,
@@ -226,7 +226,7 @@ BEGIN
  IF v_owner IS NULL OR v_client IS NULL OR v_owner IS DISTINCT FROM auth.uid()
     OR v_client IS DISTINCT FROM public.iberfit_client_id()
     OR NOT coalesce((p_provider='health_connect' AND p_purpose='coaching-exercise-days-v1')
-      OR (p_provider='apple_health' AND p_purpose IN ('coaching-apple-exercise-days-v1','coaching-apple-trends-v1')),false)
+      OR (p_provider='apple_health' AND p_purpose IN ('coaching-apple-exercise-days-v1','coaching-apple-trends-v1','coaching-apple-activity-detail-v1')),false)
  THEN RAISE EXCEPTION 'M26_V49_PROJECTION_FORBIDDEN' USING ERRCODE='42501'; END IF;
  -- BEGIN RECIPIENT PROJECTION
  WITH eligible AS (

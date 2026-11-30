@@ -27,7 +27,7 @@ DECLARE
  v_context jsonb;
  v_day date:=(pg_catalog.now() AT TIME ZONE 'America/Santiago')::date;
 BEGIN
- IF p_purpose IS NULL OR p_purpose NOT IN ('coaching-apple-exercise-days-v1','coaching-apple-trends-v1') THEN RAISE EXCEPTION 'M26_V56_PURPOSE_INVALID' USING ERRCODE='22023'; END IF;
+ IF p_purpose IS NULL OR p_purpose NOT IN ('coaching-apple-exercise-days-v1','coaching-apple-trends-v1','coaching-apple-activity-detail-v1') THEN RAISE EXCEPTION 'M26_V56_PURPOSE_INVALID' USING ERRCODE='22023'; END IF;
  IF v_owner IS NULL OR v_client IS NULL OR p_coach IS NULL OR p_coach=v_owner
     OR p_allow IS NULL OR p_expected_revision IS NULL OR p_expected_revision<0 OR p_expected_revision>=2147483647 OR (p_allow AND p_assignment IS NULL) OR (NOT p_allow AND p_assignment IS NOT NULL)
     OR NOT private.m26_v49_live_session()
@@ -108,7 +108,7 @@ DECLARE
  v_day date:=(pg_catalog.now() AT TIME ZONE 'America/Santiago')::date;
  v_rows jsonb;
 BEGIN
- IF p_purpose IS NULL OR p_purpose NOT IN ('coaching-apple-exercise-days-v1','coaching-apple-trends-v1') THEN RAISE EXCEPTION 'M26_V56_PURPOSE_INVALID' USING ERRCODE='22023'; END IF;
+ IF p_purpose IS NULL OR p_purpose NOT IN ('coaching-apple-exercise-days-v1','coaching-apple-trends-v1','coaching-apple-activity-detail-v1') THEN RAISE EXCEPTION 'M26_V56_PURPOSE_INVALID' USING ERRCODE='22023'; END IF;
  IF v_owner IS NULL OR v_client IS NULL OR NOT private.m26_v49_live_session()
    OR NOT EXISTS(SELECT 1 FROM public.user_profiles p WHERE p.user_id=v_owner AND p.client_id=v_client AND p.role::text='client') THEN
    RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='M26_V56_CONSENT_FORBIDDEN';
@@ -126,7 +126,7 @@ BEGIN
  IF pg_catalog.jsonb_array_length(v_rows)>20 THEN
    RAISE EXCEPTION USING ERRCODE='54000',MESSAGE='M26_V56_RECIPIENT_LIMIT';
  END IF;
- RETURN pg_catalog.jsonb_build_object('ok',true,'schema',CASE WHEN p_purpose='coaching-apple-exercise-days-v1' THEN 'iberfit.connected360.apple-coach-recipients.v1' ELSE 'iberfit.connected360.apple-coach-trend-recipients.v1' END,'provider','apple_health',
+ RETURN pg_catalog.jsonb_build_object('ok',true,'schema',CASE p_purpose WHEN 'coaching-apple-exercise-days-v1' THEN 'iberfit.connected360.apple-coach-recipients.v1' WHEN 'coaching-apple-trends-v1' THEN 'iberfit.connected360.apple-coach-trend-recipients.v1' ELSE 'iberfit.connected360.apple-coach-detail-recipients.v1' END,'provider','apple_health',
    'clientId',v_client,'purpose',p_purpose,'recipients',v_rows);
 END;
 $f$;
@@ -143,7 +143,7 @@ DECLARE
  v_context jsonb; v_enabled boolean; v_auth jsonb;
  v_day date:=(pg_catalog.now() AT TIME ZONE 'America/Santiago')::date;
 BEGIN
- IF p_purpose IS NULL OR p_purpose NOT IN ('coaching-apple-exercise-days-v1','coaching-apple-trends-v1') THEN RAISE EXCEPTION 'M26_V56_PURPOSE_INVALID' USING ERRCODE='22023'; END IF;
+ IF p_purpose IS NULL OR p_purpose NOT IN ('coaching-apple-exercise-days-v1','coaching-apple-trends-v1','coaching-apple-activity-detail-v1') THEN RAISE EXCEPTION 'M26_V56_PURPOSE_INVALID' USING ERRCODE='22023'; END IF;
  IF v_coach IS NULL OR p_client IS NULL OR NOT private.m26_v49_live_session()
     OR public.iberfit_current_role_v26() IS DISTINCT FROM 'coach' THEN
    RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='M26_V56_COACH_FORBIDDEN';
