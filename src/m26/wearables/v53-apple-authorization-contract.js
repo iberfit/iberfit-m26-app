@@ -157,9 +157,15 @@ export function createAppleExerciseCandidateSync({
    }
    // Never retain health payloads or advance a cursor on uncertain ACK.
    // Empty pages do not prove OS permission or absence of activity.
-   if(nextCursor===null)sweep={binding,days:7,cursor:null,coveredThrough:snapshotStartedAt,seen:new Set()};
+   const observed=current.observed===true||Boolean(params);
+   // An entirely empty initial/recovery sweep cannot establish coverage:
+   // HealthKit intentionally hides read permission status. If permission is
+   // subsequently granted, a seven-day-only query could miss older workouts.
+   // Keep the next explicit trigger in recovery mode; never spin or poll here.
+   if(nextCursor===null)sweep=current.days===30&&!observed?null:
+    {binding,days:7,cursor:null,coveredThrough:snapshotStartedAt,seen:new Set()};
    else sweep={binding,days:current.days,cursor:nextCursor,startedAt:snapshotStartedAt,
-    coveredThrough:current.coveredThrough,seen:new Set([...current.seen,nextCursor])};
+    coveredThrough:current.coveredThrough,observed,seen:new Set([...current.seen,nextCursor])};
    return Object.freeze({ok:true,provider:'apple_health',workoutHistoryPending:nextCursor!==null,
     inserted:receipt?.inserted??0,updated:receipt?.updated??0,unchanged:receipt?.unchanged??0,
     observedRows:params?.p_payload.exerciseEvidence.length??0,readPermissionStatus:'not_disclosed',

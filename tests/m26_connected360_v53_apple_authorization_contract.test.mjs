@@ -135,10 +135,11 @@ test('explicit QA exercise panel uses existing coordinator, no production or for
 test('Apple reopens 30-day recovery after a long pause, clock rollback or stale continuation',async()=>{
  let time=at,continuation=null;const reads=[];
  const sync=createAppleExerciseCandidateSync({
-  transport:{connected360AppleCandidateStatus:async()=>active,importConnected360AppleCandidate:async()=>{throw Error('unexpected write');}},
+  transport:{connected360AppleCandidateStatus:async()=>active,importConnected360AppleCandidate:async()=>ack},
   native:{readCandidatePage:async({days,cursor})=>{
    reads.push([days,cursor]);return {schema:'iberfit.connected360.v54.apple.page.v1',provider:'apple_health',
-    days,cursor,nextCursor:continuation,acquiredAt:new Date(time).toISOString(),records:[],readPermissionStatus:'not_disclosed',persisted:false};
+    days,cursor,nextCursor:continuation,acquiredAt:new Date(time).toISOString(),records:[{...workout,
+     startedAt:new Date(time-7200000).toISOString(),endedAt:new Date(time-3600000).toISOString()}],readPermissionStatus:'not_disclosed',persisted:false};
   }},getIdentity:()=>({role:'client',ownerId:owner,clientId}),getToken:async()=> 'test-token-only',
   canRun:()=>true,now:()=>time,
  });
@@ -178,4 +179,21 @@ test('Apple saved history navigates exact cursors, retains the prior page on err
  await previous.click();assert.deepEqual(reads,[null,cursor,cursor,null]);
  account=fresh;await nextButton.click();assert.equal(reads.length,4);
  panel.retire();assert.equal(retired,1);assert.equal(all(panel.panel,'li').length,0);
+});
+
+test('Apple empty recovery does not lose older workouts after HealthKit read permission changes',async()=>{
+ const h=syncHarness();h.setPage({records:[],nextCursor:null});
+ await h.sync.runPage();await h.sync.runPage();
+ assert.deepEqual(h.reads.map(x=>x.days),[30,30]);assert.equal(h.writes.length,0);
+ h.setPage({records:[workout],nextCursor:null});await h.sync.runPage();await h.sync.runPage();
+ assert.deepEqual(h.reads.map(x=>x.days),[30,30,30,7]);
+ assert.equal(h.writes.length,2);
+});
+test('Apple recovery keeps confirmed evidence across an empty final page but not an all-empty sweep',async()=>{
+ const h=syncHarness();await h.sync.runPage();
+ h.setPage({records:[],nextCursor:null});await h.sync.runPage();await h.sync.runPage();
+ assert.deepEqual(h.reads.map(x=>x.days),[30,30,7]);assert.equal(h.writes.length,1);
+ const empty=syncHarness();empty.setPage({records:[],nextCursor:next});await empty.sync.runPage();
+ empty.setPage({records:[],nextCursor:null});await empty.sync.runPage();await empty.sync.runPage();
+ assert.deepEqual(empty.reads.map(x=>x.days),[30,30,30]);assert.equal(empty.reads[2].cursor,null);assert.equal(empty.writes.length,0);
 });
