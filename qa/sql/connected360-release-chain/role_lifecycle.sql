@@ -70,7 +70,7 @@ RESET ROLE;
 SELECT gx_test.actor('10000000-0000-4000-8000-000000000002');
 SET ROLE authenticated;
 SELECT gx_test.assert(jsonb_array_length(public.m26_wearable_v59_apple_coach_activity_page_v1('30000000-0000-4000-8000-000000000001',NULL,NULL)->'exerciseEvidence')=1,'authorized individual Apple workout');
-SELECT gx_test.assert(public.m26_wearable_v59_apple_coach_activity_page_v1('30000000-0000-4000-8000-000000000001',NULL,NULL)#>>'{exerciseEvidence,0,distanceMeters}'='1000' AND public.m26_wearable_v59_apple_coach_activity_page_v1('30000000-0000-4000-8000-000000000001',NULL,NULL)#>>'{exerciseEvidence,0,activeSeconds}'='1800','authorized workout metrics');
+SELECT gx_test.assert(public.m26_wearable_v59_apple_coach_activity_page_v1('30000000-0000-4000-8000-000000000001',NULL,NULL)#>'{exerciseEvidence,0,distanceMeters}'='1000'::jsonb AND public.m26_wearable_v59_apple_coach_activity_page_v1('30000000-0000-4000-8000-000000000001',NULL,NULL)#>'{exerciseEvidence,0,activeSeconds}'='1800'::jsonb,'authorized workout metrics');
 SELECT gx_test.assert(NOT ((public.m26_wearable_v59_apple_coach_activity_page_v1('30000000-0000-4000-8000-000000000001',NULL,NULL)->'exerciseEvidence'->0) ?| ARRAY['ownerId','grantId','heartRate','sourceRecordKey']),'no raw source or biometric fields');
 SELECT gx_test.expect_error($q$SELECT public.m26_wearable_v59_apple_coach_activity_page_v1('30000000-0000-4000-8000-000000000002',NULL,NULL)$q$,'42501','foreign detail denied');
 SELECT gx_test.expect_error($q$SELECT public.m26_wearable_v59_apple_coach_activity_page_v1('30000000-0000-4000-8000-000000000001',now(),NULL)$q$,'22023','partial detail cursor denied');
