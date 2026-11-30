@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mountConnected360CoachSharingPanel,mountConnected360AppleTrendsPanel} from '../src/m26/wearables/controller.js';
+import {mountConnected360CoachSharingPanel,mountConnected360AppleTrendsPanel,mountConnected360AppleCoachDetailPanel} from '../src/m26/wearables/controller.js';
 const clientId='11111111-1111-4111-8111-111111111111',coachId='22222222-2222-4222-8222-222222222222',assignmentId='33333333-3333-4333-8333-333333333333';
 class Node{
  constructor(document,tag){this.ownerDocument=document;this.tag=tag;this.children=[];this.parent=null;this.dataset={};this.textContent='';this.events={};this.disabled=false;}
@@ -106,4 +106,42 @@ test('Coach longitudinal view rejects an owner response and does not display pri
  const transport={connected360AppleCandidateAvailable:()=>true,connected360AppleCandidateCoachTrends:()=>{}};
  const view=mountConnected360AppleTrendsPanel(root,{clientId,stillCurrent:()=>true,transport,readProfessional:async()=>({provider:'apple_health',windowDays:28,coverage:'observed-only',automaticPlanChange:false,periods:[{},{}]})});
  root.find('Consultar tendencias').click();await flush();assert.ok(root.find("No se pudieron consultar las tendencias autorizadas. Comprueba el permiso específico y vuelve a intentarlo."));assert.equal(root.find('Actividad registrada por disciplina'),undefined);view.retire();
+});
+
+test('V59 consent uses independent confirmed decision',async()=>{
+ const doc={createElement:tag=>new Node(doc,tag)},root=new Node(doc,'root'),calls=[];
+ const wrong=()=>{throw Error('wrong purpose');};
+ const transport={connected360AppleCandidateAvailable:()=>true,connected360AppleCandidateCoachRecipients:wrong,connected360AppleCandidateCoachTrendRecipients:wrong,setConnected360AppleCandidateCoachConsent:wrong,setConnected360AppleCandidateCoachTrendConsent:wrong,
+ connected360AppleCandidateCoachDetailRecipients:async()=>({ok:true,schema:'iberfit.connected360.apple-coach-detail-recipients.v1',provider:'apple_health',clientId,purpose:'coaching-apple-activity-detail-v1',recipients:[{coachId,assignmentId,displayName:'Coach prueba',eligible:true,recorded:false,effective:false,revision:0}]}),
+ setConnected360AppleCandidateCoachDetailConsent:async(token,decision,opts)=>calls.push({decision,opts})};
+ const options={provider:'apple_health',detail:true,clientId,stillCurrent:()=>true,getToken:async()=>'token',transport};
+ assert.throws(()=>mountConnected360CoachSharingPanel(root,{...options,longitudinal:true}));
+ const view=mountConnected360CoachSharingPanel(root,options);
+ assert.equal(view.panel.dataset.qaAppleCoachDetailSharing,'true');
+ root.find("Gestionar permiso de entrenamientos individuales").click();await flush();root.find('Autorizar actividad compartida').click();assert.equal(calls.length,0);
+ root.find('Confirmar permiso').click();await flush();assert.equal(calls.length,1);assert.equal(calls[0].opts.confirmed,true);view.retire();
+});
+test('V59 detail demand paging expires and discards stale responses',async()=>{
+ const doc={createElement:tag=>new Node(doc,tag)},root=new Node(doc,'root'),calls=[];
+ let current=true,expire=null;
+ const transport={connected360AppleCandidateAvailable:()=>true,connected360AppleCandidateCoachActivityPage:()=>{throw Error('must use application assurance');}};
+ const view=mountConnected360AppleCoachDetailPanel(root,{transport,stillCurrent:()=>current,readProfessional:(cursor,live,{signal})=>new Promise(resolve=>calls.push({cursor,live,signal,resolve})),setTimer:(fn,ms)=>{assert.equal(ms,30000);expire=fn;return 0;},clearTimer:()=>{}});
+ const nextCursor={id:clientId,startedAt:'2026-11-28T10:00:00.123456Z'};
+ const dto=(next=null)=>({provider:'apple_health',purpose:'coaching-apple-activity-detail-v1',coverage:'partial',rows:[{provider:'apple_health',authorizationState:'current',dayKey:'2026-11-28',dayLabel:'28 noviembre',label:'Carrera',dayDetail:'10:00 · 5 km'}],nextCursor:next});
+ assert.equal(calls.length,0);assert.equal(root.find("Página siguiente").disabled,true);
+ root.find("Consultar entrenamientos individuales").click();await flush();assert.equal(calls[0].cursor,null);
+ calls[0].resolve(dto(nextCursor));await flush();assert.ok(root.find('Carrera'));
+ root.find("Página siguiente").click();await flush();assert.equal(calls[1].cursor,nextCursor);assert.equal(root.find('Carrera'),undefined);
+ calls[1].resolve(dto());await flush();assert.equal(root.find("Página anterior").disabled,false);
+ root.find("Página anterior").click();await flush();assert.equal(calls[2].cursor,null);
+ calls[2].resolve(dto(nextCursor));await flush();expire();assert.equal(root.find('Carrera'),undefined);assert.equal(root.find("Página siguiente").disabled,true);
+ root.find("Consultar entrenamientos individuales").click();await flush();current=false;view.clear();assert.equal(calls[3].signal.aborted,true);
+ calls[3].resolve(dto());await flush();assert.equal(root.find('Carrera'),undefined);view.retire();
+});
+test('V59 detail refuses owner history and allows explicit retry',async()=>{
+ const doc={createElement:tag=>new Node(doc,tag)},root=new Node(doc,'root');
+ const transport={connected360AppleCandidateAvailable:()=>true,connected360AppleCandidateCoachActivityPage:()=>{}};
+ const view=mountConnected360AppleCoachDetailPanel(root,{transport,stillCurrent:()=>true,readProfessional:async()=>({provider:'apple_health',rows:[],nextCursor:null})});
+ root.find("Consultar entrenamientos individuales").click();await flush();assert.ok(root.find("No se pudieron consultar los entrenamientos autorizados. Comprueba el permiso específico y vuelve a intentarlo."));
+ assert.equal(root.find("Consultar entrenamientos individuales").disabled,false);view.retire();
 });
