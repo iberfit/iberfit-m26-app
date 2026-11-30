@@ -129,3 +129,7 @@ test('Connected360 Apple active and elapsed measurements are localized independe
   assert.notEqual(iberfitSurfaceTranslate('Ritmo activo estimado',{language}),'Ritmo activo estimado');
  }
 });
+
+test('Apple activity certification panel is localized in EN FR PT',()=>{
+ for(const copy of ["Autorizo guardar las actividades del dispositivo de certificación en esta cuenta de pruebas.","Registrar permiso de actividades (QA)","Importar actividades (QA)","Consultar historial guardado (QA)","Certificación de actividad Apple Salud","Solo Canary y cuenta de pruebas autorizada. Autoriza la prueba local de historial en el iPhone. El permiso de IBERFIT es independiente. No es sincronización automática de producción.","No se pudo confirmar la operación. Revisa los permisos y reintenta; los registros ya guardados se conservan.","Comprobando el permiso del servidor…","Permiso de actividades registrado. Autoriza la lectura local de historial en el iPhone antes de importar.","Registro conservado","Primeras 20 actividades guardadas; hay más registros.","Actividades guardadas en la cuenta de pruebas.","No hay actividades guardadas disponibles.","Consultando historial guardado…","Importando actividades autorizadas…","No se ha iniciado la importación. Comprueba el permiso del servidor y la autorización local.","Quedan páginas por importar; continúa mientras siga vigente la autorización local."])for(const language of ['en','fr','pt'])assert.notEqual(iberfitSurfaceTranslate(copy,{language}),copy,language+': '+copy);
+});
