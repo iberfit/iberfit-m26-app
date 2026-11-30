@@ -1,8 +1,8 @@
 import {createPrivilegedHistoryAssembler,__u36HistoryInternals} from './domain/privileged-history-assembler.js';
 import {verifyAppleExerciseStatus,appleExerciseConsentParams,verifyAppleExerciseConsentReceipt,appleExerciseImportParams,verifyAppleExerciseImportReceipt} from './wearables/v53-apple-authorization-contract.js';
 import {CONNECTED360_PRODUCTION_WORKOUT_BATCH_LIMIT} from './wearables/measurement-capability-contract.js';
-import {connected360AppleOwnerTrends,connected360AppleOwnerTrendParams,connected360AppleActivityPage,connected360ActivityPage,connected360ActivityPageParams} from './wearables/v46-production-summary.js';
-import {connected360CoachActivityParams,connected360CoachConsentParams,connected360CoachConsentStatusParams,verifyConnected360CoachExerciseDays,verifyConnected360CoachConsentStatus,verifyConnected360CoachConsentReceipt,verifyConnected360CoachRecipients,verifyConnected360AppleCoachExerciseDays,verifyConnected360AppleCoachRecipients,verifyConnected360AppleCoachConsentReceipt,verifyConnected360AppleCoachTrendRecipients,verifyConnected360AppleCoachTrendConsentReceipt,verifyConnected360AppleCoachTrends} from './wearables/v49-coach-activity-contract.js';
+import {connected360AppleCoachActivityPage,connected360AppleOwnerTrends,connected360AppleOwnerTrendParams,connected360AppleActivityPage,connected360ActivityPage,connected360ActivityPageParams} from './wearables/v46-production-summary.js';
+import {verifyConnected360AppleCoachDetailRecipients,verifyConnected360AppleCoachDetailConsentReceipt,connected360CoachActivityParams,connected360CoachConsentParams,connected360CoachConsentStatusParams,verifyConnected360CoachExerciseDays,verifyConnected360CoachConsentStatus,verifyConnected360CoachConsentReceipt,verifyConnected360CoachRecipients,verifyConnected360AppleCoachExerciseDays,verifyConnected360AppleCoachRecipients,verifyConnected360AppleCoachConsentReceipt,verifyConnected360AppleCoachTrendRecipients,verifyConnected360AppleCoachTrendConsentReceipt,verifyConnected360AppleCoachTrends} from './wearables/v49-coach-activity-contract.js';
 import {verifyConnected360DocumentInbox,verifyConnected360DocumentReview,verifyConnected360DocumentDecisionReceipt,verifyConnected360DocumentCoachReceipt,verifyConnected360DocumentTransitionReceipt} from './wearables/document-consent-contract.js';
 import {verifyInvitationReceipt} from './workflows/coach-invitation-outcome.js';
 import {createQaInFlightReadGate} from './domain/qa-inflight-read-gate.js';
@@ -1906,6 +1906,31 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     const params={...connected360CoachActivityParams(clientId),...connected360AppleOwnerTrendParams(days)};
     return verifyConnected360AppleCoachTrends(await appleCandidateScopedRpc('m26_wearable_v58_apple_coach_trends_v1',token,params,signal),{clientId,days});
   }
+  async function connected360AppleCandidateCoachDetailRecipients(token,clientId,{signal}={}){
+    assertAppleExerciseCandidate(token);
+    connected360CoachActivityParams(clientId);
+    return verifyConnected360AppleCoachDetailRecipients(await appleCandidateScopedRpc('m26_wearable_v59_my_apple_coach_detail_recipients_v1',token,{},signal),{clientId});
+  }
+  async function setConnected360AppleCandidateCoachDetailConsent(token,decision,{confirmed=false,signal}={}){
+    assertAppleExerciseCandidate(token);
+    if(confirmed!==true)throw Error('M26_V59_EXPLICIT_CONSENT_REQUIRED');
+    const params=connected360CoachConsentParams(decision);
+    return verifyConnected360AppleCoachDetailConsentReceipt(await appleCandidateScopedRpc('m26_wearable_v59_set_apple_coach_detail_consent_v1',token,params,signal),params);
+  }
+  async function connected360AppleCandidateCoachActivityPage(token,clientId,cursor=null,{signal,stillCurrent}={}){
+    assertAppleExerciseCandidate(token);
+    const check=()=>{
+      if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+      if(typeof stillCurrent!=='function'||stillCurrent()!==true)throw Error('M26_V49_STALE_COACH_SCOPE');
+    };
+    check();
+    if(cursor!==null&&(!cursor||typeof cursor!=='object'||Array.isArray(cursor)||Object.keys(cursor).length!==2||!Object.hasOwn(cursor,'id')||!Object.hasOwn(cursor,'startedAt')))throw Error('M26_V59_APPLE_COACH_DETAIL_INVALID');
+    const params={...connected360CoachActivityParams(clientId),...connected360ActivityPageParams(cursor)};
+    const raw=await appleCandidateScopedRpc('m26_wearable_v59_apple_coach_activity_page_v1',token,params,signal);
+    check();
+    const page=connected360AppleCoachActivityPage(raw,{clientId,cursor});
+    check();return page;
+  }
   async function connected360DailyProduction(token){
     assertConnected360Production();
     if(!token)throw new Error('M26_AUTH_REQUIRED');
@@ -2465,6 +2490,9 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     connected360AppleCandidateCoachTrendRecipients,
     setConnected360AppleCandidateCoachTrendConsent,
     connected360AppleCandidateCoachTrends,
+    connected360AppleCandidateCoachDetailRecipients,
+    setConnected360AppleCandidateCoachDetailConsent,
+    connected360AppleCandidateCoachActivityPage,
     authorizeConnected360AppleCandidate,
     importConnected360AppleCandidate,
     connected360ProductionCapabilities,

@@ -356,7 +356,12 @@ export function connected360AppleActivityPage(p,{cursor=null,now=new Date()}={})
   ||!['current','retained'].includes(row.authorizationState)||row.linkedToTraining!==false
   ||!HISTORY_UTC.test(row.endedAt||''))fail();
  },
- formatRow:row=>{
+ formatRow:row=>formatAppleObservedActivity(row,now,fail),
+ validateNext:cursor=>{if(!exact(cursor,['id','startedAt']))fail();}
+ });
+}
+
+function formatAppleObservedActivity(row,now,fail){
   const start=observedInstant(row.startedAt),end=observedInstant(row.endedAt);
   const elapsed=(end-start)/1000,active=row.activeSeconds,distance=row.distanceMeters;
   if(start===null||end===null
@@ -373,9 +378,34 @@ export function connected360AppleActivityPage(p,{cursor=null,now=new Date()}={})
     ...(unit===100?{activePaceSecondsPer100m:validPace}:unit===1000?{activePaceSecondsPerKm:validPace}:{})}),
    dayKey:localWorkoutDay(start),dayLabel:workoutDayLabel.format(start),
    dayDetail:[workoutTime.format(start),...details].join(' · '),detail:[workoutDate.format(start),...details].join(' · ')});
- },
- validateNext:cursor=>{if(!exact(cursor,['id','startedAt']))fail();}
+ }
+
+// Professional detail has an independent consent purpose; retained owner
+// history and weekly/trend responses cannot enter this contract.
+export function connected360AppleCoachActivityPage(p,{clientId,cursor=null,now=new Date()}={}){
+ const fail=()=>{throw Error('M26_V59_APPLE_COACH_DETAIL_INVALID');};
+ const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+ if(!Number.isFinite(now?.getTime?.())||typeof clientId!=='string'||!HISTORY_UUID.test(clientId)
+ ||!exact(p,['ok','schema','provider','clientId','purpose','coverage','periodStart','periodEnd','exerciseEvidence','nextCursor'])
+ ||p.ok!==true||p.schema!=='iberfit.connected360.apple-coach-activity-page.v1'||p.provider!=='apple_health'
+ ||p.clientId!==clientId||p.purpose!=='coaching-apple-activity-detail-v1'||p.coverage!=='partial'
+ ||!Array.isArray(p.exerciseEvidence)||p.exerciseEvidence.length>CONNECTED360_ACTIVITY_PAGE_SIZE)fail();
+ const today=localWorkoutDay(now.getTime()),first=new Date(today+'T00:00:00Z');
+ first.setUTCDate(first.getUTCDate()-29);
+ if(p.periodEnd!==today||p.periodStart!==first.toISOString().slice(0,10))fail();
+ if(cursor!==null&&!exact(cursor,['id','startedAt']))fail();
+ const page=collectObservedActivityPage(p,cursor,{fail,
+  validateRow:row=>{
+   if(!exact(row,['id','sport','startedAt','endedAt','activeSeconds','distanceMeters'])
+    ||!['running','cycling','walking','strength','hiit','swimming','other'].includes(row.sport)
+    ||!HISTORY_UTC.test(row.endedAt||''))fail();
+   const stamp=observedInstant(row.startedAt);
+   if(stamp===null||localWorkoutDay(stamp)<p.periodStart||localWorkoutDay(stamp)>today)fail();
+  },
+  formatRow:row=>formatAppleObservedActivity({...row,authorizationState:'current'},now,fail),
+  validateNext:next=>{if(!exact(next,['id','startedAt']))fail();}
  });
+ return Object.freeze({...page,provider:'apple_health',purpose:p.purpose,coverage:'partial',periodStart:p.periodStart,periodEnd:p.periodEnd});
 }
 
 // Calendar and discipline iteration only: callers retain separate DTO shapes,

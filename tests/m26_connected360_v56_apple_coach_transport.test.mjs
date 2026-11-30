@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createM26Transport,M26_QA_PROJECT_REF,M26_PRODUCTION_PROJECT_REF} from '../src/m26/supabase-transport.js';
 import {reportCivilDate} from '../src/m26/domain/civil-date.js';
-import {verifyConnected360AppleCoachExerciseDays,verifyConnected360AppleCoachRecipients,verifyConnected360AppleCoachConsentReceipt,verifyConnected360AppleCoachTrendConsentReceipt,verifyConnected360AppleCoachTrendRecipients,verifyConnected360AppleCoachTrends,verifyConnected360CoachExerciseDays,verifyConnected360CoachRecipients,connected360MultiProviderCoachActivityView} from '../src/m26/wearables/v49-coach-activity-contract.js';
+import {verifyConnected360AppleCoachDetailRecipients,verifyConnected360AppleCoachDetailConsentReceipt,verifyConnected360AppleCoachExerciseDays,verifyConnected360AppleCoachRecipients,verifyConnected360AppleCoachConsentReceipt,verifyConnected360AppleCoachTrendConsentReceipt,verifyConnected360AppleCoachTrendRecipients,verifyConnected360AppleCoachTrends,verifyConnected360CoachExerciseDays,verifyConnected360CoachRecipients,connected360MultiProviderCoachActivityView} from '../src/m26/wearables/v49-coach-activity-contract.js';
+import {connected360AppleCoachActivityPage} from '../src/m26/wearables/v46-production-summary.js';
 const clientId='11111111-1111-4111-8111-111111111111',coachId='22222222-2222-4222-8222-222222222222',assignmentId='33333333-3333-4333-8333-333333333333';
 const token='synthetic-test-jwt';
 const now=new Date('2026-11-28T18:00:00Z');
@@ -26,7 +27,7 @@ function fixture(runtime=qa,enabled=true,override=null,dual=false){
  const transport=createM26Transport(runtime,{connected360AppleCandidate:enabled,connected360DualCoachCandidate:dual,fetchImpl:async(url,init)=>{
   const path=new URL(url).pathname,body=JSON.parse(init.body);
   calls.push({path,body,method:init.method,authorization:init.headers.authorization});
-  let result=path.endsWith('my_apple_coach_trend_recipients_v1')?trendRecipients():path.endsWith('set_apple_coach_trend_consent_v1')?{ok:true,provider:'apple_health',purpose:trendPurpose,shared:body.p_allow,revision:body.p_expected_revision+1}:path.endsWith('apple_coach_trends_v1')?trendDto(body.p_days,new Date()):path.endsWith('my_apple_coach_recipients_v1')?recipients():path.endsWith('set_apple_coach_consent_v1')?{ok:true,provider:'apple_health',shared:body.p_allow,revision:body.p_expected_revision+1}:daysDto(path.endsWith('/m26_wearable_v49_coach_exercise_days_v1')?'health_connect':'apple_health',[],new Date());
+  let result=path.endsWith('my_apple_coach_detail_recipients_v1')?detailRecipients():path.endsWith('set_apple_coach_detail_consent_v1')?{ok:true,provider:'apple_health',purpose:detailPurpose,shared:body.p_allow,revision:body.p_expected_revision+1}:path.endsWith('apple_coach_activity_page_v1')?detailDto(new Date()):path.endsWith('my_apple_coach_trend_recipients_v1')?trendRecipients():path.endsWith('set_apple_coach_trend_consent_v1')?{ok:true,provider:'apple_health',purpose:trendPurpose,shared:body.p_allow,revision:body.p_expected_revision+1}:path.endsWith('apple_coach_trends_v1')?trendDto(body.p_days,new Date()):path.endsWith('my_apple_coach_recipients_v1')?recipients():path.endsWith('set_apple_coach_consent_v1')?{ok:true,provider:'apple_health',shared:body.p_allow,revision:body.p_expected_revision+1}:daysDto(path.endsWith('/m26_wearable_v49_coach_exercise_days_v1')?'health_connect':'apple_health',[],new Date());
   if(override)result=override(result);
   return {ok:true,status:200,headers:{get:k=>k==='content-type'?'application/json':null},json:async()=>result};
  }});
@@ -164,4 +165,58 @@ test('weekly and longitudinal Apple RPCs reject late cancelled responses indepen
  await assert.rejects(x.transport.connected360AppleCandidateCoachTrendRecipients(token,clientId),/COACH_ACTIVITY_INVALID/);
  const y=fixture(qa,true,result=>({...result,purpose:'coaching-apple-trends-v1'}));
  await assert.rejects(y.transport.connected360AppleCandidateCoachRecipients(token,clientId),/COACH_ACTIVITY_INVALID/);
+});
+
+const detailPurpose='coaching-apple-activity-detail-v1';
+const detailRecipients=()=>({...recipients(),schema:'iberfit.connected360.apple-coach-detail-recipients.v1',purpose:detailPurpose});
+function detailDto(clock=now,rows=[]){
+ const end=reportCivilDate(clock),start=new Date(end+'T00:00:00Z');start.setUTCDate(start.getUTCDate()-29);
+ return {ok:true,schema:'iberfit.connected360.apple-coach-activity-page.v1',provider:'apple_health',clientId,purpose:detailPurpose,coverage:'partial',
+  periodStart:start.toISOString().slice(0,10),periodEnd:end,exerciseEvidence:rows,nextCursor:null};
+}
+const detailRow={id:coachId,sport:'running',startedAt:'2026-11-28T10:00:00.123456Z',endedAt:'2026-11-28T11:00:00.123456Z',activeSeconds:1800,distanceMeters:5000};
+test('V59 individual rows, consent and recipients reject cross-purpose and private data',()=>{
+ const dto=detailDto(now,[detailRow]),options={clientId,now};
+ const page=connected360AppleCoachActivityPage(dto,options);
+ assert.equal(page.rows[0].measurements.activePaceSecondsPerKm,360);
+ assert.equal(page.rows[0].measurements.distanceMeters,5000);
+ assert.ok(Object.isFrozen(page.rows[0]));
+ for(const r of [{...dto,clientId:coachId},{...dto,purpose:trendPurpose},{...dto,periodStart:'2026-11-01'},{...dto,exerciseEvidence:[{...detailRow,authorizationState:'retained'}]},{...dto,exerciseEvidence:[{...detailRow,distanceMeters:'5000'}]},{...dto,exerciseEvidence:[{...detailRow,startedAt:'2026-10-01T10:00:00.123456Z',endedAt:'2026-10-01T11:00:00.123456Z'}]},{...dto,exerciseEvidence:[detailRow,detailRow]},{...dto,nextCursor:{id:coachId,startedAt:detailRow.startedAt}}])assert.throws(()=>connected360AppleCoachActivityPage(r,options));
+ assert.throws(()=>connected360AppleCoachActivityPage(dto,{...options,cursor:{id:coachId,startedAt:detailRow.startedAt}}));
+ assert.equal(verifyConnected360AppleCoachDetailRecipients(detailRecipients(),{clientId}).purpose,detailPurpose);
+ assert.throws(()=>verifyConnected360AppleCoachDetailRecipients(trendRecipients(),{clientId}));
+ assert.throws(()=>verifyConnected360AppleCoachRecipients(detailRecipients(),{clientId}));
+ const receipt={ok:true,provider:'apple_health',purpose:detailPurpose,shared:true,revision:1},params={p_allow:true,p_expected_revision:0};
+ assert.equal(verifyConnected360AppleCoachDetailConsentReceipt(receipt,params).purpose,detailPurpose);
+ assert.throws(()=>verifyConnected360AppleCoachTrendConsentReceipt(receipt,params));
+});
+test('V59 preserves exact microseconds and rejects repeated page boundaries',()=>{
+ const rows=Array.from({length:20},(_,i)=>({...detailRow,id:'44444444-4444-4444-8444-'+String(20-i).padStart(12,'0')}));
+ const cursor={id:rows[19].id,startedAt:rows[19].startedAt};
+ const dto={...detailDto(now,rows),nextCursor:cursor};
+ assert.deepEqual(connected360AppleCoachActivityPage(dto,{clientId,now}).nextCursor,cursor);
+ assert.throws(()=>connected360AppleCoachActivityPage(dto,{clientId,now,cursor}));
+ assert.throws(()=>connected360AppleCoachActivityPage({...dto,nextCursor:{...cursor,startedAt:'2026-11-28T10:00:00.123000Z'}},{clientId,now}));
+});
+
+test('V59 transport requires exact QA, confirmation, scope and dedicated RPCs',async()=>{
+ const x=fixture();
+ await assert.rejects(x.transport.setConnected360AppleCandidateCoachDetailConsent(token,decision),/EXPLICIT_CONSENT_REQUIRED/);
+ await assert.rejects(x.transport.connected360AppleCandidateCoachActivityPage(token,clientId),/STALE_COACH_SCOPE/);
+ assert.equal(x.calls.length,0);
+ await x.transport.connected360AppleCandidateCoachDetailRecipients(token,clientId);
+ await x.transport.setConnected360AppleCandidateCoachDetailConsent(token,decision,{confirmed:true});
+ await x.transport.connected360AppleCandidateCoachActivityPage(token,clientId,null,{stillCurrent:()=>true});
+ assert.deepEqual(x.calls.map(c=>c.path),['/rest/v1/rpc/m26_wearable_v59_my_apple_coach_detail_recipients_v1','/rest/v1/rpc/m26_wearable_v59_set_apple_coach_detail_consent_v1','/rest/v1/rpc/m26_wearable_v59_apple_coach_activity_page_v1']);
+ assert.deepEqual(x.calls[2].body,{p_client:clientId,p_before_started_at:null,p_before_id:null});
+ for(const y of [fixture(qa,false),fixture(prod,true)]){
+  await assert.rejects(y.transport.connected360AppleCandidateCoachDetailRecipients(token,clientId));
+  await assert.rejects(y.transport.setConnected360AppleCandidateCoachDetailConsent(token,decision,{confirmed:true}));
+  await assert.rejects(y.transport.connected360AppleCandidateCoachActivityPage(token,clientId,null,{stillCurrent:()=>true}));
+  assert.equal(y.calls.length,0);
+ }
+ let live=true;const late=fixture(qa,true,r=>{live=false;return r;});
+ await assert.rejects(late.transport.connected360AppleCandidateCoachActivityPage(token,clientId,null,{stillCurrent:()=>live}),/STALE_COACH_SCOPE/);
+ const abort=new AbortController(),cancel=fixture(qa,true,r=>{abort.abort();return r;});
+ await assert.rejects(cancel.transport.connected360AppleCandidateCoachActivityPage(token,clientId,null,{stillCurrent:()=>true,signal:abort.signal}),/REQUEST_CANCELLED/);
 });
