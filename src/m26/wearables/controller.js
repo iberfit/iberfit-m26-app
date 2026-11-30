@@ -29,6 +29,7 @@ import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
 import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360WorkoutDays,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
+import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
 import {connected360RecipientDecision,verifyConnected360CoachRecipients,verifyConnected360AppleCoachRecipients,verifyConnected360AppleCoachTrendRecipients,sameConnected360CoachScope} from './v49-coach-activity-contract.js';
 import {confirmedSessionExecutionsForClient,sessionExecutionIsCompleted,sessionExecutionCompletionDate} from '../domain/session-execution-truth.js';
 import {
@@ -570,6 +571,77 @@ export function mountConnected360AppleTrendsPanel(wrap,{clientId,stillCurrent,ge
   finally{if(request===epoch){abort=null;if(active())action.disabled=false;else retire();}}
  });
  return Object.freeze({panel,provider:'apple_health',active,clear,retire});
+}
+
+// Deliberate certification only; native DEBUG requires one-shot local approval.
+export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,getIdentity,getToken,stillCurrent}={}){
+ if(!wrap?.ownerDocument||transport?.connected360AppleCandidateAvailable?.()!==true||native?.available?.()!==true
+  ||!['connected360AppleCandidateStatus','authorizeConnected360AppleCandidate','importConnected360AppleCandidate','connected360AppleCandidateHistory'].every(k=>typeof transport[k]==='function')
+  ||typeof stillCurrent!=='function'||!stillCurrent())return null;
+ const document=wrap.ownerDocument,panel=document.createElement('section');
+ panel.dataset.qaAppleExerciseImport='true';
+ const el=(tag,copy)=>{const n=document.createElement(tag);if(copy!==undefined)n.textContent=copy;return n;};
+ const status=el('p');status.setAttribute('role','status');
+ const content=el('div'),check=el('input');check.type='checkbox';
+ const label=el('label');label.append(check,el('span','Autorizo guardar las actividades del dispositivo de certificación en esta cuenta de pruebas.'));
+ const consent=el('button','Registrar permiso de actividades (QA)'),sync=el('button','Importar actividades (QA)'),history=el('button','Consultar historial guardado (QA)');
+ for(const button of [consent,sync,history])button.type='button';
+ consent.disabled=true;
+ panel.append(el('h4','Certificación de actividad Apple Salud'),el('p','Solo Canary y cuenta de pruebas autorizada. Autoriza la prueba local de historial en el iPhone. El permiso de IBERFIT es independiente. No es sincronización automática de producción.'),label,consent,sync,history,status,content);
+ wrap.append(panel);
+ let retired=false,epoch=0,abort=null;
+ const expected=getIdentity();
+ const active=()=>{
+  const current=getIdentity();
+  return !retired&&panel.isConnected&&stillCurrent()&&transport.connected360AppleCandidateAvailable?.()===true&&native.available?.()===true
+   &&expected?.role==='client'&&current?.role==='client'&&Boolean(expected.ownerId)&&Boolean(expected.clientId)
+   &&expected.ownerId===current.ownerId&&expected.clientId===current.clientId;
+ };
+ const coordinator=createAppleExerciseCandidateSync({transport,native,getIdentity,getToken,canRun:active});
+ const controls=busy=>{consent.disabled=busy||!check.checked;sync.disabled=history.disabled=check.disabled=busy;};
+ const retire=()=>{if(retired)return;retired=true;epoch++;abort?.abort();abort=null;coordinator.destroy();content.replaceChildren();panel.remove();};
+ const run=async(work)=>{
+  if(!active()||abort)return;
+  const request=++epoch,controller=new AbortController();abort=controller;controls(true);
+  const live=()=>active()&&epoch===request&&!controller.signal.aborted;
+  try{await work({signal:controller.signal,live});}
+  catch{if(live()){status.textContent='No se pudo confirmar la operación. Revisa los permisos y reintenta; los registros ya guardados se conservan.';}}
+  finally{if(epoch===request){abort=null;if(active())controls(false);else retire();}}
+ };
+ check.addEventListener('change',()=>controls(Boolean(abort)));
+ consent.addEventListener('click',()=>run(async({signal,live})=>{
+  if(!check.checked)return;
+  check.checked=false;status.textContent='Comprobando el permiso del servidor…';
+  const token=await getToken();if(!live())return;
+  const current=verifyAppleExerciseStatus(await transport.connected360AppleCandidateStatus(token,{signal}));if(!live())return;
+  if(!current.authorized){
+   const freshToken=await getToken();if(!live())return;
+   await transport.authorizeConnected360AppleCandidate(freshToken,current,{confirmed:true,signal});if(!live())return;
+  }
+  status.textContent='Permiso de actividades registrado. Autoriza la lectura local de historial en el iPhone antes de importar.';
+ }));
+ async function readHistory({signal,live}){
+  const token=await getToken();if(!live())return;
+  const page=await transport.connected360AppleCandidateHistory(token,null,{signal});if(!live())return;
+  if(!Array.isArray(page?.rows))throw Error('M26_V55_APPLE_HISTORY_INVALID');
+  const nodes=connected360WorkoutDays(page.rows).map(day=>{
+   const group=el('section'),list=el('ul');group.append(el('h5',day.label));
+   for(const row of day.rows)list.append(el('li',row.label+' · '+row.dayDetail+(row.authorizationState==='retained'?' · Registro conservado':'')));
+   group.append(list);return group;
+  });
+  content.replaceChildren(...nodes);
+  status.textContent=nodes.length?(page.nextCursor?'Primeras 20 actividades guardadas; hay más registros.':'Actividades guardadas en la cuenta de pruebas.'):'No hay actividades guardadas disponibles.';
+ }
+ history.addEventListener('click',()=>run(async args=>{content.replaceChildren();status.textContent='Consultando historial guardado…';await readHistory(args);}));
+ sync.addEventListener('click',()=>run(async({signal,live})=>{
+  content.replaceChildren();status.textContent='Importando actividades autorizadas…';
+  const result=await runConnected360ForegroundPages({runPage:()=>coordinator.runPage({signal}),canRun:live,signal});
+  if(!live())return;
+  if(result?.ok!==true){status.textContent='No se ha iniciado la importación. Comprueba el permiso del servidor y la autorización local.';return;}
+  await readHistory({signal,live});if(!live())return;
+  if(result.workoutHistoryPending)status.textContent+=' Quedan páginas por importar; continúa mientras siga vigente la autorización local.';
+ }));
+ return Object.freeze({panel,provider:'apple_health',active,retire});
 }
 
 export function createWearableController({
@@ -2232,7 +2304,21 @@ export function createWearableController({
       }
     }
 
-    // Signed iPhone DEBUG QA: local data only, no watch linkage or upload.
+    // Explicit QA harness plus exact DEBUG bridge; never an automatic native read.
+    if(appleSharingCard&&mounted&&!productionHistoryRetired&&isOnline()&&root.ownerDocument?.visibilityState!=='hidden'
+      &&transport.connected360AppleCandidateAvailable?.()===true&&appleQaNative.available()
+      &&!appleSharingCard.querySelector?.('[data-qa-apple-exercise-import]')){
+      const expected=qaClientIdentity(),identityEpoch=nativeIdentityEpoch;
+      if(expected.role==='client'&&expected.ownerId&&expected.clientId){
+        const item=mountConnected360AppleExerciseQaPanel(appleSharingCard,{transport,native:appleQaNative,getIdentity:qaClientIdentity,getToken,stillCurrent:()=>{
+          const current=qaClientIdentity();
+          return mounted&&!productionHistoryRetired&&isOnline()&&root.ownerDocument?.visibilityState!=='hidden'
+            &&identityEpoch===nativeIdentityEpoch&&current.role==='client'&&current.ownerId===expected.ownerId&&current.clientId===expected.clientId;
+        }});
+        if(item)coachSharingPanels.add(item);
+      }
+    }
+    // Existing standalone iPhone DEBUG previews remain local.
     if(isAppleHealthQaNativeAvailable(globalThis)){
       const appleCard=root.querySelector?.('[data-provider="apple_health"]');
       if(appleCard&&!appleCard.querySelector?.('[data-wearable-action="qa-apple-health-read"]')){

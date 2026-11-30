@@ -68,8 +68,8 @@ export function verifyAppleExerciseImportReceipt(v,params){
 }
 
 
-// QA candidate coordinator, deliberately not mounted by the application.
-// The future native adapter must correlate each page to its one-shot local
+// QA candidate coordinator, mounted only by the explicit certification panel.
+// The native adapter must correlate each page to its one-shot local
 // request. The raw HealthKit UUID, user IDs and JWT never cross into Swift.
 // A page cursor is opaque, ephemeral and scoped to the current grant.
 export function createAppleExerciseCandidateSync({

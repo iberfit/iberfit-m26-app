@@ -120,7 +120,7 @@ export function normalizeAppleQaWorkouts(value,{at=Date.now(),days=30}={}){
 }
 // Candidate-only QA adapter. The existing V54 coordinator independently
 // validates row contents, current consent and ACK before any server import.
-// No candidate caller is mounted in the application.
+// Only the explicit certification panel can invoke this candidate adapter.
 export function normalizeAppleQaCandidatePage(value,{days,cursor,at=Date.now()}={}){
   const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
   if(!exact(value,['schema','requestId','page'])||value.schema!==CANDIDATE_RESPONSE||!ID.test(value.requestId||''))workoutFail();

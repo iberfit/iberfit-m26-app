@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {verifyAppleExerciseStatus,appleExerciseConsentParams,verifyAppleExerciseConsentReceipt,appleExerciseImportParams,verifyAppleExerciseImportReceipt,createAppleExerciseCandidateSync} from '../src/m26/wearables/v53-apple-authorization-contract.js';
 const old='00000000-0000-4000-8000-000000000001',fresh='00000000-0000-4000-8000-000000000002';
 const base={ok:true,provider:'apple_health',serverEnabled:true,authorized:false,reason:'consent-required',grantId:old,revocationCursor:8,scopes:[]};
@@ -113,4 +114,19 @@ test('Apple coordinator aborts when leaving foreground and keeps grant-specific 
  h.setReadHook(()=>h.setEnabled(false));
  await assert.rejects(h.sync.runPage(),/INVALIDATED/u);
  assert.equal(h.writes.length,2);
+});
+
+test('explicit QA exercise panel uses existing coordinator, no production or foreground activation',()=>{
+ const source=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+ const panel=source.slice(source.indexOf('export function mountConnected360AppleExerciseQaPanel'),source.indexOf('export function createWearableController'));
+ assert.match(panel,/connected360AppleCandidateAvailable\?\.\(\)!==true/);
+ assert.match(panel,/native\?\.available\?\.\(\)!==true/);
+ assert.match(panel,/if\(!check.checked\)return/);
+ assert.match(panel,/authorizeConnected360AppleCandidate\(freshToken,current,\{confirmed:true,signal\}\)/);
+ assert.match(panel,/runConnected360ForegroundPages\(\{runPage:\(\)=>coordinator.runPage\(\{signal\}\)/);
+ assert.match(panel,/connected360AppleCandidateHistory\(token,null,\{signal\}\)/);
+ assert.match(panel,/coordinator.destroy\(\)/);
+ assert.doesNotMatch(panel,/setInterval|setTimeout|productionSync|localStorage/);
+ const foreground=source.slice(source.indexOf('async function autoSyncNativeProviders'),source.indexOf('const foregroundSync=createWearableForegroundSync'));
+ assert.doesNotMatch(foreground,/AppleExerciseQaPanel|AppleCandidate/);
 });
