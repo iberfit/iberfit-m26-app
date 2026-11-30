@@ -157,8 +157,13 @@ jobs:
       - name: Test bounded workout preview in native Swift toolchain
         run: |
           set -euo pipefail
-          swiftc native/apple/IBERFITIOSHealthKitWorkoutReader.swift native/apple/Tests/IBERFITLocalWorkoutSpec.swift -o /tmp/iberfit-workouts-qa
+          swiftc native/apple/IBERFITAppleForegroundWorkoutLease.swift native/apple/IBERFITIOSHealthKitWorkoutReader.swift native/apple/Tests/IBERFITLocalWorkoutSpec.swift -o /tmp/iberfit-workouts-qa
           /tmp/iberfit-workouts-qa
+      - name: Test foreground workout consent and account lifecycle in native Swift
+        run: |
+          set -euo pipefail
+          swiftc native/apple/IBERFITAppleForegroundWorkoutLease.swift native/apple/Tests/IBERFITAppleForegroundWorkoutLeaseSpec.swift -o /tmp/iberfit-apple-foreground-lease
+          /tmp/iberfit-apple-foreground-lease
       - name: Test one-shot HealthKit replies under concurrency
         run: |
           set -euo pipefail

@@ -213,9 +213,11 @@ public final class IBERFITIOSHealthKitWorkoutReader: @unchecked Sendable {
     private var approvedAt: TimeInterval?
     private var heartRateApproved = false
     private var candidateApproved = false
+    private var foregroundLease = IBERFITAppleForegroundWorkoutLease()
     private func begin() -> UInt64 {
         lock.lock(); defer { lock.unlock() }
         generation &+= 1
+        foregroundLease.invalidate()
         approvedAt = nil
         heartRateApproved = false
         candidateApproved = false
@@ -318,6 +320,90 @@ public final class IBERFITIOSHealthKitWorkoutReader: @unchecked Sendable {
                 }
                 return .success(pager)
             }, completion: completion)
+    }
+    #endif
+
+    // Separate foreground acquisition candidate. Not installed in either QA
+    // WebView or production. The future authenticated host must pass its
+    // opaque session binding, suspend on background and invalidate on logout.
+    // These methods never store health data, dispatch network calls, request
+    // background delivery or authorize an account on the server.
+    public func resumeForegroundCandidate(binding: UUID) {
+        lock.lock(); defer { lock.unlock() }
+        foregroundLease.resume(binding: binding)
+    }
+
+    public func suspendForegroundCandidate() {
+        lock.lock(); defer { lock.unlock() }
+        generation &+= 1
+        foregroundLease.suspend()
+        approvedAt = nil
+        heartRateApproved = false
+        candidateApproved = false
+    }
+
+    public func requestExplicitForegroundWorkoutAccess(binding: UUID,
+        completion: @escaping @Sendable (Result<Void, Error>) -> Void) {
+        lock.lock()
+        let ticket = foregroundLease.beginApproval(binding: binding)
+        lock.unlock()
+        guard let ticket else { completion(.failure(ReaderError.approvalRequired)); return }
+        guard HKHealthStore.isHealthDataAvailable() else {
+            _ = completeForegroundApproval(ticket, accepted: false)
+            completion(.failure(ReaderError.unavailable)); return
+        }
+        store.requestAuthorization(toShare: Set<HKSampleType>(), read: [HKObjectType.workoutType()]) { [weak self] success, error in
+            guard let self else { completion(.failure(ReaderError.invalidated)); return }
+            let accepted = error == nil && success
+            guard self.completeForegroundApproval(ticket, accepted: accepted) else {
+                completion(.failure(error ?? ReaderError.approvalRequired)); return
+            }
+            // HealthKit hides read permission status; success is local intent
+            // plus a completed authorization request, not evidence of access.
+            completion(.success(()))
+        }
+    }
+
+    private func completeForegroundApproval(_ ticket: IBERFITAppleForegroundWorkoutLease.Ticket, accepted: Bool) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return foregroundLease.completeApproval(ticket, accepted: accepted)
+    }
+
+    private func beginForegroundRead(binding: UUID) -> (IBERFITAppleForegroundWorkoutLease.Ticket, UInt64)? {
+        lock.lock(); defer { lock.unlock() }
+        guard let ticket = foregroundLease.beginRead(binding: binding, uptime: ProcessInfo.processInfo.systemUptime) else { return nil }
+        generation &+= 1
+        approvedAt = nil
+        heartRateApproved = false
+        candidateApproved = false
+        return (ticket, generation)
+    }
+
+    private func finishForegroundRead(_ ticket: IBERFITAppleForegroundWorkoutLease.Ticket) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return foregroundLease.finishRead(ticket)
+    }
+
+    #if canImport(CryptoKit)
+    public func readForegroundCandidate(binding: UUID, days: Int, now: Date = Date(),
+        completion: @escaping @Sendable (Result<IBERFITAppleWorkoutCandidatePager, Error>) -> Void) {
+        guard [7, 30].contains(days), now.timeIntervalSince1970.isFinite else {
+            completion(.failure(ReaderError.invalidWindow)); return
+        }
+        guard let (ticket, queryGeneration) = beginForegroundRead(binding: binding) else {
+            completion(.failure(ReaderError.approvalRequired)); return
+        }
+        queryWorkouts(days: days, now: now, limit: IBERFITAppleWorkoutCandidatePager.maximumRows + 1,
+            approval: (queryGeneration, false), project: { rows, count in
+                guard let pager = IBERFITAppleWorkoutCandidatePager(workouts: rows, returnedCount: count,
+                    days: days, acquiredAt: now) else { return .failure(ReaderError.incompleteSnapshot) }
+                return .success(pager)
+            }, completion: { [weak self] result in
+                guard let self, self.finishForegroundRead(ticket) else {
+                    completion(.failure(ReaderError.invalidated)); return
+                }
+                completion(result)
+            })
     }
     #endif
 

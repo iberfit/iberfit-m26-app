@@ -148,3 +148,22 @@ La adquisición nativa de solo lectura ya dispone de entrada separada de autoriz
 
 ### V54 — puente candidato de QA local
 El host DEBUG Canary expone una autorización nativa separada para probar historial; `health.readCandidatePage` acepta exclusivamente 7/30 días y cursor opaco, protege origen HTTPS/main frame y conserva snapshot durante un máximo de dos minutos. Limpieza en expiración, invalidación, navegación y background. El adaptador JS autenticado valida el DTO y permite aborto; no envía identidad ni JWT al host. El coordinador V54 no se monta en la aplicación: esta etapa no crea consentimiento remoto, no realiza escritura ni activa sincronización automática. La aceptación física y la puerta de publicación siguen pendientes.
+
+## Foreground workout acquisition candidate (V61 foundation)
+
+The separate process-local foreground lease and reader entry points allow
+repeated bounded workout snapshots following an explicit native approval.
+They do **not** authorize server imports and are not connected to a WebView,
+a distributable target, or the one-shot QA UI. A future authenticated native
+host must bind a random opaque session handle to the current verified web
+account, suspend on background, discard stale snapshot cursors, invalidate
+on navigation/logout or account replacement, and require an independent
+server exercise consent before each read and import. A new app process
+starts with no local approval. Successful HealthKit authorization callback
+does not establish read permission. No background delivery, polling,
+biometrics, token or user identifier is passed into the foreground reader.
+The 15-second per-activation acquisition throttle is not a scheduler.
+Native Swift regression coverage includes denied/cancelled approval,
+repeated reads, background/resume, stale callbacks, two accounts, logout,
+and new-process isolation. Xcode/physical and production signing gates
+remain mandatory. This is not yet automatic synchronization certification.
