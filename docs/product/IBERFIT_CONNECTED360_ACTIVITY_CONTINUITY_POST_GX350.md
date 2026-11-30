@@ -65,3 +65,6 @@ Resultado solicitado: una persona vincula su dispositivo una sola vez (consentim
 
 ### Recorrido Apple Canary explícito
 Panel candidato conecta permiso de servidor, aprobación local independiente, coordinador V54 y consulta propietaria V55. Solo se monta con arnés QA explícito y puente DEBUG exacto; no autoriza ni lee al abrir. Importación expresa con máximo tres páginas por ciclo, aislamiento de cuenta, cancelación y lectura persistida. No es host Release ni demuestra sincronización física. Certificar RPC con fixture autorizado y posteriormente host Release independiente, sin reutilizar aprobación DEBUG como permiso persistente.
+
+### Recuperación de actividad tras ausencia prolongada
+Ambos coordinadores reutilizan el intervalo de siete días solo cuando el inicio de la última captura completa confirmada tiene menos de seis días de antigüedad. Ausencias mayores, retroceso del reloj y continuaciones antiguas reinician la recuperación de 30 días, sin polling ni persistencia adicional de identificadores. Los ACK parciales no adelantan la cobertura; las importaciones siguen siendo idempotentes. Límite de recuperación: 30 días; no equivale a cobertura ilimitada ni a certificación física Apple.

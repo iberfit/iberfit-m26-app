@@ -567,3 +567,25 @@ test('controller retires memory cache independently of mounted view and recovers
   assert.match(c,/if\(pendingPage\|\|productionReceiptEpoch!==receiptEpoch\)/u);
   assert.match(c,/\(savedPage\|\|productionReceiptEpoch!==receiptEpoch\)&&wrap\?\.isConnected/u);
 });
+
+test('Android reopens 30-day recovery after a long pause or clock rollback, without extra reads',async()=>{
+ const reads=[];let time=clock,continuation=null;
+ const api=createConnected360ProductionSync({
+  transport:{connected360ProductionCapabilities:async()=>({serverEnabled:true}),
+   connected360ProductionAuthorizationStatus:async()=>({authorized:true,grantId:GRANT,revocationCursor:0,scopes:['exerciseSessions']})},
+  native:{readLocal:async options=>{
+   reads.push([options.workoutHistoryDays,options.workoutCursor??null]);
+   return {provider:'health_connect',ownerId:OWNER,clientId:CLIENT,persisted:false,metrics:['exerciseSessions'],
+    envelope:{heartRateDaily:[],exerciseEvidence:[]},workoutPage:{days:options.workoutHistoryDays,nextCursor:continuation}};
+  },invalidate(){}},
+  getIdentity:()=>({role:'client',ownerId:OWNER,clientId:CLIENT}),getToken:async()=> 'synthetic-token-for-test',
+  now:()=>time,isOnline:()=>true,
+ });
+ await api.sync();time+=5*86400000;await api.sync();
+ api.invalidate();time+=8*86400000;await api.sync();
+ time-=86400000;await api.sync();
+ continuation='11111111-aaaa-4aaa-8aaa-111111111111';await api.sync();
+ time+=10*86400000;continuation=null;await api.sync();
+ assert.deepEqual(reads,[[30,null],[7,null],[30,null],[30,null],[7,null],[30,null]]);
+ api.destroy();
+});

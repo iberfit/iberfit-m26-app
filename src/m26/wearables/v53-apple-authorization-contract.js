@@ -1,3 +1,5 @@
+import {connected360NeedsWorkoutRecovery} from './foreground-sync.js';
+
 // Candidate-only Apple server authorization contract. No OS permission
 // inference, persistence, automatic reauthorization or transport activation.
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -111,8 +113,13 @@ export function createAppleExerciseCandidateSync({
    check(owner,lease,signal);
    if(!status.authorized){sweep=null;return Object.freeze({skipped:status.reason});}
    const binding=JSON.stringify([owner.ownerId,owner.clientId,status.grantId,status.revocationCursor]);
-   if(sweep?.binding!==binding)sweep={binding,days:30,cursor:null,seen:new Set()};
+   const readStartedAt=now();
+   if(sweep?.binding!==binding
+    ||(sweep?.days===7&&connected360NeedsWorkoutRecovery(readStartedAt,sweep.coveredThrough))
+    ||(sweep?.cursor&&connected360NeedsWorkoutRecovery(readStartedAt,sweep.startedAt)))
+    sweep={binding,days:30,cursor:null,seen:new Set()};
    const current=sweep;
+   const snapshotStartedAt=current.cursor?current.startedAt:readStartedAt;
    let page;
    try{page=await native.readCandidatePage({days:current.days,cursor:current.cursor,signal});}
    catch(error){
@@ -150,8 +157,9 @@ export function createAppleExerciseCandidateSync({
    }
    // Never retain health payloads or advance a cursor on uncertain ACK.
    // Empty pages do not prove OS permission or absence of activity.
-   if(nextCursor===null)sweep={binding,days:7,cursor:null,seen:new Set()};
-   else sweep={binding,days:current.days,cursor:nextCursor,seen:new Set([...current.seen,nextCursor])};
+   if(nextCursor===null)sweep={binding,days:7,cursor:null,coveredThrough:snapshotStartedAt,seen:new Set()};
+   else sweep={binding,days:current.days,cursor:nextCursor,startedAt:snapshotStartedAt,
+    coveredThrough:current.coveredThrough,seen:new Set([...current.seen,nextCursor])};
    return Object.freeze({ok:true,provider:'apple_health',workoutHistoryPending:nextCursor!==null,
     inserted:receipt?.inserted??0,updated:receipt?.updated??0,unchanged:receipt?.unchanged??0,
     observedRows:params?.p_payload.exerciseEvidence.length??0,readPermissionStatus:'not_disclosed',

@@ -2,6 +2,14 @@
 // creates a server grant or bypasses a provider's production policy.
 export const WEARABLE_FOREGROUND_MIN_INTERVAL_MS=5*60*1000;
 
+// Leave one day of overlap in the seven-day incremental workout window.
+// Use the start of the last fully acknowledged snapshot, never a partial ACK
+// or the time when its final page happened to finish.
+export function connected360NeedsWorkoutRecovery(at,coveredThrough){
+  return !Number.isFinite(at)||!Number.isFinite(coveredThrough)
+    ||at<coveredThrough||at-coveredThrough>=6*86400000;
+}
+
 export function assertWearableClientContinuity(expected,actual){
   const role=String(actual?.role||'').toLowerCase();
   const clientId=String(actual?.clientId||'').trim();

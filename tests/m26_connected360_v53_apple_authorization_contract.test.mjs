@@ -130,3 +130,20 @@ test('explicit QA exercise panel uses existing coordinator, no production or for
  const foreground=source.slice(source.indexOf('async function autoSyncNativeProviders'),source.indexOf('const foregroundSync=createWearableForegroundSync'));
  assert.doesNotMatch(foreground,/AppleExerciseQaPanel|AppleCandidate/);
 });
+
+test('Apple reopens 30-day recovery after a long pause, clock rollback or stale continuation',async()=>{
+ let time=at,continuation=null;const reads=[];
+ const sync=createAppleExerciseCandidateSync({
+  transport:{connected360AppleCandidateStatus:async()=>active,importConnected360AppleCandidate:async()=>{throw Error('unexpected write');}},
+  native:{readCandidatePage:async({days,cursor})=>{
+   reads.push([days,cursor]);return {schema:'iberfit.connected360.v54.apple.page.v1',provider:'apple_health',
+    days,cursor,nextCursor:continuation,acquiredAt:new Date(time).toISOString(),records:[],readPermissionStatus:'not_disclosed',persisted:false};
+  }},getIdentity:()=>({role:'client',ownerId:owner,clientId}),getToken:async()=> 'test-token-only',
+  canRun:()=>true,now:()=>time,
+ });
+ await sync.runPage();time+=5*86400000;await sync.runPage();
+ time+=8*86400000;await sync.runPage();time-=86400000;await sync.runPage();
+ continuation=next;await sync.runPage();time+=10*86400000;continuation=null;await sync.runPage();
+ assert.deepEqual(reads,[[30,null],[7,null],[30,null],[30,null],[7,null],[30,null]]);
+ sync.destroy();
+});
