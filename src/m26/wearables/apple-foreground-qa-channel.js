@@ -88,7 +88,7 @@ export function createAppleForegroundQaChannel({scope=globalThis,getIdentity,get
 }
 
 // Canary-only lifecycle. No timers for polling, no auto-authorization.
-export function createAppleForegroundQaSync({scope=globalThis,transport,getIdentity,getToken,canRun,onPersisted=()=>{},onError=()=>{},now=()=>Date.now()}={}){
+export function createAppleForegroundQaSync({scope=globalThis,transport,getIdentity,getToken,canRun,onPersisted=()=>{},onResult=()=>{},onError=()=>{},now=()=>Date.now()}={}){
  const active=()=>transport?.connected360AppleCandidateAvailable?.()===true&&canRun();
  let dead=false,ready=false;
  const native=createAppleForegroundQaChannel({scope,getIdentity,getToken,canRun:()=>!dead&&active(),now,onState:state=>{
@@ -103,8 +103,10 @@ export function createAppleForegroundQaSync({scope=globalThis,transport,getIdent
   if(signal.aborted)return {skipped:'invalidated'};
   ready=local;
   if(!local)return {skipped:'local-approval-required'};
-  return runConnected360ForegroundPages({signal,canRun:()=>available()&&ready,
+  const result=await runConnected360ForegroundPages({signal,canRun:()=>available()&&ready,
     runPage:()=>coordinator.runPage({signal}),onPage:page=>{if(page?.ok===true&&(page.inserted||page.updated))onPersisted(page);},now});
+  if(!signal.aborted&&available()&&ready)onResult(result);
+  return result;
  }});
  function trigger(options){return scheduler.trigger(options);}
  function suspend(){scheduler.invalidate();coordinator.suspend();native.suspend();ready=false;}

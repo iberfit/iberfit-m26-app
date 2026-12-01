@@ -29,6 +29,7 @@ import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
 import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360WorkoutDays,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
+import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
 import {connected360RecipientDecision,verifyConnected360CoachRecipients,verifyConnected360AppleCoachRecipients,verifyConnected360AppleCoachTrendRecipients,verifyConnected360AndroidCoachDetailRecipients,verifyConnected360AppleCoachDetailRecipients,sameConnected360CoachScope} from './v49-coach-activity-contract.js';
 import {confirmedSessionExecutionsForClient,sessionExecutionIsCompleted,sessionExecutionCompletionDate} from '../domain/session-execution-truth.js';
@@ -631,7 +632,7 @@ function mountConnected360CoachDetailPanel(wrap,{provider,stillCurrent,readProfe
 }
 
 // Deliberate certification only; native DEBUG requires one-shot local approval.
-export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,getIdentity,getToken,stillCurrent}={}){
+export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,getIdentity,getToken,stillCurrent,foreground=null}={}){
  if(!wrap?.ownerDocument||transport?.connected360AppleCandidateAvailable?.()!==true||native?.available?.()!==true
   ||!['connected360AppleCandidateStatus','authorizeConnected360AppleCandidate','importConnected360AppleCandidate','connected360AppleCandidateHistory'].every(k=>typeof transport[k]==='function')
   ||typeof stillCurrent!=='function'||!stillCurrent())return null;
@@ -645,10 +646,10 @@ export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,get
  let historyCursor=null,previousCursors=[],nextCursor=null;
  const clearHistory=()=>{historyCursor=null;previousCursors=[];nextCursor=null;content.replaceChildren();navigation.hidden=true;};
  const label=el('label');label.append(check,el('span','Autorizo guardar las actividades del dispositivo de certificación en esta cuenta de pruebas.'));
- const consent=el('button','Registrar permiso de actividades (QA)'),sync=el('button','Importar actividades (QA)'),history=el('button','Consultar historial guardado (QA)');
+ const consent=el('button','Registrar permiso de actividades (QA)'),sync=el('button',foreground?'Sincronizar ahora (QA)':'Importar actividades (QA)'),history=el('button','Consultar historial guardado (QA)');
  for(const button of [consent,sync,history])button.type='button';
  consent.disabled=true;
- panel.append(el('h4','Certificación de actividad Apple Salud'),el('p','Solo Canary y cuenta de pruebas autorizada. Autoriza la prueba local de historial en el iPhone. El permiso de IBERFIT es independiente. No es sincronización automática de producción.'),label,consent,sync,history,status,content,navigation);
+ panel.append(el('h4','Certificación de actividad Apple Salud'),el('p',foreground?'Solo Canary y cuenta de pruebas. Autoriza la actividad en el iPhone y el permiso de IBERFIT. La sincronización se inicia al abrir o recuperar la conexión, sin lecturas en segundo plano.':'Solo Canary y cuenta de pruebas autorizada. Autoriza la prueba local de historial en el iPhone. El permiso de IBERFIT es independiente. No es sincronización automática de producción.'),label,consent,sync,history,status,content,navigation);
  wrap.append(panel);
  let retired=false,epoch=0,abort=null;
  const expected=getIdentity();
@@ -658,12 +659,12 @@ export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,get
    &&expected?.role==='client'&&current?.role==='client'&&Boolean(expected.ownerId)&&Boolean(expected.clientId)
    &&expected.ownerId===current.ownerId&&expected.clientId===current.clientId;
  };
- const coordinator=createAppleExerciseCandidateSync({transport,native,getIdentity,getToken,canRun:active});
+ const coordinator=foreground?null:createAppleExerciseCandidateSync({transport,native,getIdentity,getToken,canRun:active});
  const controls=busy=>{
   consent.disabled=busy||!check.checked;sync.disabled=history.disabled=check.disabled=busy;
   previous.disabled=busy||previousCursors.length===0;next.disabled=busy||nextCursor===null;
  };controls(false);
- const retire=()=>{if(retired)return;retired=true;epoch++;abort?.abort();abort=null;coordinator.destroy();clearHistory();panel.remove();};
+ const retire=()=>{if(retired)return;retired=true;epoch++;abort?.abort();abort=null;if(coordinator)coordinator.destroy();clearHistory();panel.remove();};
  const run=async(work)=>{
   if(!active()||abort)return;
   const request=++epoch,controller=new AbortController();abort=controller;controls(true);
@@ -682,7 +683,8 @@ export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,get
    const freshToken=await getToken();if(!live())return;
    await transport.authorizeConnected360AppleCandidate(freshToken,current,{confirmed:true,signal});if(!live())return;
   }
-  status.textContent='Permiso de actividades registrado. Autoriza la lectura local de historial en el iPhone antes de importar.';
+  status.textContent=foreground?'Permiso de actividades registrado. Autoriza la actividad en el iPhone para iniciar la sincronización al abrir.':'Permiso de actividades registrado. Autoriza la lectura local de historial en el iPhone antes de importar.';
+  if(foreground)void foreground.trigger({force:true}).catch(()=>{});
  }));
  async function readHistory({signal,live},cursor=null,trail=[]){
   const token=await getToken();if(!live())return;
@@ -706,13 +708,14 @@ export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,get
  next.addEventListener('click',()=>{if(nextCursor!==null)return loadHistory(nextCursor,[...previousCursors,historyCursor]);});
  sync.addEventListener('click',()=>run(async({signal,live})=>{
   clearHistory();status.textContent='Importando actividades autorizadas…';
-  const result=await runConnected360ForegroundPages({runPage:()=>coordinator.runPage({signal}),canRun:live,signal});
+  const result=foreground?await foreground.trigger({force:true}):await runConnected360ForegroundPages({runPage:()=>coordinator.runPage({signal}),canRun:live,signal});
   if(!live())return;
   if(result?.ok!==true){status.textContent='No se ha iniciado la importación. Comprueba el permiso del servidor y la autorización local.';return;}
   await readHistory({signal,live});if(!live())return;
   if(result.workoutHistoryPending)status.textContent+=' Quedan páginas por importar; continúa mientras siga vigente la autorización local.';
  }));
- return Object.freeze({panel,provider:'apple_health',active,retire});
+ const refreshAfterSync=()=>{if(foreground&&active()&&!abort)void loadHistory(null,[]);};
+ return Object.freeze({panel,provider:'apple_health',active,retire,refreshAfterSync});
 }
 
 export function createWearableController({
@@ -809,6 +812,23 @@ export function createWearableController({
     getIdentity:qaClientIdentity,
     getToken,
   });
+  // The foreground candidate is only reachable through the independent
+  // native host AND the explicit Canary transport certification harness.
+  // The one-shot QA host and ordinary PWA never enter this path.
+  let appleForegroundPanel=null;
+  const appleForegroundEnabled=transport?.connected360AppleCandidateAvailable?.()===true
+    &&isAppleForegroundQaAvailable(globalThis);
+  const appleForeground=appleForegroundEnabled?createAppleForegroundQaSync({
+    transport,getIdentity:qaClientIdentity,getToken,
+    canRun:()=>{
+      const identity=qaClientIdentity();
+      return mounted&&!productionHistoryRetired&&productionHistoryMutationDepth===0
+        &&identity.role==='client'&&Boolean(identity.ownerId)&&Boolean(identity.clientId)
+        &&isOnline()&&root.ownerDocument?.visibilityState!=='hidden';
+    },
+    onResult:result=>{if(result?.ok===true)appleForegroundPanel?.refreshAfterSync?.();},
+    onError:error=>emitDiagnostic('connected360-apple-foreground-qa',error),
+  }):null;
   let appleReadEpoch=0;
   let qaReadEpoch=0;
   // Normal web/Coach/Admin and isolated controller tests must remain fully
@@ -1598,6 +1618,7 @@ export function createWearableController({
   });
 
   function requestForegroundSync({force=false}={}){
+    if(appleForeground)void appleForeground.trigger({force}).catch(error=>emitDiagnostic('connected360-apple-foreground-qa',error));
     void foregroundSync.trigger({force}).catch((error)=>{
       emitDiagnostic('wearable-foreground-sync',error);
     });
@@ -1622,6 +1643,7 @@ export function createWearableController({
       nativeForegroundHeartbeat.stop();
       foregroundSync.invalidate();
       productionSync?.invalidate();
+      appleForeground?.suspend();
       clearProductionHistorySurface();
       return;
     }
@@ -1641,6 +1663,7 @@ export function createWearableController({
     nativeForegroundHeartbeat.stop();
     foregroundSync.invalidate();
     productionSync?.invalidate();
+    appleForeground?.suspend();
     clearProductionHistorySurface();
   }
 
@@ -1762,6 +1785,7 @@ export function createWearableController({
     appleReadEpoch+=1;
     qaImporter.clear();
     productionSync?.invalidate();
+    appleForeground?.invalidate();
     productionHistoryMutationDepth+=1;
     clearProductionHistorySurface();
     foregroundSync.invalidate();
@@ -2416,6 +2440,19 @@ export function createWearableController({
       }
     }
 
+    // The separate foreground host shares the existing explicit server
+    // consent/history panel, but owns its sync independently of the route.
+    if(appleSharingCard&&appleForeground?.available()
+      &&!appleSharingCard.querySelector?.('[data-qa-apple-exercise-import]')){
+      const expected=qaClientIdentity(),identityEpoch=nativeIdentityEpoch;
+      const item=mountConnected360AppleExerciseQaPanel(appleSharingCard,{transport,native:appleForeground,foreground:appleForeground,
+        getIdentity:qaClientIdentity,getToken,stillCurrent:()=>{
+          const current=qaClientIdentity();
+          return mounted&&!productionHistoryRetired&&isOnline()&&root.ownerDocument?.visibilityState!=='hidden'
+            &&identityEpoch===nativeIdentityEpoch&&current.role==='client'&&current.ownerId===expected.ownerId&&current.clientId===expected.clientId;
+        }});
+      if(item){appleForegroundPanel=item;coachSharingPanels.add(item);}
+    }
     // Explicit QA harness plus exact DEBUG bridge; never an automatic native read.
     if(appleSharingCard&&mounted&&!productionHistoryRetired&&isOnline()&&root.ownerDocument?.visibilityState!=='hidden'
       &&transport.connected360AppleCandidateAvailable?.()===true&&appleQaNative.available()
@@ -2761,6 +2798,12 @@ export function createWearableController({
           foregroundSync.invalidate();
           try{await remoteSync.revoke({provider,deleteData:erase});}
           finally{productionHistoryMutationDepth-=1;}
+        }else if(provider==='apple_health'){
+          productionHistoryMutationDepth+=1;
+          appleForeground?.invalidate();
+          clearProductionHistorySurface();
+          try{await remoteSync.revoke({provider,deleteData:erase});}
+          finally{productionHistoryMutationDepth-=1;}
         }else await remoteSync.revoke({provider,deleteData:erase});
         clearPreview(false);
         setStatus(root,erase?'Fuente desconectada y datos retirados.':'Fuente desconectada. Puedes borrar los datos guardados cuando quieras.','success');
@@ -2835,6 +2878,7 @@ export function createWearableController({
     nativeForegroundHeartbeat.stop();
     foregroundSync.invalidate();
     productionSync?.invalidate();
+    appleForeground?.suspend();
     clearProductionHistorySurface();
     const wrap=root.querySelector?.('[data-prod-connected360-feed="full"] [data-prod-connected360]');
     if(wrap)void refreshProductionSummary(wrap);
@@ -2924,6 +2968,8 @@ export function createWearableController({
       qaNative.destroy();
       qaV46Native.destroy();
       appleQaNative.destroy();
+      appleForeground?.destroy();
+      appleForegroundPanel=null;
       qaImporter.destroy();
       qaV46Importer.destroy();
       productionSync?.destroy();
@@ -2971,8 +3017,9 @@ export function createWearableController({
     autoSyncNativeProviders,
     // Authenticated, signed-native post-login only: schedule non-blocking
     // reconciliation after quiet mount without waiting in the login path.
+    appleForegroundQaReady:()=>mounted&&Boolean(appleForeground?.available()),
     queueNativeInitialSync:()=>{
-      if(mounted&&productionSync)requestForegroundSync({force:true});
+      if(mounted&&(productionSync||appleForeground?.available()))requestForegroundSync({force:true});
     },
     pendingCount:()=>remoteSync.pendingCount(),
     clearOwner:()=>{
@@ -2987,6 +3034,8 @@ export function createWearableController({
       qaNative.destroy();
       qaV46Native.destroy();
       appleQaNative.destroy();
+      appleForeground?.destroy();
+      appleForegroundPanel=null;
       qaImporter.destroy();
       qaV46Importer.destroy();
       productionSync?.destroy();

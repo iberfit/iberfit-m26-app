@@ -1975,10 +1975,10 @@ export async function createM26Application({root=document.querySelector('#app'),
       wearables.mount({syncInitial:false});
       // Render first-use native health choice only after this safe post-login mount.
       root.dispatchEvent?.(new Event('m26:native-wearables-ready'));
-      // Signed Android only: queue a non-blocking, owner-scoped first sync
-      // after the shell is interactive. Chrome/PWA has no native Health Connect.
+      // Signed Android or explicitly enabled Apple foreground QA host only:
+      // queue an owner-scoped sync after the shell is interactive.
       if(store.getState().identity?.role==='client'
-        &&isConnected360ProdNativeAvailable(globalThis))
+        &&(isConnected360ProdNativeAvailable(globalThis)||wearables.appleForegroundQaReady?.()===true))
         wearables.queueNativeInitialSync();
       qaStage('rc64-wearables-post-login-mount-ready');
 

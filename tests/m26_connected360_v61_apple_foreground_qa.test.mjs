@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createAppleForegroundQaChannel,createAppleForegroundQaSync} from '../src/m26/wearables/apple-foreground-qa-channel.js';
 const ownerId='11111111-1111-4111-8111-111111111111',clientId='22222222-2222-4222-8222-222222222222',grantId='33333333-3333-4333-8333-333333333333';
 const at=Date.parse('2026-11-30T18:00:00Z'),prefix='iberfit.connected360.apple.foreground.qa.';
@@ -34,4 +35,16 @@ test('V61 channel denies owner replacement and invalidates document binding on d
  await assert.rejects(channel.readCandidatePage({days:30}),/SCOPE_CHANGED/);
  assert.equal(h.sent.filter(c=>c.action==='health.readPage').length,0);
  channel.destroy();assert.equal(h.scope.__IBERFIT_APPLE_FOREGROUND_QA_BINDING__,undefined);assert.equal(h.listeners.size,0);
+});
+
+test('V61 controller foreground integration remains behind Canary host and explicit harness; revocation and suspension retire the reader',()=>{
+ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
+ const controller=read('src/m26/wearables/controller.js'),app=read('src/m26/app/application.js'),shell=read('public/m26/sw.js');
+ assert.match(controller,/connected360AppleCandidateAvailable\?\.\(\)===true\s*&&isAppleForegroundQaAvailable\(globalThis\)/);
+ assert.match(controller,/appleForeground\?\.suspend\(\)/);
+ assert.match(controller,/appleForeground\?\.invalidate\(\)/);
+ assert.match(controller,/appleForeground\?\.destroy\(\)/);
+ assert.match(controller,/foreground:appleForeground/);
+ assert.match(app,/wearables.appleForegroundQaReady\?\.\(\)===true/);
+ assert.ok(shell.includes('/src/m26/wearables/apple-foreground-qa-channel.js'));
 });
