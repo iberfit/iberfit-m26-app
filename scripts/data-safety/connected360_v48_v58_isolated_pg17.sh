@@ -138,6 +138,58 @@ PY_QA_BRIDGE
 qa_bridge_rehearsal ROLLBACK
 psql_synthetic -c "SELECT gx_test.assert(to_regprocedure('public.m26_wearable_v46_cleanup_qa_v1()') IS NULL AND to_regclass('public.m26_wearable_v46_release_control_prod') IS NULL AND NOT EXISTS(SELECT 1 FROM public.m26_wearable_exercise_evidence_v46),'QA rehearsal rolled back completely');"
 echo 'CONNECTED360_QA_BRIDGE_TRANSACTION_ROLLBACK_SUCCESS'
+
+# Certify the exact rollback-only hosted-QA assembly on a separate disposable
+# baseline before running the existing provider chains. No hosted connection.
+(
+  pgtool createdb --maintenance-db=template1 --template=postgres gx_hosted_qa_rehearsal
+  export PGDATABASE=gx_hosted_qa_rehearsal
+  # Use the exact legacy definitions and ACLs, not the nonempty fixture tail.
+  # The hosted assembly intentionally refuses nonempty V46 storage.
+  python3 - <<'PY_EMPTY_QA' | psql_synthetic
+from pathlib import Path
+body=Path("qa/sql/connected360-release-chain/qa_bridge_fixture.sql").read_text()
+marker="-- An independent synthetic legacy owner"
+assert body.count(marker)==1
+print(body.split(marker,1)[0],end="")
+PY_EMPTY_QA
+  psql_synthetic <<'SQL'
+CREATE FUNCTION public.iberfit_environment() RETURNS jsonb
+ LANGUAGE sql STABLE SET search_path TO '' AS $f$
+ SELECT jsonb_build_object(
+  'environment',coalesce(nullif(current_setting('gx_rehearsal.environment',true),''),'QA'),
+  'realDataAllowed',false,'productionBlocked',true)
+$f$;
+SQL
+  node tests/m26_post_gx350_hosted_qa_rehearsal.test.mjs --emit-rollback-only > "$work/hosted-qa-rollback-only.sql"
+  test -s "$work/hosted-qa-rollback-only.sql"
+  # Both the synthetic helper namespace and a simulated PROD marker must
+  # deny the exact same generated SQL before any DDL. No override in its code.
+  if psql_synthetic < "$work/hosted-qa-rollback-only.sql" > "$work/hosted-qa-denied.log" 2>&1; then
+    echo 'CONNECTED360_HOSTED_QA_SYNTHETIC_NAMESPACE_NOT_DENIED' >&2; exit 65
+  fi
+  grep -q 'CONNECTED360_HOSTED_QA_ONLY' "$work/hosted-qa-denied.log"
+  psql_synthetic -c 'ALTER SCHEMA gx_test RENAME TO gx_rehearsal_helpers'
+  if { printf "SET gx_rehearsal.environment='PRODUCTION';\n"; cat "$work/hosted-qa-rollback-only.sql"; } | psql_synthetic > "$work/hosted-qa-denied.log" 2>&1; then
+    echo 'CONNECTED360_HOSTED_QA_PRODUCTION_NOT_DENIED' >&2; exit 65
+  fi
+  grep -q 'CONNECTED360_HOSTED_QA_ONLY' "$work/hosted-qa-denied.log"
+  schema_snapshot "$work/hosted-qa-before.sql"
+  before="$(fixture_digest)"
+  if ! psql_synthetic < "$work/hosted-qa-rollback-only.sql" > "$work/hosted-qa-result.log" 2>&1; then
+    cat "$work/hosted-qa-result.log" >&2
+    exit 65
+  fi
+  grep -q 'CONNECTED360_HOSTED_QA_CLOSED_CHAIN_CHECKED' "$work/hosted-qa-result.log"
+  schema_snapshot "$work/hosted-qa-after.sql"
+  after="$(fixture_digest)"
+  cmp -s "$work/hosted-qa-before.sql" "$work/hosted-qa-after.sql"
+  [[ "$before" =~ ^[a-f0-9]{64}$ && "$before" == "$after" ]]
+  preflight_after="$(psql_synthetic -At -f /repo/qa/sql/connected360-release-chain/hosted_catalog_preflight.sql)"
+  [[ "$preflight_after" == QA_BRIDGE_REQUIRED\|* ]]
+  echo 'CONNECTED360_HOSTED_QA_EXACT_ASSEMBLY_ROLLBACK_AND_DENIAL_SUCCESS'
+)
+
 # A second isolated baseline starts from the same pristine V46 staging.
 pgtool createdb --maintenance-db=template1 --template=postgres gx_qa_bridge
 psql_synthetic -f /repo/supabase/migrations/20261012160000_connected360_production_native_e2e_macro.sql
