@@ -37,7 +37,19 @@ test('disposable PG17 CI uses per-run random credentials, loopback and cleanup',
  assert.match(body,/add-mask/u);
  assert.match(body,/-p 127\.0\.0\.1:5432:5432/u);
  assert.match(body,/trap 'docker rm -f "\$container_id"/u);
- assert.equal((workflow.match(/run_disposable_pg17_ci\.sh scripts\/data-safety\//gu)||[]).length,3);
+ const expected=[
+  'scripts/data-safety/connected360_v48_v58_isolated_pg17.sh',
+  'scripts/data-safety/gx_document_consent_isolated_pg17.sh',
+  'scripts/data-safety/gx_reassessment_isolated_pg17.sh',
+  'scripts/data-safety/m26_c_v47_isolated_pg17.sh',
+ ].sort();
+ const invoked=[...workflow.matchAll(/^\s+run: bash scripts\/data-safety\/run_disposable_pg17_ci\.sh (scripts\/data-safety\/[a-z0-9_]+\.sh)$/gmu)].map(m=>m[1]).sort();
+ const allowlist=body.match(/^  (scripts\/data-safety\/[a-z0-9_./|]+\.sh(?:\|scripts\/data-safety\/[a-z0-9_./]+\.sh)*)\) ;;$/mu);
+ assert.ok(allowlist,'exact runner allowlist');
+ assert.deepEqual(invoked,expected,'all four required isolated suites exactly once');
+ assert.deepEqual(allowlist[1].split('|').sort(),expected,'launcher must permit only those four suites');
+ assert.match(body,/^\s*\*\) exit 65 ;;$/mu);
+ assert.equal((workflow.match(/run_disposable_pg17_ci\.sh scripts\/data-safety\//gu)||[]).length,expected.length);
  assert.doesNotMatch(workflow,/synthetic-local-only/u);
  const result=spawnSync('bash',[launcher,path],{env:{PATH:process.env.PATH},encoding:'utf8',timeout:5000});
  assert.equal(result.status,65);
