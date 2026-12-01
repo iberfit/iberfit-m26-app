@@ -118,3 +118,16 @@ test('V61 persisted approval binding rotates across session, grant, owner and re
  assert.equal(store.size,0);
  restored.clear();
 });
+
+test('V61 late persisted-binding digest cannot resurrect approval after logout',async()=>{
+ const store=new Map();let complete;
+ const scope={atob,localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
+ crypto:{randomUUID:()=>crypto.randomUUID(),subtle:{digest:()=>new Promise(resolve=>{complete=resolve;})}}};
+ let active=true;
+ const binding=createAppleForegroundApprovalBinding({scope});
+ const pending=binding.resolve({identity:{ownerId,clientId},token:'header.'+btoa(JSON.stringify({session_id:'77777777-7777-4777-8777-777777777777'}))+'.signature',
+ status:{authorized:true,grantId,revocationCursor:0},stillCurrent:()=>active});
+ assert.equal(typeof complete,'function');
+ active=false;binding.clear();complete(new Uint8Array(32).buffer);
+ assert.equal(await pending,null);assert.equal(store.size,0);
+});

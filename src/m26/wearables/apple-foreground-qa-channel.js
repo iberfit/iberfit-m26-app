@@ -24,7 +24,8 @@ function sessionDiscriminator(scope,token){
 }
 export function createAppleForegroundApprovalBinding({scope=globalThis}={}){
  function clear(){try{scope.localStorage?.removeItem(APPROVAL_KEY);}catch{}}
- async function resolve({identity,token,status}){
+ async function resolve({identity,token,status,stillCurrent=()=>true}){
+  if(!stillCurrent())return null;
   const session=sessionDiscriminator(scope,token);
   if(!session||!UUID.test(identity?.ownerId||'')||!UUID.test(identity?.clientId||'')||!status?.authorized
     ||!UUID.test(status.grantId||'')||!Number.isSafeInteger(status.revocationCursor)
@@ -34,12 +35,13 @@ export function createAppleForegroundApprovalBinding({scope=globalThis}={}){
    // identifiers or the grant itself. Native sees only the random binding.
    const bytes=new TextEncoder().encode(JSON.stringify([identity.ownerId,identity.clientId,session,status.grantId,status.revocationCursor]));
    const digest=Array.from(new Uint8Array(await scope.crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+   if(!stillCurrent())return null;
    const existing=JSON.parse(scope.localStorage?.getItem(APPROVAL_KEY)||'null');
    if(shape(existing,['digest','binding'])&&existing.digest===digest&&UUID.test(existing.binding))return existing.binding;
    const binding=scope.crypto.randomUUID();if(!UUID.test(binding))throw Error('M26_V61_RANDOM_REQUIRED');
    scope.localStorage?.setItem(APPROVAL_KEY,JSON.stringify({digest,binding}));
    return binding;
-  }catch{clear();return null;}
+  }catch{if(stillCurrent())clear();return null;}
  }
  return Object.freeze({resolve,clear});
 }
@@ -62,10 +64,15 @@ export function createAppleForegroundQaChannel({scope=globalThis,getIdentity,get
  }
  function onMessage(event){
   const v=event?.detail;
-  if(!binding||v?.binding!==binding||!available()||!canRun())return;
+  if(!binding||v?.binding!==binding||!available())return;
+  // Native withdrawal must clear the opaque binding even when offline or
+  // hidden; only acquisition/ready events require the active network scope.
+  if(shape(v,['schema','binding','state'])&&v.schema===PREFIX+'state.v1'&&v.state==='withdrawn'){
+   invalidate();onState('withdrawn');return;
+  }
+  if(!canRun())return;
   try{if(!same(identity,actor())){invalidate();return;}}catch{invalidate();return;}
   if(shape(v,['schema','binding','state'])&&v.schema===PREFIX+'state.v1'&&['ready','withdrawn'].includes(v.state)){
-   if(v.state==='withdrawn'){invalidate();onState('withdrawn');return;}
    approved=true;onState('ready');return;
   }
   if(pending&&v?.requestId===pending.id)pending.receive(v);
@@ -97,9 +104,11 @@ export function createAppleForegroundQaChannel({scope=globalThis,getIdentity,get
   const token=await getToken();check(expected,lease,signal);
   if(typeof token!=='string'||token.length<10)throw Error('M26_V61_SESSION_REQUIRED');
   if(binding&&!same(identity,expected))invalidate();
+  const bindingLease=epoch;
   if(approvalBinding){
-   const restored=await approvalBinding.resolve({identity:expected,token,status});
-   check(expected,epoch,signal);
+   const current=()=>{try{check(expected,bindingLease,signal);return true;}catch{return false;}};
+   const restored=await approvalBinding.resolve({identity:expected,token,status,stillCurrent:current});
+   check(expected,bindingLease,signal);
    if(!restored){invalidate();return false;}
    if(binding!==restored){
     // A different live session/grant rotates the binding in native too.

@@ -80,6 +80,7 @@ private final class ForegroundWorkoutState: ObservableObject {
     private var foreground = false
     private var approved = false
     private var busy = false
+    private var restorationBlocked = false
     private var generation: UInt64 = 0
     private var pager: IBERFITAppleWorkoutCandidatePager?
     private var expiry: Task<Void, Never>?
@@ -120,6 +121,7 @@ private final class ForegroundWorkoutState: ObservableObject {
         generation &+= 1; binding = nil; approved = false; busy = false
         reader.invalidate(); discardPage(); refreshControls()
         if eraseApproval && !ForegroundApprovalStore.erase() {
+            restorationBlocked = true
             status = "Acceso local detenido. No se pudo retirar la autorización guardada; reintenta."
         } else {
             status = "Conexión local retirada. No se ha eliminado tu historial."
@@ -141,9 +143,10 @@ private final class ForegroundWorkoutState: ObservableObject {
             let previous = ForegroundApprovalStore.read()
             invalidate(eraseApproval: false); binding = next
             reader.resumeForegroundCandidate(binding: next)
-            if previous == next {
+            if previous == next && !restorationBlocked {
                 approved = reader.restoreForegroundCandidateApproval(binding: next)
             } else if !ForegroundApprovalStore.erase() {
+                restorationBlocked = true
                 status = "No se pudo retirar la autorización anterior. No se iniciará la lectura."
                 refreshControls()
                 emit(["schema":"iberfit.connected360.apple.foreground.qa.bound.v1",
@@ -171,6 +174,7 @@ private final class ForegroundWorkoutState: ObservableObject {
                 if case .success = result {
                     self.approved = true
                     let saved = ForegroundApprovalStore.save(binding)
+                    self.restorationBlocked = !saved
                     self.status = saved
                         ? "Lectura local autorizada para esta conexión. Salud no informa si cada permiso se concedió."
                         : "Lectura local autorizada solo para esta sesión. No se pudo guardar el permiso local."
