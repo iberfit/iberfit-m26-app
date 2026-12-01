@@ -28,7 +28,7 @@ pgtool(){
 # restore (run 46565128682). No blanket whitespace, parentheses, ACL or DDL
 # normalization: any other constraint expression remains byte-exact.
 normalize_schema_snapshot(){
-  python3 -c '
+  python3 -c "$(cat <<'PY_NORMALIZE_SCHEMA'
 import sys
 pairs = {
     "    CONSTRAINT m26_wearable_exercise_evidence_v46_aggregation_time_zone_check CHECK (((aggregation_time_zone IS NULL) OR (((length(aggregation_time_zone) >= 1) AND (length(aggregation_time_zone) <= 80)) AND (aggregation_time_zone ~ '^[A-Za-z0-9_.+-]+(/[A-Za-z0-9_.+-]+)*
@@ -505,7 +505,8 @@ for line in sys.stdin:
         continue
     raw = line.removesuffix("\n")
     sys.stdout.write(pairs.get(raw, raw) + ("\n" if line.endswith("\n") else ""))
-'
+PY_NORMALIZE_SCHEMA
+)"
 }
 schema_snapshot(){
   # Keep the normalized snapshot for a bounded diagnostic diff on failure.
