@@ -1426,7 +1426,14 @@ export function createWearableController({
           return page;
         };
         if(dual&&source===null){
-          const results=await Promise.allSettled([read('apple_health',null),read('health_connect',null)]);
+          // V48 and V55 take the same owner/client transaction fence.
+          // Never compete for it from our own pair of read requests.
+          const results=[];
+          for(const which of ['apple_health','health_connect']){
+            if(!live())return;
+            try{results.push({status:'fulfilled',value:await read(which,null)});}
+            catch{results.push({status:'rejected'});}
+          }
           if(live())renderDual(results,new Date());
         }else{
           const which=source||'apple_health',page=await read(which,target);

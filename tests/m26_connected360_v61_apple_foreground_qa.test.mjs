@@ -87,3 +87,14 @@ test('V61 dual owner recent view keeps both records but counts each date once',(
  assert.equal(view.apple.length,3);assert.equal(view.android.length,3);
  assert.equal(connected360DualOwnerRecentView({apple,android:[],now}).continuity,null);
 });
+
+test('V61 paired owner history reads do not compete for the common transaction fence',()=>{
+ const source=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+ const start=source.indexOf("if(dual&&source===null)"),end=source.indexOf("if(live())renderDual(results,new Date());",start);
+ assert.ok(start>=0&&end>start);
+ const branch=source.slice(start,end);
+ assert.match(branch,/for\(const which of \['apple_health','health_connect'\]\)/);
+ assert.match(branch,/if\(!live\(\)\)return/);
+ assert.match(branch,/await read\(which,null\)/);
+ assert.doesNotMatch(branch,/Promise\.all/);
+});
