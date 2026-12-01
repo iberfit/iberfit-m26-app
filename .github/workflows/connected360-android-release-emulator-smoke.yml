@@ -5,6 +5,7 @@ on:
       - canary/rc74-4
     paths:
       - 'native/android-host/**'
+      - 'qa/connected360/android-release-emulator-startup.sh'
       - '.github/workflows/connected360-android-release-emulator-smoke.yml'
       - 'src/m26/wearables/v46-prod-native-channel.js'
       - 'src/m26/wearables/controller.js'

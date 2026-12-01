@@ -22,16 +22,17 @@ const source={
  })),
 };
 const sourceFingerprint=`IBERFIT M44 | ${source.reportId} | revision ${source.revision} | ${'a'.repeat(64)}`;
-const result=await renderEvolutionReportPdf({
- source,sourceFingerprint,pdfLib:{PDFDocument,StandardFonts,rgb},fontkit,
- brandFonts:{
+const brandFonts={
   inter:await Deno.readFile('public/m26/fonts/report-inter-regular.ttf'),
   serif:await Deno.readFile('public/m26/fonts/report-serif-regular.ttf'),
   interBold:await Deno.readFile('public/m26/fonts/report-inter-bold.ttf'),
   serifBold:await Deno.readFile('public/m26/fonts/report-serif-bold.ttf'),
- },
- generatedAt:'2026-10-15T12:00:00.000Z',
+};
+const render=(input,fingerprint=sourceFingerprint)=>renderEvolutionReportPdf({
+ source:input,sourceFingerprint:fingerprint,pdfLib:{PDFDocument,StandardFonts,rgb},
+ fontkit,brandFonts,generatedAt:'2026-10-15T12:00:00.000Z',
 });
+const result=await render(source);
 if(!(result.bytes instanceof Uint8Array)||result.bytes.length<1024||
  !new TextDecoder().decode(result.bytes.slice(0,8)).startsWith('%PDF-'))throw Error('M44_RENDERED_BYTES_NOT_A_PDF');
 const doc=await PDFDocument.load(result.bytes,{updateMetadata:false});
@@ -45,3 +46,52 @@ const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',result.bytes));
 if(digest.length!==32)throw Error('M44_PDF_HASH_INVALID');
 console.log(JSON.stringify({ok:true,report:'synthetic only',
  pages:pages.length,evidenceRows:source.evidence.length,bytes:result.bytes.length,sha256Bytes:digest.length,template:M44_PDF_TEMPLATE}));
+
+/* Exercise the exact Edge renderer with the maximum twelve distinct canonical
+ * professional comparison rows, not the browser preview or a mocked PDF. */
+const reassessment={
+ ...source,reportType:'reassessment',sourceType:'professional_followup',
+ assessmentId:null,sourceAssessmentId:null,assessmentRevision:null,
+ sourceAssessmentRevision:null,activitySeries:[],
+ evidence:Array.from({length:12},(_,i)=>({
+  label:'Prueba de fuerza '+String(i+1).padStart(2,'0'),
+  text:'2026-09-15: 20 kg · 2026-10-15: 22 kg. Comparación profesional revisada; no acredita por sí sola un logro.',
+  source:'gx-professional:33333333-3333-4333-8333-'+String(i+1).padStart(12,'0')+':1',
+  quality:'revisada',
+ })),
+ technicalDetail:{notes:'NO_PUBLICAR_NOTA_PRIVADA'},
+};
+const reFingerprint=sourceFingerprint+' | reassessment';
+const re=await render(reassessment,reFingerprint);
+const reDoc=await PDFDocument.load(re.bytes,{updateMetadata:false});
+const rePages=reDoc.getPages();
+if(rePages.length!==re.pages||rePages.length<2||reDoc.getSubject()!==reFingerprint||
+ reDoc.getProducer()!==M44_PDF_TEMPLATE||!reDoc.getTitle()?.includes('reevaluación'))
+ throw Error('M44_REASSESSMENT_PDF_METADATA_INVALID');
+for(const page of rePages){
+ const {width,height}=page.getSize();
+ if(Math.abs(width-595.28)>0.05||Math.abs(height-841.89)>0.05)
+  throw Error('M44_REASSESSMENT_PDF_NOT_A4');
+}
+const row=reassessment.evidence[0];
+const mutations=[
+ ['missing evidence',{...reassessment,evidence:[]},'M44_PDF_SOURCE_NOT_CANONICAL'],
+ ['duplicate publication',{...reassessment,evidence:[row,{...row,label:'Distinto'}]},'M44_PDF_REASSESSMENT_SOURCE_INVALID'],
+ ['duplicate indicator',{...reassessment,evidence:[row,{...reassessment.evidence[1],label:row.label}]},'M44_PDF_REASSESSMENT_SOURCE_INVALID'],
+ ['IRI link',{...reassessment,assessmentId:'iri-synthetic'},'M44_PDF_REASSESSMENT_SOURCE_INVALID'],
+ ['training series',{...reassessment,activitySeries:[{from:source.periodStart,to:source.periodEnd,count:1}]},'M44_PDF_REASSESSMENT_SOURCE_INVALID'],
+ ['wrong envelope',{...reassessment,periodStart:'2026-09-14'},'M44_PDF_REASSESSMENT_SOURCE_INVALID'],
+ ['device evidence',{...reassessment,evidence:[{...row,source:'  Connected360:synthetic'}]},'M44_PDF_DEVICE_PUBLICATION_NOT_AUTHORIZED'],
+ ['device evidence monthly',{...source,evidence:[{...source.evidence[0],source:'connected360:synthetic'}]},'M44_PDF_DEVICE_PUBLICATION_NOT_AUTHORIZED'],
+ ['noncanonical quality',{...reassessment,evidence:[{...row,quality:'confirmada'}]},'M44_PDF_REASSESSMENT_SOURCE_INVALID'],
+ ['incompatible unit',{...reassessment,evidence:[{...row,text:row.text.replace('22 kg','22 cm')}]},'M44_PDF_REASSESSMENT_SOURCE_INVALID'],
+];
+for(const [label,input,expected] of mutations){
+ let error;
+ try{await render(input);}catch(e){error=e;}
+ if(error?.message!==expected)throw Error('M44_REASSESSMENT_NEGATIVE_CASE_FAILED: '+label);
+}
+if(Deno.args.length===1)await Deno.writeFile(Deno.args[0],re.bytes);
+else if(Deno.args.length!==0)throw Error('M44_PDF_SMOKE_ARGUMENTS_INVALID');
+console.log(JSON.stringify({ok:true,report:'reassessment synthetic only',pages:rePages.length,
+ evidenceRows:reassessment.evidence.length,negativeCases:mutations.length,bytes:re.bytes.length}));

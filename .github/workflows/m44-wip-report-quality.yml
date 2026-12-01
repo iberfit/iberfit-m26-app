@@ -13,6 +13,11 @@ on:
       - 'src/m26/app/workflow-controller.js'
       - 'src/m26/modules/route-render.js'
       - 'supabase/migrations/*m44*'
+      - 'supabase/release-procedures/gx_reassessment_*.sql'
+      - 'supabase/release-procedures/gx_connected360_document_*.sql'
+      - 'supabase/release-procedures/gx_connected360_report_observations_v1*.sql'
+      - 'supabase/functions/iberfit-evolution-report-emission-v1/**'
+      - 'tests/m26_post_gx350_reassessment_*.test.mjs'
       - 'tests/m44*'
       - 'tests/m43_report_draft_safety.test.mjs'
       - 'tests/m26_premium_automatic_reports.test.mjs'
@@ -135,8 +140,42 @@ jobs:
           deno-version: v2.x
       - name: Compile exact Edge issuer and its PDF renderer
         run: deno check --config supabase/functions/iberfit-evolution-report-emission-v1/deno.json supabase/functions/iberfit-evolution-report-emission-v1/index.ts
-      - name: Generate and re-open a long report PDF from synthetic data
-        run: deno run --config supabase/functions/iberfit-evolution-report-emission-v1/deno.json --allow-net --allow-read qa/m44/pdf-issuer-smoke.mjs
+      - name: Generate and re-open long monthly and reassessment PDFs from synthetic data
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/m44-reassessment-synthetic.pdf"
+          deno run --config supabase/functions/iberfit-evolution-report-emission-v1/deno.json --allow-net --allow-read --allow-write="$output" qa/m44/pdf-issuer-smoke.mjs "$output"
+          test -s "$output"
+          if ! command -v pdftotext >/dev/null || ! command -v pdftoppm >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
+          pdftotext -layout "$output" "$RUNNER_TEMP/m44-reassessment-synthetic.txt"
+          for n in $(seq -w 1 12); do
+            grep -Fq "Prueba de fuerza $n" "$RUNNER_TEMP/m44-reassessment-synthetic.txt"
+          done
+          grep -Fq 'Comparaciones revisadas' "$RUNNER_TEMP/m44-reassessment-synthetic.txt"
+          if grep -Eqi 'gx-professional:|33333333-3333-4333-8333-|NO_PUBLICAR_NOTA_PRIVADA' "$RUNNER_TEMP/m44-reassessment-synthetic.txt"; then
+            echo 'M44_REASSESSMENT_PRIVATE_EVIDENCE_LEAK' >&2
+            exit 65
+          fi
+          pdftoppm -png -r 96 "$output" "$RUNNER_TEMP/m44-reassessment-synthetic-page"
+          python3 - <<'PY'
+          import glob, os, struct
+          root=os.environ['RUNNER_TEMP']
+          pages=glob.glob(root+'/m44-reassessment-synthetic-page-*.png')
+          assert len(pages)>=2, 'Reassessment stress fixture must span multiple A4 pages'
+          for path in pages:
+              with open(path,'rb') as f:
+                  data=f.read(24)
+              assert data[:8]==b'\x89PNG\r\n\x1a\n'
+              width,height=struct.unpack('>II',data[16:24])
+              assert 790<=width<=800 and 1115<=height<=1130, (width,height)
+              assert os.path.getsize(path)>1024
+          print('M44_REASSESSMENT_A4_RASTER_AND_TEXT_SUCCESS',len(pages))
+          PY
+          rm -f "$output" "$RUNNER_TEMP/m44-reassessment-synthetic.txt" "$RUNNER_TEMP"/m44-reassessment-synthetic-page-*.png
 
   prepublication-app-build:
     name: M44 real Canary packager, relative budgets and module integrity

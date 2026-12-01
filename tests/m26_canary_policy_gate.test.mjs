@@ -5,6 +5,7 @@ import {
   evaluateRequiredChecks,
   isRealWriteQARelevant,
   requiredChecksForFiles,
+  specializedChecksForFiles,
 } from '../scripts/ci/canary_policy_gate.mjs';
 
 function names(files){
@@ -269,4 +270,69 @@ test('real-write aggregate requires all five actual results or existing verified
   assert.match(gate,/\[\[ "\$HEAD_GATE" == success \]\] \|\| exit 41/u);
   assert.match(gate,/for result in "\$\{results\[@\]\}"; do \[\[ "\$result" == success \]\] \|\| exit 42/u);
   assert.match(gate,/for result in "\$\{results\[@\]\}"; do \[\[ "\$result" == skipped \]\] \|\| exit 43/u);
+});
+
+test('specialized gates mirror every actual workflow PR trigger and never accept skipped checks',()=>{
+ const groups=[
+  {
+    "workflow": ".github/workflows/m26-c-connected360-isolated-pg17.yml",
+    "checks": [
+      "isolated-pg17-roles-and-rollback",
+      "isolated-pg17-provider-release-chain",
+      "isolated-pg17-document-consent"
+    ]
+  },
+  {
+    "workflow": ".github/workflows/connected360-android-native-qa.yml",
+    "checks": [
+      "android-health-connect-library",
+      "android-existing-phone-host"
+    ]
+  },
+  {
+    "workflow": ".github/workflows/connected360-apple-native-qa.yml",
+    "checks": [
+      "Xcode iOS + watchOS compile"
+    ]
+  },
+  {
+    "workflow": ".github/workflows/connected360-android-release-emulator-smoke.yml",
+    "checks": [
+      "release-emulator-startup"
+    ]
+  },
+  {
+    "workflow": ".github/workflows/m44-wip-report-quality.yml",
+    "checks": [
+      "M44 and M43 canonical reporting contracts",
+      "M44 premium A4 Chromium desktop tablet mobile",
+      "M44 trusted Edge issuer and real pdf-lib PDF bytes",
+      "M44 real Canary packager, relative budgets and module integrity"
+    ]
+  }
+];
+ for(const {workflow,checks} of groups){
+  const source=fs.readFileSync(workflow,'utf8');
+  const pr=source.split(/\n  pull_request:\n/u)[1].split(/\n  (?:push|workflow_dispatch):/u)[0];
+  const patterns=[...pr.matchAll(/^      - ['"]([^'"]+)['"]$/gmu)].map(m=>m[1]);
+  assert.ok(patterns.length>0,workflow);
+  for(const pattern of patterns){
+   const example=pattern.endsWith('/**')?pattern.slice(0,-3)+'/example.js':pattern.replaceAll('*','example');
+   for(const check of checks){
+    assert.ok(specializedChecksForFiles([example]).includes(check),example+': '+check);
+    assert.ok(names([example]).includes(check),example+': '+check);
+   }
+  }
+  for(const check of checks){
+   assert.equal(evaluateRequiredChecks(checks,checks.filter(n=>n!==check).map((name,i)=>({name,id:i+1,status:'completed',conclusion:'success'}))).state,'pending');
+   for(const conclusion of ['skipped','failure','cancelled']){
+    const runs=checks.map((name,i)=>({name,id:i+1,status:'completed',conclusion:name===check?conclusion:'success'}));
+    assert.equal(evaluateRequiredChecks(checks,runs).state,conclusion==='failure'?'failure':'pending');
+   }
+  }
+ }
+ assert.deepEqual(specializedChecksForFiles(['docs/architecture/notes.md']),[]);
+ assert.deepEqual(specializedChecksForFiles(['supabase/release-procedures/connected360_v48_dir/example.sql']),[]);
+ assert.deepEqual(specializedChecksForFiles(['native/apple-other/file.swift']),[]);
+ assert.ok(specializedChecksForFiles(['supabase/release-procedures/gx_reassessment_report_guard_v1.sql']).includes('M44 trusted Edge issuer and real pdf-lib PDF bytes'));
 });
