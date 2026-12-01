@@ -33,3 +33,29 @@ targets:
         Debug:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
           ENABLE_TESTABILITY: YES
+
+  IBERFITConnected360ForegroundQA:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: ForegroundQAApp
+    dependencies:
+      - package: IBERFITNativeApple
+        product: IBERFITWebBridge
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cl.iberfit.m26.connected360foregroundqa
+        PRODUCT_NAME: IBERFIT Connected360 Foreground QA
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSHealthShareUsageDescription: "IBERFIT QA lee entrenamientos al abrir, solo después de tu autorización local y de la autorización independiente de tu cuenta de pruebas Canary. No solicita frecuencia cardíaca ni lectura en segundo plano."
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        CODE_SIGN_ENTITLEMENTS: IBERFITHealthKit.entitlements
+        SUPPORTS_MACCATALYST: NO
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+          ENABLE_TESTABILITY: YES

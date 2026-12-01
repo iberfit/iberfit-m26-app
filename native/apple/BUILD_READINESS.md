@@ -167,3 +167,18 @@ Native Swift regression coverage includes denied/cancelled approval,
 repeated reads, background/resume, stale callbacks, two accounts, logout,
 and new-process isolation. Xcode/physical and production signing gates
 remain mandatory. This is not yet automatic synchronization certification.
+
+### V61 separate foreground certification host
+
+The XcodeGen project also defines a separate DEBUG-only
+`IBERFITConnected360ForegroundQA` app with a distinct bundle ID,
+nonpersistent web data store and exact Canary main-frame origin. It rejects
+production, foreign origins and popups. The native button grants local
+intent for the current opaque session binding only. On real background it
+clears the snapshot and suspends acquisition; foreground readiness can
+trigger a future web orchestration only after rechecking independent server
+consent. It never receives credentials or writes to Supabase. Native
+withdrawal, new binding and navigation invalidate existing acquisition.
+The web adapter is not yet wired, so no automatic acquisition or import is
+claimed. The original one-shot QA host is unchanged. Both targets remain
+non-distributable, and signing and physical validation are pending.

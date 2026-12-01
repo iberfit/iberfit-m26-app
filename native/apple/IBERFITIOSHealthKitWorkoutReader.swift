@@ -394,7 +394,7 @@ public final class IBERFITIOSHealthKitWorkoutReader: @unchecked Sendable {
             completion(.failure(ReaderError.approvalRequired)); return
         }
         queryWorkouts(days: days, now: now, limit: IBERFITAppleWorkoutCandidatePager.maximumRows + 1,
-            approval: (queryGeneration, false), project: { rows, count in
+            approval: (queryGeneration, false), project: { rows, count -> Result<IBERFITAppleWorkoutCandidatePager, Error> in
                 guard let pager = IBERFITAppleWorkoutCandidatePager(workouts: rows, returnedCount: count,
                     days: days, acquiredAt: now) else { return .failure(ReaderError.incompleteSnapshot) }
                 return .success(pager)

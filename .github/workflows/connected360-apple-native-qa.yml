@@ -83,6 +83,15 @@ jobs:
             -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO build
+      - name: Compile separate foreground certification host without signing
+        working-directory: native/apple
+        run: |
+          set -euo pipefail
+          xcodebuild -project IBERFITConnected360QA.xcodeproj \
+            -scheme IBERFITConnected360ForegroundQA \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build
       - name: Verify native iPhone arm64 QA host and HealthKit app bundle (unsigned)
         working-directory: native/apple
         run: |
