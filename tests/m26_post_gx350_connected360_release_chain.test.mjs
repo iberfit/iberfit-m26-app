@@ -109,3 +109,14 @@ test('full bridged QA variant uses the same restored candidate and preserves leg
  assert.match(source,/n\.nspname IN \('public','private','auth','gx_test'\)/);
  assert.match(source,/\[\[ "\$\(legacy_observation_digest\)" == "\$legacy_before" \]\]/);
 });
+
+test('synthetic digest binds its row alias and the integral register retains all master criteria',()=>{
+ assert.match(source,/FROM %I\.%I AS t'/);
+ const register=fs.readFileSync('docs/product/IBERFIT_POST_GX350_INTEGRAL_CLOSURE_REGISTER.md','utf8');
+ const gx=[...register.matchAll(/^\| GX(\d{2}) \|/gm)].map(m=>Number(m[1]));
+ assert.deepEqual(gx,Array.from({length:48},(_,i)=>i+1));
+ for(const [heading,next,count] of [['## Signature Elite 1–9','## UNIVERSAL 1–22',9],['## UNIVERSAL 1–22','## Rutas y familias',22]]){
+  const segment=register.split(heading)[1]?.split(next)[0]||'';
+  assert.deepEqual([...segment.matchAll(/^(\d+)\. /gm)].map(m=>Number(m[1])),Array.from({length:count},(_,i)=>i+1));
+ }
+});

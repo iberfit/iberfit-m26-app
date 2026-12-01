@@ -54,7 +54,7 @@ schema_digest(){
 # No personal data is present; emit only a digest, never row contents.
 fixture_digest(){
   psql_synthetic -At <<'SQL' | sha256sum | cut -d ' ' -f 1
-SELECT format('SELECT %L, md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text COLLATE "C"),''[]''::jsonb)::text) FROM %I.%I',
+SELECT format('SELECT %L, md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text COLLATE "C"),''[]''::jsonb)::text) FROM %I.%I AS t',
               n.nspname||'.'||c.relname,n.nspname,c.relname)
 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
 WHERE n.nspname IN ('public','private','auth','gx_test') AND c.relkind IN ('r','p')
