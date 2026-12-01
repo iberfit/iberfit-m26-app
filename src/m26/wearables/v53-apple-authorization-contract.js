@@ -175,7 +175,9 @@ export function createAppleExerciseCandidateSync({
   pending={owner,promise};
   return promise;
  }
+ // A suspended native host discards its ephemeral pager. Preserve only fully acknowledged coverage.
+ function suspend(){generation++;pending=null;if(sweep?.cursor)sweep=null;}
  function invalidate(){generation++;sweep=null;pending=null;native.invalidate?.();}
  function destroy(){if(dead)return;dead=true;invalidate();}
- return Object.freeze({runPage,invalidate,destroy});
+ return Object.freeze({runPage,suspend,invalidate,destroy});
 }

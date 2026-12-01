@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createAppleForegroundQaChannel,createAppleForegroundQaSync} from '../src/m26/wearables/apple-foreground-qa-channel.js';
+const ownerId='11111111-1111-4111-8111-111111111111',clientId='22222222-2222-4222-8222-222222222222',grantId='33333333-3333-4333-8333-333333333333';
+const at=Date.parse('2026-11-30T18:00:00Z'),prefix='iberfit.connected360.apple.foreground.qa.';
+function fixture({origin='https://m26-canary.iberfit.cl',approved=true,server=true,enabled=true}={}){
+ let id=0,actor={role:'client',ownerId,clientId};const sent=[],listeners=new Set(),calls=[];
+ const emit=v=>{for(const cb of [...listeners])cb({detail:v});};
+ const scope={location:{origin},crypto:{randomUUID:()=>`44444444-4444-4444-8444-${String(++id).padStart(12,'0')}`},setTimeout,clearTimeout,
+ addEventListener:(event,cb)=>listeners.add(cb),removeEventListener:(event,cb)=>listeners.delete(cb),
+ webkit:{messageHandlers:{iberfitConnected360AppleForegroundQa:{postMessage(cmd){sent.push(cmd);
+ if(cmd.action==='health.bind')queueMicrotask(()=>emit({schema:prefix+'bound.v1',binding:cmd.binding,requestId:cmd.requestId,approved}));
+ if(cmd.action==='health.readPage')queueMicrotask(()=>emit({schema:prefix+'page.v1',binding:cmd.binding,requestId:cmd.requestId,page:{schema:'iberfit.connected360.v54.apple.page.v1',provider:'apple_health',days:cmd.days,cursor:cmd.cursor,nextCursor:null,acquiredAt:new Date(at).toISOString(),records:[{observationKey:'a'.repeat(64),sport:'running',startedAt:'2026-11-30T16:00:00.000Z',endedAt:'2026-11-30T17:00:00.000Z',activeSeconds:3600,distanceMeters:10000}],readPermissionStatus:'not_disclosed',persisted:false}}));
+ }}}}};
+ const transport={connected360AppleCandidateAvailable:()=>enabled,connected360AppleCandidateStatus:async()=>{calls.push('status');return {ok:true,provider:'apple_health',serverEnabled:true,authorized:server,reason:server?'authorized':'consent-required',grantId:server?grantId:null,revocationCursor:0,scopes:server?['exerciseSessions']:[]};},importConnected360AppleCandidate:async()=>{calls.push('import');return {ok:true,provider:'apple_health',persisted:true,inserted:1,updated:0,unchanged:0,sourceIdentityVerified:false,automaticSyncCertified:false};}};
+ return {scope,sent,calls,listeners,emit,transport,getIdentity:()=>actor,getToken:async()=>'valid-secret-test-token',canRun:()=>true,now:()=>at,setActor:a=>{actor=a}};
+}
+test('V61 foreground acquisition requires independent local and server authorization',async()=>{
+ for(const config of [{approved:false},{server:false},{enabled:false},{origin:'https://app.iberfit.cl'}]){
+  const h=fixture(config),sync=createAppleForegroundQaSync(h);
+  await sync.trigger();assert.equal(h.sent.filter(c=>c.action==='health.readPage').length,0);assert.ok(!h.calls.includes('import'));sync.destroy();
+ }
+ const h=fixture(),sync=createAppleForegroundQaSync(h);
+ const result=await sync.trigger();assert.equal(result.inserted,1);assert.deepEqual(h.calls,['status','status','import']);
+ assert.equal(h.sent.find(c=>c.action==='health.readPage').days,30);
+ assert.doesNotMatch(JSON.stringify(h.sent),new RegExp([ownerId,clientId,grantId,'valid-secret-test-token'].join('|')));
+ await sync.trigger();assert.equal(h.calls.filter(x=>x==='import').length,1);
+ sync.suspend();await sync.trigger();assert.equal(h.sent.filter(c=>c.action==='health.readPage').at(-1).days,7);sync.destroy();assert.equal(h.listeners.size,0);
+});
+test('V61 channel denies owner replacement and invalidates document binding on destruction',async()=>{
+ const h=fixture(),channel=createAppleForegroundQaChannel(h);
+ assert.equal(await channel.bind(),true);
+ h.setActor({role:'client',ownerId:'55555555-5555-4555-8555-555555555555',clientId});
+ await assert.rejects(channel.readCandidatePage({days:30}),/SCOPE_CHANGED/);
+ assert.equal(h.sent.filter(c=>c.action==='health.readPage').length,0);
+ channel.destroy();assert.equal(h.scope.__IBERFIT_APPLE_FOREGROUND_QA_BINDING__,undefined);assert.equal(h.listeners.size,0);
+});
