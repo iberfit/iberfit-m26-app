@@ -260,11 +260,23 @@ export function connected360ActivityPage(p,{cursor=null,now=new Date()}={}){
 }
 // Describe only the bounded list received from the server, not the user's
 // total activity. Do not sum durations or distances across potential overlaps.
-export function connected360AppleRecentRows(rows,{now=new Date(),limit=10}={}){
+export function connected360AppleRecentRows(rows,options={}){
+ return connected360RecentOwnerRows(rows,{...options,provider:'apple_health'});
+}
+export function connected360RecentOwnerRows(rows,{now=new Date(),limit=10,provider}={}){
  if(!Array.isArray(rows)||rows.length>20||!Number.isFinite(now?.getTime?.())||!Number.isInteger(limit)||limit<1||limit>10)return Object.freeze([]);
  const today=localWorkoutDay(now.getTime());let start=today;for(let day=0;day<6;day++)start=previousCivilDay(start);
- if(rows.some(row=>row?.source!=='imported'||row.provider!=='apple_health'||!['current','retained'].includes(row.authorizationState)||!Number.isFinite(row.orderAt)||row.orderAt>now.getTime()||row.dayKey!==localWorkoutDay(row.orderAt)))return Object.freeze([]);
+ if(!['apple_health','health_connect'].includes(provider)||rows.some(row=>row?.source!=='imported'||(provider==='apple_health'?row.provider!==provider:row.provider!=null&&row.provider!==provider)||!['current','retained'].includes(row.authorizationState)||!Number.isFinite(row.orderAt)||row.orderAt>now.getTime()||row.dayKey!==localWorkoutDay(row.orderAt)))return Object.freeze([]);
  return Object.freeze(rows.filter(row=>row.dayKey>=start&&row.dayKey<=today).sort((a,b)=>b.orderAt-a.orderAt).slice(0,limit));
+}
+// A bounded recent presentation, not cross-device workout deduplication.
+// Keep provenance and never compute combined session or metric totals.
+export function connected360DualOwnerRecentView({apple=[],android=[],confirmed=[],now=new Date()}={}){
+ const a=connected360RecentOwnerRows(apple,{now,provider:'apple_health'});
+ const h=connected360RecentOwnerRows(android,{now,provider:'health_connect'});
+ if(!Array.isArray(confirmed)||confirmed.length>20||confirmed.some(r=>r?.source!=='iberfit'||!Number.isFinite(r.orderAt)||r.orderAt>now.getTime()||r.dayKey!==localWorkoutDay(r.orderAt)))return null;
+ const rows=Object.freeze([...a,...h,...confirmed].sort((a,b)=>b.orderAt-a.orderAt).slice(0,30));
+ return Object.freeze({rows,apple:a,android:h,continuity:connected360OwnerProviderContinuity({apple:a,android:h,confirmed,now}),coverage:'partial'});
 }
 export function connected360WorkoutMix(rows){
   if(!Array.isArray(rows)||rows.length>10)return Object.freeze([]);

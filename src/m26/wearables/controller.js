@@ -27,7 +27,7 @@ import {createConnected360V46QaNativeChannel} from './v46-qa-native-channel.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable} from './v46-prod-native-channel.js';
 import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
@@ -1327,20 +1327,21 @@ export function createWearableController({
     const panel=document.createElement('section');
     panel.dataset.qaAppleOwnerFeed='true';
     const el=(tag,copy)=>{const n=document.createElement(tag);if(copy!==undefined)n.textContent=copy;return n;};
-    const heading=el('h4',mode==='evolution'?'Actividad complementaria · Apple Salud (QA)':'Actividad registrada · Apple Salud (QA)');
+    const dual=transport.connected360DualOwnerCandidateAvailable?.()===true&&typeof transport.connected360AndroidCandidateOwnerHistory==='function';
+    const heading=el('h4',dual?'Actividad de dispositivos (QA)':mode==='evolution'?'Actividad complementaria · Apple Salud (QA)':'Actividad registrada · Apple Salud (QA)');
     const status=el('p');status.setAttribute('role','status');
     const content=el('div'),navigation=el('div');
     const button=(copy,handler)=>{const b=el('button',copy);b.type='button';b.addEventListener('click',()=>{if(active()&&!abort)void handler();});return b;};
-    let retired=false,epoch=0,abort=null,cursor=null,trail=[],nextCursor=null;
+    let retired=false,epoch=0,abort=null,cursor=null,trail=[],nextCursor=null,provider=null;
     const active=()=>{const current=qaClientIdentity();return !retired&&mounted&&!productionHistoryRetired&&productionHistoryMutationDepth===0
       &&host.isConnected&&panel.isConnected&&isOnline()&&root.ownerDocument?.visibilityState!=='hidden'
-      &&transport.connected360AppleCandidateAvailable?.()===true&&identityEpoch===nativeIdentityEpoch
+      &&transport.connected360AppleCandidateAvailable?.()===true&&(!dual||transport.connected360DualOwnerCandidateAvailable?.()===true)&&identityEpoch===nativeIdentityEpoch
       &&current.role==='client'&&current.ownerId===expected.ownerId&&current.clientId===expected.clientId;};
-    const retry=button('Actualizar actividad',()=>load(null,[]));
+    const retry=button('Actualizar actividad',()=>load(null,[],null));
     panel.append(heading,status,retry,content,navigation);host.append(panel);host.hidden=false;
     const retire=()=>{if(retired)return;retired=true;epoch++;abort?.abort();abort=null;panel.remove();if(!host.querySelector?.('[data-prod-connected360]'))host.hidden=true;};
-    function render(page,at,target,history){
-      const recent=connected360AppleRecentRows(page.rows,{now:at,limit:mode==='compact'?3:10});
+    function render(page,at,target,history,source='apple_health'){
+      const recent=source==='apple_health'?connected360AppleRecentRows(page.rows,{now:at,limit:mode==='compact'?3:10}):page.rows;
       const rows=mode==='full'?page.rows:recent;
       const children=[];
       if(mode==='evolution'){
@@ -1360,7 +1361,7 @@ export function createWearableController({
       }else{
         children.push(...renderProductionWorkoutDays(document,rows,target?.startedAt??null));
       }
-      if(mode==='full'&&target===null){
+      if(mode==='full'&&target===null&&source==='apple_health'&&!dual){
         const continuity=connected360OwnerProviderContinuity({apple:recent,confirmed:recentConfirmedTrainingRows(expected.clientId,at),now:at});
         if(continuity){
           const notice=el('p');notice.className='m26-notice';
@@ -1369,30 +1370,72 @@ export function createWearableController({
         }
       }
       content.replaceChildren(...children);
-      status.textContent=rows.length?'Registros de Apple Salud; no equivalen a sesiones confirmadas ni modifican la adherencia.':'No hay actividades deportivas recientes importadas.';
-      cursor=target;trail=history;nextCursor=page.nextCursor;
+      status.textContent=rows.length?(source==='apple_health'?'Registros de Apple Salud; no equivalen a sesiones confirmadas ni modifican la adherencia.':'Registros de Health Connect; no equivalen a sesiones confirmadas ni modifican la adherencia.'):'No hay actividades deportivas recientes importadas.';
+      cursor=target;trail=history;nextCursor=page.nextCursor;provider=source;
       navigation.replaceChildren();
       if(mode==='full'){
-        if(trail.length)navigation.append(button('Anterior',()=>load(trail.at(-1),trail.slice(0,-1))));
-        if(nextCursor)navigation.append(button('Siguiente',()=>load(nextCursor,[...trail,cursor])));
+        if(trail.length)navigation.append(button('Anterior',()=>load(trail.at(-1),trail.slice(0,-1),provider)));
+        if(nextCursor)navigation.append(button('Siguiente',()=>load(nextCursor,[...trail,cursor],provider)));
+        if(dual)navigation.append(button('Volver al resumen',()=>load(null,[],null)));
       }
       panel.hidden=mode==='compact'&&!rows.length;
       host.hidden=panel.hidden&&!host.querySelector?.('[data-prod-connected360]');
     }
-    async function load(target,history){
+    function renderDual(results,at){
+      const [apple,android]=results.map(result=>result.status==='fulfilled'?result.value:null);
+      if(!apple&&!android)throw Error('M26_V61_OWNER_HISTORY_UNAVAILABLE');
+      const confirmed=mode==='full'?recentConfirmedTrainingRows(expected.clientId,at):[];
+      const view=connected360DualOwnerRecentView({apple:apple?.rows||[],android:android?.rows||[],confirmed,now:at});
+      if(!view)throw Error('M26_V61_OWNER_HISTORY_INVALID');
+      const children=[];
+      if(mode==='evolution'){
+        for(const [label,rows] of [['Apple Salud',view.apple],['Health Connect',view.android]]){
+          const list=el('ul');
+          for(const sport of connected360WorkoutMix(rows.filter(row=>row.authorizationState==='current'))){
+            const li=el('li');li.append(el('strong',sport.label),el('p',sport.detail));
+            for(const range of sport.ranges)li.append(el('p',range.label+': '+range.text));
+            list.append(li);
+          }
+          if(list.childNodes.length)children.push(el('h5',label),list);
+        }
+      }else children.push(...renderProductionWorkoutDays(document,mode==='compact'?view.rows.slice(0,3):view.rows));
+      if(mode==='full'&&view.continuity){
+        const notice=el('p');notice.className='m26-notice';
+        notice.textContent='Continuidad de actividad: '+view.continuity.days+' días registrados. Comenta con tu entrenador cómo te encuentras antes de la próxima sesión.';
+        children.unshift(notice);
+      }
+      content.replaceChildren(...children);navigation.replaceChildren();
+      if(mode==='full')navigation.append(button('Historial Apple Salud',()=>load(null,[],'apple_health')),button('Historial Health Connect',()=>load(null,[],'health_connect')));
+      const partial=!apple||!android;
+      status.textContent=partial?'Una fuente no está disponible. Los registros de la otra fuente se conservan.':'Registros recientes de ambas fuentes. Pueden corresponder a la misma sesión; no se suman ni modifican la adherencia.';
+      panel.hidden=mode==='compact'&&!view.rows.length&&!partial;
+      host.hidden=panel.hidden;
+    }
+    async function load(target,history,source=null){
       if(!active()||abort)return;
       const request=++epoch,controller=new AbortController();abort=controller;retry.disabled=true;
       content.replaceChildren();navigation.replaceChildren();status.textContent='Consultando actividades…';
       const live=()=>active()&&request===epoch&&!controller.signal.aborted;
       try{
         const token=await getToken();if(!live())return;
-        const page=await transport.connected360AppleCandidateHistory(token,target,{signal:controller.signal});if(!live())return;
-        if(!Array.isArray(page?.rows)||page.rows.length>20||!Object.hasOwn(page,'nextCursor'))throw Error('M26_V55_APPLE_HISTORY_INVALID');
-        render(page,new Date(),target,history);
+        const read=async(which,at)=>{
+          const page=which==='health_connect'?await transport.connected360AndroidCandidateOwnerHistory(token,at,{signal:controller.signal})
+            :await transport.connected360AppleCandidateHistory(token,at,{signal:controller.signal});
+          if(!live())throw Error('M26_V61_SCOPE_CHANGED');
+          if(!Array.isArray(page?.rows)||page.rows.length>20||!Object.hasOwn(page,'nextCursor'))throw Error('M26_V55_APPLE_HISTORY_INVALID');
+          return page;
+        };
+        if(dual&&source===null){
+          const results=await Promise.allSettled([read('apple_health',null),read('health_connect',null)]);
+          if(live())renderDual(results,new Date());
+        }else{
+          const which=source||'apple_health',page=await read(which,target);
+          if(live())render(page,new Date(),target,history,which);
+        }
       }catch{if(live()){panel.hidden=false;host.hidden=false;status.textContent='No se pudo consultar el historial autorizado. Puedes reintentar.';}}
       finally{if(request===epoch){abort=null;retry.disabled=false;if(!active())retire();}}
     }
-    const refresh=()=>{if(active()&&!abort)void load(null,[]);};
+    const refresh=()=>{if(active()&&!abort)void load(null,[],null);};
     refresh();return Object.freeze({host,active,retire,refresh});
   }
   function appendCoachSharing(wrap,{clientId,stillCurrent,provider='health_connect',longitudinal=false,detail=false}){

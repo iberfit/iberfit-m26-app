@@ -1838,6 +1838,18 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     const raw=await request('/rest/v1/rpc/m26_wearable_v55_apple_owner_history_v1',{method:'POST',token,body:JSON.stringify(params),signal});
     return connected360AppleActivityPage(appleCandidateResponse(raw),{cursor});
   }
+  // Owner-only dual certification: both independent provider harnesses
+  // must be explicitly enabled. This does not weaken the production guard.
+  function connected360DualOwnerCandidateAvailable(){
+    return connected360AppleCandidateAvailable()&&connected360AndroidDetailCandidateAvailable();
+  }
+  async function connected360AndroidCandidateOwnerHistory(token,cursor=null,{signal}={}){
+    if(!connected360DualOwnerCandidateAvailable())throw Error('M26_V61_DUAL_OWNER_QA_ONLY');
+    assertAndroidDetailCandidate(token);
+    const params=connected360ActivityPageParams(cursor);
+    const raw=await appleCandidateScopedRpc(CONNECTED360_RPC.prodActivityPage,token,params,signal);
+    return connected360ActivityPage(raw,{cursor});
+  }
   // Each caller retains its own QA gate, endpoint and purpose validator.
   async function appleCandidateScopedRpc(rpc,token,params,signal){
     const raw=await request('/rest/v1/rpc/'+rpc,{method:'POST',token,body:JSON.stringify(params),signal});
@@ -2524,6 +2536,8 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     connected360AppleCandidateAvailable,
     connected360AppleCandidateStatus,
     connected360AppleCandidateHistory,
+    connected360DualOwnerCandidateAvailable,
+    connected360AndroidCandidateOwnerHistory,
     connected360AppleCandidateOwnerTrends,
     connected360AppleCandidateCoachRecipients,
     setConnected360AppleCandidateCoachConsent,

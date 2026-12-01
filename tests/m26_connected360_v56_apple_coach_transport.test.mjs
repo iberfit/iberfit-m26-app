@@ -261,3 +261,21 @@ test('V60 transport requires independent explicit QA gate, consent, and current 
  let live=true;const stale=fixture(qa,false,r=>{live=false;return r;},false,true);
  await assert.rejects(stale.transport.connected360AndroidCandidateCoachActivityPage(token,clientId,null,{stillCurrent:()=>live}),/STALE_COACH_SCOPE/);
 });
+
+test('V61 Android owner history is reachable only through both explicit QA provider harnesses',async()=>{
+ const page={ok:true,schema:'iberfit.connected360.activity-page.v1',provider:'health_connect',exerciseEvidence:[],nextCursor:null};
+ for(const [runtime,apple,android] of [[qa,false,true],[qa,true,false],[prod,true,true]]){
+  const f=fixture(runtime,apple,()=>page,false,android);
+  assert.equal(f.transport.connected360DualOwnerCandidateAvailable(),false);
+  await assert.rejects(f.transport.connected360AndroidCandidateOwnerHistory(token),/DUAL_OWNER_QA_ONLY/);
+  assert.equal(f.calls.length,0);
+ }
+ const f=fixture(qa,true,()=>page,false,true);
+ assert.equal(f.transport.connected360DualOwnerCandidateAvailable(),true);
+ const result=await f.transport.connected360AndroidCandidateOwnerHistory(token);
+ assert.equal(result.rows.length,0);
+ assert.equal(f.calls[0].path,'/rest/v1/rpc/m26_wearable_v48_my_activity_page_prod_v1');
+ assert.deepEqual(f.calls[0].body,{p_before_started_at:null,p_before_id:null});
+ const bad=fixture(qa,true,()=>({...page,provider:'apple_health'}),false,true);
+ await assert.rejects(bad.transport.connected360AndroidCandidateOwnerHistory(token),/ACTIVITY_PAGE_INVALID/);
+});

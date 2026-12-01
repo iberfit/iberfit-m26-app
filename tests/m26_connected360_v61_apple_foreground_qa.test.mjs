@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {connected360AppleActivityPage,connected360AppleRecentRows,connected360OwnerProviderContinuity,connected360WorkoutMix,connected360RecentTimeline,connected360ActivityContinuity} from '../src/m26/wearables/v46-production-summary.js';
+import {connected360AppleActivityPage,connected360AppleRecentRows,connected360OwnerProviderContinuity,connected360DualOwnerRecentView,connected360WorkoutMix,connected360RecentTimeline,connected360ActivityContinuity} from '../src/m26/wearables/v46-production-summary.js';
 import {createAppleForegroundQaChannel,createAppleForegroundQaSync} from '../src/m26/wearables/apple-foreground-qa-channel.js';
 const ownerId='11111111-1111-4111-8111-111111111111',clientId='22222222-2222-4222-8222-222222222222',grantId='33333333-3333-4333-8333-333333333333';
 const at=Date.parse('2026-11-30T18:00:00Z'),prefix='iberfit.connected360.apple.foreground.qa.';
@@ -74,4 +74,16 @@ test('V61 owner continuity unions provider days without inventing workout identi
  assert.equal(connected360OwnerProviderContinuity({apple,android:android.map(r=>({...r,authorizationState:'retained'})),now}),null);
  assert.equal(connected360OwnerProviderContinuity({apple:android,android:apple,now}),null);
  assert.equal(connected360OwnerProviderContinuity({apple,android,now}).automaticPlanChange,false);
+});
+
+test('V61 dual owner recent view keeps both records but counts each date once',()=>{
+ const now=new Date('2026-11-30T18:00:00Z');
+ const row=(date,provider)=>({source:'imported',provider,dayKey:date,orderAt:Date.parse(date+'T12:00:00Z'),label:'Carrera',authorizationState:'current'});
+ const apple=['2026-11-30','2026-11-28','2026-11-27'].map(d=>row(d,'apple_health'));
+ const android=['2026-11-29','2026-11-28','2026-11-26'].map(d=>row(d,'health_connect'));
+ const view=connected360DualOwnerRecentView({apple,android,now});
+ assert.equal(view.rows.length,6);assert.equal(view.continuity.days,5);assert.equal(view.coverage,'partial');
+ assert.equal(view.rows.filter(r=>r.dayKey==='2026-11-28').length,2);
+ assert.equal(view.apple.length,3);assert.equal(view.android.length,3);
+ assert.equal(connected360DualOwnerRecentView({apple,android:[],now}).continuity,null);
 });
