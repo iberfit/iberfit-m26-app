@@ -12,6 +12,58 @@ psql_synthetic(){
     -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER -e PGDATABASE \
     -v "$PWD:/repo:ro" postgres:17-alpine psql -X -q -v ON_ERROR_STOP=1 "$@"
 }
+# All archives contain synthetic rows only; never upload or retain them.
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+chmod 700 "$work"
+pgtool(){
+  docker run --interactive --rm --network host \
+    -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER -e PGDATABASE \
+    postgres:17-alpine "$@"
+}
+# Compare normalized schema including ACLs, constraints and definitions.
+# Recent pg_dump generates random psql restrict keys; they are not schema.
+schema_digest(){
+  pgtool pg_dump --schema-only --format=plain |
+    sed '/^\\restrict /d; /^\\unrestrict /d' | sha256sum | cut -d ' ' -f 1
+}
+# Explicit known synthetic fixture tables; order-independent row digest.
+fixture_digest(){
+  psql_synthetic -At <<'SQL'
+SELECT md5(concat_ws('|',
+ (SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY id),'[]')::text FROM auth.users x),
+ (SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY id),'[]')::text FROM auth.sessions x),
+ (SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY id),'[]')::text FROM public.clients x),
+ (SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY user_id),'[]')::text FROM public.user_profiles x),
+ (SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY client_id,coach_user_id),'[]')::text FROM public.client_assignments x),
+ (SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY id),'[]')::text FROM public.iberfit_coach_client_assignments x),
+ (SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY id),'[]')::text FROM public.m26_wearable_exercise_evidence_v46 x),
+ (SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY id),'[]')::text FROM public.m26_wearable_v46_release_control_prod x)));
+SQL
+}
+restore_copy(){
+  local target="$1" stage="$2" original="$PGDATABASE" before_schema before_rows after_schema after_rows
+  case "$original:$target:$stage" in
+    postgres:gx_v46_restored:baseline|gx_v46_restored:gx_v60_restored:candidate) ;;
+    *) echo 'CONNECTED360_RESTORE_TARGET_DENIED' >&2; return 65 ;;
+  esac
+  before_schema="$(schema_digest)"
+  before_rows="$(fixture_digest)"
+  [[ "$before_schema" =~ ^[a-f0-9]{64}$ && "$before_rows" =~ ^[a-f0-9]{32}$ ]]
+  pgtool pg_dump --format=custom > "$work/$stage.dump"
+  test -s "$work/$stage.dump"
+  pgtool createdb --template=template0 "$target"
+  pgtool pg_restore --exit-on-error --single-transaction --dbname="$target" < "$work/$stage.dump"
+  export PGDATABASE="$target"
+  after_schema="$(schema_digest)"
+  after_rows="$(fixture_digest)"
+  [[ "$before_schema" == "$after_schema" && "$before_rows" == "$after_rows" ]] || {
+    echo 'CONNECTED360_RESTORE_DIGEST_MISMATCH' >&2; return 65;
+  }
+  psql_synthetic -c "SELECT gx_test.assert((SELECT NOT enabled FROM public.m26_wearable_v46_release_control_prod WHERE id),'restored release switch closed');"
+  rm -f -- "$work/$stage.dump"
+  echo "CONNECTED360_${stage^^}_SCHEMA_FIXTURE_RESTORE_SUCCESS"
+}
 psql_synthetic <<'SQL'
 DO $guard$
 BEGIN
@@ -30,6 +82,9 @@ psql_synthetic -f /repo/supabase/migrations/20261012160000_connected360_producti
 psql_synthetic -f /repo/supabase/migrations/20261012230000_connected360_v47_prod_daily_health_macro.sql
 psql_synthetic -f /repo/supabase/migrations/20261103114500_connected360_v47_bounded_owner_history_read.sql
 psql_synthetic -f /repo/supabase/migrations/20261111131000_connected360_v47_last_seven_owner_history.sql
+psql_synthetic -f /repo/qa/sql/connected360-release-chain/baseline_fingerprints.sql
+restore_copy gx_v46_restored baseline
+# Recheck exact hosted fingerprints after restoration, then install on copy.
 psql_synthetic -f /repo/qa/sql/connected360-release-chain/baseline_fingerprints.sql
 psql_synthetic -f /repo/supabase/release-procedures/connected360_v48_owner_activity_history_v1.sql
 # Certify exact V48 inverse before any dependent stage; then reinstall.
@@ -58,6 +113,9 @@ psql_synthetic -f /repo/supabase/release-procedures/connected360_v58_apple_coach
 psql_synthetic -f /repo/supabase/release-procedures/connected360_v59_apple_coach_activity_detail_v1.sql
 psql_synthetic -f /repo/supabase/release-procedures/connected360_v60_android_coach_activity_detail_v1.sql
 echo 'CONNECTED360_V48_V60_EXACT_INSTALLERS_SUCCESS'
+restore_copy gx_v60_restored candidate
+# All permission/consent/selective erasure and disable tests run on the
+# restored candidate, never on the original V46 database.
 psql_synthetic -f /repo/qa/sql/connected360-release-chain/role_lifecycle.sql
 psql_synthetic -f /repo/qa/sql/connected360-release-chain/android_isolation.sql
 psql_synthetic -f /repo/supabase/release-procedures/connected360_v60_android_coach_activity_detail_v1.rollback.sql
@@ -70,3 +128,5 @@ psql_synthetic -f /repo/supabase/release-procedures/connected360_v54_apple_exerc
 psql_synthetic -f /repo/supabase/release-procedures/connected360_v49_coach_activity_consent_v1.rollback.sql
 psql_synthetic -f /repo/qa/sql/connected360-release-chain/disabled_surfaces.sql
 echo 'CONNECTED360_V48_V60_SYNTHETIC_ROLE_LIFECYCLE_AND_DISABLE_SUCCESS'
+PGDATABASE=postgres psql_synthetic -c "SELECT gx_test.assert(md5(pg_get_functiondef('public.m26_wearable_v46_my_summary_prod_v1()'::regprocedure))='6dbbb0b2fb17b97fb10cdfb4a158dd33' AND to_regprocedure('public.m26_wearable_v48_my_activity_page_prod_v1(timestamptz,uuid)') IS NULL,'original baseline untouched');"
+echo 'CONNECTED360_ORIGINAL_BASELINE_PRESERVED_SUCCESS'

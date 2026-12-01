@@ -58,3 +58,12 @@ test('V48 summary transformation and rollback use the exact inverse with pinned 
  }
  assert.match(source,/CONNECTED360_V48_EXACT_ROLLBACK_REINSTALL_SUCCESS/u);
 });
+
+test('provider chain restores separate synthetic databases before install and before authorization lifecycle',()=>{
+ const first=source.indexOf('restore_copy gx_v46_restored baseline'),second=source.indexOf('restore_copy gx_v60_restored candidate');
+ assert.ok(first>source.indexOf('baseline_fingerprints.sql')&&first<source.indexOf('-f /repo/supabase/release-procedures/connected360_v48_'));
+ assert.ok(second>source.indexOf('CONNECTED360_V48_V60_EXACT_INSTALLERS_SUCCESS')&&second<source.indexOf('role_lifecycle.sql'));
+ for(const part of ['pg_dump --format=custom','pg_restore --exit-on-error --single-transaction','createdb --template=template0','before_schema','before_rows','after_schema','after_rows','CONNECTED360_RESTORE_DIGEST_MISMATCH','CONNECTED360_ORIGINAL_BASELINE_PRESERVED_SUCCESS'])assert.ok(source.includes(part),part);
+ assert.doesNotMatch(source,/--no-acl|--no-privileges|--no-owner|--clean/);
+ assert.match(source,/trap 'rm -rf -- "\$work"' EXIT/);
+});

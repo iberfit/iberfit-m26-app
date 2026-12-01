@@ -58,6 +58,6 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Install historical V46/V47 and exact V48–V58 release chain
+      - name: Restore synthetic V46/V47 and V48–V60 copies; certify roles and rollback
         shell: bash
         run: bash scripts/data-safety/run_disposable_pg17_ci.sh scripts/data-safety/connected360_v48_v58_isolated_pg17.sh

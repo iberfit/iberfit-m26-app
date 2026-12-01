@@ -68,3 +68,16 @@ Panel candidato conecta permiso de servidor, aprobación local independiente, co
 
 ### Recuperación de actividad tras ausencia prolongada
 Ambos coordinadores reutilizan el intervalo de siete días solo cuando el inicio de la última captura completa confirmada tiene menos de seis días de antigüedad. Ausencias mayores, retroceso del reloj y continuaciones antiguas reinician la recuperación de 30 días, sin polling ni persistencia adicional de identificadores. Los ACK parciales no adelantan la cobertura; las importaciones siguen siendo idempotentes. Límite de recuperación: 30 días; no equivale a cobertura ilimitada ni a certificación física Apple.
+
+### Restorability of the synthetic provider chain
+
+The isolated PG17 provider job now creates a custom-format archive of the
+historical V46/V47 fixture, restores it into a separate database, compares
+schema digests (including grants/constraints) and known synthetic fixture
+row digests, and rechecks the four hosted V46 function fingerprints. V48–V60
+installers run only on that restored copy. A second dump/restore precedes
+the existing role, consent, provider isolation, selective erasure and
+disable/rollback tests. The original baseline must remain unchanged.
+Archives remain ephemeral in the disposable runner and contain no real
+personal data. This is a synthetic logical restore, not a hosted M44 backup,
+full production restoration or certification of actual Auth/Vault/Storage.
