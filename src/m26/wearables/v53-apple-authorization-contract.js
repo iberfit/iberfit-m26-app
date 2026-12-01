@@ -75,7 +75,7 @@ export function verifyAppleExerciseImportReceipt(v,params){
 // request. The raw HealthKit UUID, user IDs and JWT never cross into Swift.
 // A page cursor is opaque, ephemeral and scoped to the current grant.
 export function createAppleExerciseCandidateSync({
- transport,native,getIdentity,getToken,canRun,now=()=>Date.now(),
+ transport,native,getIdentity,getToken,canRun,now=()=>Date.now(),validateToken=()=>{},validateStatus=()=>{},
 }={}){
  if(typeof transport?.connected360AppleCandidateStatus!=='function'
  ||typeof transport?.importConnected360AppleCandidate!=='function'
@@ -97,6 +97,7 @@ export function createAppleExerciseCandidateSync({
   check(owner,lease,signal);
   const token=await getToken();check(owner,lease,signal);
   if(typeof token!=='string'||token.length<10)throw Error('M26_V54_APPLE_SESSION_REQUIRED');
+  validateToken(token);
   return token;
  }
  async function runPage({signal=null}={}){
@@ -112,6 +113,7 @@ export function createAppleExerciseCandidateSync({
     await tokenFor(owner,lease,signal),{signal}));
    check(owner,lease,signal);
    if(!status.authorized){sweep=null;return Object.freeze({skipped:status.reason});}
+   validateStatus(status);
    const binding=JSON.stringify([owner.ownerId,owner.clientId,status.grantId,status.revocationCursor]);
    const readStartedAt=now();
    if(sweep?.binding!==binding
@@ -121,7 +123,7 @@ export function createAppleExerciseCandidateSync({
    const current=sweep;
    const snapshotStartedAt=current.cursor?current.startedAt:readStartedAt;
    let page;
-   try{page=await native.readCandidatePage({days:current.days,cursor:current.cursor,signal});}
+   try{page=await native.readCandidatePage({days:current.days,cursor:current.cursor,signal,status});}
    catch(error){
     if(lease===generation&&sweep===current&&error?.message==='M26_V54_APPLE_CURSOR_INVALID')sweep=null;
     throw error;
@@ -149,6 +151,7 @@ export function createAppleExerciseCandidateSync({
    if(!fresh.authorized||fresh.grantId!==status.grantId||fresh.revocationCursor!==status.revocationCursor){
     sweep=null;throw Error('M26_V54_APPLE_CONSENT_CHANGED');
    }
+   validateStatus(fresh);
    let receipt=null;
    if(params){
     receipt=verifyAppleExerciseImportReceipt(await transport.importConnected360AppleCandidate(

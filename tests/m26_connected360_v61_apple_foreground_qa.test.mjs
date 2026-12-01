@@ -131,3 +131,34 @@ test('V61 late persisted-binding digest cannot resurrect approval after logout',
  active=false;binding.clear();complete(new Uint8Array(32).buffer);
  assert.equal(await pending,null);assert.equal(store.size,0);
 });
+
+test('V61 persisted native binding rejects a different authenticated session before sending a read',async()=>{
+ const h=fixture(),store=new Map();
+ const session='77777777-7777-4777-8777-777777777777';
+ const tokenFor=session_id=>'header.'+btoa(JSON.stringify({session_id}))+'.signature';
+ let current=tokenFor(session);
+ Object.assign(h.scope,{atob,localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}});
+ h.scope.crypto.subtle=crypto.subtle;
+ const approvalBinding=createAppleForegroundApprovalBinding({scope:h.scope});
+ const channel=createAppleForegroundQaChannel({...h,getToken:async()=>current,approvalBinding});
+ const status={authorized:true,grantId,revocationCursor:0};
+ assert.equal(await channel.bind({status,verifiedSession:session}),true);
+ current=tokenFor('88888888-8888-4888-8888-888888888888');
+ await assert.rejects(channel.readCandidatePage({days:30,status}),/SESSION_CHANGED/);
+ assert.equal(h.sent.filter(c=>c.action==='health.readPage').length,0);
+ assert.equal(store.size,0);
+ channel.destroy();
+});
+test('V61 native binding cannot inherit a different grant generation before reading',async()=>{
+ const h=fixture(),store=new Map();
+ const session='77777777-7777-4777-8777-777777777777';
+ const current='header.'+btoa(JSON.stringify({session_id:session}))+'.signature';
+ Object.assign(h.scope,{atob,localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}});
+ h.scope.crypto.subtle=crypto.subtle;
+ const channel=createAppleForegroundQaChannel({...h,getToken:async()=>current,approvalBinding:createAppleForegroundApprovalBinding({scope:h.scope})});
+ const status={authorized:true,grantId,revocationCursor:0};
+ assert.equal(await channel.bind({status,verifiedSession:session}),true);
+ await assert.rejects(channel.readCandidatePage({days:30,status:{...status,revocationCursor:1}}),/GRANT_CHANGED/);
+ assert.equal(h.sent.filter(c=>c.action==='health.readPage').length,0);
+ channel.destroy();
+});

@@ -197,3 +197,10 @@ the host trusts the exact Canary web origin and its authenticated runtime.
 No raw health data, token, account ID or server grant is persisted in native
 approval storage. Production, signing, keychain failure, full process restart,
 logout and device tests remain release gates.
+
+The persistent foreground coordinator now pins the authenticated session ID
+across server status, native binding, each read, post-read consent check
+and import. A refresh of the JWT within the same session remains valid.
+A replacement session or grant generation invalidates the binding before
+acquisition or import. These checks do not replace the database's JWT and
+session verification, nor a future independently signed native assertion.
