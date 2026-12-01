@@ -1,4 +1,5 @@
 export const WEARABLE_SURFACE_ROWS=Object.freeze([
+  ["Sesiones IBERFIT confirmadas","Confirmed IBERFIT sessions","Séances IBERFIT confirmées","Sessões IBERFIT confirmadas"],
   ["Revisar informe aprobado","Review approved report","Examiner le rapport approuvé","Rever relatório aprovado"],
   ["No se puede verificar el informe aprobado. Actualiza antes de publicar.","The approved report could not be verified. Refresh before publishing.","Impossible de vérifier le rapport approuvé. Actualisez avant de publier.","Não foi possível verificar o relatório aprovado. Atualiza antes de publicar."],
   ["Actividad de dispositivos (QA)","Device activity (QA)","Activité des appareils (QA)","Atividade dos dispositivos (QA)"],
