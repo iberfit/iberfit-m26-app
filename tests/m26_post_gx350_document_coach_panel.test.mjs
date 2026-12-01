@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {documentCoachReportScope,sameDocumentCoachScope,mountDocumentCoachPanel} from '../src/m26/wearables/document-coach-panel.js';
+import {documentCoachReportScope,sameDocumentCoachScope,mountDocumentCoachPanel,documentCoachApprovedPreview} from '../src/m26/wearables/document-coach-panel.js';
 const clientId='11111111-1111-4111-8111-111111111111',reportId='22222222-2222-4222-8222-222222222222',actorId='33333333-3333-4333-8333-333333333333',other='44444444-4444-4444-8444-444444444444',lease={};
 const report={id:reportId,clientId,revision:2,status:'borrador',body:{reportType:'weekly',visibleToClient:false}};
 const state={activeArea:'informes',hydration:{status:'ready'},identity:{id:actorId,role:'coach'},selectedClientId:clientId,collections:{clients:[{id:clientId}],reports:[report]}};
@@ -37,4 +37,16 @@ test('approved weekly report derives publish request only from one exact canonic
  assert.deepEqual(scope(stateFor(approved)),{actorId,lease,role:'coach',clientId,reportId,reportRevision:2,status:'aprobado',requestId:other});
  assert.equal(scope(stateFor({...approved,body:{...approved.body,evidence:[]}})),null);
  assert.equal(scope(stateFor({...approved,evidence:[{source:`connected360:health_connect:${reportId}`}]})),null);
+});
+
+test('approved preview uses exact canonical evidence and rejects contradictory material',()=>{
+ const source='connected360:apple_health:'+other;
+ const body={...report.body,title:'Semana',periodStart:'2026-11-16',periodEnd:'2026-11-22',summary:'Resumen',conclusions:'Conclusiones',recommendations:'Recomendaciones',evidence:[{source,label:'Actividad externa · Apple Salud',text:'3 días con actividad observada.',quality:'Cobertura parcial; no son sesiones confirmadas'}],activitySeries:[{from:'2026-11-16',to:'2026-11-17',count:1},{from:'2026-11-18',to:'2026-11-22',count:2}]};
+ const approved={...report,status:'aprobado',body};
+ const stateFor=row=>({...state,collections:{...state.collections,reports:[row]}});
+ const current=scope(stateFor(approved));
+ assert.equal(documentCoachApprovedPreview(stateFor(approved),current).evidence[0].source,source);
+ assert.equal(documentCoachApprovedPreview(stateFor({...approved,summary:'different'}),current),null);
+ assert.equal(documentCoachApprovedPreview(stateFor({...approved,body:{...body,evidence:[]}}),current),null);
+ assert.equal(documentCoachApprovedPreview(stateFor({...approved,body:{...body,periodEnd:'2026-11-23'}}),current),null);
 });

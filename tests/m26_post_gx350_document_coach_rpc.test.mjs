@@ -67,5 +67,6 @@ test('publish uses only authoritative approved scope and explicit confirmation; 
  const transport={connected360DocumentCandidateAvailable:()=>true,connected360DocumentCandidateTransition:async(token,body)=>{calls.push(body);return {status:'publicado'};}};
  const api=createDocumentCoachApi({transport,getScope:()=>scope,getToken:async()=> 'token',ensureAssurance:()=>new Promise(r=>resolve=r),createOperationId:()=>requestId});
  await assert.rejects(api.transition({action:'publish'}),/NOT_CONFIRMED/);
- const pending=api.transition({action:'publish',confirmed:true});await Promise.resolve();scope={...scope,requestId:reportId};resolve();await assert.rejects(pending,/SCOPE_CHANGED/);assert.equal(calls.length,0);
+ await assert.rejects(api.transition({action:'publish',confirmed:true}),/NOT_CONFIRMED/);
+ const pending=api.transition({action:'publish',confirmed:true,previewConfirmed:true});await Promise.resolve();scope={...scope,requestId:reportId};resolve();await assert.rejects(pending,/SCOPE_CHANGED/);assert.equal(calls.length,0);
 });

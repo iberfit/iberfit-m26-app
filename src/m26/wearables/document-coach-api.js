@@ -19,10 +19,10 @@ export function createDocumentCoachApi({transport,getScope,getToken,ensureAssura
   accepted=null;const token=await getToken();check();await ensureAssurance(token,scope.actorId);check();
   const result=await transport.connected360DocumentCandidateRequest(token,{reportId:scope.reportId,clientId:scope.clientId,reportRevision:scope.reportRevision,provider},{signal});check();
   if(result.decision==='accepted')accepted={scope,requestId:result.requestId};return result;
- },transition:async({action,confirmed=false,signal}={})=>{
+ },transition:async({action,confirmed=false,previewConfirmed=false,signal}={})=>{
   const {scope,check}=fence(signal);
   const requestId=action==='approve'&&scope.status!=='aprobado'&&accepted&&['lease','actorId','clientId','reportId','reportRevision'].every(k=>accepted.scope[k]===scope[k])?accepted.requestId:action==='publish'&&scope.status==='aprobado'?scope.requestId:null;
-  if(confirmed!==true||!requestId)throw Error('GX_DOCUMENT_TRANSITION_NOT_CONFIRMED');
+  if(confirmed!==true||!requestId||(action==='publish'&&previewConfirmed!==true))throw Error('GX_DOCUMENT_TRANSITION_NOT_CONFIRMED');
   const operationId=createOperationId();const token=await getToken();check();await ensureAssurance(token,scope.actorId);check();
   // Clear historical acceptance before the write. Even on ambiguous failure,
   // the next explicit action must first reload the report or request receipt.

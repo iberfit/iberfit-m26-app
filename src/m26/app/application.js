@@ -27,7 +27,7 @@ import {createEngagementCommandService} from '../engagement/command-service.js';
 import {createEngagementController} from '../engagement/engagement-controller.js';
 import {createDocumentConsentApi} from '../wearables/document-consent-api.js';
 import {createDocumentCoachApi} from '../wearables/document-coach-api.js';
-import {documentCoachReportScope,sameDocumentCoachScope} from '../wearables/document-coach-panel.js';
+import {documentCoachReportScope,sameDocumentCoachScope,documentCoachApprovedPreview} from '../wearables/document-coach-panel.js';
 import {createWearableController} from '../wearables/controller.js';
 import {connected360CoachActivityView,connected360MultiProviderCoachActivityView,sameConnected360CoachScope} from '../wearables/v49-coach-activity-contract.js';
 import {confirmedCoachTrainingRows} from '../intelligence/next-session-prep.js';
@@ -1837,9 +1837,10 @@ export async function createM26Application({root=document.querySelector('#app'),
     const documentCoachApiForReport=transport?.connected360DocumentCandidateAvailable?.()===true?reportId=>{
       const readScope=()=>documentCoachReportScope(store.getState(),reportId,{actorId:session?.user?.id,lease:hydrationLeaseFor(session)});
       const scope=readScope();if(!scope)return null;
-      const stillCurrent=()=>sameDocumentCoachScope(scope,readScope());
+      const preview=scope.status==='aprobado'?documentCoachApprovedPreview(store.getState(),scope):null;
+      const stillCurrent=()=>sameDocumentCoachScope(scope,readScope())&&(scope.status!=='aprobado'||JSON.stringify(preview)===JSON.stringify(documentCoachApprovedPreview(store.getState(),scope)));
       const api=createDocumentCoachApi({transport,getScope:()=>stillCurrent()?scope:null,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},ensureAssurance:(token,userId)=>ensurePrivilegedActionAssurance({transport,token,userId,friendlyName:'IBERFIT · autorización de informe'})});
-      return {api,stillCurrent,scope,onTransition:async()=>{if(stillCurrent())await hydrate({reason:'connected360-document-transition'});}};
+      return {api,stillCurrent,scope,preview,onTransition:async()=>{if(stillCurrent())await hydrate({reason:'connected360-document-transition'});}};
     }:null;
     const documentCoachDraftCreate=transport?.connected360DocumentCandidateAvailable?.()===true?async(payload,assertEditorCurrent)=>{
       const lease=hydrationLeaseFor(session),actorId=session?.user?.id;
