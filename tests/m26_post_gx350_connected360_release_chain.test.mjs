@@ -90,3 +90,13 @@ test('restore canonicalization accepts only the four observed associative CHECK 
  assert.equal(result.status,0,result.stderr);
  assert.equal(result.stdout,expected);
 });
+
+test('QA compatibility rehearsal uses existing V46 storage and rolls back exact historical bodies atomically',()=>{
+ for(const part of ['qa_bridge_fixture.sql','qa_bridge_cut.sql','qa_bridge_verify.sql','CONNECTED360_QA_BRIDGE_TRANSACTION_ROLLBACK_SUCCESS'])assert.ok(source.includes(part),part);
+ const cut=fs.readFileSync('qa/sql/connected360-release-chain/qa_bridge_cut.sql','utf8');
+ for(const part of ['024494d9c2e9ba98e72cc1623b089480','d9565a3f385fc5e52882fe0fb18b121b','693072671ff3162dcd57756f2eb2a0e7','REVOKE EXECUTE','DROP TRIGGER m26_wearable_v46_cleanup_on_delete_consent_qa_v1','DROP TRIGGER m26_wearable_v46_cleanup_on_erase_all_qa_v1'])assert.ok(cut.includes(part),part);
+ assert.doesNotMatch(cut,/DROP TABLE|DROP FUNCTION|GRANT EXECUTE|DELETE FROM/i);
+ const verify=fs.readFileSync('qa/sql/connected360-release-chain/qa_bridge_verify.sql','utf8');
+ for(const part of ['preserves storage OIDs and rows','one cleanup per event','legacy definitions preserved','legacy writers suspended','closed production writer denied'])assert.ok(verify.includes(part),part);
+ assert.ok(source.indexOf('CONNECTED360_QA_BRIDGE_TRANSACTION_ROLLBACK_SUCCESS')<source.indexOf('restore_copy gx_v46_restored baseline'));
+});

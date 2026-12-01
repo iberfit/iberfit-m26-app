@@ -109,6 +109,30 @@ SQL
 psql_synthetic -f /repo/qa/sql/connected360-release-chain/legacy_fixture.sql
 psql_synthetic -f /repo/supabase/migrations/20261008190500_connected360_authorization_provider_domain_v5.sql
 psql_synthetic -f /repo/supabase/migrations/20261012070000_connected360_v46_production_closed_staging.sql
+# Rehearse the actual QA compatibility cut before building the original baseline.
+# All QA fixture/DDL and unchanged historical bodies live inside a single
+# ROLLBACK transaction. Never execute this on the hosted QA database.
+{
+  printf 'BEGIN;\n'
+  cat qa/sql/connected360-release-chain/qa_bridge_fixture.sql
+  cat qa/sql/connected360-release-chain/qa_bridge_cut.sql
+  # Keep the historical DDL unchanged except its exact outer transaction.
+  python3 - <<'PY_QA_BRIDGE'
+from pathlib import Path
+for path in (
+    "supabase/migrations/20261012160000_connected360_production_native_e2e_macro.sql",
+    "supabase/migrations/20261012230000_connected360_v47_prod_daily_health_macro.sql",
+):
+    lines = Path(path).read_text().splitlines(keepends=True)
+    assert sum(line.strip() == "BEGIN;" for line in lines) == 1
+    assert sum(line.strip() == "COMMIT;" for line in lines) == 1
+    print("".join(line for line in lines if line.strip() not in ("BEGIN;", "COMMIT;")), end="")
+PY_QA_BRIDGE
+  cat qa/sql/connected360-release-chain/qa_bridge_verify.sql
+  printf '\nROLLBACK;\n'
+} | psql_synthetic
+psql_synthetic -c "SELECT gx_test.assert(to_regprocedure('public.m26_wearable_v46_cleanup_qa_v1()') IS NULL AND to_regclass('public.m26_wearable_v46_release_control_prod') IS NULL AND NOT EXISTS(SELECT 1 FROM public.m26_wearable_exercise_evidence_v46),'QA rehearsal rolled back completely');"
+echo 'CONNECTED360_QA_BRIDGE_TRANSACTION_ROLLBACK_SUCCESS'
 psql_synthetic -f /repo/supabase/migrations/20261012160000_connected360_production_native_e2e_macro.sql
 psql_synthetic -f /repo/supabase/migrations/20261012230000_connected360_v47_prod_daily_health_macro.sql
 psql_synthetic -f /repo/supabase/migrations/20261103114500_connected360_v47_bounded_owner_history_read.sql
