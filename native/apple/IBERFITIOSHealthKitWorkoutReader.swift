@@ -333,6 +333,11 @@ public final class IBERFITIOSHealthKitWorkoutReader: @unchecked Sendable {
         foregroundLease.resume(binding: binding)
     }
 
+    public func restoreForegroundCandidateApproval(binding: UUID) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return foregroundLease.restorePriorApproval(binding: binding)
+    }
+
     public func suspendForegroundCandidate() {
         lock.lock(); defer { lock.unlock() }
         generation &+= 1

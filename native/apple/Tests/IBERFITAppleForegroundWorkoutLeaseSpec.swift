@@ -45,6 +45,13 @@ struct IBERFITAppleForegroundWorkoutLeaseSpec {
         var fresh = IBERFITAppleForegroundWorkoutLease()
         fresh.resume(binding: b)
         precondition(fresh.beginRead(binding: b, uptime: 90) == nil)
+        precondition(!fresh.restorePriorApproval(binding: a))
+        precondition(fresh.restorePriorApproval(binding: b))
+        let restored = fresh.beginRead(binding: b, uptime: 91)!
+        fresh.invalidate()
+        precondition(!fresh.finishRead(restored))
+        fresh.resume(binding: a)
+        precondition(fresh.beginRead(binding: a, uptime: 100) == nil)
         print("CONNECTED360_APPLE_FOREGROUND_WORKOUT_LEASE_SUCCESS")
     }
 }

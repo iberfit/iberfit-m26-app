@@ -43,6 +43,14 @@ public struct IBERFITAppleForegroundWorkoutLease: Sendable {
         approved = false
     }
 
+    // Only a trusted native host that has retrieved an exact prior local
+    // approval from its device-only store may restore it. Never a JS command.
+    public mutating func restorePriorApproval(binding expected: UUID) -> Bool {
+        guard foreground, binding == expected, approvalPending == nil, reading == nil else { return false }
+        approved = true
+        return true
+    }
+
     // Only a deliberate native user action may call this operation.
     public mutating func beginApproval(binding expected: UUID) -> Ticket? {
         guard foreground, binding == expected, approvalPending == nil, reading == nil else { return nil }

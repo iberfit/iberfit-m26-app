@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import Foundation
+import Security
 import IBERFITWebBridge
 
 #if !DEBUG
@@ -8,8 +9,8 @@ import IBERFITWebBridge
 #endif
 
 // Separate DEBUG application, not the one-shot QA host or PROD. The native
-// user action approves a process-local binding only; the authenticated web
-// application must verify independent server consent before every read.
+// user action approves an opaque binding only. The web application must
+// revalidate the live account/session/grant before restoring or reading.
 @main
 struct IBERFITConnected360ForegroundQAApp: App {
     @StateObject private var state = ForegroundWorkoutState()
@@ -33,6 +34,37 @@ struct IBERFITConnected360ForegroundQAApp: App {
                 else if next == .active { state.resume() }
             }
         }
+    }
+}
+
+// One opaque approval per dedicated QA installation. No account identifiers,
+// tokens, workout payloads or HealthKit permission claims are stored here.
+private enum ForegroundApprovalStore {
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "cl.iberfit.m26.connected360foregroundqa.approval.v1",
+         kSecAttrAccount as String: "local-workout-intent",
+         kSecAttrSynchronizable as String: false]
+    }
+    static func read() -> UUID? {
+        var request = query
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var value: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &value) == errSecSuccess,
+              let data = value as? Data, let text = String(data: data, encoding: .utf8) else { return nil }
+        return UUID(uuidString: text)
+    }
+    @discardableResult static func erase() -> Bool {
+        let result = SecItemDelete(query as CFDictionary)
+        return result == errSecSuccess || result == errSecItemNotFound
+    }
+    static func save(_ binding: UUID) -> Bool {
+        guard erase() else { return false }
+        var request = query
+        request[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        request[kSecValueData as String] = Data(binding.uuidString.lowercased().utf8)
+        return SecItemAdd(request as CFDictionary, nil) == errSecSuccess
     }
 }
 
@@ -84,10 +116,14 @@ private final class ForegroundWorkoutState: ObservableObject {
         refreshControls()
     }
 
-    func invalidate() {
+    func invalidate(eraseApproval: Bool = true) {
         generation &+= 1; binding = nil; approved = false; busy = false
         reader.invalidate(); discardPage(); refreshControls()
-        status = "Conexión local retirada. No se ha eliminado tu historial."
+        if eraseApproval && !ForegroundApprovalStore.erase() {
+            status = "Acceso local detenido. No se pudo retirar la autorización guardada; reintenta."
+        } else {
+            status = "Conexión local retirada. No se ha eliminado tu historial."
+        }
     }
 
     func withdraw() {
@@ -100,9 +136,23 @@ private final class ForegroundWorkoutState: ObservableObject {
     func bind(_ next: UUID, requestId: String) {
         guard foreground, Self.trusted(view?.url) else { return }
         if binding != next {
-            invalidate(); binding = next
+            // A new document may restore only the exact opaque binding
+            // already approved on this device, never another binding.
+            let previous = ForegroundApprovalStore.read()
+            invalidate(eraseApproval: false); binding = next
             reader.resumeForegroundCandidate(binding: next)
-            status = "Autoriza localmente la lectura de entrenamientos al abrir. Requiere además permiso en Canary."
+            if previous == next {
+                approved = reader.restoreForegroundCandidateApproval(binding: next)
+            } else if !ForegroundApprovalStore.erase() {
+                status = "No se pudo retirar la autorización anterior. No se iniciará la lectura."
+                refreshControls()
+                emit(["schema":"iberfit.connected360.apple.foreground.qa.bound.v1",
+                      "requestId":requestId,"binding":next.uuidString.lowercased(),"approved":false], binding: next)
+                return
+            }
+            status = approved
+                ? "Autorización local recuperada. Salud no informa si cada permiso se concedió."
+                : "Autoriza localmente la lectura de entrenamientos al abrir. Requiere además permiso en Canary."
         }
         refreshControls()
         emit(["schema":"iberfit.connected360.apple.foreground.qa.bound.v1",
@@ -120,7 +170,10 @@ private final class ForegroundWorkoutState: ObservableObject {
                 self.busy = false
                 if case .success = result {
                     self.approved = true
-                    self.status = "Lectura local autorizada para esta sesión. Salud no informa si cada permiso se concedió."
+                    let saved = ForegroundApprovalStore.save(binding)
+                    self.status = saved
+                        ? "Lectura local autorizada para esta conexión. Salud no informa si cada permiso se concedió."
+                        : "Lectura local autorizada solo para esta sesión. No se pudo guardar el permiso local."
                     self.notifyReady()
                 } else {
                     self.status = "No se completó la autorización local. Puedes volver a intentarlo."
@@ -207,7 +260,8 @@ private struct ForegroundWorkoutWebView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(state) }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
+        // Separate persistent WebKit profile for this DEBUG certification host.
+        config.websiteDataStore = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "67E7B6B2-7CAF-4D99-B5D5-4BC23D3D1184")!)
         config.userContentController.add(context.coordinator, name: ForegroundWorkoutState.handler)
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
@@ -218,7 +272,7 @@ private struct ForegroundWorkoutWebView: UIViewRepresentable {
     }
     func updateUIView(_ view: WKWebView, context: Context) {}
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
-        coordinator.state.invalidate(); coordinator.state.view = nil
+        coordinator.state.invalidate(eraseApproval: false); coordinator.state.view = nil
         view.configuration.userContentController.removeScriptMessageHandler(forName: ForegroundWorkoutState.handler)
         view.stopLoading(); view.navigationDelegate = nil
     }
@@ -236,7 +290,9 @@ private struct ForegroundWorkoutWebView: UIViewRepresentable {
             decisionHandler(.allow)
         }
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-            state.invalidate()
+            // A normal reload retires document callbacks without erasing
+            // the prior approval. The next document must prove its scope.
+            state.invalidate(eraseApproval: false)
         }
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.name == ForegroundWorkoutState.handler, message.frameInfo.isMainFrame,

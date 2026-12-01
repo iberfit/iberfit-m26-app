@@ -819,7 +819,7 @@ export function createWearableController({
   const appleForegroundEnabled=transport?.connected360AppleCandidateAvailable?.()===true
     &&isAppleForegroundQaAvailable(globalThis);
   const appleForeground=appleForegroundEnabled?createAppleForegroundQaSync({
-    transport,getIdentity:qaClientIdentity,getToken,
+    transport,getIdentity:qaClientIdentity,getToken,persistentApproval:true,
     canRun:()=>{
       const identity=qaClientIdentity();
       return mounted&&!productionHistoryRetired&&productionHistoryMutationDepth===0

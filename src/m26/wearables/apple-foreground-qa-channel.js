@@ -1,5 +1,5 @@
 import {normalizeAppleQaCandidatePage} from './apple-qa-native-channel.js';
-import {createAppleExerciseCandidateSync} from './v53-apple-authorization-contract.js';
+import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
 import {runConnected360ForegroundPages,createWearableForegroundSync} from './foreground-sync.js';
 
 const ORIGIN='https://m26-canary.iberfit.cl',HANDLER='iberfitConnected360AppleForegroundQa';
@@ -11,7 +11,39 @@ export function isAppleForegroundQaAvailable(scope=globalThis){
  return scope.location?.origin===ORIGIN&&typeof scope.webkit?.messageHandlers?.[HANDLER]?.postMessage==='function'
   &&typeof scope.crypto?.randomUUID==='function'&&typeof scope.addEventListener==='function';
 }
-export function createAppleForegroundQaChannel({scope=globalThis,getIdentity,getToken,canRun,onState=()=>{},now=()=>Date.now()}={}){
+const APPROVAL_KEY='iberfit:connected360:apple-foreground-qa:binding:v1';
+// Session ID is used only as a scope discriminator, never as authorization.
+// The current authenticated status RPC must succeed before this is used.
+function sessionDiscriminator(scope,token){
+ try{
+  const part=token.split('.')[1];
+  if(!part||part.length>16384||typeof scope.atob!=='function')return null;
+  const payload=JSON.parse(scope.atob(part.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(part.length/4)*4,'=')));
+  return UUID.test(payload.session_id||'')?payload.session_id.toLowerCase():null;
+ }catch{return null;}
+}
+export function createAppleForegroundApprovalBinding({scope=globalThis}={}){
+ function clear(){try{scope.localStorage?.removeItem(APPROVAL_KEY);}catch{}}
+ async function resolve({identity,token,status}){
+  const session=sessionDiscriminator(scope,token);
+  if(!session||!UUID.test(identity?.ownerId||'')||!UUID.test(identity?.clientId||'')||!status?.authorized
+    ||!UUID.test(status.grantId||'')||!Number.isSafeInteger(status.revocationCursor)
+    ||typeof scope.crypto?.subtle?.digest!=='function'){clear();return null;}
+  try{
+   // Persist only an opaque binding and a local scope digest, not the JWT,
+   // identifiers or the grant itself. Native sees only the random binding.
+   const bytes=new TextEncoder().encode(JSON.stringify([identity.ownerId,identity.clientId,session,status.grantId,status.revocationCursor]));
+   const digest=Array.from(new Uint8Array(await scope.crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+   const existing=JSON.parse(scope.localStorage?.getItem(APPROVAL_KEY)||'null');
+   if(shape(existing,['digest','binding'])&&existing.digest===digest&&UUID.test(existing.binding))return existing.binding;
+   const binding=scope.crypto.randomUUID();if(!UUID.test(binding))throw Error('M26_V61_RANDOM_REQUIRED');
+   scope.localStorage?.setItem(APPROVAL_KEY,JSON.stringify({digest,binding}));
+   return binding;
+  }catch{clear();return null;}
+ }
+ return Object.freeze({resolve,clear});
+}
+export function createAppleForegroundQaChannel({scope=globalThis,getIdentity,getToken,canRun,onState=()=>{},now=()=>Date.now(),approvalBinding=null}={}){
  const sender=scope.webkit?.messageHandlers?.[HANDLER];
  let dead=false,binding=null,identity=null,approved=false,pending=null,epoch=0;
  const available=()=>!dead&&isAppleForegroundQaAvailable(scope)&&scope.webkit.messageHandlers[HANDLER]===sender;
@@ -24,6 +56,7 @@ export function createAppleForegroundQaChannel({scope=globalThis,getIdentity,get
  function suspend(){epoch++;const p=pending;pending=null;p?.finish(Error('M26_V61_SCOPE_CHANGED'));}
  function invalidate(){
   const previous=binding;suspend();binding=null;identity=null;approved=false;
+  approvalBinding?.clear();
   if(scope[BINDING]===previous)delete scope[BINDING];
   if(previous&&available())try{sender.postMessage({schema:PREFIX+'request.v1',action:'health.invalidate',requestId:random(),binding:previous});}catch{}
  }
@@ -59,12 +92,20 @@ export function createAppleForegroundQaChannel({scope=globalThis,getIdentity,get
    try{sender.postMessage({schema:PREFIX+'request.v1',action,requestId:id,binding,...extra});}catch(e){finish(e);}
   });
  }
- async function bind({signal}={}){
+ async function bind({signal,status=null}={}){
   const expected=actor(),lease=epoch;check(expected,lease,signal);
   const token=await getToken();check(expected,lease,signal);
   if(typeof token!=='string'||token.length<10)throw Error('M26_V61_SESSION_REQUIRED');
   if(binding&&!same(identity,expected))invalidate();
-  if(!binding){binding=random();identity=expected;scope[BINDING]=binding;}
+  if(approvalBinding){
+   const restored=await approvalBinding.resolve({identity:expected,token,status});
+   check(expected,epoch,signal);
+   if(!restored){invalidate();return false;}
+   if(binding!==restored){
+    // A different live session/grant rotates the binding in native too.
+    suspend();binding=restored;identity=expected;approved=false;scope[BINDING]=binding;
+   }
+  }else if(!binding){binding=random();identity=expected;scope[BINDING]=binding;}
   approved=await request('health.bind',{},signal,v=>{
    if(!shape(v,['schema','requestId','binding','approved'])||v.schema!==PREFIX+'bound.v1'||typeof v.approved!=='boolean')throw Error('M26_V61_BIND_INVALID');
    return v.approved;
@@ -88,10 +129,11 @@ export function createAppleForegroundQaChannel({scope=globalThis,getIdentity,get
 }
 
 // Canary-only lifecycle. No timers for polling, no auto-authorization.
-export function createAppleForegroundQaSync({scope=globalThis,transport,getIdentity,getToken,canRun,onPersisted=()=>{},onResult=()=>{},onError=()=>{},now=()=>Date.now()}={}){
+export function createAppleForegroundQaSync({scope=globalThis,transport,getIdentity,getToken,canRun,onPersisted=()=>{},onResult=()=>{},onError=()=>{},now=()=>Date.now(),persistentApproval=false}={}){
  const active=()=>transport?.connected360AppleCandidateAvailable?.()===true&&canRun();
  let dead=false,ready=false;
- const native=createAppleForegroundQaChannel({scope,getIdentity,getToken,canRun:()=>!dead&&active(),now,onState:state=>{
+ const approvalBinding=persistentApproval?createAppleForegroundApprovalBinding({scope}):null;
+ const native=createAppleForegroundQaChannel({scope,getIdentity,getToken,canRun:()=>!dead&&active(),now,approvalBinding,onState:state=>{
   ready=state==='ready';
   if(ready)void trigger({force:true}).catch(onError);
   else {scheduler.invalidate();coordinator.invalidate();}
@@ -99,7 +141,17 @@ export function createAppleForegroundQaSync({scope=globalThis,transport,getIdent
  const available=()=>!dead&&active()&&native.available();
  const coordinator=createAppleExerciseCandidateSync({transport,native,getIdentity,getToken,canRun:()=>available()&&ready,now});
  const scheduler=createWearableForegroundSync({canRun:available,now,run:async({signal})=>{
-  const local=await native.bind({signal});
+  // Persisted local intent is not authorization. Validate the current
+  // server session and grant before even attempting native restoration.
+  let status=null;
+  if(approvalBinding){
+   const token=await getToken();
+   if(signal.aborted||!available())return {skipped:'invalidated'};
+   status=verifyAppleExerciseStatus(await transport.connected360AppleCandidateStatus(token,{signal}));
+   if(signal.aborted||!available())return {skipped:'invalidated'};
+   if(!status.authorized){coordinator.invalidate();ready=false;return {skipped:status.reason};}
+  }
+  const local=await native.bind({signal,status});
   if(signal.aborted)return {skipped:'invalidated'};
   ready=local;
   if(!local)return {skipped:'local-approval-required'};

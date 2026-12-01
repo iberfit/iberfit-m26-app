@@ -182,3 +182,18 @@ withdrawal, new binding and navigation invalidate existing acquisition.
 The web adapter is not yet wired, so no automatic acquisition or import is
 claimed. The original one-shot QA host is unchanged. Both targets remain
 non-distributable, and signing and physical validation are pending.
+
+### V61 device-only approval continuity candidate
+
+The separate DEBUG foreground host now uses a dedicated persistent WebKit
+profile and one device-only, unlocked Keychain item containing an opaque
+random binding. Web storage contains only a binding plus a digest of the
+current owner/client/session/grant/revocation cursor. The authenticated
+server status must be checked before native restoration and again before
+reading/importing. A different session, account or grant must create a new
+binding and require explicit native approval; explicit logout and withdrawal
+retire it. This is not an independent signed server assertion to native code:
+the host trusts the exact Canary web origin and its authenticated runtime.
+No raw health data, token, account ID or server grant is persisted in native
+approval storage. Production, signing, keychain failure, full process restart,
+logout and device tests remain release gates.

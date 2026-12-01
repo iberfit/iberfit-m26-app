@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {connected360AppleActivityPage,connected360AppleRecentRows,connected360OwnerProviderContinuity,connected360DualOwnerRecentView,connected360WorkoutMix,connected360RecentTimeline,connected360ActivityContinuity} from '../src/m26/wearables/v46-production-summary.js';
-import {createAppleForegroundQaChannel,createAppleForegroundQaSync} from '../src/m26/wearables/apple-foreground-qa-channel.js';
+import {createAppleForegroundQaChannel,createAppleForegroundQaSync,createAppleForegroundApprovalBinding} from '../src/m26/wearables/apple-foreground-qa-channel.js';
 const ownerId='11111111-1111-4111-8111-111111111111',clientId='22222222-2222-4222-8222-222222222222',grantId='33333333-3333-4333-8333-333333333333';
 const at=Date.parse('2026-11-30T18:00:00Z'),prefix='iberfit.connected360.apple.foreground.qa.';
 function fixture({origin='https://m26-canary.iberfit.cl',approved=true,server=true,enabled=true}={}){
@@ -97,4 +97,24 @@ test('V61 paired owner history reads do not compete for the common transaction f
  assert.match(branch,/if\(!live\(\)\)return/);
  assert.match(branch,/await read\(which,null\)/);
  assert.doesNotMatch(branch,/Promise\.all/);
+});
+
+test('V61 persisted approval binding rotates across session, grant, owner and revocation generation',async()=>{
+ const store=new Map();
+ const scope={atob,localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},crypto:globalThis.crypto};
+ const session='77777777-7777-4777-8777-777777777777';
+ const tokenFor=session_id=>'header.'+btoa(JSON.stringify({session_id}))+'.signature';
+ const proof={identity:{ownerId,clientId},token:tokenFor(session),status:{authorized:true,grantId,revocationCursor:0}};
+ const first=createAppleForegroundApprovalBinding({scope});
+ const binding=await first.resolve(proof);assert.ok(binding);
+ const restored=createAppleForegroundApprovalBinding({scope});
+ assert.equal(await restored.resolve(proof),binding);
+ const stored=[...store.values()].join('');
+ assert.doesNotMatch(stored,new RegExp([ownerId,clientId,session,grantId,'signature'].join('|')));
+ const rotated=await restored.resolve({...proof,status:{...proof.status,revocationCursor:1}});
+ assert.notEqual(rotated,binding);
+ assert.notEqual(await restored.resolve({...proof,token:tokenFor('88888888-8888-4888-8888-888888888888')}),rotated);
+ assert.equal(await restored.resolve({...proof,status:{...proof.status,authorized:false}}),null);
+ assert.equal(store.size,0);
+ restored.clear();
 });
