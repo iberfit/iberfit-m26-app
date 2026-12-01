@@ -100,3 +100,12 @@ test('QA compatibility rehearsal uses existing V46 storage and rolls back exact 
  for(const part of ['preserves storage OIDs and rows','one cleanup per event','legacy definitions preserved','legacy writers suspended','closed production writer denied'])assert.ok(verify.includes(part),part);
  assert.ok(source.indexOf('CONNECTED360_QA_BRIDGE_TRANSACTION_ROLLBACK_SUCCESS')<source.indexOf('restore_copy gx_v46_restored baseline'));
 });
+
+test('full bridged QA variant uses the same restored candidate and preserves legacy evidence and closed writers',()=>{
+ for(const part of ['qa_bridge_rehearsal ROLLBACK','qa_bridge_rehearsal COMMIT','--maintenance-db=template1 --template=postgres gx_qa_bridge','restore_copy gx_qa_v46_restored qa_baseline','restore_copy gx_qa_v60_restored qa_candidate','legacy_observation_digest','QA legacy writers remain inaccessible','QA candidate has one cleanup per event','CONNECTED360_QA_BRIDGE_FULL_CHAIN_RESTORE_AND_LIFECYCLE_SUCCESS','CONNECTED360_ORIGINAL_QA_BRIDGE_BASELINE_PRESERVED_SUCCESS'])assert.ok(source.includes(part),part);
+ assert.equal((source.match(/^run_provider_candidate$/gm)||[]).length,2);
+ assert.match(source,/anon','authenticated','service_role/);
+ assert.match(source,/jsonb_agg\(to_jsonb\(t\) ORDER BY to_jsonb\(t\)::text COLLATE "C"\)/);
+ assert.match(source,/n\.nspname IN \('public','private','auth','gx_test'\)/);
+ assert.match(source,/\[\[ "\$\(legacy_observation_digest\)" == "\$legacy_before" \]\]/);
+});

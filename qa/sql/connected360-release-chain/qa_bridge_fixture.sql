@@ -408,7 +408,13 @@ GRANT EXECUTE ON FUNCTION public.m26_wearable_v46_cleanup_qa_v1(),public.m26_wea
 GRANT EXECUTE ON FUNCTION public.m26_wearable_v46_extend_scopes_explicit_qa_v1(uuid,bigint,text[]),public.m26_wearable_v46_import_explicit_qa_v1(uuid,jsonb) TO authenticated;
 CREATE TRIGGER m26_wearable_v46_cleanup_on_delete_consent_qa_v1 AFTER INSERT ON public.m26_wearable_consents_v44 FOR EACH ROW WHEN (new.action='delete') EXECUTE FUNCTION public.m26_wearable_v46_cleanup_qa_v1();
 CREATE TRIGGER m26_wearable_v46_cleanup_on_erase_all_qa_v1 AFTER INSERT ON public.m26_wearable_revocation_events_v2 FOR EACH ROW WHEN (new.provider='*') EXECUTE FUNCTION public.m26_wearable_v46_cleanup_qa_v1();
+-- An independent synthetic legacy owner keeps the pre-cut row outside the
+-- ordinary A/B role-lifecycle test fixtures. No actual user data.
+INSERT INTO auth.users VALUES ('10000000-0000-4000-8000-000000000004');
+INSERT INTO auth.sessions VALUES ('20000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000004',now()+interval '1 hour');
+INSERT INTO public.clients VALUES ('30000000-0000-4000-8000-000000000004');
+INSERT INTO public.user_profiles VALUES ('10000000-0000-4000-8000-000000000004','30000000-0000-4000-8000-000000000004','client','Synthetic legacy owner');
 -- Existing synthetic observation: cut must not recreate or change it.
 INSERT INTO public.m26_wearable_exercise_evidence_v46(id,owner_user_id,client_id,provider,source_record_key,sport,observed_started_at,observed_ended_at,acquired_at,grant_id,revocation_cursor)
-VALUES('60000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','health_connect',repeat('a',64),'running',now()-interval '2 days',now()-interval '2 days'+interval '1 hour',now(),'70000000-0000-4000-8000-000000000001',0);
+VALUES('60000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000004','30000000-0000-4000-8000-000000000004','health_connect',repeat('a',64),'running',now()-interval '2 days',now()-interval '2 days'+interval '1 hour',now(),'70000000-0000-4000-8000-000000000001',0);
 CREATE TEMP TABLE gx_bridge_before ON COMMIT DROP AS SELECT 'public.m26_wearable_exercise_evidence_v46'::regclass::oid AS exercise_oid,'public.m26_wearable_heart_rate_daily_v46'::regclass::oid AS hr_oid,(SELECT jsonb_agg(to_jsonb(e) ORDER BY id) FROM public.m26_wearable_exercise_evidence_v46 e) AS evidence;

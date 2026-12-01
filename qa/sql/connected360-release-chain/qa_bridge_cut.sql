@@ -2,7 +2,7 @@
 -- Called inside one outer transaction before exact historical V46/V47 bodies.
 DO $guard$
 BEGIN
- IF current_database() <> 'postgres' OR to_regnamespace('gx_test') IS NULL
+ IF current_database() NOT IN ('postgres','gx_qa_bridge') OR to_regnamespace('gx_test') IS NULL
  OR to_regclass('pg_temp.gx_bridge_before') IS NULL
  OR to_regclass('public.m26_wearable_v46_release_control_prod') IS NOT NULL
  OR md5(pg_get_functiondef('public.m26_wearable_v46_cleanup_qa_v1()'::regprocedure)) IS DISTINCT FROM '024494d9c2e9ba98e72cc1623b089480'
