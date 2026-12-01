@@ -88,3 +88,7 @@ groups. The comparison recognizes only the four exact observed line pairs
 from run 46565128682. All other schema text, grants, constraints and data
 remain subject to equality checks; a changed bound or grant is not
 normalized. This does not authorize any schema change in hosted QA/PROD.
+
+### Hosted V46 catalog checkpoint — 2026-12-01
+
+HEAD 158: all 14 ordinary workflows passed after Android Maven retry; isolated PG17 restored both V46/V47 and V48–V60 and preserved original baseline. Real QA jobs and promotion remain gated. The read-only `qa/sql/connected360-release-chain/hosted_catalog_preflight.sql` was executed against both hosted projects. QA is `QA_BRIDGE_REQUIRED`; PROD is `V46_CATALOG_MATCH_ONLY`. Both V46 storage tables match columns, constraints and indexes, forced RLS and lack of direct anon/authenticated table grants. QA has two existing cleanup triggers and callable explicit QA grant-extension/import RPCs over that same storage; PROD has the separate four pinned V46 routines and V47 consent/daily tables. Do not replay CREATE TABLE or add duplicate cleanup triggers. A QA-specific compatibility cut must preserve the existing APIs, ensure one cleanup route per event and prove rollback and grant/revocation boundaries on restored catalog before applying DDL. This classification reads metadata only, never authorizes a release or establishes real data/restoration equivalence. No hosted DDL or flag changes.
