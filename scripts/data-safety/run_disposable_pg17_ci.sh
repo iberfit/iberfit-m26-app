@@ -5,7 +5,7 @@ set -Eeuo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux ]] || { echo 'IBERFIT_DISPOSABLE_PG17_CI_ONLY' >&2; exit 65; }
 [[ "$#" == 1 ]] || exit 65
 case "$1" in
-  scripts/data-safety/m26_c_v47_isolated_pg17.sh|scripts/data-safety/gx_document_consent_isolated_pg17.sh|scripts/data-safety/connected360_v48_v58_isolated_pg17.sh) ;;
+  scripts/data-safety/m26_c_v47_isolated_pg17.sh|scripts/data-safety/gx_document_consent_isolated_pg17.sh|scripts/data-safety/connected360_v48_v58_isolated_pg17.sh|scripts/data-safety/gx_reassessment_isolated_pg17.sh) ;;
   *) exit 65 ;;
 esac
 credential="$(openssl rand -hex 32)"

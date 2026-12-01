@@ -51,3 +51,16 @@ test('Reassessment preview cannot become a remote approval command through the n
   assert.throws(()=>buildApproveReportDraftCommand(draft),/reassessment-preview-only/u);
  }
 });
+
+test('reassessment rollback protects orphan canonical bodies and requires draft writer rollback first',()=>{
+ for(const source of [sql,rollback])assert.match(source,/public\.domain_entities_v26 WHERE entity_type='report' AND body->>'reportType'='reassessment'/u);
+ assert.match(rollback,/GX_REASSESSMENT_ROLLBACK_REQUIRES_DRAFT_CREATION_ROLLBACK/u);
+ assert.match(rollback,/517816721e7d19851e34745ed0e83c55/u);
+});
+test('exact reassessment installers and lifecycle must run in disposable PG17',()=>{
+ const runner=readFileSync(new URL('../scripts/data-safety/gx_reassessment_isolated_pg17.sh',import.meta.url),'utf8');
+ for(const marker of ['GX_REASSESSMENT_FRESH_PG17_REQUIRED','GX_REASSESSMENT_BASELINE_DRIFT','GX_REASSESSMENT_ROLLBACK_REQUIRES_DRAFT_CREATION_ROLLBACK','GX_REASSESSMENT_ROLLBACK_REQUIRES_RETAINED_HISTORY_PLAN','GX_REASSESSMENT_EXACT_INSTALL_ROLLBACK_LIFECYCLE_PG17_OK'])assert.ok(runner.includes(marker));
+ for(const stage of ['gx_reassessment_report_guard_v1.sql','gx_reassessment_draft_creation_v1.sql','gx_reassessment_report_guard_v1.rollback.sql','gx_reassessment_draft_creation_v1.rollback.sql'])assert.ok(runner.includes(stage));
+ const lifecycle=readFileSync(new URL('../qa/sql/gx-reassessment/lifecycle.sql',import.meta.url),'utf8');
+ for(const marker of ['no training prerequisite','canonical row with live publication','password-only Coach blocked','private impl blocked','foreign owner denied','idempotent exact retry','withdrawal hides owner publication','existing PDF stale','retirement preserves history'])assert.ok(lifecycle.includes(marker));
+});

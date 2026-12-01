@@ -9,6 +9,7 @@ DO $guard$ BEGIN
  OR md5(pg_get_functiondef('public.iberfit_m44_authorize_evolution_report_pdf_v1(uuid)'::regprocedure)) IS DISTINCT FROM 'fc964fabfd797e0a5cd1a8ed3aeb9aee'
  OR NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.reports'::regclass AND tgname='gx326_report_evidence_guard' AND tgenabled='O')
  OR NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.iberfit_evolution_report_issuances_v1'::regclass AND tgname='gx326_issuance_evidence_guard' AND tgenabled='O')
+ OR EXISTS(SELECT 1 FROM public.domain_entities_v26 WHERE entity_type='report' AND body->>'reportType'='reassessment')
  OR EXISTS(SELECT 1 FROM public.reports WHERE report_type='reassessment' OR content->>'reportType'='reassessment')
  OR EXISTS(SELECT 1 FROM public.iberfit_evolution_report_issuances_v1 WHERE source_snapshot->>'reportType'='reassessment')
  OR EXISTS(SELECT 1 FROM public.reports r WHERE EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.content->'evidence')='array' THEN r.content->'evidence' ELSE '[]'::jsonb END) e WHERE lower(regexp_replace(coalesce(e->>'source',''),'^[[:space:]]+','','g')) LIKE 'connected360:%'))

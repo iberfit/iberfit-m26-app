@@ -10,7 +10,10 @@ DO $guard$ BEGIN
  OR EXISTS(SELECT 1 FROM public.domain_entities_v26 r WHERE r.entity_type='report' AND EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.body->'evidence')='array' THEN r.body->'evidence' ELSE '[]'::jsonb END) e WHERE lower(regexp_replace(coalesce(e->>'source',''),'^[[:space:]]+','','g')) LIKE 'connected360:%'))
  OR EXISTS(SELECT 1 FROM public.iberfit_evolution_report_issuances_v1 r WHERE EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.source_snapshot->'evidence')='array' THEN r.source_snapshot->'evidence' ELSE '[]'::jsonb END) e WHERE lower(regexp_replace(coalesce(e->>'source',''),'^[[:space:]]+','','g')) LIKE 'connected360:%'))
  THEN RAISE EXCEPTION 'GX_REASSESSMENT_ROLLBACK_REQUIRES_DOCUMENT_PROTECTION'; END IF;
- IF EXISTS(SELECT 1 FROM public.reports WHERE report_type='reassessment' OR content->>'reportType'='reassessment')
+ IF md5(pg_get_functiondef(to_regprocedure('public.iberfit_m44_create_report_draft_impl_v1(uuid,uuid,jsonb)'))) IS DISTINCT FROM '517816721e7d19851e34745ed0e83c55'
+ THEN RAISE EXCEPTION 'GX_REASSESSMENT_ROLLBACK_REQUIRES_DRAFT_CREATION_ROLLBACK'; END IF;
+ IF EXISTS(SELECT 1 FROM public.domain_entities_v26 WHERE entity_type='report' AND body->>'reportType'='reassessment')
+ OR EXISTS(SELECT 1 FROM public.reports WHERE report_type='reassessment' OR content->>'reportType'='reassessment')
  OR EXISTS(SELECT 1 FROM public.iberfit_evolution_report_issuances_v1 WHERE source_snapshot->>'reportType'='reassessment') THEN RAISE EXCEPTION 'GX_REASSESSMENT_ROLLBACK_REQUIRES_RETAINED_HISTORY_PLAN'; END IF;
 END $guard$;
 CREATE OR REPLACE FUNCTION private.iberfit_gx_report_body_current_v1(p_client uuid,p_body jsonb)
