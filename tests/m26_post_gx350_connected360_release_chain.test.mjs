@@ -67,3 +67,12 @@ test('provider chain restores separate synthetic databases before install and be
  assert.doesNotMatch(source,/--no-acl|--no-privileges|--no-owner|--clean/);
  assert.match(source,/trap 'rm -rf -- "\$work"' EXIT/);
 });
+
+test('restore failures distinguish exact schema and synthetic row digests and expose bounded schema-only diagnostics',()=>{
+ assert.match(source,/schema_snapshot "\$work\/\$stage\.before\.sql"/);
+ assert.match(source,/schema_snapshot "\$work\/\$stage\.after\.sql"/);
+ assert.match(source,/diff -u "\$work\/\$stage\.before\.sql" "\$work\/\$stage\.after\.sql"/);
+ assert.match(source,/head -n 160 "\$work\/\$stage\.diff"/);
+ assert.match(source,/synthetic_rows_before=\$before_rows synthetic_rows_after=\$after_rows/);
+ assert.match(source,/\[\[ "\$before_schema" == "\$after_schema" && "\$before_rows" == "\$after_rows" \]\] \|\| return 65/);
+});

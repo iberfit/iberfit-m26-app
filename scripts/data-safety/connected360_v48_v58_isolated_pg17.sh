@@ -23,9 +23,15 @@ pgtool(){
 }
 # Compare normalized schema including ACLs, constraints and definitions.
 # Recent pg_dump generates random psql restrict keys; they are not schema.
-schema_digest(){
+schema_snapshot(){
+  # Keep the normalized snapshot for a bounded diagnostic diff on failure.
+  # Only the random psql restrict key is excluded; ACLs/DDL remain exact.
   pgtool pg_dump --schema-only --format=plain |
-    sed '/^\\restrict /d; /^\\unrestrict /d' | sha256sum | cut -d ' ' -f 1
+    sed '/^\\restrict /d; /^\\unrestrict /d' > "$1"
+  test -s "$1"
+}
+schema_digest(){
+  sha256sum "$1" | cut -d ' ' -f 1
 }
 # Explicit known synthetic fixture tables; order-independent row digest.
 fixture_digest(){
@@ -47,7 +53,8 @@ restore_copy(){
     postgres:gx_v46_restored:baseline|gx_v46_restored:gx_v60_restored:candidate) ;;
     *) echo 'CONNECTED360_RESTORE_TARGET_DENIED' >&2; return 65 ;;
   esac
-  before_schema="$(schema_digest)"
+  schema_snapshot "$work/$stage.before.sql"
+  before_schema="$(schema_digest "$work/$stage.before.sql")"
   before_rows="$(fixture_digest)"
   [[ "$before_schema" =~ ^[a-f0-9]{64}$ && "$before_rows" =~ ^[a-f0-9]{32}$ ]]
   pgtool pg_dump --format=custom > "$work/$stage.dump"
@@ -55,13 +62,21 @@ restore_copy(){
   pgtool createdb --template=template0 "$target"
   pgtool pg_restore --exit-on-error --single-transaction --dbname="$target" < "$work/$stage.dump"
   export PGDATABASE="$target"
-  after_schema="$(schema_digest)"
+  schema_snapshot "$work/$stage.after.sql"
+  after_schema="$(schema_digest "$work/$stage.after.sql")"
   after_rows="$(fixture_digest)"
-  [[ "$before_schema" == "$after_schema" && "$before_rows" == "$after_rows" ]] || {
-    echo 'CONNECTED360_RESTORE_DIGEST_MISMATCH' >&2; return 65;
-  }
+  if [[ "$before_schema" != "$after_schema" ]]; then
+    echo "CONNECTED360_RESTORE_DIGEST_MISMATCH: stage=$stage schema_before=$before_schema schema_after=$after_schema" >&2
+    # Only synthetic schema; never log archived data or credentials.
+    diff -u "$work/$stage.before.sql" "$work/$stage.after.sql" > "$work/$stage.diff" || true
+    head -n 160 "$work/$stage.diff" >&2
+  fi
+  if [[ "$before_rows" != "$after_rows" ]]; then
+    echo "CONNECTED360_RESTORE_DIGEST_MISMATCH: stage=$stage synthetic_rows_before=$before_rows synthetic_rows_after=$after_rows" >&2
+  fi
+  [[ "$before_schema" == "$after_schema" && "$before_rows" == "$after_rows" ]] || return 65
   psql_synthetic -c "SELECT gx_test.assert((SELECT NOT enabled FROM public.m26_wearable_v46_release_control_prod WHERE id),'restored release switch closed');"
-  rm -f -- "$work/$stage.dump"
+  rm -f -- "$work/$stage.dump" "$work/$stage.before.sql" "$work/$stage.after.sql"
   echo "CONNECTED360_${stage^^}_SCHEMA_FIXTURE_RESTORE_SUCCESS"
 }
 psql_synthetic <<'SQL'
