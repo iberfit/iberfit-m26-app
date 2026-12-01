@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {connected360AppleActivityPage,connected360AppleRecentRows,connected360WorkoutMix,connected360RecentTimeline,connected360ActivityContinuity} from '../src/m26/wearables/v46-production-summary.js';
+import {connected360AppleActivityPage,connected360AppleRecentRows,connected360OwnerProviderContinuity,connected360WorkoutMix,connected360RecentTimeline,connected360ActivityContinuity} from '../src/m26/wearables/v46-production-summary.js';
 import {createAppleForegroundQaChannel,createAppleForegroundQaSync} from '../src/m26/wearables/apple-foreground-qa-channel.js';
 const ownerId='11111111-1111-4111-8111-111111111111',clientId='22222222-2222-4222-8222-222222222222',grantId='33333333-3333-4333-8333-333333333333';
 const at=Date.parse('2026-11-30T18:00:00Z'),prefix='iberfit.connected360.apple.foreground.qa.';
@@ -62,4 +62,16 @@ test('V61 Apple owner feed retains provider and separates active pace from total
  assert.ok(mix[0].ranges.some(r=>r.key==='activePaceSecondsPerKm'&&r.min===360));
  assert.ok(!mix[0].ranges.some(r=>r.key==='elapsedPaceSecondsPerKm'));
  assert.equal(connected360ActivityContinuity(connected360RecentTimeline(recent.map(r=>({...r,authorizationState:'retained'})),[]),{now}),null);
+});
+
+test('V61 owner continuity unions provider days without inventing workout identity or counting retained history',()=>{
+ const now=new Date('2026-11-30T18:00:00Z');
+ const row=(date,provider,state='current')=>({source:'imported',provider,dayKey:date,orderAt:Date.parse(date+'T12:00:00Z'),label:'Carrera',authorizationState:state});
+ const apple=['2026-11-30','2026-11-28','2026-11-27'].map(d=>row(d,'apple_health'));
+ const android=['2026-11-29','2026-11-28','2026-11-26'].map(d=>row(d,'health_connect'));
+ assert.equal(connected360OwnerProviderContinuity({apple,android,now}).days,5);
+ assert.equal(connected360OwnerProviderContinuity({apple,android,now}).runningDays,5);
+ assert.equal(connected360OwnerProviderContinuity({apple,android:android.map(r=>({...r,authorizationState:'retained'})),now}),null);
+ assert.equal(connected360OwnerProviderContinuity({apple:android,android:apple,now}),null);
+ assert.equal(connected360OwnerProviderContinuity({apple,android,now}).automaticPlanChange,false);
 });

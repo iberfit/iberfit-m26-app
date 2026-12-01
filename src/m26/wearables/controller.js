@@ -27,7 +27,7 @@ import {createConnected360V46QaNativeChannel} from './v46-qa-native-channel.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable} from './v46-prod-native-channel.js';
 import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360WorkoutDays,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
@@ -1361,7 +1361,7 @@ export function createWearableController({
         children.push(...renderProductionWorkoutDays(document,rows,target?.startedAt??null));
       }
       if(mode==='full'&&target===null){
-        const continuity=connected360ActivityContinuity(connected360RecentTimeline(recent,recentConfirmedTrainingRows(expected.clientId,at)),{now:at});
+        const continuity=connected360OwnerProviderContinuity({apple:recent,confirmed:recentConfirmedTrainingRows(expected.clientId,at),now:at});
         if(continuity){
           const notice=el('p');notice.className='m26-notice';
           notice.textContent='Continuidad de actividad: '+continuity.days+' días registrados. Comenta con tu entrenador cómo te encuentras antes de la próxima sesión.';

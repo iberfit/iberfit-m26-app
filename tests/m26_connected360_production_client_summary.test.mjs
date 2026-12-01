@@ -359,7 +359,7 @@ test('combined recent view is bounded and canonical confirmation remains mandato
   assert.match(controller,/sessionExecutionIsCompleted\(record,\{allowDatedFallback:false\}\)/u);
   assert.match(controller,/completedAt:sessionExecutionCompletionDate\(record\)/u);
   assert.match(controller,/combined\?connected360RecentTimeline\(rows,recentConfirmedTrainingRows\(expected\.clientId,now\)\):rows/u);
-  assert.match(controller,/row\.source==='iberfit'\?'Entrenamiento IBERFIT confirmado':'Actividad importada · Health Connect'/u);
+  assert.match(controller,/row\.source==='iberfit'\?'Entrenamiento IBERFIT confirmado':row\.provider==='apple_health'\?'Actividad importada · Apple Salud':'Actividad importada · Health Connect'/u);
   assert.match(controller,/Los registros de dos fuentes pueden corresponder a una misma sesión/u);
 });
 

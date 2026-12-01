@@ -155,6 +155,28 @@ export function connected360ActivityContinuity(rows,{now=new Date()}={}){
 }
 // Shared positive-only day calculation for authorized date-only Coach data
 // and timestamped owner observations. Never infer a rest day or load.
+// Merge only evidence of observed civil days, never raw workout identities,
+ // duration, distance, heart rate, adherence or counts of sessions.
+export function connected360OwnerProviderContinuity({apple=[],android=[],confirmed=[],now=new Date()}={}){
+ if(!Array.isArray(apple)||apple.length>10||!Array.isArray(android)||android.length>10
+   ||!Array.isArray(confirmed)||confirmed.length>20||!Number.isFinite(now?.getTime?.()))return null;
+ const observed=new Set(),running=new Set();
+ for(const [rows,provider] of [[apple,'apple_health'],[android,'health_connect'],[confirmed,'iberfit']]){
+  for(const row of rows){
+   if(!row||!Number.isFinite(row.orderAt)||row.orderAt>now.getTime()||row.dayKey!==localWorkoutDay(row.orderAt))return null;
+   if(provider==='iberfit'){
+    if(row.source!=='iberfit')return null;
+    observed.add(row.dayKey);continue;
+   }
+   if(row.source!=='imported'||(provider==='apple_health'?row.provider!=='apple_health':row.provider!=null&&row.provider!=='health_connect')
+      ||!['current','retained','unknown'].includes(row.authorizationState))return null;
+   if(row.authorizationState!=='current')continue;
+   observed.add(row.dayKey);
+   if(['Carrera','Carrera por intervalos'].includes(row.label))running.add(row.dayKey);
+  }
+ }
+ return connected360ObservedDayContinuity(observed,running,{now,source:apple.length||android.length?'recent_authorized_activity':'confirmed_iberfit_execution'});
+}
 export function connected360ObservedDayContinuity(observed,running,{now=new Date(),source}={}){
   if(!(observed instanceof Set)||!(running instanceof Set)||!Number.isFinite(now?.getTime?.())
     ||![...running].every(day=>observed.has(day))
