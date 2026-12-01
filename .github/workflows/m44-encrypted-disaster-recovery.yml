@@ -280,6 +280,7 @@ jobs:
       - name: Verify encryption integrity and storage contracts
         run: |
           node --test \
+            tests/m44_drive_recovery_custody.test.mjs \
             tests/m44_vault_root_key_archive.test.mjs \
             tests/m44_hosted_auth_config_archive.test.mjs \
             tests/m44_hosted_auth_runtime_restore_drill.test.mjs \
@@ -404,6 +405,9 @@ jobs:
 
   production-backup:
     name: m44-prod-db-storage-encrypted-backup-and-restore
+    permissions:
+      contents: read
+      actions: read
     if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.confirmation == 'BACKUP_ENCRYPT_AND_VERIFY_PROD')
     needs: [crypto-contract, synthetic-restore]
     runs-on: ubuntu-latest
@@ -692,6 +696,7 @@ jobs:
           fi
           echo "M44_FULL_PLATFORM_RECOVERY_NOT_CERTIFIED"
       - name: Publish verified encrypted archive for immediate private-drive transfer
+        id: custody-artifact
         if: ${{ steps.restore.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
@@ -711,6 +716,26 @@ jobs:
             exit 75
           fi
           echo 'M44_REAL_RESTORED_BACKEND_RLS_AND_ROLLBACK_VERIFIED_ONLY'
+      - name: Verify private Drive custody and rotate managed recovery copies
+        if: ${{ steps.restore.outcome == 'success' && vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY == 'true' && github.ref == 'refs/heads/canary/rc74-4' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          M44_RESTORE_CERTIFIED: ${{ steps.restore.outputs.backend_drill_verified }}
+          M44_ARTIFACT_ID: ${{ steps.custody-artifact.outputs.artifact-id }}
+          M44_ARTIFACT_DIGEST: ${{ steps.custody-artifact.outputs.artifact-digest }}
+          IBERFIT_M44_DRIVE_CLIENT_ID: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_ID }}
+          IBERFIT_M44_DRIVE_CLIENT_SECRET: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_SECRET }}
+          IBERFIT_M44_DRIVE_REFRESH_TOKEN: ${{ secrets.IBERFIT_M44_DRIVE_REFRESH_TOKEN }}
+          IBERFIT_M44_DRIVE_FOLDER_ID: ${{ secrets.IBERFIT_M44_DRIVE_FOLDER_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          env -u IBERFIT_PROD_DATABASE_URL -u IBERFIT_PROD_STORAGE_SERVICE_KEY \
+              -u IBERFIT_BACKUP_PASSPHRASE -u SUPABASE_ACCESS_TOKEN \
+              -u IBERFIT_PROD_STORAGE_URL node scripts/ops/m44_drive_recovery_custody.mjs
+      - name: Report unconfigured independent custody
+        if: ${{ steps.restore.outcome == 'success' && vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY != 'true' }}
+        run: echo 'M44_AUTOMATIC_PRIVATE_CUSTODY_NOT_CONFIGURED'
       - name: Remove all temporary plaintext and ciphertext from runner
         if: always()
         shell: bash
