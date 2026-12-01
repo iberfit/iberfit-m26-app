@@ -81,3 +81,10 @@ disable/rollback tests. The original baseline must remain unchanged.
 Archives remain ephemeral in the disposable runner and contain no real
 personal data. This is a synthetic logical restore, not a hosted M44 backup,
 full production restoration or certification of actual Auth/Vault/Storage.
+
+The first restored baseline matched synthetic row digests but had four
+CHECK-expression rendering changes caused by reparsing associative AND
+groups. The comparison recognizes only the four exact observed line pairs
+from run 46565128682. All other schema text, grants, constraints and data
+remain subject to equality checks; a changed bound or grant is not
+normalized. This does not authorize any schema change in hosted QA/PROD.

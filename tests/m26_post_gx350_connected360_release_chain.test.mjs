@@ -76,3 +76,17 @@ test('restore failures distinguish exact schema and synthetic row digests and ex
  assert.match(source,/synthetic_rows_before=\$before_rows synthetic_rows_after=\$after_rows/);
  assert.match(source,/\[\[ "\$before_schema" == "\$after_schema" && "\$before_rows" == "\$after_rows" \]\] \|\| return 65/);
 });
+
+test('restore canonicalization accepts only the four observed associative CHECK rewrites',()=>{
+ const start=source.indexOf("normalize_schema_snapshot(){"),end=source.indexOf("\nschema_snapshot(){",start);
+ assert.ok(start>=0&&end>start);
+ const fn=source.slice(start,end);
+ const pairs=[["    CONSTRAINT m26_wearable_exercise_evidence_v46_aggregation_time_zone_check CHECK (((aggregation_time_zone IS NULL) OR (((length(aggregation_time_zone) >= 1) AND (length(aggregation_time_zone) <= 80)) AND (aggregation_time_zone ~ '^[A-Za-z0-9_.+-]+(/[A-Za-z0-9_.+-]+)*$'::text)))),","    CONSTRAINT m26_wearable_exercise_evidence_v46_aggregation_time_zone_check CHECK (((aggregation_time_zone IS NULL) OR ((length(aggregation_time_zone) >= 1) AND (length(aggregation_time_zone) <= 80) AND (aggregation_time_zone ~ '^[A-Za-z0-9_.+-]+(/[A-Za-z0-9_.+-]+)*$'::text)))),"],["    CONSTRAINT m26_wearable_heart_rate_daily_v46_aggregation_time_zone_check CHECK (((aggregation_time_zone IS NULL) OR (((length(aggregation_time_zone) >= 1) AND (length(aggregation_time_zone) <= 80)) AND (aggregation_time_zone ~ '^[A-Za-z0-9_.+-]+(/[A-Za-z0-9_.+-]+)*$'::text)))),","    CONSTRAINT m26_wearable_heart_rate_daily_v46_aggregation_time_zone_check CHECK (((aggregation_time_zone IS NULL) OR ((length(aggregation_time_zone) >= 1) AND (length(aggregation_time_zone) <= 80) AND (aggregation_time_zone ~ '^[A-Za-z0-9_.+-]+(/[A-Za-z0-9_.+-]+)*$'::text)))),"],["    CONSTRAINT m26_wearable_v46_consents_prod_scopes_check CHECK ((((cardinality(scopes) >= 1) AND (cardinality(scopes) <= 2)) AND (scopes <@ ARRAY['generalHeartRate'::text, 'exerciseSessions'::text])))","    CONSTRAINT m26_wearable_v46_consents_prod_scopes_check CHECK (((cardinality(scopes) >= 1) AND (cardinality(scopes) <= 2) AND (scopes <@ ARRAY['generalHeartRate'::text, 'exerciseSessions'::text])))"],["    CONSTRAINT m26_wearable_v47_consents_prod_scopes_check CHECK ((((cardinality(scopes) >= 1) AND (cardinality(scopes) <= 3)) AND (scopes <@ ARRAY['steps'::text, 'sleepMinutes'::text, 'restingHeartRate'::text])))","    CONSTRAINT m26_wearable_v47_consents_prod_scopes_check CHECK (((cardinality(scopes) >= 1) AND (cardinality(scopes) <= 3) AND (scopes <@ ARRAY['steps'::text, 'sleepMinutes'::text, 'restingHeartRate'::text])))"]];
+ const changed=pairs[0][0].replace('<= 80','<= 81');
+ const acl='GRANT SELECT ON TABLE public.m26_wearable_exercise_evidence_v46 TO authenticated;';
+ const input=[...pairs.flatMap(([a,b])=>[a,b]),changed,acl,'\\restrict randomkey','\\unrestrict randomkey'].join('\n')+'\n';
+ const expected=[...pairs.flatMap(([,b])=>[b,b]),changed,acl].join('\n')+'\n';
+ const result=spawnSync('bash',['-c',fn+'\nnormalize_schema_snapshot'],{input,encoding:'utf8',timeout:5000});
+ assert.equal(result.status,0,result.stderr);
+ assert.equal(result.stdout,expected);
+});
