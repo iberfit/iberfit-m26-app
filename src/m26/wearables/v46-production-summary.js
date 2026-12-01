@@ -238,6 +238,12 @@ export function connected360ActivityPage(p,{cursor=null,now=new Date()}={}){
 }
 // Describe only the bounded list received from the server, not the user's
 // total activity. Do not sum durations or distances across potential overlaps.
+export function connected360AppleRecentRows(rows,{now=new Date(),limit=10}={}){
+ if(!Array.isArray(rows)||rows.length>20||!Number.isFinite(now?.getTime?.())||!Number.isInteger(limit)||limit<1||limit>10)return Object.freeze([]);
+ const today=localWorkoutDay(now.getTime());let start=today;for(let day=0;day<6;day++)start=previousCivilDay(start);
+ if(rows.some(row=>row?.source!=='imported'||row.provider!=='apple_health'||!['current','retained'].includes(row.authorizationState)||!Number.isFinite(row.orderAt)||row.orderAt>now.getTime()||row.dayKey!==localWorkoutDay(row.orderAt)))return Object.freeze([]);
+ return Object.freeze(rows.filter(row=>row.dayKey>=start&&row.dayKey<=today).sort((a,b)=>b.orderAt-a.orderAt).slice(0,limit));
+}
 export function connected360WorkoutMix(rows){
   if(!Array.isArray(rows)||rows.length>10)return Object.freeze([]);
   const sports=new Map(),allowed=new Set(Object.values(WORKOUT_SPORTS));
@@ -249,6 +255,9 @@ export function connected360WorkoutMix(rows){
     ['elapsedPaceSecondsPerKm','Ritmo total estimado',60,3600,v=>formatPace(v)+' min/km'],
     ['elapsedPaceSecondsPer100m','Ritmo total estimado',15,1200,v=>formatPace(v)+' min/100 m'],
     ['averageBpm','FC media registrada',25,240,v=>decimal.format(v)+' lpm'],
+    ['activeSeconds','Duración activa registrada',0.001,86400,v=>observedDuration(v*1000)],
+    ['activePaceSecondsPerKm','Ritmo activo estimado',60,3600,v=>formatPace(v)+' min/km'],
+    ['activePaceSecondsPer100m','Ritmo activo estimado',15,1200,v=>formatPace(v)+' min/100 m'],
   ];
   for(const row of rows){
     if(!allowed.has(row?.label)||typeof row.detail!=='string'||!row.detail)return Object.freeze([]);
@@ -256,10 +265,12 @@ export function connected360WorkoutMix(rows){
     if(row.source!=='imported'||!Number.isFinite(row.orderAt)||row.dayKey!==localWorkoutDay(row.orderAt))continue;
     const group=sports.get(row.label);group.days.add(row.dayKey);
     for(const [key,label,min,max,format] of fields){
+      if(key.startsWith('active')&&row.provider!=='apple_health')continue;
+      if(row.provider==='apple_health'&&(key.startsWith('elapsedPace')||key==='averageBpm'))continue;
       const value=row.measurements?.[key];
       if(typeof value!=='number'||!Number.isFinite(value)||value<min||value>max)continue;
-      if(key==='elapsedPaceSecondsPerKm'&&(!['Carrera','Carrera por intervalos'].includes(row.label)||!Number.isSafeInteger(value)))continue;
-      if(key==='elapsedPaceSecondsPer100m'&&(row.label!=='Natación'||!Number.isSafeInteger(value)))continue;
+      if(['elapsedPaceSecondsPerKm','activePaceSecondsPerKm'].includes(key)&&(!['Carrera','Carrera por intervalos'].includes(row.label)||!Number.isSafeInteger(value)))continue;
+      if(['elapsedPaceSecondsPer100m','activePaceSecondsPer100m'].includes(key)&&(row.label!=='Natación'||!Number.isSafeInteger(value)))continue;
       if(!group.measures.has(key))group.measures.set(key,{label,min:value,max:value,days:new Set(),format});
       const metric=group.measures.get(key);
       metric.min=Math.min(metric.min,value);metric.max=Math.max(metric.max,value);metric.days.add(row.dayKey);

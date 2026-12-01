@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {connected360AppleActivityPage,connected360AppleRecentRows,connected360WorkoutMix,connected360RecentTimeline,connected360ActivityContinuity} from '../src/m26/wearables/v46-production-summary.js';
 import {createAppleForegroundQaChannel,createAppleForegroundQaSync} from '../src/m26/wearables/apple-foreground-qa-channel.js';
 const ownerId='11111111-1111-4111-8111-111111111111',clientId='22222222-2222-4222-8222-222222222222',grantId='33333333-3333-4333-8333-333333333333';
 const at=Date.parse('2026-11-30T18:00:00Z'),prefix='iberfit.connected360.apple.foreground.qa.';
@@ -47,4 +48,18 @@ test('V61 controller foreground integration remains behind Canary host and expli
  assert.match(controller,/foreground:appleForeground/);
  assert.match(app,/wearables.appleForegroundQaReady\?\.\(\)===true/);
  assert.ok(shell.includes('/src/m26/wearables/apple-foreground-qa-channel.js'));
+});
+
+test('V61 Apple owner feed retains provider and separates active pace from total pace; retained history cannot drive continuity',()=>{
+ const now=new Date('2026-11-30T18:00:00Z');
+ const workout=(n,day,state)=>({id:'55555555-5555-4555-8555-'+String(n).padStart(12,'0'),sport:'running',startedAt:day+'T12:00:00.000000Z',endedAt:day+'T13:00:00.000000Z',activeSeconds:1800,distanceMeters:5000,authorizationState:state,linkedToTraining:false});
+ const page=connected360AppleActivityPage({ok:true,schema:'iberfit.connected360.apple.activity-page.v1',provider:'apple_health',exerciseEvidence:[workout(3,'2026-11-30','current'),workout(2,'2026-11-29','current'),workout(1,'2026-11-20','retained')],nextCursor:null},{now});
+ const recent=connected360AppleRecentRows(page.rows,{now});
+ assert.equal(recent.length,2);assert.equal(recent[0].provider,'apple_health');
+ assert.equal(connected360AppleRecentRows(page.rows,{now,limit:1}).length,1);
+ assert.deepEqual(connected360AppleRecentRows([{...recent[0],provider:'health_connect'}],{now}),[]);
+ const mix=connected360WorkoutMix(recent);
+ assert.ok(mix[0].ranges.some(r=>r.key==='activePaceSecondsPerKm'&&r.min===360));
+ assert.ok(!mix[0].ranges.some(r=>r.key==='elapsedPaceSecondsPerKm'));
+ assert.equal(connected360ActivityContinuity(connected360RecentTimeline(recent.map(r=>({...r,authorizationState:'retained'})),[]),{now}),null);
 });

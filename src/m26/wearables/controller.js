@@ -27,7 +27,7 @@ import {createConnected360V46QaNativeChannel} from './v46-qa-native-channel.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable} from './v46-prod-native-channel.js';
 import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360WorkoutDays,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360WorkoutDays,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
@@ -815,7 +815,7 @@ export function createWearableController({
   // The foreground candidate is only reachable through the independent
   // native host AND the explicit Canary transport certification harness.
   // The one-shot QA host and ordinary PWA never enter this path.
-  let appleForegroundPanel=null;
+  let appleForegroundPanel=null,appleOwnerFeed=null;
   const appleForegroundEnabled=transport?.connected360AppleCandidateAvailable?.()===true
     &&isAppleForegroundQaAvailable(globalThis);
   const appleForeground=appleForegroundEnabled?createAppleForegroundQaSync({
@@ -826,7 +826,7 @@ export function createWearableController({
         &&identity.role==='client'&&Boolean(identity.ownerId)&&Boolean(identity.clientId)
         &&isOnline()&&root.ownerDocument?.visibilityState!=='hidden';
     },
-    onResult:result=>{if(result?.ok===true)appleForegroundPanel?.refreshAfterSync?.();},
+    onResult:result=>{if(result?.ok===true){appleForegroundPanel?.refreshAfterSync?.();appleOwnerFeed?.refresh?.();}},
     onError:error=>emitDiagnostic('connected360-apple-foreground-qa',error),
   }):null;
   let appleReadEpoch=0;
@@ -1251,6 +1251,7 @@ export function createWearableController({
   const canReadProductionHistory=()=>!productionHistoryRetired&&Boolean(productionSync||productionHistoryEnabled===true)
     &&typeof transport.connected360ProductionSummary==='function';
   function clearProductionHistorySurface(){
+    appleOwnerFeed?.retire();appleOwnerFeed=null;
     retireDocumentConsent();
     retireCoachSharingPanels();
     coachActivityPanel?.clear();
@@ -1303,7 +1304,7 @@ export function createWearableController({
         const label=document.createElement('strong');
         label.textContent=row.label;
         const source=document.createElement('small');
-        source.textContent=row.source==='iberfit'?'Entrenamiento IBERFIT confirmado':'Actividad importada · Health Connect';
+        source.textContent=row.source==='iberfit'?'Entrenamiento IBERFIT confirmado':row.provider==='apple_health'?'Actividad importada · Apple Salud':'Actividad importada · Health Connect';
         item.append(label,document.createTextNode(' · '+row.dayDetail+' · '),source);
         if(row.authorizationState==='retained'){
           const historical=document.createElement('small');
@@ -1315,6 +1316,84 @@ export function createWearableController({
       group.append(heading,list);
       return group;
     });
+  }
+  // Separate owner-only candidate feed. Reuse the route's existing activity
+  // slot and date grouping. It never changes session/adherence/IRI records.
+  function mountAppleOwnerFeed(host){
+    const mode=host.dataset.prodConnected360Feed;
+    if(!['compact','full','evolution'].includes(mode))return null;
+    const expected=qaClientIdentity(),identityEpoch=nativeIdentityEpoch,document=host.ownerDocument;
+    if(expected.role!=='client'||!expected.ownerId||!expected.clientId)return null;
+    const panel=document.createElement('section');
+    panel.dataset.qaAppleOwnerFeed='true';
+    const el=(tag,copy)=>{const n=document.createElement(tag);if(copy!==undefined)n.textContent=copy;return n;};
+    const heading=el('h4',mode==='evolution'?'Actividad complementaria · Apple Salud (QA)':'Actividad registrada · Apple Salud (QA)');
+    const status=el('p');status.setAttribute('role','status');
+    const content=el('div'),navigation=el('div');
+    const button=(copy,handler)=>{const b=el('button',copy);b.type='button';b.addEventListener('click',()=>{if(active()&&!abort)void handler();});return b;};
+    let retired=false,epoch=0,abort=null,cursor=null,trail=[],nextCursor=null;
+    const active=()=>{const current=qaClientIdentity();return !retired&&mounted&&!productionHistoryRetired&&productionHistoryMutationDepth===0
+      &&host.isConnected&&panel.isConnected&&isOnline()&&root.ownerDocument?.visibilityState!=='hidden'
+      &&transport.connected360AppleCandidateAvailable?.()===true&&identityEpoch===nativeIdentityEpoch
+      &&current.role==='client'&&current.ownerId===expected.ownerId&&current.clientId===expected.clientId;};
+    const retry=button('Actualizar actividad',()=>load(null,[]));
+    panel.append(heading,status,retry,content,navigation);host.append(panel);host.hidden=false;
+    const retire=()=>{if(retired)return;retired=true;epoch++;abort?.abort();abort=null;panel.remove();if(!host.querySelector?.('[data-prod-connected360]'))host.hidden=true;};
+    function render(page,at,target,history){
+      const recent=connected360AppleRecentRows(page.rows,{now:at,limit:mode==='compact'?3:10});
+      const rows=mode==='full'?page.rows:recent;
+      const children=[];
+      if(mode==='evolution'){
+        const list=el('ul');
+        for(const sport of connected360WorkoutMix(rows.filter(row=>row.authorizationState==='current'))){
+          const li=el('li');li.append(el('strong',sport.label),el('p',sport.detail));
+          if(sport.ranges.length){
+            const details=el('details'),ranges=el('ul');
+            details.append(el('summary','Variación observada'));
+            for(const range of sport.ranges)ranges.append(el('li',range.label+': '+range.text));
+            details.append(ranges,el('small','Rangos de los registros disponibles; no acreditan mejora ni condiciones comparables.'));
+            li.append(details);
+          }
+          list.append(li);
+        }
+        children.push(list);
+      }else{
+        children.push(...renderProductionWorkoutDays(document,rows,target?.startedAt??null));
+      }
+      if(mode==='full'&&target===null){
+        const continuity=connected360ActivityContinuity(connected360RecentTimeline(recent,recentConfirmedTrainingRows(expected.clientId,at)),{now:at});
+        if(continuity){
+          const notice=el('p');notice.className='m26-notice';
+          notice.textContent='Continuidad de actividad: '+continuity.days+' días registrados. Comenta con tu entrenador cómo te encuentras antes de la próxima sesión.';
+          children.unshift(notice);
+        }
+      }
+      content.replaceChildren(...children);
+      status.textContent=rows.length?'Registros de Apple Salud; no equivalen a sesiones confirmadas ni modifican la adherencia.':'No hay actividades deportivas recientes importadas.';
+      cursor=target;trail=history;nextCursor=page.nextCursor;
+      navigation.replaceChildren();
+      if(mode==='full'){
+        if(trail.length)navigation.append(button('Anterior',()=>load(trail.at(-1),trail.slice(0,-1))));
+        if(nextCursor)navigation.append(button('Siguiente',()=>load(nextCursor,[...trail,cursor])));
+      }
+      panel.hidden=mode==='compact'&&!rows.length;
+      host.hidden=panel.hidden&&!host.querySelector?.('[data-prod-connected360]');
+    }
+    async function load(target,history){
+      if(!active()||abort)return;
+      const request=++epoch,controller=new AbortController();abort=controller;retry.disabled=true;
+      content.replaceChildren();navigation.replaceChildren();status.textContent='Consultando actividades…';
+      const live=()=>active()&&request===epoch&&!controller.signal.aborted;
+      try{
+        const token=await getToken();if(!live())return;
+        const page=await transport.connected360AppleCandidateHistory(token,target,{signal:controller.signal});if(!live())return;
+        if(!Array.isArray(page?.rows)||page.rows.length>20||!Object.hasOwn(page,'nextCursor'))throw Error('M26_V55_APPLE_HISTORY_INVALID');
+        render(page,new Date(),target,history);
+      }catch{if(live()){panel.hidden=false;host.hidden=false;status.textContent='No se pudo consultar el historial autorizado. Puedes reintentar.';}}
+      finally{if(request===epoch){abort=null;retry.disabled=false;if(!active())retire();}}
+    }
+    const refresh=()=>{if(active()&&!abort)void load(null,[]);};
+    refresh();return Object.freeze({host,active,retire,refresh});
   }
   function appendCoachSharing(wrap,{clientId,stillCurrent,provider='health_connect',longitudinal=false,detail=false}){
     const item=mountConnected360CoachSharingPanel(wrap,{clientId,stillCurrent,provider,getToken,transport,longitudinal,detail});
@@ -2099,6 +2178,12 @@ export function createWearableController({
     if(role!=='client')return;
 
     const feed=root.querySelector?.('[data-prod-connected360-feed]');
+    if(appleOwnerFeed&&(!appleOwnerFeed.active()||appleOwnerFeed.host!==feed)){appleOwnerFeed.retire();appleOwnerFeed=null;}
+    if(feed&&!appleOwnerFeed&&appleForegroundEnabled&&!canReadProductionHistory()
+      &&mounted&&!productionHistoryRetired&&productionHistoryMutationDepth===0&&isOnline()
+      &&root.ownerDocument?.visibilityState!=='hidden'&&typeof transport.connected360AppleCandidateHistory==='function'){
+      appleOwnerFeed=mountAppleOwnerFeed(feed);
+    }
     if(feed&&canReadProductionHistory()&&productionHistoryMutationDepth===0&&!feed.querySelector?.('[data-prod-connected360]')){
       const expected=qaClientIdentity();
       if(expected.ownerId&&expected.clientId){
