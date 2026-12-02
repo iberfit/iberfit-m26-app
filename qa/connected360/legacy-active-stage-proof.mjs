@@ -10,7 +10,11 @@ const bodies=m.connected360Order.map(p=>{
  assert.ok(s.trimEnd().endsWith('COMMIT;'));return s.replace(/^BEGIN;$/m,'').replace(/^COMMIT;$/m,'');
 });
 assert.equal(bodies.length,13);
+const fault=process.argv[2]==='--inject-failure';
+assert.ok(process.argv.length===2||(process.argv.length===3&&fault));
 const begin=`BEGIN;
+SET LOCAL lock_timeout='3s';
+SET LOCAL statement_timeout='30s';
 DO $fixture$ BEGIN
  IF current_database()<>'postgres' OR current_user<>'postgres' OR to_regnamespace('gx_test') IS NULL
  OR current_setting('server_version_num')::int NOT BETWEEN 170000 AND 179999
@@ -48,4 +52,6 @@ SELECT gx_test.assert(NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON
 SELECT gx_test.assert(md5(pg_get_functiondef('public.m26_wearable_v46_my_summary_prod_v1()'::regprocedure))='6dbbb0b2fb17b97fb10cdfb4a158dd33','legacy summary exact');
 COMMIT;
 `;
-process.stdout.write(begin+'\n'+bodies.join('\n')+'\n'+end);
+const closing=fault?end.replace(/\nCOMMIT;\n$/u,"\nDO $fault$ BEGIN RAISE EXCEPTION 'C360_ACTIVE_STAGE_INJECTED_FAILURE'; END $fault$;\nCOMMIT;\n"):end;
+if(fault)assert.ok(closing.includes('C360_ACTIVE_STAGE_INJECTED_FAILURE'));
+process.stdout.write(begin+'\n'+bodies.join('\n')+'\n'+closing);

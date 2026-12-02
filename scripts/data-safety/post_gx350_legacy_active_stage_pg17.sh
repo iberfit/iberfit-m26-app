@@ -23,6 +23,21 @@ RESET ROLE;
 SQL
 before="$(db -Atc "SELECT md5(jsonb_agg(to_jsonb(e) ORDER BY id)::text) FROM public.m26_wearable_exercise_evidence_v46 e;")"
 [[ "$before" =~ ^[a-f0-9]{32}$ ]]
+# First prove a failure after all installers and closure assertions aborts the
+# entire transaction, restoring exact schema and existing activity.
+work="$(mktemp -d)"; chmod 700 "$work"; trap 'rm -rf -- "$work"' EXIT
+schema_digest(){
+ docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER -e PGDATABASE postgres:17-alpine pg_dump --schema-only --format=plain | sed '/^\\\\restrict /d;/^\\\\unrestrict /d' | sha256sum | cut -d ' ' -f 1
+}
+schema_before="$(schema_digest)"
+[[ "$schema_before" =~ ^[a-f0-9]{64}$ ]]
+node qa/connected360/legacy-active-stage-proof.mjs --inject-failure > "$work/failed.sql"
+if db < "$work/failed.sql" > "$work/failure.log" 2>&1; then echo 'C360_EXPECTED_FAILURE_MISSING' >&2; exit 65; fi
+grep -Fq 'C360_ACTIVE_STAGE_INJECTED_FAILURE' "$work/failure.log"
+[[ "$(schema_digest)" == "$schema_before" ]]
+[[ "$(db -Atc "SELECT md5(jsonb_agg(to_jsonb(e) ORDER BY id)::text) FROM public.m26_wearable_exercise_evidence_v46 e;")" == "$before" ]]
+[[ "$(db -Atc "SELECT enabled AND to_regprocedure('public.m26_wearable_v60_android_coach_activity_page_v1(uuid,timestamptz,uuid)') IS NULL FROM public.m26_wearable_v46_release_control_prod WHERE id;")" == t ]]
+echo 'POST_GX350_LEGACY_ACTIVE_ATOMIC_FAILURE_ROLLBACK_PASS'
 node qa/connected360/legacy-active-stage-proof.mjs | db
 after="$(db -Atc "SELECT md5(jsonb_agg(to_jsonb(e)-'active_seconds' ORDER BY id)::text) FROM public.m26_wearable_exercise_evidence_v46 e;")"
 [[ "$before" == "$after" ]]
@@ -41,5 +56,46 @@ SELECT gx_test.actor('10000000-0000-4000-8000-000000000002');
 SET ROLE authenticated;
 SELECT gx_test.expect_error($q$SELECT public.m26_wearable_v60_android_coach_activity_page_v1('30000000-0000-4000-8000-000000000001',NULL,NULL)$q$,'42501','new Coach RPC closed');
 RESET ROLE;
+-- Post-commit old API must still write, replay and deny foreign grants.
+SELECT gx_test.actor('10000000-0000-4000-8000-000000000001');
+SELECT set_config('gx_test.stage_grant',(SELECT grant_id::text FROM public.m26_wearable_exercise_evidence_v46 WHERE owner_user_id='10000000-0000-4000-8000-000000000001' AND provider='health_connect'),false);
+SET ROLE authenticated;
+DO $continued$ DECLARE
+ g uuid:=current_setting('gx_test.stage_grant')::uuid;
+ p jsonb;
+ d date:=(now() AT TIME ZONE 'America/Santiago')::date-1;
+BEGIN
+ p:=jsonb_build_object('schema','iberfit.connected360.v46.ingest.v1','exerciseEvidence',jsonb_build_array(jsonb_build_object('observationKey',repeat('c',64),'sport','running','startedAt',(d::timestamp+interval '12 hours') AT TIME ZONE 'America/Santiago','endedAt',(d::timestamp+interval '13 hours') AT TIME ZONE 'America/Santiago','acquiredAt',date_trunc('second',now()),'distanceMeters',4200)));
+ PERFORM gx_test.assert(public.m26_wearable_v46_import_prod_v1(g,p)->>'inserted'='1','legacy post-stage import');
+ PERFORM gx_test.assert(public.m26_wearable_v46_import_prod_v1(g,p)->>'unchanged'='1','legacy post-stage replay');
+ PERFORM gx_test.expect_error(format('SELECT public.m26_wearable_v46_import_prod_v1(%L,%L)',g,jsonb_set(p,'{exerciseEvidence,0,sport}','"swimming"')),'42501','new swimming denied in legacy API');
+ PERFORM gx_test.expect_error(format('SELECT public.m26_wearable_v46_import_prod_v1(%L,%L)',g,jsonb_set(p,'{exerciseEvidence,0,avgBpm}','140')),'42501','independent heart-rate permission');
+ PERFORM set_config('gx_test.stage_payload',p::text,false);
+END $continued$;
+RESET ROLE;
+SELECT gx_test.assert((SELECT count(*)=2 FROM public.m26_wearable_exercise_evidence_v46 WHERE owner_user_id='10000000-0000-4000-8000-000000000001' AND provider='health_connect'),'two retained legacy records');
+SELECT gx_test.actor('10000000-0000-4000-8000-000000000003');
+SET ROLE authenticated;
+DO $foreign$ BEGIN
+ PERFORM gx_test.expect_error(format('SELECT public.m26_wearable_v46_import_prod_v1(%L,%L)',current_setting('gx_test.stage_grant'),current_setting('gx_test.stage_payload')),'42501','foreign grant denied');
+END $foreign$;
+RESET ROLE;
+SELECT gx_test.assert(NOT EXISTS(SELECT 1 FROM private.m26_wearable_coach_consent_v49),'staged consent ledger stays empty');
+-- Explicit owner deletion must keep functioning after V50 changes.
+BEGIN;
+INSERT INTO public.m26_wearable_consents_v44(actor_user_id,client_id,provider,action)
+ VALUES('10000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','health_connect','delete');
+INSERT INTO public.m26_wearable_revocation_events_v2(owner_user_id,client_id,provider)
+ VALUES('10000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','health_connect');
+SELECT gx_test.assert(NOT EXISTS(SELECT 1 FROM public.m26_wearable_exercise_evidence_v46 WHERE owner_user_id='10000000-0000-4000-8000-000000000001'),'legacy owner erasure still works');
+SELECT gx_test.actor('10000000-0000-4000-8000-000000000001');
+SET ROLE authenticated;
+DO $revoked$ BEGIN
+ PERFORM gx_test.expect_error(format('SELECT public.m26_wearable_v46_import_prod_v1(%L,%L)',current_setting('gx_test.stage_grant'),current_setting('gx_test.stage_payload')),'42501','revoked grant cannot reimport');
+END $revoked$;
+RESET ROLE;
+ROLLBACK;
+SELECT gx_test.assert((SELECT count(*)=2 FROM public.m26_wearable_exercise_evidence_v46 WHERE owner_user_id='10000000-0000-4000-8000-000000000001'),'synthetic erasure transaction rolled back');
 SQL
+echo 'POST_GX350_LEGACY_ACTIVE_WRITE_REPLAY_REVOCATION_PASS'
 echo 'POST_GX350_LEGACY_ACTIVE_STAGE_SYNTHETIC_PASS_ONLY'
