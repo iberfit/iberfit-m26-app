@@ -1,0 +1,28 @@
+name: IBERFIT POST-GX350 Cutover Inventory (NO GO)
+on:
+  push:
+    branches: ['ops/post-gx350-cutover-proof-20261202']
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require isolated inventory-only delta
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "96738afed67fbbb042c79ee7ab40f6734d946cff"
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' 'docs/ops/POST_GX350_CUTOVER_INVENTORY.json' 'scripts/ops/verify_post_gx350_cutover_inventory.mjs' 'tests/post_gx350_cutover_inventory.test.mjs' '.github/workflows/post-gx350-cutover-inventory.yml' | sort)"
+      - name: Verify exact Git objects and reject tampering
+        run: |
+          node --check scripts/ops/verify_post_gx350_cutover_inventory.mjs
+          node scripts/ops/verify_post_gx350_cutover_inventory.mjs
+          node --test tests/post_gx350_cutover_inventory.test.mjs

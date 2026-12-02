@@ -1,0 +1,655 @@
+{
+  "schema": "iberfit.post-gx350.cutover-inventory.v1",
+  "previousRecordedLive": "81b0003c940c2c84d9ef00c3e9d19c7099a99799",
+  "sourceSha": "96738afed67fbbb042c79ee7ab40f6734d946cff",
+  "sourceTree": "1040e2681fc64dd8876729274afdcfe8dbe42a07",
+  "sourceBranch": "canary/rc74-4",
+  "authorization": "NONE",
+  "productionAuthorized": false,
+  "backendActivationCertified": false,
+  "physicalCertified": false,
+  "fullPlatformRecoveryCertified": false,
+  "delta": [
+    {
+      "path": "supabase/functions/iberfit-evolution-report-emission-v1/index.ts",
+      "before": "5edf3c28033a15cfb673b6a2eb5b082c96bc44af",
+      "after": "5373aba3947966fb006bc299aa1c06fe7e19815e"
+    },
+    {
+      "path": "supabase/functions/iberfit-evolution-report-emission-v1/pdf-renderer.js",
+      "before": "973e98ef269253d2fe0e61c626d78cc8c05ef214",
+      "after": "1f8f36f433a15448ce0acfb392c6d5f42a995d79"
+    },
+    {
+      "path": "supabase/functions/iberfit-iri-report-emission-v1/finalized-artifact.js",
+      "before": null,
+      "after": "15d5f1cbf34646d6cf73d6029a5386020d478407"
+    },
+    {
+      "path": "supabase/functions/iberfit-iri-report-emission-v1/index.ts",
+      "before": "7fcbfb42ec0dd5637a988a5d84140f5f9ecd6bdf",
+      "after": "38dcf422642971f22ab8801051dc574776e92bb9"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v48_owner_activity_history_v1.rollback.sql",
+      "before": null,
+      "after": "45cbdff97e99a2ef273ae720404dc189cc7a54cd"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v48_owner_activity_history_v1.sql",
+      "before": null,
+      "after": "ccdd7fe1ff646f14ba1a3df769c34455add55209"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v49_coach_activity_consent_v1.rollback.sql",
+      "before": null,
+      "after": "cd18af1a44ecbe38248a8debf5a22e4b49a65943"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v49_coach_activity_consent_v1.sql",
+      "before": null,
+      "after": "8328ec8a6486e1239a70654d43718af0a8f33d3d"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v50_provider_selective_cleanup_v1.rollback.sql",
+      "before": null,
+      "after": "134ba15b9d3560515df669567b6e4548daf41444"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v50_provider_selective_cleanup_v1.sql",
+      "before": null,
+      "after": "1244f025ab46b9534c943cc0684b4221f2ca59ad"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v51_exercise_storage_v1.rollback.sql",
+      "before": null,
+      "after": "e8aa5920d29a86ce4544d8584883f93c139e1ebd"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v51_exercise_storage_v1.sql",
+      "before": null,
+      "after": "565c0b55d3451cc629fce2c2e42d2815430a5313"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v52_android_swimming_v1.rollback.sql",
+      "before": null,
+      "after": "9f9f7e5408bf3d620f247c59bac4241d5c18d524"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v52_android_swimming_v1.sql",
+      "before": null,
+      "after": "e4e854d636dcaf37ed37927d4ea3ea5d36529067"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v53_apple_exercise_authorization_v1.rollback.sql",
+      "before": null,
+      "after": "599b154aee9d328f6aa61b2abd57fd15cccee924"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v53_apple_exercise_authorization_v1.sql",
+      "before": null,
+      "after": "a42b85a994a24da97f26f2e89939c53ce332dcb1"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v54_apple_exercise_import_v1.rollback.sql",
+      "before": null,
+      "after": "5f5aa61ebc4c9c0b3d16407247cdfe95cfca16c3"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v54_apple_exercise_import_v1.sql",
+      "before": null,
+      "after": "77b4af817fbca4deee5f854bd40fbbf127c6f5dd"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v55_apple_owner_history_v1.rollback.sql",
+      "before": null,
+      "after": "7d6af1072c1cb31f3897647d17d02977c27ad866"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v55_apple_owner_history_v1.sql",
+      "before": null,
+      "after": "c632544b9db58cabfe44ddf756c56b4d7414adc7"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v56_apple_coach_consent_v1.rollback.sql",
+      "before": null,
+      "after": "ec5b7705d47892c26b54e7c05f7125b36f9b16f3"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v56_apple_coach_consent_v1.sql",
+      "before": null,
+      "after": "fec3943e6fac2b262d9fa53f935dc8910461dde5"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v57_apple_owner_trends_v1.rollback.sql",
+      "before": null,
+      "after": "b1f4d337392a2564d523a9025bd57236adbc7df7"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v57_apple_owner_trends_v1.sql",
+      "before": null,
+      "after": "6de26e461e88b01763447c843cebd9da8bcb8509"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v58_apple_coach_trends_v1.rollback.sql",
+      "before": null,
+      "after": "7602de06b32b577a07f8e033f9ebbeb4f02a41ee"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v58_apple_coach_trends_v1.sql",
+      "before": null,
+      "after": "65566493cc18b26f405d5f1c9923bddefe5982c1"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v59_apple_coach_activity_detail_v1.rollback.sql",
+      "before": null,
+      "after": "2f8afba1aa0cd4dc2ca8ec815b8ef3fcd611b63b"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v59_apple_coach_activity_detail_v1.sql",
+      "before": null,
+      "after": "b6bb1e6802c59b97e501bcfffa55ca518eb3629c"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v60_android_coach_activity_detail_v1.rollback.sql",
+      "before": null,
+      "after": "252b71141ccba4e494c42f4658917e1b7dbd069f"
+    },
+    {
+      "path": "supabase/release-procedures/connected360_v60_android_coach_activity_detail_v1.sql",
+      "before": null,
+      "after": "c666ac7a2ab86b2ebbfbca594a9d5b363af0dc07"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_apply_transition_v1.rollback.sql",
+      "before": null,
+      "after": "3c8f66dcc05a8251720ade2979573eca4d1ac34a"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_apply_transition_v1.sql",
+      "before": null,
+      "after": "1e2f93219a2891212b774e421ccdce8dfa97d19d"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_bootstrap_boundary_v1.rollback.sql",
+      "before": null,
+      "after": "44fb4803ee1310aeba8b8b027b1aab4b9d85967a"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_bootstrap_boundary_v1.sql",
+      "before": null,
+      "after": "a28f45aa42f7bbfb9e043712123b63e54d2f34db"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_bus_boundary_v1.rollback.sql",
+      "before": null,
+      "after": "fdd8377ced96512e9e4efaad42dcb1f0966e6c3d"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_bus_boundary_v1.sql",
+      "before": null,
+      "after": "cc6e61856af1feafd1e3989fb91b17367fd55e79"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_closed_fence_v1.rollback.sql",
+      "before": null,
+      "after": "ec2fb6f95b3f2f425f391b9d98b936f70f2a43b9"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_closed_fence_v1.sql",
+      "before": null,
+      "after": "d9f31b5ab9fd78ab0d3fca6c0cc4fded3f5cd4be"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_coach_rpc_staged_v1.rollback.sql",
+      "before": null,
+      "after": "e4949256694a1fbc5fe4e68a13fed9dc0a124939"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_coach_rpc_staged_v1.sql",
+      "before": null,
+      "after": "07b6100e8d1cbaebf7bdf1d8a50a094b3fd676ef"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_consent_v1.rollback.sql",
+      "before": null,
+      "after": "77a9adb898f0a547ee38138de753aabc5a28eaee"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_consent_v1.sql",
+      "before": null,
+      "after": "a11b4e2d1fab1378e9eec6091b8534ff0df33845"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_finalize_closed_v1.rollback.sql",
+      "before": null,
+      "after": "2e373fdecb25be9c467979d76e45763076c7ca49"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_finalize_closed_v1.sql",
+      "before": null,
+      "after": "611b255a4ba840a4d8949cfd119e99ce2a00edd0"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_inbox_v1.rollback.sql",
+      "before": null,
+      "after": "0d0c5a537b5a1fe7f9548a630da839293276c7ac"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_inbox_v1.sql",
+      "before": null,
+      "after": "09e4c7875578906fa88ac12dc98eef180963e41e"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_issuance_boundary_v1.rollback.sql",
+      "before": null,
+      "after": "7bb66e618b788d54e1d2034fe7e84ae68ebf70e7"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_issuance_boundary_v1.sql",
+      "before": null,
+      "after": "929321824881586bf580a4de49cf982fc7244e89"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_pdf_boundary_v1.rollback.sql",
+      "before": null,
+      "after": "dfedcea7aa585edf27f59a02e708dd53f9a2b56f"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_pdf_boundary_v1.sql",
+      "before": null,
+      "after": "88875e9414af1db864ad644043f6f6a58a4e5633"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_prepare_approval_v1.rollback.sql",
+      "before": null,
+      "after": "396e5057d47be8c0307cfd169219bfeb279a5af4"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_prepare_approval_v1.sql",
+      "before": null,
+      "after": "2d4216f5366294742c75df19cba8c950538ead58"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_read_boundaries_v1.rollback.sql",
+      "before": null,
+      "after": "ee6c508696f8a8544512692060f0d297e1587d0b"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_read_boundaries_v1.sql",
+      "before": null,
+      "after": "8ae1e06e57f8ea2061fc192cd0a9180613e58b4e"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_rpc_staged_v1.rollback.sql",
+      "before": null,
+      "after": "ea483433f8c5811ec5dadbcadefafea8ca8c590a"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_rpc_staged_v1.sql",
+      "before": null,
+      "after": "ca370ea18ce641a3c35536efd35d3856bfbe050b"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_storage_boundary_v1.rollback.sql",
+      "before": null,
+      "after": "55458051e2d189b71bf1a38ff7dba0c529173b72"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_storage_boundary_v1.sql",
+      "before": null,
+      "after": "5ccfb4a5ee0b5c8500287590e8a4327b3ce8dca3"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_transition_rpc_staged_v1.rollback.sql",
+      "before": null,
+      "after": "8f4fef1adcbc814feffdde838c27b86a69b5866f"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_document_transition_rpc_staged_v1.sql",
+      "before": null,
+      "after": "5cc701f7b1bd73346b72704e0dd023fbc9b4c6c7"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_report_observations_v1.rollback.sql",
+      "before": null,
+      "after": "1b5b5282451ce2970bf4b402d523188ed365d8e0"
+    },
+    {
+      "path": "supabase/release-procedures/gx_connected360_report_observations_v1.sql",
+      "before": null,
+      "after": "90e193a0e7e7fc9222b606bee98584e6495c11dc"
+    },
+    {
+      "path": "supabase/release-procedures/gx_reassessment_draft_creation_v1.rollback.sql",
+      "before": null,
+      "after": "c1dbc8762172f0ab6a7eebb541919a3e69c41e03"
+    },
+    {
+      "path": "supabase/release-procedures/gx_reassessment_draft_creation_v1.sql",
+      "before": null,
+      "after": "ce4d178481a10f637bceae1d9095bfdd737cf599"
+    },
+    {
+      "path": "supabase/release-procedures/gx_reassessment_report_guard_v1.rollback.sql",
+      "before": null,
+      "after": "851927c88e90ebb7676bea0e241d9ff73387f003"
+    },
+    {
+      "path": "supabase/release-procedures/gx_reassessment_report_guard_v1.sql",
+      "before": null,
+      "after": "7953545b74aa30390d5da5989152e9d9c1e281d6"
+    },
+    {
+      "path": "supabase/release-procedures/gx_u34_prescription_preservation_v1.rollback.sql",
+      "before": null,
+      "after": "dfb49c35680c7bb5056ae327e16735ca82381538"
+    },
+    {
+      "path": "supabase/release-procedures/gx_u34_prescription_preservation_v1.sql",
+      "before": null,
+      "after": "2c783f6d6d013e2d43194e8f3198e269f38c02b8"
+    }
+  ],
+  "sqlPairs": [
+    {
+      "install": "supabase/release-procedures/connected360_v48_owner_activity_history_v1.sql",
+      "rollback": "supabase/release-procedures/connected360_v48_owner_activity_history_v1.rollback.sql",
+      "group": "connected360"
+    },
+    {
+      "install": "supabase/release-procedures/connected360_v49_coach_activity_consent_v1.sql",
+      "rollback": "supabase/release-procedures/connected360_v49_coach_activity_consent_v1.rollback.sql",
+      "group": "connected360"
+    },
+    {
+      "install": "supabase/release-procedures/connected360_v50_provider_selective_cleanup_v1.sql",
+      "rollback": "supabase/release-procedures/connected360_v50_provider_selective_cleanup_v1.rollback.sql",
+      "group": "connected360"
+    },
+    {
+      "install": "supabase/release-procedures/connected360_v51_exercise_storage_v1.sql",
+      "rollback": "supabase/release-procedures/connected360_v51_exercise_storage_v1.rollback.sql",
+      "group": "connected360"
+    },
+    {
+      "install": "supabase/release-procedures/connected360_v52_android_swimming_v1.sql",
+      "rollback": "supabase/release-procedures/connected360_v52_android_swimming_v1.rollback.sql",
+      "group": "connected360"
+    },
+    {
+      "install": "supabase/release-procedures/connected360_v53_apple_exercise_authorization_v1.sql",
+      "rollback": "supabase/release-procedures/connected360_v53_apple_exercise_authorization_v1.rollback.sql",
+      "group": "connected360"
+    },
+    {
+      "install": "supabase/release-procedures/connected360_v54_apple_exercise_import_v1.sql",
+      "rollback": "supabase/release-procedures/connected360_v54_apple_exercise_import_v1.rollback.sql",
+      "group": "connected360"
+    },
+    {
+      "install": "supabase/release-procedures/connected360_v55_apple_owner_history_v1.sql",
+      "rollback": "supabase/release-procedures/connected360_v55_apple_owner_history_v1.rollback.sql",
+      "group": "connected360"
+    },
+    {
+      "install": "supabase/release-procedures/connected360_v56_apple_coach_consent_v1.sql",
+      "rollback": "supabase/release-procedures/connected360_v56_apple_coach_consent_v1.rollback.sql",
+      "group": "connected360"
+    },
+    {
+      "install": "supabase/release-procedures/connected360_v57_apple_owner_trends_v1.sql",
+      "rollback": "supabase/release-procedures/connected360_v57_apple_owner_trends_v1.rollback.sql",
+      "group": "connected360"
+    },
+    {
+      "install": "supabase/release-procedures/connected360_v58_apple_coach_trends_v1.sql",
+      "rollback": "supabase/release-procedures/connected360_v58_apple_coach_trends_v1.rollback.sql",
+      "group": "connected360"
+    },
+    {
+      "install": "supabase/release-procedures/connected360_v59_apple_coach_activity_detail_v1.sql",
+      "rollback": "supabase/release-procedures/connected360_v59_apple_coach_activity_detail_v1.rollback.sql",
+      "group": "connected360"
+    },
+    {
+      "install": "supabase/release-procedures/connected360_v60_android_coach_activity_detail_v1.sql",
+      "rollback": "supabase/release-procedures/connected360_v60_android_coach_activity_detail_v1.rollback.sql",
+      "group": "connected360"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_apply_transition_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_apply_transition_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_bootstrap_boundary_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_bootstrap_boundary_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_bus_boundary_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_bus_boundary_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_closed_fence_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_closed_fence_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_coach_rpc_staged_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_coach_rpc_staged_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_consent_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_consent_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_finalize_closed_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_finalize_closed_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_inbox_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_inbox_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_issuance_boundary_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_issuance_boundary_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_pdf_boundary_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_pdf_boundary_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_prepare_approval_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_prepare_approval_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_read_boundaries_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_read_boundaries_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_rpc_staged_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_rpc_staged_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_storage_boundary_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_storage_boundary_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_document_transition_rpc_staged_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_document_transition_rpc_staged_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_connected360_report_observations_v1.sql",
+      "rollback": "supabase/release-procedures/gx_connected360_report_observations_v1.rollback.sql",
+      "group": "document"
+    },
+    {
+      "install": "supabase/release-procedures/gx_reassessment_draft_creation_v1.sql",
+      "rollback": "supabase/release-procedures/gx_reassessment_draft_creation_v1.rollback.sql",
+      "group": "reassessment"
+    },
+    {
+      "install": "supabase/release-procedures/gx_reassessment_report_guard_v1.sql",
+      "rollback": "supabase/release-procedures/gx_reassessment_report_guard_v1.rollback.sql",
+      "group": "reassessment"
+    },
+    {
+      "install": "supabase/release-procedures/gx_u34_prescription_preservation_v1.sql",
+      "rollback": "supabase/release-procedures/gx_u34_prescription_preservation_v1.rollback.sql",
+      "group": "prescription"
+    }
+  ],
+  "connected360Order": [
+    "supabase/release-procedures/connected360_v48_owner_activity_history_v1.sql",
+    "supabase/release-procedures/connected360_v49_coach_activity_consent_v1.sql",
+    "supabase/release-procedures/connected360_v50_provider_selective_cleanup_v1.sql",
+    "supabase/release-procedures/connected360_v51_exercise_storage_v1.sql",
+    "supabase/release-procedures/connected360_v52_android_swimming_v1.sql",
+    "supabase/release-procedures/connected360_v53_apple_exercise_authorization_v1.sql",
+    "supabase/release-procedures/connected360_v54_apple_exercise_import_v1.sql",
+    "supabase/release-procedures/connected360_v55_apple_owner_history_v1.sql",
+    "supabase/release-procedures/connected360_v56_apple_coach_consent_v1.sql",
+    "supabase/release-procedures/connected360_v57_apple_owner_trends_v1.sql",
+    "supabase/release-procedures/connected360_v58_apple_coach_trends_v1.sql",
+    "supabase/release-procedures/connected360_v59_apple_coach_activity_detail_v1.sql",
+    "supabase/release-procedures/connected360_v60_android_coach_activity_detail_v1.sql"
+  ],
+  "edgeTrees": [
+    {
+      "slug": "iberfit-evolution-report-emission-v1",
+      "files": [
+        {
+          "path": "supabase/functions/iberfit-evolution-report-emission-v1/artifact-authorization.js",
+          "before": "709ae2444369d06370193ee4da7af255725d6c4f",
+          "after": "709ae2444369d06370193ee4da7af255725d6c4f"
+        },
+        {
+          "path": "supabase/functions/iberfit-evolution-report-emission-v1/deno.json",
+          "before": "6055b7288147936b40556fe7241d81fba7d9260b",
+          "after": "6055b7288147936b40556fe7241d81fba7d9260b"
+        },
+        {
+          "path": "supabase/functions/iberfit-evolution-report-emission-v1/index.ts",
+          "before": "5edf3c28033a15cfb673b6a2eb5b082c96bc44af",
+          "after": "5373aba3947966fb006bc299aa1c06fe7e19815e"
+        },
+        {
+          "path": "supabase/functions/iberfit-evolution-report-emission-v1/pdf-renderer.js",
+          "before": "973e98ef269253d2fe0e61c626d78cc8c05ef214",
+          "after": "1f8f36f433a15448ce0acfb392c6d5f42a995d79"
+        },
+        {
+          "path": "supabase/functions/iberfit-evolution-report-emission-v1/report-trend-contract.js",
+          "before": "99701b15350221f4e7501c48c0ecdcfa33bf91b2",
+          "after": "99701b15350221f4e7501c48c0ecdcfa33bf91b2"
+        },
+        {
+          "path": "supabase/functions/iberfit-evolution-report-emission-v1/storage-recovery.js",
+          "before": "71bd779a0186c6b30af1b2723a1309c16d8a3309",
+          "after": "71bd779a0186c6b30af1b2723a1309c16d8a3309"
+        }
+      ]
+    },
+    {
+      "slug": "iberfit-iri-report-emission-v1",
+      "files": [
+        {
+          "path": "supabase/functions/iberfit-iri-report-emission-v1/finalized-artifact.js",
+          "before": null,
+          "after": "15d5f1cbf34646d6cf73d6029a5386020d478407"
+        },
+        {
+          "path": "supabase/functions/iberfit-iri-report-emission-v1/index.ts",
+          "before": "7fcbfb42ec0dd5637a988a5d84140f5f9ecd6bdf",
+          "after": "38dcf422642971f22ab8801051dc574776e92bb9"
+        },
+        {
+          "path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/norms/evidence-registry.js",
+          "before": "68caeb241d9934767fb2519213ca50d75a74d05f",
+          "after": "68caeb241d9934767fb2519213ca50d75a74d05f"
+        },
+        {
+          "path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/norms/iri-scoring.js",
+          "before": "7978ebc96837dad2811f5d4f6cc07b8761af52d5",
+          "after": "7978ebc96837dad2811f5d4f6cc07b8761af52d5"
+        },
+        {
+          "path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/norms/norms-engine.js",
+          "before": "ef77a2f329b91e87ed5d96af1ff798566fc81a72",
+          "after": "ef77a2f329b91e87ed5d96af1ff798566fc81a72"
+        },
+        {
+          "path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-client-area-ratings.js",
+          "before": "909eb9b09fa4de0939019720edbe51c3f1515747",
+          "after": "909eb9b09fa4de0939019720edbe51c3f1515747"
+        },
+        {
+          "path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-evidence-engine.js",
+          "before": "3d0956876cc39a3c1802128ee89f415b6a5de2f3",
+          "after": "3d0956876cc39a3c1802128ee89f415b6a5de2f3"
+        },
+        {
+          "path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-first-session.js",
+          "before": "c717e092d51eef2ee36e23b3d851abf7f4ab2e92",
+          "after": "c717e092d51eef2ee36e23b3d851abf7f4ab2e92"
+        },
+        {
+          "path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-photogrammetry-v2.js",
+          "before": "28680f2d563e5aa66063088121bd8c33eda38a74",
+          "after": "28680f2d563e5aa66063088121bd8c33eda38a74"
+        },
+        {
+          "path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-photogrammetry.js",
+          "before": "695a0fea068bcff4d0aa3c5bad0ef84cd60e4694",
+          "after": "695a0fea068bcff4d0aa3c5bad0ef84cd60e4694"
+        },
+        {
+          "path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-protocol-catalog.js",
+          "before": "cff463f67e3af41092a57116c07b2cfb08875223",
+          "after": "cff463f67e3af41092a57116c07b2cfb08875223"
+        },
+        {
+          "path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-report-measurements.js",
+          "before": "46537794907b269e30fd867d2f6cd2dfac4c762e",
+          "after": "46537794907b269e30fd867d2f6cd2dfac4c762e"
+        }
+      ]
+    }
+  ],
+  "additionalEdgeBuildInputs": [
+    {
+      "path": "src/m26/workflows/report-trend-contract.js",
+      "before": "127fab3206b52c8dc6e44cc3c20712266c6a014a",
+      "after": "127fab3206b52c8dc6e44cc3c20712266c6a014a"
+    }
+  ],
+  "evidence": {
+    "canaryWorkflowCount": 20,
+    "crossLayerRun": 46968681457,
+    "crossLayerSha": "014b95fe392598904fefb697958e2a3fc43eceb4",
+    "backupRun": 46955470294
+  },
+  "unresolved": [
+    "fresh live baseline and usage",
+    "combined full SQL installer and inverse on restored actual baseline",
+    "document and reassessment integration order and exact guards",
+    "Edge staged bundle and rollback live digest",
+    "hosted authorization readback",
+    "full M44 managed recovery",
+    "physical and signed native distribution"
+  ]
+}
