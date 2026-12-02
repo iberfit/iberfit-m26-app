@@ -20,7 +20,7 @@ jobs:
         run: |
           set -euo pipefail
           git merge-base --is-ancestor 06340f7f3eb7beb7783ed12451fe0c6f1e33bdc2 HEAD
-          test "$(git diff --name-only 96738afed67fbbb042c79ee7ab40f6734d946cff HEAD | sort)" = "$(printf '%s\n' '.github/workflows/post-gx350-cutover-inventory.yml' 'docs/ops/POST_GX350_CUTOVER_INVENTORY.json' 'scripts/ops/verify_post_gx350_cutover_inventory.mjs' 'tests/post_gx350_cutover_inventory.test.mjs' 'scripts/ops/post_gx350_edge_local_rehearsal.mjs' 'scripts/ops/post_gx350_sql_order_review.mjs' 'docs/ops/POST_GX350_SQL_ORDER_REVIEW.json' 'scripts/ops/post_gx350_restored_clone_drill.mjs' 'tests/post_gx350_restored_clone_drill.test.mjs' 'docs/ops/POST_GX350_RESTORED_CLONE_DRILL.md' | sort)"
+          test "$(git diff --name-only 96738afed67fbbb042c79ee7ab40f6734d946cff HEAD | sort)" = "$(printf '%s\n' '.github/workflows/post-gx350-cutover-inventory.yml' 'docs/ops/POST_GX350_CUTOVER_INVENTORY.json' 'scripts/ops/verify_post_gx350_cutover_inventory.mjs' 'tests/post_gx350_cutover_inventory.test.mjs' 'scripts/ops/post_gx350_edge_local_rehearsal.mjs' 'scripts/ops/post_gx350_sql_order_review.mjs' 'docs/ops/POST_GX350_SQL_ORDER_REVIEW.json' 'scripts/ops/post_gx350_restored_clone_drill.mjs' 'tests/post_gx350_restored_clone_drill.test.mjs' 'docs/ops/POST_GX350_RESTORED_CLONE_DRILL.md' 'qa/connected360/legacy-active-stage-proof.mjs' 'scripts/data-safety/post_gx350_legacy_active_stage_pg17.sh' | sort)"
       - name: Verify Git inventory and SQL order (static only)
         run: |
           node scripts/ops/verify_post_gx350_cutover_inventory.mjs
@@ -34,3 +34,16 @@ jobs:
         run: |
           node --check scripts/ops/post_gx350_restored_clone_drill.mjs
           node --test tests/post_gx350_restored_clone_drill.test.mjs
+  legacy-active-stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Rehearse legacy active atomic candidate staging in disposable PG17
+        run: bash scripts/data-safety/run_disposable_pg17_ci.sh scripts/data-safety/post_gx350_legacy_active_stage_pg17.sh

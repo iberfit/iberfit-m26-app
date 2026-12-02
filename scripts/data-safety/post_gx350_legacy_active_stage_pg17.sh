@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# No hosted secrets or real data. Use existing disposable PG17 runner.
+set -Eeuo pipefail
+[[ "${IBERFIT_PG17_SYNTHETIC_ONLY:-}" == YES && "${PGHOST:-}" == 127.0.0.1 && "${PGPORT:-}" == 5432 && "${PGUSER:-}" == postgres && "${PGDATABASE:-}" == postgres && "${PGPASSWORD:-}" =~ ^[a-f0-9]{64}$ ]] || exit 65
+db(){ docker run --interactive --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER -e PGDATABASE -v "$PWD:/repo:ro" postgres:17-alpine psql -X -q -v ON_ERROR_STOP=1 "$@"; }
+[[ "$(db -Atc "SELECT current_setting('server_version_num')::int/10000=17 AND NOT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname IN ('auth','private','gx_test')) AND NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m'));")" == t ]] || exit 65
+db -f /repo/qa/sql/connected360-release-chain/legacy_fixture.sql
+for p in 20261008190500_connected360_authorization_provider_domain_v5 20261012070000_connected360_v46_production_closed_staging 20261012160000_connected360_production_native_e2e_macro 20261012230000_connected360_v47_prod_daily_health_macro 20261103114500_connected360_v47_bounded_owner_history_read 20261111131000_connected360_v47_last_seven_owner_history; do
+ db -f "/repo/supabase/migrations/$p.sql"
+done
+db -f /repo/qa/sql/connected360-release-chain/baseline_fingerprints.sql
+db <<'SQL'
+UPDATE public.m26_wearable_v46_release_control_prod SET enabled=true,change_ticket='SYNTHETIC_LEGACY_ACTIVE' WHERE id;
+SELECT gx_test.actor('10000000-0000-4000-8000-000000000001');
+SET ROLE authenticated;
+DO $legacy$ DECLARE g uuid; p jsonb; d date:=(now() AT TIME ZONE 'America/Santiago')::date-2; BEGIN
+ g:=(public.m26_wearable_v47_authorize_prod_v1(NULL,0,ARRAY['exerciseSessions'])->>'grantId')::uuid;
+ PERFORM gx_test.assert(g IS NOT NULL,'legacy grant');
+ p:=jsonb_build_object('schema','iberfit.connected360.v46.ingest.v1','exerciseEvidence',jsonb_build_array(jsonb_build_object('observationKey',repeat('b',64),'sport','running','startedAt',(d::timestamp+interval '12 hours') AT TIME ZONE 'America/Santiago','endedAt',(d::timestamp+interval '13 hours') AT TIME ZONE 'America/Santiago','acquiredAt',date_trunc('second',now()),'distanceMeters',3000)));
+ PERFORM gx_test.assert(public.m26_wearable_v46_import_prod_v1(g,p)->>'inserted'='1','legacy import before staging');
+END $legacy$;
+RESET ROLE;
+SQL
+before="$(db -Atc "SELECT md5(jsonb_agg(to_jsonb(e) ORDER BY id)::text) FROM public.m26_wearable_exercise_evidence_v46 e;")"
+[[ "$before" =~ ^[a-f0-9]{32}$ ]]
+node qa/connected360/legacy-active-stage-proof.mjs | db
+after="$(db -Atc "SELECT md5(jsonb_agg(to_jsonb(e)-'active_seconds' ORDER BY id)::text) FROM public.m26_wearable_exercise_evidence_v46 e;")"
+[[ "$before" == "$after" ]]
+db <<'SQL'
+SELECT gx_test.expect_error('UPDATE public.m26_wearable_v46_release_control_prod SET swimming_enabled=true WHERE id','23514','swimming closed');
+SELECT gx_test.expect_error('UPDATE public.m26_wearable_v46_release_control_prod SET apple_exercise_enabled=true WHERE id','23514','Apple closed');
+SELECT gx_test.actor('10000000-0000-4000-8000-000000000001');
+SET ROLE authenticated;
+SELECT gx_test.assert(public.m26_wearable_v46_capabilities_prod_v1()->>'serverEnabled'='true','legacy service still active');
+SELECT gx_test.assert(public.m26_wearable_v46_capabilities_prod_v1()->>'swimmingEnabled'='false','new swimming not advertised');
+SELECT gx_test.assert(NOT (public.m26_wearable_v46_my_summary_prod_v1() ? 'activityHistoryAvailable'),'new history not advertised');
+SELECT gx_test.expect_error('SELECT public.m26_wearable_v48_my_activity_page_prod_v1(NULL,NULL)','42501','new history RPC closed');
+SELECT gx_test.expect_error('SELECT public.m26_wearable_v53_authorize_apple_exercise_v1(NULL,0,true)','42501','new Apple RPC closed');
+RESET ROLE;
+SELECT gx_test.actor('10000000-0000-4000-8000-000000000002');
+SET ROLE authenticated;
+SELECT gx_test.expect_error($q$SELECT public.m26_wearable_v60_android_coach_activity_page_v1('30000000-0000-4000-8000-000000000001',NULL,NULL)$q$,'42501','new Coach RPC closed');
+RESET ROLE;
+SQL
+echo 'POST_GX350_LEGACY_ACTIVE_STAGE_SYNTHETIC_PASS_ONLY'
