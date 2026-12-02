@@ -9,6 +9,13 @@ SELECT gx_test.assert(NOT has_function_privilege('authenticated','private.m26_v5
 SELECT gx_test.assert(NOT has_function_privilege('authenticated','private.m26_v49_project_recipients(uuid,uuid,jsonb,jsonb,boolean,date,text,text)','EXECUTE') AND NOT has_function_privilege('service_role','private.m26_v49_project_recipients(uuid,uuid,jsonb,jsonb,boolean,date,text,text)','EXECUTE'), 'shared recipient projection not API');
 SELECT gx_test.assert(NOT has_function_privilege('authenticated','private.m26_v49_project_exercise_days(private.m26_wearable_coach_consent_v49,date)','EXECUTE') AND NOT has_function_privilege('service_role','private.m26_v49_project_exercise_days(private.m26_wearable_coach_consent_v49,date)','EXECUTE'), 'shared observation projection not API');
 SELECT gx_test.actor('10000000-0000-4000-8000-000000000001');
+SELECT gx_test.assert(NOT EXISTS(SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) r(role_name)
+ CROSS JOIN unnest(ARRAY['private.m26_v56_coach_decision_core(text,text,uuid,uuid,integer,boolean)','private.m26_v56_coach_recipient_projection_core(text,text)','private.m26_v56_coach_access_core(text,uuid,text)']) f(signature)
+ WHERE has_function_privilege(r.role_name,f.signature,'EXECUTE')),'shared provider cores inaccessible to API roles');
+SELECT gx_test.expect_error($q$SELECT private.m26_v56_coach_decision_core('apple_health','coaching-health-connect-activity-detail-v1',NULL,NULL,0,false)$q$,'22023','Apple cannot borrow Android purpose');
+SELECT gx_test.expect_error($q$SELECT private.m26_v56_coach_recipient_projection_core('health_connect','coaching-apple-trends-v1')$q$,'22023','Android cannot borrow Apple purpose');
+SELECT gx_test.expect_error($q$SELECT private.m26_v56_coach_access_core(NULL,NULL,NULL)$q$,'22023','null provider rejected');
+
 SET ROLE authenticated;
 SELECT gx_test.assert(public.m26_wearable_v53_apple_exercise_status_v1()->>'reason'='release-disabled','closed source status');
 SELECT gx_test.expect_error('SELECT public.m26_wearable_v53_authorize_apple_exercise_v1(NULL,0,true)','42501','closed Apple source');

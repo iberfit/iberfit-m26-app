@@ -5,13 +5,13 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 const exact=execFileSync(process.execPath,['tests/m26_post_gx350_hosted_qa_rehearsal.test.mjs','--emit-rollback-only'],{encoding:'utf8',maxBuffer:1024*1024});
 const sha=createHash('sha1').update('blob '+Buffer.byteLength(exact)+'\0').update(exact).digest('hex');
-const expectedAssemblySha='1f0b22437ccf0f824fba80c948e9f22f1fc4f9ca';
+const expectedAssemblySha='21cc927f8b47983f0bbc611f21026c264d5df2b3';
 function requireAssembly(condition,reason){if(!condition)throw new Error('C360_CUTOVER_ASSEMBLY_'+reason);}
 requireAssembly(sha===expectedAssemblySha,'HASH');
 const functions=[...new Set([...exact.matchAll(/^\s*create\s+(?:or replace\s+)?function\s+((?:public|private)\.\w+)\s*\(([^)]*)\)/gim)].map(([,name,args])=>name+'('+args.split(',').filter(a=>a.trim()).map(a=>{const m=a.trim().match(/^\w+\s+([a-z0-9_.]+(?:\[\])?)(?:\s+DEFAULT NULL)?$/i);requireAssembly(m!==null,'ARGUMENT');return m[1];}).join(',')+')'))].sort();
 const tables=[...exact.matchAll(/^CREATE TABLE ((?:public|private)\.\w+)\s*\(/gim)].map(m=>m[1]).sort();
 const triggers=[...exact.matchAll(/^CREATE TRIGGER (\w+)\s+AFTER\s+[A-Z ]+?\s+ON\s+((?:public|private)\.\w+)/gim)].map(([,name,table])=>({name,table}));
-requireAssembly(functions.length===69&&tables.length===5&&triggers.length===4,'INVENTORY');
+requireAssembly(functions.length===72&&tables.length===5&&triggers.length===4,'INVENTORY');
 const literal=s=>"'"+s.replaceAll("'","''")+"'";
 const names=functions.map(f=>f.split('(')[0]);
 const fixtureGuard=`DO $fixture_only$ BEGIN
@@ -68,7 +68,7 @@ if(process.argv[2]==='--emit-synthetic-install')process.stdout.write(install);
 else if(process.argv[2]==='--emit-synthetic-inverse')process.stdout.write(inverse);
 else {
  test('synthetic committed closed cutover is separate from immutable hosted rollback-only assembly',()=>{
-  assert.equal(sha,expectedAssemblySha);assert.deepEqual([functions.length,tables.length,triggers.length],[69,5,4]);
+  assert.equal(sha,expectedAssemblySha);assert.deepEqual([functions.length,tables.length,triggers.length],[72,5,4]);
   assert.match(exact,/^ROLLBACK;$/m);assert.doesNotMatch(exact,/^COMMIT;$/m);
   for(const sql of [install,inverse]){assert.ok(sql.includes(fixtureGuard));assert.equal((sql.match(/^BEGIN;$/gm)||[]).length,1);assert.equal((sql.match(/^COMMIT;$/gm)||[]).length,1);assert.ok(sql.indexOf(fixtureGuard)<sql.indexOf('LOCK TABLE'));}
   assert.match(install,/C360_CUTOVER_INVENTORY_COLLISION/);assert.ok(install.indexOf(absent)<install.indexOf('REVOKE EXECUTE'));

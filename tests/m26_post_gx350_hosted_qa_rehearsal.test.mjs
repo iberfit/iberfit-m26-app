@@ -72,7 +72,7 @@ const manifest=[
   ],
   [
     "supabase/release-procedures/connected360_v56_apple_coach_consent_v1.sql",
-    "964cb1bcb9fd97f814512045812b2f3e36fcf91e",
+    "fec3943e6fac2b262d9fa53f935dc8910461dde5",
     true
   ],
   [
@@ -92,7 +92,7 @@ const manifest=[
   ],
   [
     "supabase/release-procedures/connected360_v60_android_coach_activity_detail_v1.sql",
-    "b23949049292593acf9d53c112814b46d7e79a20",
+    "c666ac7a2ab86b2ebbfbca594a9d5b363af0dc07",
     true
   ]
 ];
