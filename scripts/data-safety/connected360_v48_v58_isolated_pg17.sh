@@ -217,6 +217,37 @@ SQL
   preflight_after="$(psql_synthetic -At -f /repo/qa/sql/connected360-release-chain/hosted_catalog_preflight.sql)"
   [[ "$preflight_after" == QA_BRIDGE_REQUIRED\|* ]]
   echo 'CONNECTED360_CLOSED_COMMITTED_INSTALL_INVERSE_SUCCESS'
+  # Stage while preserving the legacy explicit-only route. Candidate switches
+  # are structurally locked, not merely assumed to stay false.
+  node tests/m26_post_gx350_qa_legacy_stage.test.mjs --emit-synthetic-legacy-stage > "$work/legacy-stage.sql"
+  node tests/m26_post_gx350_qa_legacy_stage.test.mjs --emit-synthetic-legacy-inverse > "$work/legacy-inverse.sql"
+  schema_snapshot "$work/legacy-stage-before.sql"
+  psql_synthetic < "$work/legacy-stage.sql"
+  psql_synthetic -f /repo/qa/sql/connected360-release-chain/qa_legacy_stage_fixture.sql
+  legacy_stage_digest(){
+    psql_synthetic -At <<'SQL' | sha256sum | cut -d ' ' -f 1
+SELECT md5(coalesce(jsonb_agg(to_jsonb(t)-'active_seconds' ORDER BY t.id),'[]'::jsonb)::text) FROM public.m26_wearable_exercise_evidence_v46 t;
+SELECT md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.id),'[]'::jsonb)::text) FROM public.m26_wearable_heart_rate_daily_v46 t;
+SELECT md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb)::text) FROM public.m26_wearable_authorization_sources_v3 t;
+SELECT md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb)::text) FROM public.m26_wearable_consents_v44 t;
+SELECT md5(coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.id),'[]'::jsonb)::text) FROM public.m26_wearable_revocation_events_v2 t;
+SQL
+  }
+  before="$(legacy_stage_digest)"
+  [[ "$before" =~ ^[a-f0-9]{64}$ ]]
+  # A candidate consent receipt must prevent inverse even with switches closed.
+  if { printf 'BEGIN;\n%s\n' "INSERT INTO public.m26_wearable_v47_consents_prod(owner_user_id,client_id,grant_id,revocation_cursor,scopes) VALUES('10000000-0000-4000-8000-000000000003','30000000-0000-4000-8000-000000000002','70000000-0000-4000-8000-000000000003',0,ARRAY['steps']);"; tail -n +2 "$work/legacy-inverse.sql"; } | psql_synthetic > "$work/legacy-inverse-denied.log" 2>&1; then
+    echo 'CONNECTED360_LEGACY_STAGE_UNSAFE_INVERSE' >&2; exit 65
+  fi
+  grep -q 'C360_CUTOVER_NOT_CLOSED_EMPTY' "$work/legacy-inverse-denied.log"
+  psql_synthetic < "$work/legacy-inverse.sql"
+  schema_snapshot "$work/legacy-stage-after.sql"
+  after="$(legacy_stage_digest)"
+  [[ "$before" == "$after" ]]
+  cmp -s "$work/legacy-stage-before.sql" "$work/legacy-stage-after.sql"
+  preflight_after="$(psql_synthetic -At -f /repo/qa/sql/connected360-release-chain/hosted_catalog_preflight.sql)"
+  [[ "$preflight_after" == QA_BRIDGE_REQUIRED\|* ]]
+  echo 'CONNECTED360_LEGACY_COMPATIBLE_STAGE_AND_DATA_PRESERVING_INVERSE_SUCCESS'
 )
 
 # A second isolated baseline starts from the same pristine V46 staging.
