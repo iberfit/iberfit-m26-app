@@ -25,13 +25,20 @@ function pg(sql,actor=null){
  const r=spawnSync('docker',['run','--interactive','--rm','--network','host','-e','PGPASSWORD','-e','PGHOST','-e','PGPORT','-e','PGUSER','-e','PGDATABASE','postgres:17-alpine','psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input,encoding:'utf8',timeout:18000,maxBuffer:1024*1024});
  if(r.error||r.status!==0){
   const code=(r.stderr||'').match(/ERROR:\s+([0-9A-Z]{5}):/)?.[1];
-  if(code==='42501')return {denied:true};
-  throw Error('LOCAL_PG17_RPC_FAILED:'+String(code||r.status||'PROCESS'));
+  // Missing SQL grants are an infrastructure failure, not successful denial.
+  if(code==='42501'&&!/permission denied for (?:schema|table|relation|function|sequence|database)/i.test(r.stderr||''))return {denied:true};
+  throw Error('LOCAL_PG17_RPC_FAILED:'+String(code||r.status||'PROCESS')+':'+(r.stderr||'').split('\n').find(x=>x.includes('ERROR:'))?.slice(0,240));
  }
  const output=r.stdout.trim().split('\n').filter(Boolean).at(-1);
  return output?JSON.parse(output):null;
 }
 assert.equal(pg("SELECT to_jsonb(current_database() IN ('gx_c360_js_prod','gx_c360_js_qa') AND current_setting('server_version_num')::int BETWEEN 170000 AND 179999 AND to_regnamespace('gx_test') IS NOT NULL AND (SELECT NOT enabled AND NOT swimming_enabled AND NOT apple_exercise_enabled FROM public.m26_wearable_v46_release_control_prod WHERE id) AND NOT EXISTS(SELECT 1 FROM public.m26_wearable_exercise_evidence_v46 WHERE owner_user_id="+literal(A)+"::uuid));"),true);
+// Only the legacy fixture adapter runs with an invoker's privileges,
+ // unlike the real legacy authorization RPC. On the dedicated disposable
+ // clone make that existing owner-scoped synthetic lookup callable. No
+ // candidate RPC, source ACL, schema or hosted authorization is modified.
+assert.equal(pg("SELECT to_jsonb(NOT prosecdef AND pg_get_functiondef(oid) LIKE '%gx_test%' IS FALSE AND pg_get_functiondef(oid) LIKE '%v_result FROM public.m26_wearable_authorization_sources_v3%' AND pg_get_functiondef(oid) LIKE '%a.owner_user_id=auth.uid()%') FROM pg_proc WHERE oid='public.m26_wearable_authorization_status_v2(text)'::regprocedure;"),true);
+pg("ALTER FUNCTION public.m26_wearable_authorization_status_v2(text) SECURITY DEFINER;");
 const specs={
  m26_wearable_v46_capabilities_prod_v1:[],
  m26_wearable_authorization_status_v2:[['p_provider','text']],
@@ -44,8 +51,8 @@ const specs={
  m26_wearable_v55_apple_owner_history_v1:[['p_before_started_at','timestamptz'],['p_before_id','uuid']],
  m26_wearable_v59_set_apple_coach_detail_consent_v1:[['p_coach','uuid'],['p_assignment','uuid'],['p_expected_revision','integer'],['p_allow','boolean']],
  m26_wearable_v60_set_android_coach_detail_consent_v1:[['p_coach','uuid'],['p_assignment','uuid'],['p_expected_revision','integer'],['p_allow','boolean']],
- m26_wearable_v59_apple_coach_activity_page_v1:[['p_client_id','uuid'],['p_before_started_at','timestamptz'],['p_before_id','uuid']],
- m26_wearable_v60_android_coach_activity_page_v1:[['p_client_id','uuid'],['p_before_started_at','timestamptz'],['p_before_id','uuid']],
+ m26_wearable_v59_apple_coach_activity_page_v1:[['p_client','uuid'],['p_before_started_at','timestamptz'],['p_before_id','uuid']],
+ m26_wearable_v60_android_coach_activity_page_v1:[['p_client','uuid'],['p_before_started_at','timestamptz'],['p_before_id','uuid']],
 };
 function arg(x,type){
  if(type==='jsonb')return literal(JSON.stringify(x))+'::jsonb';

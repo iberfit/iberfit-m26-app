@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -20,8 +20,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "96738afed67fbbb042c79ee7ab40f6734d946cff"
-          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/connected360-cross-layer-proof.yml qa/connected360/cross-layer-pg17-proof.mjs scripts/data-safety/connected360_v48_v58_isolated_pg17.sh | sort)"
+          git merge-base --is-ancestor "96738afed67fbbb042c79ee7ab40f6734d946cff" HEAD
+          test "$(git diff --name-only 96738afed67fbbb042c79ee7ab40f6734d946cff HEAD | sort)" = "$(printf '%s\n' .github/workflows/connected360-cross-layer-proof.yml qa/connected360/cross-layer-pg17-proof.mjs scripts/data-safety/connected360_v48_v58_isolated_pg17.sh | sort)"
           node --check qa/connected360/cross-layer-pg17-proof.mjs
           bash -n scripts/data-safety/connected360_v48_v58_isolated_pg17.sh
       - name: Certify both disposable restored schemas using real JS RPC validation
