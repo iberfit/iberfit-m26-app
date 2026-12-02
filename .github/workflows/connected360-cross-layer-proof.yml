@@ -1,0 +1,30 @@
+name: IBERFIT Connected360 Cross Layer Synthetic Proof
+on:
+  push:
+    branches: ['qa/connected360-cross-layer-proof-20261202']
+permissions:
+  contents: read
+jobs:
+  cross-layer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require exact certified parent and test-only changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "96738afed67fbbb042c79ee7ab40f6734d946cff"
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/workflows/connected360-cross-layer-proof.yml qa/connected360/cross-layer-pg17-proof.mjs scripts/data-safety/connected360_v48_v58_isolated_pg17.sh | sort)"
+          node --check qa/connected360/cross-layer-pg17-proof.mjs
+          bash -n scripts/data-safety/connected360_v48_v58_isolated_pg17.sh
+      - name: Certify both disposable restored schemas using real JS RPC validation
+        env:
+          IBERFIT_C360_CROSS_LAYER_PROOF: YES
+        run: bash scripts/data-safety/run_disposable_pg17_ci.sh scripts/data-safety/connected360_v48_v58_isolated_pg17.sh

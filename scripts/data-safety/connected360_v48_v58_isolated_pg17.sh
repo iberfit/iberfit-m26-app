@@ -295,6 +295,21 @@ case "$PGDATABASE" in
 esac
 # All permission/consent/selective erasure and disable tests run on the
 # restored candidate, never on the original V46 database.
+# Cross-layer proof on an additional disposable clone only; original
+# restored fixture and its existing inverse tests remain unchanged.
+if [[ "${IBERFIT_C360_CROSS_LAYER_PROOF:-}" == YES ]]; then
+  (
+    case "$PGDATABASE" in
+      gx_v60_restored) target=gx_c360_js_prod ;;
+      gx_qa_v60_restored) target=gx_c360_js_qa ;;
+      *) exit 65 ;;
+    esac
+    pgtool createdb --maintenance-db=template1 --template="$PGDATABASE" "$target"
+    export PGDATABASE="$target"
+    node qa/connected360/cross-layer-pg17-proof.mjs
+    PGDATABASE=postgres pgtool dropdb --maintenance-db=template1 "$target"
+  )
+fi
 psql_synthetic -f /repo/qa/sql/connected360-release-chain/role_lifecycle.sql
 psql_synthetic -f /repo/qa/sql/connected360-release-chain/android_isolation.sql
 psql_synthetic -f /repo/supabase/release-procedures/connected360_v60_android_coach_activity_detail_v1.rollback.sql
