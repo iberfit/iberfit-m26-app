@@ -58,15 +58,33 @@ stagedInverse=replaceOnce(stagedInverse,
  `OR EXISTS(SELECT 1 FROM public.m26_wearable_heart_rate_daily_v46
  WHERE provider IS DISTINCT FROM 'health_connect' OR source_identity_verified OR automatic_sync_certified)`);
 
+// The immutable install assembly contains existing FK deletion policies and
+// privilege names, not executable TRUNCATE or cascading DROP statements.
+// Exempt only those known spellings for the install; the inverse stays strict.
+const installSafetyText=sql=>sql
+ .replace(/REFERENCES (?:auth\.users|public\.clients)\(id\) ON DELETE CASCADE\b/g,'REFERENCES verified_fk')
+ .replace(/'(?:SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER|TRUNCATE)'/g,"'verified_acl'");
+const destructiveSql=/\bCASCADE\b|\bTRUNCATE\b|\bDROP\s+SCHEMA\b/i;
+
 if(process.argv[2]==='--emit-synthetic-legacy-stage')process.stdout.write(stagedInstall);
 else if(process.argv[2]==='--emit-synthetic-legacy-inverse')process.stdout.write(stagedInverse);
 else {
+ test('install safety check distinguishes existing FK and ACL syntax from destructive SQL',()=>{
+  const knownFk='owner_user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,';
+  const knownAcl="SELECT has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER');";
+  assert.doesNotMatch(installSafetyText(knownFk+'\n'+knownAcl),destructiveSql);
+  for(const unsafe of ['DROP TABLE t CASCADE;','TRUNCATE TABLE t;','DROP\nSCHEMA x;',
+   knownFk+'\nDROP TABLE t CASCADE;',knownAcl+'\nTRUNCATE t;',"SELECT 'TRUNCATE';\nTRUNCATE t;"])
+   assert.match(installSafetyText(unsafe),destructiveSql);
+  assert.match(knownFk,destructiveSql);
+  assert.match(knownAcl,destructiveSql);
+ });
  test('legacy-compatible staging remains fixture-only and physically closed',()=>{
   for(const sql of [stagedInstall,stagedInverse]){
    assert.match(sql,/C360_CUTOVER_FIXTURE_ONLY/);
    assert.equal((sql.match(/^BEGIN;$/gm)||[]).length,1);
    assert.equal((sql.match(/^COMMIT;$/gm)||[]).length,1);
-   assert.doesNotMatch(sql,/\bCASCADE\b|TRUNCATE|DROP SCHEMA/i);
+   assert.doesNotMatch(sql===stagedInstall?installSafetyText(sql):sql,destructiveSql);
   }
   assert.ok(stagedInstall.indexOf('ADD CONSTRAINT '+constraint)<stagedInstall.lastIndexOf('GRANT EXECUTE ON FUNCTION '+legacy));
   assert.match(stagedInstall,/CHECK \(NOT enabled AND NOT swimming_enabled AND NOT apple_exercise_enabled\)/);
