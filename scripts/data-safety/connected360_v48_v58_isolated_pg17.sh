@@ -188,6 +188,35 @@ SQL
   preflight_after="$(psql_synthetic -At -f /repo/qa/sql/connected360-release-chain/hosted_catalog_preflight.sql)"
   [[ "$preflight_after" == QA_BRIDGE_REQUIRED\|* ]]
   echo 'CONNECTED360_HOSTED_QA_EXACT_ASSEMBLY_ROLLBACK_AND_DENIAL_SUCCESS'
+  # Separate committed round-trip on this disposable fixture. The emitter
+  # independently pins the exact hosted rollback-only assembly and refuses
+  # every database except this named local fixture; no hosted installer.
+  node tests/m26_post_gx350_qa_closed_cutover.test.mjs --emit-synthetic-install > "$work/closed-install.sql"
+  node tests/m26_post_gx350_qa_closed_cutover.test.mjs --emit-synthetic-inverse > "$work/closed-inverse.sql"
+  psql_synthetic -c "INSERT INTO public.m26_wearable_consents_v44(actor_user_id,client_id,provider,action) VALUES('10000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','health_connect','grant'); INSERT INTO public.m26_wearable_revocation_events_v2(owner_user_id,client_id,provider) VALUES('10000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','health_connect');"
+  schema_snapshot "$work/closed-before.sql"
+  before="$(fixture_digest)"
+  psql_synthetic < "$work/closed-install.sql"
+  # Fail closed while activated or while any candidate ledger contains a row.
+  # Inject negative fixtures in the inverse transaction; error rolls them back.
+  for mutation in "UPDATE public.m26_wearable_v46_release_control_prod SET enabled=true WHERE id;" "INSERT INTO public.m26_wearable_v47_consents_prod(owner_user_id,client_id,grant_id,revocation_cursor,scopes) VALUES('10000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','70000000-0000-4000-8000-000000000001',0,ARRAY['steps']);"; do
+    if { printf 'BEGIN;\n%s\n' "$mutation"; tail -n +2 "$work/closed-inverse.sql"; } | psql_synthetic > "$work/closed-denied.log" 2>&1; then
+      echo 'CONNECTED360_CLOSED_INVERSE_UNSAFE_ACCEPTANCE' >&2; exit 65
+    fi
+    grep -q 'C360_CUTOVER_NOT_CLOSED_EMPTY' "$work/closed-denied.log"
+  done
+  psql_synthetic < "$work/closed-inverse.sql"
+  schema_snapshot "$work/closed-after.sql"
+  after="$(fixture_digest)"
+  if ! cmp -s "$work/closed-before.sql" "$work/closed-after.sql"; then
+    diff -u "$work/closed-before.sql" "$work/closed-after.sql" > "$work/closed.diff" || true
+    head -n 160 "$work/closed.diff" >&2
+    exit 65
+  fi
+  [[ "$before" =~ ^[a-f0-9]{64}$ && "$before" == "$after" ]]
+  preflight_after="$(psql_synthetic -At -f /repo/qa/sql/connected360-release-chain/hosted_catalog_preflight.sql)"
+  [[ "$preflight_after" == QA_BRIDGE_REQUIRED\|* ]]
+  echo 'CONNECTED360_CLOSED_COMMITTED_INSTALL_INVERSE_SUCCESS'
 )
 
 # A second isolated baseline starts from the same pristine V46 staging.
