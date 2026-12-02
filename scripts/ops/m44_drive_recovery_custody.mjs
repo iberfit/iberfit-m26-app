@@ -134,10 +134,11 @@ async function main(){
  const tmp=await mkdtemp(join(tmpdir(),'m44-custody-'));
  try{
   const archive=join(tmp,'archive.zip'),cipher=join(tmp,'cipher.ibf');
+  // ubuntu-latest: fixed system binaries, never resolve tools via an inherited PATH.
   const fd=await open(archive,'wx',0o600);
-  try{execFileSync('gh',['api','repos/iberfit/iberfit-m26-app/actions/artifacts/'+e.M44_ARTIFACT_ID+'/zip'],{stdio:['ignore',fd.fd,'ignore']});}finally{await fd.close();}
+  try{execFileSync('/usr/bin/gh',['api','repos/iberfit/iberfit-m26-app/actions/artifacts/'+e.M44_ARTIFACT_ID+'/zip'],{stdio:['ignore',fd.fd,'ignore']});}finally{await fd.close();}
   if((await stat(archive)).size!==a.size_in_bytes)fail('ARTIFACT_SIZE');
-  execFileSync('python3',['scripts/ops/m44_offsite_archive_guard.py','unwrap',archive,e.M44_ARTIFACT_DIGEST,cipher],{stdio:'ignore'});
+  execFileSync('/usr/bin/python3',['-I','scripts/ops/m44_offsite_archive_guard.py','unwrap',archive,e.M44_ARTIFACT_DIGEST,cipher],{stdio:'ignore'});
   const token=await acquireDriveAccessToken({clientId:e.IBERFIT_M44_DRIVE_CLIENT_ID,clientSecret:e.IBERFIT_M44_DRIVE_CLIENT_SECRET,refreshToken:e.IBERFIT_M44_DRIVE_REFRESH_TOKEN});
   const result=await reconcileDriveCustody({zip:await readFile(archive),expectedHash:e.M44_ARTIFACT_DIGEST,runId:e.GITHUB_RUN_ID,sourceSha:e.GITHUB_SHA,backupUtc:a.created_at,folderId:e.IBERFIT_M44_DRIVE_FOLDER_ID,token});
   console.log('M44_PRIVATE_CUSTODY_VERIFIED:active='+result.activeManaged+':trashed='+result.trashed+':unmanaged='+result.unmanaged);

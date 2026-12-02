@@ -25,7 +25,10 @@ UPDATE gx_test.reassessment_fixture SET body=jsonb_build_object(
  'dataPolicy','canonical-only','reportModelVersion','iri2-premium-report-v1','reportType','reassessment',
  'sourceType','professional_followup','sourceId',NULL,'evidenceSignature','synthetic-signature',
  'activitySeries','[]'::jsonb,'evidence',jsonb_build_array(private.iberfit_gx_report_evidence_row_v1(
- jsonb_build_object('testId','chair-stand-30s','field','repetitions','side','not-applicable','periodStart',first_day,'periodEnd',last_day,'previous',12,'value',15,'unit','reps','publicationId',pub,'publicationRevision',1))));
+ jsonb_build_object('testId','chair-stand-30s','field','repetitions','side','not-applicable','periodStart',first_day,'periodEnd',last_day,'previous',12,'value',15,'unit','reps','publicationId',pub,'publicationRevision',1))))
+ WHERE report_id='90000000-0000-4000-8000-000000000001'::uuid
+ AND client_id='30000000-0000-4000-8000-000000000001'::uuid;
+SELECT gx_test.assert((SELECT count(*)=1 AND count(body)=1 FROM gx_test.reassessment_fixture),'exactly one reassessment fixture initialized');
 GRANT SELECT ON gx_test.reassessment_fixture TO authenticated,anon;
 SELECT gx_test.assert(private.iberfit_gx_reassessment_body_current_v1(client_id,body),'canonical row with live publication') FROM gx_test.reassessment_fixture;
 SELECT gx_test.assert(NOT private.iberfit_gx_reassessment_body_current_v1('30000000-0000-4000-8000-000000000002',body),'foreign client evidence denied') FROM gx_test.reassessment_fixture;

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {retentionPlan,reconcileDriveCustody} from '../scripts/ops/m44_drive_recovery_custody.mjs';
 const folder='fixture_folder',now=Date.parse('2026-12-01T12:00:00Z');
 const file=(id,d,date,extra={})=>({id,name:id+'.zip',mimeType:'application/zip',shared:false,trashed:false,parents:[folder],permissions:[{type:'user',role:'owner',emailAddress:'iberfit.cl@gmail.com'}],size:'100',sha256Checksum:d.repeat(64),appProperties:{policy:'iberfit-m44-custody-v1',verified:'yes',sha256:d.repeat(64),runId:'123',sourceSha:'a'.repeat(40),backupUtc:date},...extra});
@@ -27,4 +28,11 @@ test('invalid source blocks all remote requests',async()=>{
  let calls=0;
  await assert.rejects(reconcileDriveCustody({zip:Buffer.from('synthetic'),expectedHash:'a'.repeat(64),fetchImpl:async()=>{calls++;throw Error('unexpected');}}),/SOURCE_INVALID/);
  assert.equal(calls,0);
+});
+
+test('custody uses fixed system binaries and isolated Python, with no PATH fallback',()=>{
+ const source=readFileSync(new URL('../scripts/ops/m44_drive_recovery_custody.mjs',import.meta.url),'utf8');
+ assert.match(source,/execFileSync\('\/usr\/bin\/gh',\['api'/);
+ assert.match(source,/execFileSync\('\/usr\/bin\/python3',\['-I','scripts\/ops\/m44_offsite_archive_guard\.py'/);
+ assert.doesNotMatch(source,/execFileSync\('(gh|python3)'/);
 });

@@ -44,7 +44,7 @@ PY_NORMALIZE_SCHEMA
 }
 schema_snapshot(){
   pgtool pg_dump --schema-only --format=plain | normalize_schema_snapshot > "$1"
-  test -s "$1"
+  [[ -s "$1" ]]
 }
 schema_digest(){
   sha256sum "$1" | cut -d ' ' -f 1
@@ -73,7 +73,7 @@ restore_copy(){
   before_rows="$(fixture_digest)"
   [[ "$before_schema" =~ ^[a-f0-9]{64}$ && "$before_rows" =~ ^[a-f0-9]{64}$ ]]
   pgtool pg_dump --format=custom > "$work/$stage.dump"
-  test -s "$work/$stage.dump"
+  [[ -s "$work/$stage.dump" ]]
   pgtool createdb --template=template0 "$target"
   pgtool pg_restore --exit-on-error --single-transaction --dbname="$target" < "$work/$stage.dump"
   export PGDATABASE="$target"
@@ -162,7 +162,7 @@ CREATE FUNCTION public.iberfit_environment() RETURNS jsonb
 $f$;
 SQL
   node tests/m26_post_gx350_hosted_qa_rehearsal.test.mjs --emit-rollback-only > "$work/hosted-qa-rollback-only.sql"
-  test -s "$work/hosted-qa-rollback-only.sql"
+  [[ -s "$work/hosted-qa-rollback-only.sql" ]]
   # Both the synthetic helper namespace and a simulated PROD marker must
   # deny the exact same generated SQL before any DDL. No override in its code.
   if psql_synthetic < "$work/hosted-qa-rollback-only.sql" > "$work/hosted-qa-denied.log" 2>&1; then
