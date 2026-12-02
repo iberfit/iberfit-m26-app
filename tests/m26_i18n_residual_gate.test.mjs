@@ -114,3 +114,28 @@ test('U74 dated remote-write confirmation is translated in EN, FR and PT',()=>{
 test('GX44 and GX10 interactive report controls and unavailable continuity remain localized',()=>{
  for(const text of ['Permite abrir una ventana para imprimir el informe.','No fue posible abrir el informe interno con los permisos actuales.','Datos insuficientes','No hay datos confirmados suficientes para calcular constancia.'])for(const language of ['en','fr','pt'])assert.notEqual(iberfitSurfaceTranslate(text,{language}),text,language+': '+text);
 });
+
+test('Connected360 swim discipline is localized for both Client and Coach',()=>{
+  for(const [language,expected] of Object.entries({en:'Swimming',fr:'Natation',pt:'Natação'}))
+    assert.equal(iberfitSurfaceTranslate('Natación',{language}),expected);
+});
+
+
+test('Connected360 Apple active and elapsed measurements are localized independently',()=>{
+ for(const language of ['en','fr','pt']){
+  const active=iberfitSurfaceTranslate('Duración activa',{language});
+  const elapsed=iberfitSurfaceTranslate('Duración total',{language});
+  assert.notEqual(active,'Duración activa');assert.notEqual(elapsed,'Duración total');assert.notEqual(active,elapsed);
+  assert.notEqual(iberfitSurfaceTranslate('Ritmo activo estimado',{language}),'Ritmo activo estimado');
+ }
+});
+
+test('Apple activity certification panel is localized in EN FR PT',()=>{
+ for(const copy of ["Autorizo guardar las actividades del dispositivo de certificación en esta cuenta de pruebas.","Registrar permiso de actividades (QA)","Importar actividades (QA)","Consultar historial guardado (QA)","Certificación de actividad Apple Salud","Solo Canary y cuenta de pruebas autorizada. Autoriza la prueba local de historial en el iPhone. El permiso de IBERFIT es independiente. No es sincronización automática de producción.","No se pudo confirmar la operación. Revisa los permisos y reintenta; los registros ya guardados se conservan.","Comprobando el permiso del servidor…","Permiso de actividades registrado. Autoriza la lectura local de historial en el iPhone antes de importar.","Registro conservado","Primeras 20 actividades guardadas; hay más registros.","Actividades guardadas en la cuenta de pruebas.","No hay actividades guardadas disponibles.","Consultando historial guardado…","Importando actividades autorizadas…","No se ha iniciado la importación. Comprueba el permiso del servidor y la autorización local.","Quedan páginas por importar; continúa mientras siga vigente la autorización local."])for(const language of ['en','fr','pt'])assert.notEqual(iberfitSurfaceTranslate(copy,{language}),copy,language+': '+copy);
+});
+
+test('Connected360 history navigation and continuation are localized',()=>{
+ for(const [copy,expected] of [['Anterior',['Previous','Précédent','Anterior']],['Siguiente',['Next','Suivant','Seguinte']],['· continuación',['· continued','· suite','· continuação']]]){
+  ['en','fr','pt'].forEach((language,index)=>assert.equal(iberfitSurfaceTranslate(copy,{language}),expected[index]));
+ }
+});

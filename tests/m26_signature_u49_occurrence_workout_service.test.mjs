@@ -41,7 +41,7 @@ const setup=({offlineOnce=false,otherClient=false}={})=>{
    executionId:EXEC,remoteRevision:cmd.type==='OCURRENCIA_INICIAR'?2:
      cmd.type==='OCURRENCIA_COMPLETAR'?3:2,
    executionRevision:cmd.type==='OCURRENCIA_INICIAR'?1:
-     cmd.type==='OCURRENCIA_GUARDAR_PROGRESO'?2:3,
+     cmd.payload.executionBaseRevision+1,
    status:cmd.type==='OCURRENCIA_COMPLETAR'?'completada':'en_curso',
  });
  const accept=cmd=>{
@@ -395,4 +395,17 @@ test('U49 input validation leaves the same dated workout editable and does not t
  await service.finish({sessionRpe:7,comment:'Sesión realizada',pain:false});
  await service.complete();
  assert.equal(service.view().phase,'completed');
+});
+
+test('GX closure: a skipped execution revision never discards the encrypted checkpoint',async()=>{
+ const {service,coordinator,checkpoint:cp}=setup();
+ await service.open({clientId:CLIENT,occurrenceId:OCC});await service.start();
+ await service.recordAndAdvance({reps:8,load:20,rpe:7,rir:3});
+ const target={clientId:CLIENT,occurrenceId:OCC},before=await cp.readCheckpoint(target);
+ assert.ok(before);
+ coordinator.send=async cmd=>({kind:'ack',operationId:cmd.operationId,entityId:OCC,executionId:EXEC,
+  remoteRevision:2,executionRevision:7,status:'en_curso'});
+ await assert.rejects(service.save(),/U47_ACK_CAS_INVALID/);
+ assert.equal(service.view().unsavedWork,true);assert.equal(service.view().phase,'needs-refresh');
+ assert.deepEqual(await cp.readCheckpoint(target),before);
 });

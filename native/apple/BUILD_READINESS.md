@@ -132,3 +132,75 @@ Follow [DEVICE_QA_PROTOCOL.md](DEVICE_QA_PROTOCOL.md) before any release
 decision. Keep `productionAllowed=false`, `automaticSyncCertified=false`
 and the Apple V45 writer closed until real-device tests and authorization,
 revocation, data provenance and account isolation are certified.
+
+## Apple Salud: actividades deportivas (QA local)
+El mismo host DEBUG dispone de una acción explícita independiente para consultar HKWorkout, hasta 60 observaciones en una ventana de 30 días. La lectura conserva duración activa de HealthKit y distancia únicamente si existe en las estadísticas asociadas. No consulta GPS, identificadores de reloj ni muestras adicionales. La lista avisa si el límite puede ocultar más registros; elimina duplicados por UUID solo en memoria; no infiere que dos fuentes sean la misma actividad. Se retiran resultados al borrar o pasar a background. No hay escritura ni puente nuevo a la web. El compilador Xcode y la aceptación física siguen siendo puertas obligatorias.
+
+## Apple workout bridge: authenticated Canary preview
+Reuse the existing isolated DEBUG host, distinct one-shot native authorization for workout-only read, 30 days / maximum 60, no heart rate on this bridge, no native UUIDs, no tokens or server writes. The web preview groups by Chilean civil day and calculates active-duration running pace per km or swimming pace per 100m only when distance is present and sufficient. Browser normal Safari/PWA cannot access HealthKit; only the trusted native Canary host. Standalone local native HR preview stays unchanged. Need CI iOS Simulator + unsigned physical build, signed iPhone/Watch test, provider-specific server writer and independent release gate; do not enable Apple production. No data sent to PROD.
+
+
+## V54 — paginador nativo candidato (sin montaje)
+La proyección de actividades Apple dispone de un paginador determinista en memoria: snapshot completo y limitado a 1200 observaciones, páginas de 20, cursores UUID opacos, repetición de la misma página hasta ACK de la capa JS, fecha de adquisición estable y expiración monotónica de 120 segundos. Rechaza snapshots truncados, filas fuera de ventana, UUID duplicados y cursores desconocidos. No contiene el UUID HealthKit original, biometría, identidad de usuario o token. El paginador no consulta HealthKit, no se monta en el host DEBUG ni PROD y no concede permisos; falta el adaptador de adquisición completo, la unión a la sesión/lease nativa y el puente autorizado, además de la prueba física. El preview local de 60 registros no debe presentarse como snapshot completo si devuelve mayHaveMore. Las pruebas Swift se ejecutan en el workflow Apple existente.
+
+### V54 — adquisición HealthKit candidata
+La adquisición nativa de solo lectura ya dispone de entrada separada de autorización explícita (`requestExplicitCandidateWorkoutAccess`) y `readCandidateOnce`, distinta de la aprobación preview. Lee HKWorkout en 7/30 días, hasta 1201 filas para detectar saturación; la proyección falla ante truncamiento, duplicados o filas inválidas y no solicita pulso. Comparte consulta con preview, conserva sus límites y revalida generación después de la proyección. El pager resultante permanece en memoria y no está conectado al host ni a RPC; el futuro host debe invalidarlo en logout, cambio de cuenta, background o navegación. Sin certificación física ni habilitación productiva.
+
+### V54 — puente candidato de QA local
+El host DEBUG Canary expone una autorización nativa separada para probar historial; `health.readCandidatePage` acepta exclusivamente 7/30 días y cursor opaco, protege origen HTTPS/main frame y conserva snapshot durante un máximo de dos minutos. Limpieza en expiración, invalidación, navegación y background. El adaptador JS autenticado valida el DTO y permite aborto; no envía identidad ni JWT al host. El coordinador V54 no se monta en la aplicación: esta etapa no crea consentimiento remoto, no realiza escritura ni activa sincronización automática. La aceptación física y la puerta de publicación siguen pendientes.
+
+## Foreground workout acquisition candidate (V61 foundation)
+
+The separate process-local foreground lease and reader entry points allow
+repeated bounded workout snapshots following an explicit native approval.
+They do **not** authorize server imports and are not connected to a WebView,
+a distributable target, or the one-shot QA UI. A future authenticated native
+host must bind a random opaque session handle to the current verified web
+account, suspend on background, discard stale snapshot cursors, invalidate
+on navigation/logout or account replacement, and require an independent
+server exercise consent before each read and import. A new app process
+starts with no local approval. Successful HealthKit authorization callback
+does not establish read permission. No background delivery, polling,
+biometrics, token or user identifier is passed into the foreground reader.
+The 15-second per-activation acquisition throttle is not a scheduler.
+Native Swift regression coverage includes denied/cancelled approval,
+repeated reads, background/resume, stale callbacks, two accounts, logout,
+and new-process isolation. Xcode/physical and production signing gates
+remain mandatory. This is not yet automatic synchronization certification.
+
+### V61 separate foreground certification host
+
+The XcodeGen project also defines a separate DEBUG-only
+`IBERFITConnected360ForegroundQA` app with a distinct bundle ID,
+nonpersistent web data store and exact Canary main-frame origin. It rejects
+production, foreign origins and popups. The native button grants local
+intent for the current opaque session binding only. On real background it
+clears the snapshot and suspends acquisition; foreground readiness can
+trigger a future web orchestration only after rechecking independent server
+consent. It never receives credentials or writes to Supabase. Native
+withdrawal, new binding and navigation invalidate existing acquisition.
+The web adapter is not yet wired, so no automatic acquisition or import is
+claimed. The original one-shot QA host is unchanged. Both targets remain
+non-distributable, and signing and physical validation are pending.
+
+### V61 device-only approval continuity candidate
+
+The separate DEBUG foreground host now uses a dedicated persistent WebKit
+profile and one device-only, unlocked Keychain item containing an opaque
+random binding. Web storage contains only a binding plus a digest of the
+current owner/client/session/grant/revocation cursor. The authenticated
+server status must be checked before native restoration and again before
+reading/importing. A different session, account or grant must create a new
+binding and require explicit native approval; explicit logout and withdrawal
+retire it. This is not an independent signed server assertion to native code:
+the host trusts the exact Canary web origin and its authenticated runtime.
+No raw health data, token, account ID or server grant is persisted in native
+approval storage. Production, signing, keychain failure, full process restart,
+logout and device tests remain release gates.
+
+The persistent foreground coordinator now pins the authenticated session ID
+across server status, native binding, each read, post-read consent check
+and import. A refresh of the JWT within the same session remains valid.
+A replacement session or grant generation invalidates the binding before
+acquisition or import. These checks do not replace the database's JWT and
+session verification, nor a future independently signed native assertion.

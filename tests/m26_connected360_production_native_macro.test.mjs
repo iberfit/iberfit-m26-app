@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createConnected360ProductionSync} from '../src/m26/wearables/v46-production-sync.js';
+import {createConnected360SummaryReader} from '../src/m26/wearables/v46-production-summary.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable}
   from '../src/m26/wearables/v46-prod-native-channel.js';
 
@@ -12,7 +13,7 @@ const observed='2026-10-12T14:00:00Z';
 const clock=Date.parse(observed);
 function fixture({
   enabled=true,authorized=true,scopes=['generalHeartRate','exerciseSessions'],
-  switchOwnerOnRead=false,midreadRevoke=false,
+  switchOwnerOnRead=false,midreadRevoke=false,refreshState=async()=>{},onPersisted=()=>{},switchOwnerOnAck=false,
 }={}){
   let identity={role:'client',ownerId:OWNER,clientId:CLIENT};
   let state={authorized,grantId:authorized?GRANT:null,revocationCursor:0,scopes};
@@ -47,6 +48,7 @@ function fixture({
     importConnected360Production:async(_token,grant,payload)=>{
       events.push('import');
       writes.push({grant,payload});
+      if(switchOwnerOnAck)identity={...identity,ownerId:'44444444-4444-4444-8444-444444444444'};
       return {ok:true,persisted:true,automatic:false,inserted:
         payload.heartRateDaily.length+payload.exerciseEvidence.length,
         updated:0,unchanged:0};
@@ -66,7 +68,7 @@ function fixture({
   const api=createConnected360ProductionSync({
     transport,native,getIdentity:()=>identity,
     getToken:async()=> 'synthetic-production-JWT-for-unit-tests',
-    isOnline:()=>true,now:()=>clock,refreshState:async()=>{},
+    isOnline:()=>true,now:()=>clock,refreshState,onPersisted,
   });
   return {api,events,writes,setState:x=>{state=x;}};
 }
@@ -323,4 +325,267 @@ test('Android Release handoff never touches uninitialized Bluetooth-only lifecyc
   assert.match(kotlin,/if \(::discovery\.isInitialized\) discovery\.stopScan\(\)/u);
   assert.match(kotlin,/if \(::dataLayer\.isInitialized\) dataLayer\.stopListening\(\)/u);
   assert.doesNotMatch(kotlin,/^\s+discovery\.stopScan\(\)\s*\n\s+dataLayer\.stopListening\(\)/mu);
+});
+
+test('incremental workout sweep resumes only after confirmed batch, retries failure and returns to recent window',async()=>{
+  const cursors=['11111111-aaaa-4aaa-8aaa-111111111111','22222222-bbbb-4bbb-8bbb-222222222222'];
+  const reads=[],writes=[];
+  let fail=true,revocationCursor=0,scope=['exerciseSessions'];
+  const data=key=>({schema:'iberfit.connected360.v46.ingest.v1',heartRateDaily:[],exerciseEvidence:[
+    {observationKey:key.repeat(64),sport:'running',startedAt:'2026-10-12T10:00:00Z',
+      endedAt:'2026-10-12T10:30:00Z',acquiredAt:observed},
+  ]});
+  const api=createConnected360ProductionSync({
+    transport:{connected360ProductionCapabilities:async()=>({serverEnabled:true}),
+      connected360ProductionAuthorizationStatus:async()=>({authorized:true,grantId:GRANT,revocationCursor,scopes:scope}),
+      importConnected360Production:async(_token,_grant,rows)=>{
+        writes.push(rows.exerciseEvidence[0].observationKey);
+        if(fail&&rows.exerciseEvidence[0].observationKey==='b'.repeat(64)){
+          fail=false;throw Error('network');
+        }
+        return {ok:true,persisted:true,inserted:1,updated:0,unchanged:0};
+      }},
+    native:{readLocal:async options=>{
+      reads.push({...options});
+      const cursor=options.workoutCursor;
+      return {provider:'health_connect',ownerId:OWNER,clientId:CLIENT,persisted:false,metrics:scope,
+        envelope:data(cursor===cursors[0]?'b':cursor===cursors[1]?'c':'a'),
+        workoutPage:{days:options.workoutHistoryDays,nextCursor:cursor===cursors[0]?cursors[1]:cursor===cursors[1]?null:cursors[0]}};
+    },invalidate(){}},
+    getIdentity:()=>({role:'client',ownerId:OWNER,clientId:CLIENT}),
+    getToken:async()=> 'synthetic-token-for-test',now:()=>clock,isOnline:()=>true,
+  });
+  assert.equal((await api.sync()).workoutHistoryPending,true);
+  api.invalidate(); // ordinary foreground transition does not discard acknowledged progress
+  await assert.rejects(api.sync(),/network/u);
+  assert.equal((await api.sync()).workoutHistoryPending,true);
+  assert.equal((await api.sync()).workoutHistoryPending,false);
+  await api.sync();
+  assert.deepEqual(reads.map(r=>[r.workoutHistoryDays,r.workoutCursor??null]),
+    [[30,null],[30,cursors[0]],[30,cursors[0]],[30,cursors[1]],[7,null]]);
+  revocationCursor++;
+  await api.sync();
+  assert.deepEqual([reads.at(-1).workoutHistoryDays,reads.at(-1).workoutCursor??null],[30,null]);
+  api.destroy();
+});
+test('empty page and partial receipt cannot silently lose an exercise continuation',async()=>{
+  const cursor='11111111-aaaa-4aaa-8aaa-111111111111';
+  const reads=[];let invalidReceipt=true;
+  const api=createConnected360ProductionSync({
+    transport:{connected360ProductionCapabilities:async()=>({serverEnabled:true}),
+      connected360ProductionAuthorizationStatus:async()=>({authorized:true,grantId:GRANT,revocationCursor:0,scopes:['exerciseSessions']}),
+      importConnected360Production:async()=>({ok:true,persisted:true,inserted:invalidReceipt?0:1,updated:0,unchanged:0})},
+    native:{readLocal:async options=>{
+      reads.push(options);
+      return {provider:'health_connect',ownerId:OWNER,clientId:CLIENT,persisted:false,metrics:['exerciseSessions'],
+        envelope:{schema:'iberfit.connected360.v46.ingest.v1',heartRateDaily:[],
+          exerciseEvidence:options.workoutCursor?[{observationKey:'a'.repeat(64)}]:[]},
+        workoutPage:{days:options.workoutHistoryDays,nextCursor:options.workoutCursor?null:cursor}};
+    },invalidate(){}},
+    getIdentity:()=>({role:'client',ownerId:OWNER,clientId:CLIENT}),
+    getToken:async()=> 'synthetic-token-for-test',now:()=>clock,isOnline:()=>true,
+  });
+  assert.equal((await api.sync()).workoutHistoryPending,true);
+  await assert.rejects(api.sync(),/HISTORY_ACK_INVALID/u);
+  invalidReceipt=false;
+  assert.equal((await api.sync()).workoutHistoryPending,false);
+  assert.deepEqual(reads.map(r=>r.workoutCursor??null),[null,cursor,cursor]);
+  api.destroy();
+});
+
+test('native history extension accepts legacy initial replies but rejects mismatched or missing continuation metadata',async()=>{
+  const cursor='11111111-aaaa-4aaa-8aaa-111111111111';
+  let page,listener,requests=[],id=0;
+  const scope={location:{origin:'https://app.iberfit.cl'},
+    crypto:{randomUUID:()=>('abcd1234-1234-4234-8234-'+String(++id).padStart(12,'0'))},
+    setTimeout,clearTimeout,
+    IBERFIT_CONNECTED360_NATIVE:{
+      addEventListener(_event,fn){listener=fn;},removeEventListener(){listener=null;},
+      postMessage(raw){
+        const request=JSON.parse(raw);requests.push(request);
+        if(request.action!=='health.readV46')return;
+        listener({data:JSON.stringify({schema:'iberfit.connected360.native.v46.local.v1',
+          requestId:request.requestId,provider:'health_connect',persisted:false,automatic:false,
+          grantedMetrics:['exerciseSessions'],envelope:{schema:'iberfit.connected360.v46.ingest.v1',
+            heartRateDaily:[],exerciseEvidence:[]},...(page===undefined?{}:{workoutPage:page})})});
+      }
+    }};
+  const channel=createConnected360V46ProdNativeChannel({scope,
+    getIdentity:()=>({role:'client',ownerId:OWNER,clientId:CLIENT}),
+    getToken:async()=> 'synthetic-token-for-test',now:()=>clock});
+  const first={metrics:['exerciseSessions'],workoutHistoryDays:30};
+  assert.equal((await channel.readLocal(first)).workoutPage,undefined);
+  page={days:30,nextCursor:cursor};
+  assert.equal((await channel.readLocal(first)).workoutPage.nextCursor,cursor);
+  assert.equal(requests.at(-1).workoutHistoryDays,30);
+  await assert.rejects(channel.readLocal({...first,workoutCursor:cursor}),/RESPONSE_INVALID/u);
+  page={days:7,nextCursor:null};
+  await assert.rejects(channel.readLocal({...first,workoutCursor:cursor}),/RESPONSE_INVALID/u);
+  page=undefined;
+  await assert.rejects(channel.readLocal({...first,workoutCursor:cursor}),/CURSOR_INVALID/u);
+  page={days:30,nextCursor:null};
+  assert.equal((await channel.readLocal({...first,workoutCursor:cursor})).workoutPage.nextCursor,null);
+  assert.equal(requests.at(-1).workoutCursor,cursor);
+  await assert.rejects(channel.readLocal({metrics:['steps'],workoutHistoryDays:30}),/HISTORY_REQUEST_INVALID/u);
+  channel.destroy();
+});
+
+test('workout-only continuation never rereads daily observations or rehydrates for an unchanged replay',async()=>{
+  const cursor='11111111-aaaa-4aaa-8aaa-111111111111';
+  const scopes=['generalHeartRate','exerciseSessions','steps'];
+  let dailyWrites=0,exerciseWrites=0,refreshes=0,repeatDaily=false;
+  const nativeSource=readFileSync(new URL('../native/android-host/phone-app/src/main/java/cl/iberfit/m26/phone/Connected360SecureWebViewActivity.kt',import.meta.url),'utf8');
+  assert.match(nativeSource,/val includeDaily = cursorHandle == null/u);
+  assert.match(nativeSource,/val daily = if \(includeDaily && "generalHeartRate" in allowed\)/u);
+  assert.match(nativeSource,/val healthDaily = if \(includeDaily && allowed.any/u);
+  assert.match(nativeSource,/includeHeartRate = "generalHeartRate" in allowed/u);
+  const api=createConnected360ProductionSync({
+    transport:{connected360ProductionCapabilities:async()=>({serverEnabled:true}),
+      connected360ProductionAuthorizationStatus:async()=>({authorized:true,grantId:GRANT,revocationCursor:0,scopes}),
+      importConnected360Production:async(_token,_grant,rows)=>{
+        exerciseWrites++;
+        const n=rows.heartRateDaily.length+rows.exerciseEvidence.length;
+        return {ok:true,persisted:true,inserted:exerciseWrites===1?n:0,updated:0,unchanged:exerciseWrites===1?0:n};
+      },
+      importConnected360DailyProduction:async(_token,_grant,rows)=>{
+        dailyWrites++;return {ok:true,persisted:true,inserted:rows.length,updated:0,unchanged:0};
+      }},
+    native:{readLocal:async options=>{
+      const daily=!options.workoutCursor||repeatDaily;
+      return {provider:'health_connect',ownerId:OWNER,clientId:CLIENT,persisted:false,metrics:scopes,
+        envelope:{schema:'iberfit.connected360.v46.ingest.v1',
+          heartRateDaily:daily?[{date:'2026-10-12'}]:[],
+          exerciseEvidence:[{observationKey:'a'.repeat(64)}],
+          dailyHealth:daily?[{date:'2026-10-12',steps:123}]:[]},
+        workoutPage:{days:options.workoutHistoryDays,nextCursor:options.workoutCursor?null:cursor}};
+    },invalidate(){}},
+    getIdentity:()=>({role:'client',ownerId:OWNER,clientId:CLIENT}),
+    getToken:async()=> 'synthetic-token-for-test',now:()=>clock,isOnline:()=>true,
+    refreshState:async()=>{refreshes++},
+  });
+  assert.equal((await api.sync()).workoutHistoryPending,true);
+  assert.deepEqual([dailyWrites,exerciseWrites,refreshes],[1,1,1]);
+  repeatDaily=true;
+  await assert.rejects(api.sync(),/HISTORY_DAILY_REPEAT/u);
+  assert.deepEqual([dailyWrites,exerciseWrites,refreshes],[1,1,1]);
+  repeatDaily=false;
+  assert.equal((await api.sync()).workoutHistoryPending,false);
+  assert.deepEqual([dailyWrites,exerciseWrites,refreshes],[1,2,1]);
+  api.destroy();
+});
+
+test('Android history rejects a non-adjacent cursor cycle before any write and restarts safely',async()=>{
+  const a='11111111-aaaa-4aaa-8aaa-111111111111';
+  const b='22222222-bbbb-4bbb-8bbb-222222222222';
+  const reads=[],writes=[];
+  let cycle=true;
+  const api=createConnected360ProductionSync({
+    transport:{connected360ProductionCapabilities:async()=>({serverEnabled:true}),
+      connected360ProductionAuthorizationStatus:async()=>({authorized:true,grantId:GRANT,revocationCursor:0,scopes:['exerciseSessions']}),
+      importConnected360Production:async(_token,_grant,rows)=>{
+        writes.push(rows.exerciseEvidence[0].observationKey);
+        return {ok:true,persisted:true,inserted:1,updated:0,unchanged:0};
+      }},
+    native:{readLocal:async options=>{
+      const cursor=options.workoutCursor??null;
+      reads.push([options.workoutHistoryDays,cursor]);
+      const key=cursor===null?'a':cursor===a?'b':'c';
+      return {provider:'health_connect',ownerId:OWNER,clientId:CLIENT,persisted:false,metrics:['exerciseSessions'],
+        envelope:{schema:'iberfit.connected360.v46.ingest.v1',heartRateDaily:[],exerciseEvidence:[{observationKey:key.repeat(64)}]},
+        workoutPage:{days:options.workoutHistoryDays,nextCursor:cursor===null?a:cursor===a?b:cycle?a:null}};
+    },invalidate(){}},
+    getIdentity:()=>({role:'client',ownerId:OWNER,clientId:CLIENT}),
+    getToken:async()=> 'synthetic-token-for-test',now:()=>clock,isOnline:()=>true,
+  });
+  await api.sync();await api.sync();
+  api.invalidate();
+  await assert.rejects(api.sync(),/M26_HEALTH_V46_CURSOR_INVALID/u);
+  assert.deepEqual(writes,['a'.repeat(64),'b'.repeat(64)]);
+  cycle=false;
+  await api.sync();await api.sync();
+  assert.equal((await api.sync()).workoutHistoryPending,false);
+  assert.deepEqual(reads,[[30,null],[30,a],[30,b],[30,null],[30,a],[30,b]]);
+  assert.equal((await api.sync()).workoutHistoryPending,true);
+  assert.deepEqual(reads.at(-1),[7,null]);
+  api.destroy();
+});
+
+test('Android history resets malformed or self-repeating page metadata without losing acknowledged progress',async()=>{
+  const cursor='11111111-aaaa-4aaa-8aaa-111111111111';
+  for(const mode of ['self','malformed']){
+    let invalid=true;
+    const reads=[],writes=[];
+    const api=createConnected360ProductionSync({
+      transport:{connected360ProductionCapabilities:async()=>({serverEnabled:true}),
+        connected360ProductionAuthorizationStatus:async()=>({authorized:true,grantId:GRANT,revocationCursor:0,scopes:['exerciseSessions']}),
+        importConnected360Production:async(_token,_grant,rows)=>{
+          writes.push(rows.exerciseEvidence[0].observationKey);
+          return {ok:true,persisted:true,inserted:1,updated:0,unchanged:0};
+        }},
+      native:{readLocal:async options=>{
+        const next=options.workoutCursor??null;reads.push(next);
+        return {provider:'health_connect',ownerId:OWNER,clientId:CLIENT,persisted:false,metrics:['exerciseSessions'],
+          envelope:{schema:'iberfit.connected360.v46.ingest.v1',heartRateDaily:[],exerciseEvidence:[{observationKey:(next?'b':'a').repeat(64)}]},
+          workoutPage:{days:options.workoutHistoryDays,nextCursor:next===null?cursor:invalid?(mode==='self'?cursor:'invalid-handle'):null}};
+      },invalidate(){}},
+      getIdentity:()=>({role:'client',ownerId:OWNER,clientId:CLIENT}),
+      getToken:async()=> 'synthetic-token-for-test',now:()=>clock,isOnline:()=>true,
+    });
+    assert.equal((await api.sync()).workoutHistoryPending,true);
+    await assert.rejects(api.sync(),mode==='self'?/M26_HEALTH_V46_CURSOR_INVALID/u:/M26_V46_PROD_HISTORY_RESPONSE_INVALID/u);
+    assert.deepEqual(writes,['a'.repeat(64)]);
+    invalid=false;
+    await api.sync();
+    assert.equal((await api.sync()).workoutHistoryPending,false);
+    assert.deepEqual(reads,[null,cursor,null,cursor]);
+    api.destroy();
+  }
+});
+
+test('durable workout ACK retires cached history even when app refresh fails or no activity view is mounted',async()=>{
+  let reads=0;
+  const cache=createConnected360SummaryReader({now:()=>clock});
+  const load=async()=>({count:++reads});
+  await cache.read('owner',load);
+  const x=fixture({onPersisted:()=>cache.clear(),refreshState:async()=>{throw Error('REFRESH_FAILED');}});
+  await assert.rejects(x.api.sync(),/REFRESH_FAILED/u);
+  assert.equal(x.writes.length,1);
+  assert.equal((await cache.read('owner',load)).count,2);
+  x.api.destroy();
+});
+test('an obsolete owner receipt never invalidates or republishes the next owner history',async()=>{
+  let receipts=0;
+  const x=fixture({switchOwnerOnAck:true,onPersisted:()=>receipts++});
+  await assert.rejects(x.api.sync(),/OWNER_CHANGED/u);
+  assert.equal(x.writes.length,1);
+  assert.equal(receipts,0);
+  x.api.destroy();
+});
+test('controller retires memory cache independently of mounted view and recovers a partially acknowledged sync',()=>{
+  const c=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+  assert.match(c,/onPersisted:\(\)=>\{productionReceiptEpoch\+\+;productionSummaryReader\.clear\(\);\}/u);
+  assert.match(c,/if\(pendingPage\|\|productionReceiptEpoch!==receiptEpoch\)/u);
+  assert.match(c,/\(savedPage\|\|productionReceiptEpoch!==receiptEpoch\)&&wrap\?\.isConnected/u);
+});
+
+test('Android reopens 30-day recovery after a long pause or clock rollback, without extra reads',async()=>{
+ const reads=[];let time=clock,continuation=null;
+ const api=createConnected360ProductionSync({
+  transport:{connected360ProductionCapabilities:async()=>({serverEnabled:true}),
+   connected360ProductionAuthorizationStatus:async()=>({authorized:true,grantId:GRANT,revocationCursor:0,scopes:['exerciseSessions']})},
+  native:{readLocal:async options=>{
+   reads.push([options.workoutHistoryDays,options.workoutCursor??null]);
+   return {provider:'health_connect',ownerId:OWNER,clientId:CLIENT,persisted:false,metrics:['exerciseSessions'],
+    envelope:{heartRateDaily:[],exerciseEvidence:[]},workoutPage:{days:options.workoutHistoryDays,nextCursor:continuation}};
+  },invalidate(){}},
+  getIdentity:()=>({role:'client',ownerId:OWNER,clientId:CLIENT}),getToken:async()=> 'synthetic-token-for-test',
+  now:()=>time,isOnline:()=>true,
+ });
+ await api.sync();time+=5*86400000;await api.sync();
+ api.invalidate();time+=8*86400000;await api.sync();
+ time-=86400000;await api.sync();
+ continuation='11111111-aaaa-4aaa-8aaa-111111111111';await api.sync();
+ time+=10*86400000;continuation=null;await api.sync();
+ assert.deepEqual(reads,[[30,null],[7,null],[30,null],[30,null],[7,null],[30,null]]);
+ api.destroy();
 });

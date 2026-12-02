@@ -1,4 +1,9 @@
 import {createPrivilegedHistoryAssembler,__u36HistoryInternals} from './domain/privileged-history-assembler.js';
+import {verifyAppleExerciseStatus,appleExerciseConsentParams,verifyAppleExerciseConsentReceipt,appleExerciseImportParams,verifyAppleExerciseImportReceipt} from './wearables/v53-apple-authorization-contract.js';
+import {CONNECTED360_PRODUCTION_WORKOUT_BATCH_LIMIT} from './wearables/measurement-capability-contract.js';
+import {connected360AndroidCoachActivityPage,connected360AppleCoachActivityPage,connected360AppleOwnerTrends,connected360AppleOwnerTrendParams,connected360AppleActivityPage,connected360ActivityPage,connected360ActivityPageParams} from './wearables/v46-production-summary.js';
+import {verifyConnected360AndroidCoachDetailRecipients,verifyConnected360AndroidCoachDetailConsentReceipt,verifyConnected360AppleCoachDetailRecipients,verifyConnected360AppleCoachDetailConsentReceipt,connected360CoachActivityParams,connected360CoachConsentParams,connected360CoachConsentStatusParams,verifyConnected360CoachExerciseDays,verifyConnected360CoachConsentStatus,verifyConnected360CoachConsentReceipt,verifyConnected360CoachRecipients,verifyConnected360AppleCoachExerciseDays,verifyConnected360AppleCoachRecipients,verifyConnected360AppleCoachConsentReceipt,verifyConnected360AppleCoachTrendRecipients,verifyConnected360AppleCoachTrendConsentReceipt,verifyConnected360AppleCoachTrends} from './wearables/v49-coach-activity-contract.js';
+import {verifyConnected360DocumentInbox,verifyConnected360DocumentReview,verifyConnected360DocumentDecisionReceipt,verifyConnected360DocumentCoachReceipt,verifyConnected360DocumentTransitionReceipt} from './wearables/document-consent-contract.js';
 import {verifyInvitationReceipt} from './workflows/coach-invitation-outcome.js';
 import {createQaInFlightReadGate} from './domain/qa-inflight-read-gate.js';
 import {compactQaCanonicalExecutionSummaries} from './domain/qa-canonical-summary-transport.js';
@@ -125,6 +130,11 @@ const CONNECTED360_RPC=Object.freeze({
   prodAuthorize:'m26_wearable_v47_authorize_prod_v1',
   prodImport:'m26_wearable_v46_import_prod_v1',
   prodSummary:'m26_wearable_v46_my_summary_prod_v1',
+  prodActivityPage:'m26_wearable_v48_my_activity_page_prod_v1',
+  prodCoachDays:'m26_wearable_v49_coach_exercise_days_v1',
+  prodCoachRecipients:'m26_wearable_v49_my_coach_recipients_v1',
+  prodCoachConsentStatus:'m26_wearable_v49_my_coach_consent_status_v1',
+  prodCoachConsentSet:'m26_wearable_v49_set_coach_consent_v1',
   prodDailyImport:'m26_wearable_v47_import_daily_prod_v1',
   prodDailySummary:'m26_wearable_v47_my_daily_prod_v1',
 });
@@ -1737,6 +1747,240 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
        runtime.environment!=='production')
       throw new Error('M26_V46_PRODUCTION_RUNTIME_REQUIRED');
   }
+  // Only an explicitly enabled certification harness on the exact QA project
+  // can invoke candidate Apple RPCs. No production or automatic retry.
+  function connected360AndroidDetailCandidateAvailable(){
+    return dependencies.connected360AndroidDetailCandidate===true&&runtime.qaOnly===true&&runtime.canary===true
+      &&runtime.projectRef===M26_QA_PROJECT_REF&&runtime.url===M26_QA_SUPABASE_ORIGIN;
+  }
+  function assertAndroidDetailCandidate(token){
+    if(!connected360AndroidDetailCandidateAvailable())throw Error('M26_V60_ANDROID_CANDIDATE_QA_ONLY');
+    if(typeof token!=='string'||!token.trim())throw Error('M26_AUTH_REQUIRED');
+  }
+  function connected360AppleCandidateAvailable(){
+    return dependencies.connected360AppleCandidate===true&&runtime.qaOnly===true&&runtime.canary===true
+      &&runtime.projectRef===M26_QA_PROJECT_REF&&runtime.url===M26_QA_SUPABASE_ORIGIN;
+  }
+  // An explicit certification harness, never a runtime flag from the browser.
+  function connected360DocumentCandidateAvailable(){
+    return dependencies.connected360DocumentCandidate===true&&runtime.qaOnly===true&&runtime.canary===true
+      &&runtime.projectRef===M26_QA_PROJECT_REF&&runtime.url===M26_QA_SUPABASE_ORIGIN;
+  }
+  const documentUuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(value);
+  const documentSha=value=>typeof value==='string'&&/^[0-9a-f]{64}$/u.test(value);
+  function assertDocumentCandidate(token){
+    if(!connected360DocumentCandidateAvailable())throw Error('GX_DOCUMENT_CANDIDATE_QA_ONLY');
+    if(typeof token!=='string'||!token.trim())throw Error('M26_AUTH_REQUIRED');
+  }
+  async function connected360DocumentCandidateRequest(token,{reportId,clientId,reportRevision,provider}={},{signal}={}){
+    assertDocumentCandidate(token);
+    if(!documentUuid(reportId)||!documentUuid(clientId)||!Number.isSafeInteger(reportRevision)||reportRevision<1||reportRevision>2147483647||!['apple_health','health_connect'].includes(provider))throw Error('GX_DOCUMENT_ARGUMENTS_INVALID');
+    const raw=await request('/rest/v1/rpc/iberfit_gx_document_request_v1',{method:'POST',token,body:JSON.stringify({p_report:reportId,p_provider:provider,p_expected_revision:reportRevision}),signal});
+    return verifyConnected360DocumentCoachReceipt(raw,{reportId,clientId,reportRevision,provider});
+  }
+  // Explicit candidate transition only. Never retry an ambiguous write.
+  async function connected360DocumentCandidateTransition(token,{reportId,requestId,operationId,reportRevision,action,previewConfirmed=false}={},{signal}={}){
+    assertDocumentCandidate(token);
+    if(!documentUuid(reportId)||!documentUuid(requestId)||!documentUuid(operationId)||!Number.isSafeInteger(reportRevision)||reportRevision<1||reportRevision>2147483646||!['approve','publish'].includes(action)||typeof previewConfirmed!=='boolean'||(action==='publish'&&previewConfirmed!==true))throw Error('GX_DOCUMENT_ARGUMENTS_INVALID');
+    const raw=await request('/rest/v1/rpc/iberfit_gx_document_transition_v1',{method:'POST',token,body:JSON.stringify({p_report:reportId,p_request:requestId,p_expected_revision:reportRevision,p_operation:operationId,p_action:action,p_preview_confirmed:previewConfirmed}),signal});
+    return verifyConnected360DocumentTransitionReceipt(raw,{reportId,requestId,operationId,reportRevision,action});
+  }
+  async function connected360DocumentCandidateInbox(token,clientId,after=null,{signal}={}){
+    assertDocumentCandidate(token);
+    if(!documentUuid(clientId)||(after!==null&&!documentUuid(after)))throw Error('GX_DOCUMENT_ARGUMENTS_INVALID');
+    const raw=await request('/rest/v1/rpc/iberfit_gx_document_inbox_v1',{method:'POST',token,body:JSON.stringify({p_after:after}),signal});
+    return verifyConnected360DocumentInbox(raw,{clientId,after});
+  }
+  async function connected360DocumentCandidateReview(token,clientId,requestId,preview,{signal}={}){
+    assertDocumentCandidate(token);
+    if(!documentUuid(clientId)||!documentUuid(requestId)||typeof preview!=='boolean')throw Error('GX_DOCUMENT_ARGUMENTS_INVALID');
+    const raw=await request('/rest/v1/rpc/iberfit_gx_document_review_v1',{method:'POST',token,body:JSON.stringify({p_request:requestId,p_preview:preview}),signal});
+    const result=verifyConnected360DocumentReview(raw,{clientId,requestId});
+    if(preview!==(result.preview!==null))throw Error('GX_DOCUMENT_REVIEW_INVALID');
+    return result;
+  }
+  async function connected360DocumentCandidateDecide(token,params,{signal}={}){
+    assertDocumentCandidate(token);
+    const keys=['p_request','p_expected_revision','p_operation','p_decision','p_draft_sha','p_evidence_sha'];
+    if(!params||typeof params!=='object'||Array.isArray(params)||Object.keys(params).length!==keys.length||!keys.every(k=>Object.hasOwn(params,k))
+       ||!documentUuid(params.p_request)||!documentUuid(params.p_operation)||!documentSha(params.p_draft_sha)||!documentSha(params.p_evidence_sha)
+       ||!['accepted','declined','withdrawn'].includes(params.p_decision)||params.p_expected_revision!==(params.p_decision==='withdrawn'?1:0))throw Error('GX_DOCUMENT_ARGUMENTS_INVALID');
+    const command=Object.fromEntries(keys.map(key=>[key,params[key]]));
+    const raw=await request('/rest/v1/rpc/iberfit_gx_document_decide_v1',{method:'POST',token,body:JSON.stringify(command),signal});
+    return verifyConnected360DocumentDecisionReceipt(raw,command);
+  }
+  function assertAppleExerciseCandidate(token){
+    if(!connected360AppleCandidateAvailable())
+      throw Error('M26_V54_APPLE_CANDIDATE_QA_ONLY');
+    if(typeof token!=='string'||!token)throw Error('M26_AUTH_REQUIRED');
+  }
+  function appleCandidateResponse(raw){
+    if(Array.isArray(raw)){if(raw.length!==1)throw Error('M26_V54_APPLE_IMPORT_CONTRACT_INVALID');return raw[0];}
+    return raw;
+  }
+  async function connected360AppleCandidateStatus(token,{signal}={}){
+    assertAppleExerciseCandidate(token);
+    return verifyAppleExerciseStatus(appleCandidateResponse(await request('/rest/v1/rpc/m26_wearable_v53_apple_exercise_status_v1',{method:'POST',token,body:'{}',signal})));
+  }
+  async function authorizeConnected360AppleCandidate(token,status,{confirmed=false,signal}={}){
+    assertAppleExerciseCandidate(token);
+    const params=appleExerciseConsentParams(status,{confirmed});
+    return verifyAppleExerciseConsentReceipt(appleCandidateResponse(await request('/rest/v1/rpc/m26_wearable_v53_authorize_apple_exercise_v1',{method:'POST',token,body:JSON.stringify(params),signal})),params);
+  }
+  async function importConnected360AppleCandidate(token,status,payload,{signal}={}){
+    assertAppleExerciseCandidate(token);
+    const params=appleExerciseImportParams(status,payload);
+    return verifyAppleExerciseImportReceipt(appleCandidateResponse(await request('/rest/v1/rpc/m26_wearable_v54_import_apple_exercise_v1',{method:'POST',token,body:JSON.stringify(params),signal})),params);
+  }
+  async function connected360AppleCandidateHistory(token,cursor=null,{signal}={}){
+    assertAppleExerciseCandidate(token);
+    const params=connected360ActivityPageParams(cursor);
+    const raw=await request('/rest/v1/rpc/m26_wearable_v55_apple_owner_history_v1',{method:'POST',token,body:JSON.stringify(params),signal});
+    return connected360AppleActivityPage(appleCandidateResponse(raw),{cursor});
+  }
+  // Owner-only dual certification: both independent provider harnesses
+  // must be explicitly enabled. This does not weaken the production guard.
+  function connected360DualOwnerCandidateAvailable(){
+    return connected360AppleCandidateAvailable()&&connected360AndroidDetailCandidateAvailable();
+  }
+  async function connected360AndroidCandidateOwnerHistory(token,cursor=null,{signal}={}){
+    if(!connected360DualOwnerCandidateAvailable())throw Error('M26_V61_DUAL_OWNER_QA_ONLY');
+    assertAndroidDetailCandidate(token);
+    const params=connected360ActivityPageParams(cursor);
+    const raw=await appleCandidateScopedRpc(CONNECTED360_RPC.prodActivityPage,token,params,signal);
+    return connected360ActivityPage(raw,{cursor});
+  }
+  // Each caller retains its own QA gate, endpoint and purpose validator.
+  async function appleCandidateScopedRpc(rpc,token,params,signal){
+    const raw=await request('/rest/v1/rpc/'+rpc,{method:'POST',token,body:JSON.stringify(params),signal});
+    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+    return appleCandidateResponse(raw);
+  }
+  // V56 requires the explicit Apple certification harness. These are not
+  // exposed through production flags or the legacy Health Connect interface.
+  async function connected360AppleCandidateOwnerTrends(token,clientId,days,{signal}={}){
+    assertAppleExerciseCandidate(token);
+    connected360CoachActivityParams(clientId);
+    const params=connected360AppleOwnerTrendParams(days);
+    return connected360AppleOwnerTrends(await appleCandidateScopedRpc('m26_wearable_v57_apple_owner_trends_v1',token,params,signal),{clientId,days});
+  }
+  async function connected360AppleCandidateCoachRecipients(token,clientId,{signal}={}){
+    assertAppleExerciseCandidate(token);
+    connected360CoachActivityParams(clientId);
+    return verifyConnected360AppleCoachRecipients(await appleCandidateScopedRpc('m26_wearable_v56_my_apple_coach_recipients_v1',token,{},signal),{clientId});
+  }
+  async function setConnected360AppleCandidateCoachConsent(token,decision,{confirmed=false,signal}={}){
+    assertAppleExerciseCandidate(token);
+    if(confirmed!==true)throw Error('M26_V56_EXPLICIT_CONSENT_REQUIRED');
+    const params=connected360CoachConsentParams(decision);
+    return verifyConnected360AppleCoachConsentReceipt(await appleCandidateScopedRpc('m26_wearable_v56_set_apple_coach_consent_v1',token,params,signal),params);
+  }
+  // Explicit, same-project QA certification only. Both RPCs independently
+  // enforce the live Coach, assignment, assurance and source consent.
+  // Never turn a denial or malformed result into an authorized empty feed.
+  function connected360DualCoachCandidateAvailable(){
+    return dependencies.connected360DualCoachCandidate===true&&connected360AppleCandidateAvailable();
+  }
+  async function connected360DualCoachCandidateDays(token,clientId,{signal,stillCurrent}={}){
+    if(!connected360DualCoachCandidateAvailable())throw Error('M26_V56_DUAL_CANDIDATE_QA_ONLY');
+    assertAppleExerciseCandidate(token);
+    const params=connected360CoachActivityParams(clientId);
+    const check=()=>{
+      if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+      if(typeof stillCurrent!=='function'||stillCurrent()!==true)throw Error('M26_V49_STALE_COACH_SCOPE');
+    };
+    check();
+    const read=async(rpc)=>{
+      check();
+      const raw=await request('/rest/v1/rpc/'+rpc,{method:'POST',token,body:JSON.stringify(params),signal});
+      check();return appleCandidateResponse(raw);
+    };
+    const results=await Promise.allSettled([
+      read(CONNECTED360_RPC.prodCoachDays),read('m26_wearable_v56_apple_coach_exercise_days_v1'),
+    ]);
+    check();
+    if(results.some(result=>result.status!=='fulfilled'))throw Error('M26_V56_DUAL_READ_INCOMPLETE');
+    const now=new Date();
+    const verified=[verifyConnected360CoachExerciseDays(results[0].value,{clientId,now}),
+      verifyConnected360AppleCoachExerciseDays(results[1].value,{clientId,now})];
+    check();return Object.freeze(verified);
+  }
+  async function connected360AppleCandidateCoachExerciseDays(token,clientId,{signal}={}){
+    assertAppleExerciseCandidate(token);
+    const params=connected360CoachActivityParams(clientId);
+    return verifyConnected360AppleCoachExerciseDays(await appleCandidateScopedRpc('m26_wearable_v56_apple_coach_exercise_days_v1',token,params,signal),{clientId});
+  }
+  async function connected360AppleCandidateCoachTrendRecipients(token,clientId,{signal}={}){
+    assertAppleExerciseCandidate(token);
+    connected360CoachActivityParams(clientId);
+    return verifyConnected360AppleCoachTrendRecipients(await appleCandidateScopedRpc('m26_wearable_v58_my_apple_coach_trend_recipients_v1',token,{},signal),{clientId});
+  }
+  async function setConnected360AppleCandidateCoachTrendConsent(token,decision,{confirmed=false,signal}={}){
+    assertAppleExerciseCandidate(token);
+    if(confirmed!==true)throw Error('M26_V58_EXPLICIT_CONSENT_REQUIRED');
+    const params=connected360CoachConsentParams(decision);
+    return verifyConnected360AppleCoachTrendConsentReceipt(await appleCandidateScopedRpc('m26_wearable_v58_set_apple_coach_trend_consent_v1',token,params,signal),params);
+  }
+  async function connected360AppleCandidateCoachTrends(token,clientId,days,{signal}={}){
+    assertAppleExerciseCandidate(token);
+    const params={...connected360CoachActivityParams(clientId),...connected360AppleOwnerTrendParams(days)};
+    return verifyConnected360AppleCoachTrends(await appleCandidateScopedRpc('m26_wearable_v58_apple_coach_trends_v1',token,params,signal),{clientId,days});
+  }
+  async function connected360AppleCandidateCoachDetailRecipients(token,clientId,{signal}={}){
+    assertAppleExerciseCandidate(token);
+    connected360CoachActivityParams(clientId);
+    return verifyConnected360AppleCoachDetailRecipients(await appleCandidateScopedRpc('m26_wearable_v59_my_apple_coach_detail_recipients_v1',token,{},signal),{clientId});
+  }
+  async function setConnected360AppleCandidateCoachDetailConsent(token,decision,{confirmed=false,signal}={}){
+    assertAppleExerciseCandidate(token);
+    if(confirmed!==true)throw Error('M26_V59_EXPLICIT_CONSENT_REQUIRED');
+    const params=connected360CoachConsentParams(decision);
+    return verifyConnected360AppleCoachDetailConsentReceipt(await appleCandidateScopedRpc('m26_wearable_v59_set_apple_coach_detail_consent_v1',token,params,signal),params);
+  }
+  async function connected360AppleCandidateCoachActivityPage(token,clientId,cursor=null,{signal,stillCurrent}={}){
+    assertAppleExerciseCandidate(token);
+    const check=()=>{
+      if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+      if(typeof stillCurrent!=='function'||stillCurrent()!==true)throw Error('M26_V49_STALE_COACH_SCOPE');
+    };
+    check();
+    if(cursor!==null&&(!cursor||typeof cursor!=='object'||Array.isArray(cursor)||Object.keys(cursor).length!==2||!Object.hasOwn(cursor,'id')||!Object.hasOwn(cursor,'startedAt')))throw Error('M26_V59_APPLE_COACH_DETAIL_INVALID');
+    const params={...connected360CoachActivityParams(clientId),...connected360ActivityPageParams(cursor)};
+    const raw=await appleCandidateScopedRpc('m26_wearable_v59_apple_coach_activity_page_v1',token,params,signal);
+    check();
+    const page=connected360AppleCoachActivityPage(raw,{clientId,cursor});
+    check();return page;
+  }
+  async function connected360AndroidCandidateCoachDetailRecipients(token,clientId,{signal}={}){
+    assertAndroidDetailCandidate(token);
+    connected360CoachActivityParams(clientId);
+    return verifyConnected360AndroidCoachDetailRecipients(await appleCandidateScopedRpc('m26_wearable_v60_my_android_coach_detail_recipients_v1',token,{},signal),{clientId});
+  }
+  async function setConnected360AndroidCandidateCoachDetailConsent(token,decision,{confirmed=false,signal}={}){
+    assertAndroidDetailCandidate(token);
+    if(confirmed!==true)throw Error('M26_V60_EXPLICIT_CONSENT_REQUIRED');
+    const params=connected360CoachConsentParams(decision);
+    return verifyConnected360AndroidCoachDetailConsentReceipt(await appleCandidateScopedRpc('m26_wearable_v60_set_android_coach_detail_consent_v1',token,params,signal),params);
+  }
+  async function connected360AndroidCandidateCoachActivityPage(token,clientId,cursor=null,{signal,stillCurrent}={}){
+    assertAndroidDetailCandidate(token);
+    const check=()=>{
+      if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+      if(typeof stillCurrent!=='function'||stillCurrent()!==true)throw Error('M26_V49_STALE_COACH_SCOPE');
+    };
+    check();
+    if(cursor!==null&&(!cursor||typeof cursor!=='object'||Array.isArray(cursor)||Object.keys(cursor).length!==2||!Object.hasOwn(cursor,'id')||!Object.hasOwn(cursor,'startedAt')))throw Error('M26_V60_ANDROID_COACH_DETAIL_INVALID');
+    const params={...connected360CoachActivityParams(clientId),...connected360ActivityPageParams(cursor)};
+    const raw=await appleCandidateScopedRpc('m26_wearable_v60_android_coach_activity_page_v1',token,params,signal);
+    check();
+    const page=connected360AndroidCoachActivityPage(raw,{clientId,cursor});
+    check();return page;
+  }
+  async function connected360AndroidCandidateCoachExerciseDays(token,clientId,{signal}={}){
+    assertAndroidDetailCandidate(token);
+    const params=connected360CoachActivityParams(clientId);
+    return verifyConnected360CoachExerciseDays(await appleCandidateScopedRpc(CONNECTED360_RPC.prodCoachDays,token,params,signal),{clientId});
+  }
   async function connected360DailyProduction(token){
     assertConnected360Production();
     if(!token)throw new Error('M26_AUTH_REQUIRED');
@@ -1764,6 +2008,55 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
       throw new Error('M26_V46_PRODUCTION_SUMMARY_INVALID');
     const daily=await connected360DailyProduction(token);
     return Object.freeze({...r,dailyHealth:daily.dailyHealth});
+  }
+  // Only an explicit user history action calls this RPC; recent summary and
+  // automatic synchronization retain their previous request budget.
+  async function connected360ProductionActivityPage(token,cursor=null){
+    assertConnected360Production();
+    if(!token)throw new Error('M26_AUTH_REQUIRED');
+    const params=connected360ActivityPageParams(cursor);
+    const raw=await request('/rest/v1/rpc/'+CONNECTED360_RPC.prodActivityPage,{
+      method:'POST',token,body:JSON.stringify(params),
+    });
+    return connected360ActivityPage(Array.isArray(raw)?raw[0]:raw,{cursor});
+  }
+  // Explicit calls only: do not invoke from boot, polling or automatic sync.
+  // Consumers must wait for the certified backend capability; these methods
+  // are not themselves an authorization grant.
+  async function connected360ProductionCoachExerciseDays(token,clientId){
+    assertConnected360Production();
+    if(!token)throw new Error('M26_AUTH_REQUIRED');
+    const params=connected360CoachActivityParams(clientId);
+    const raw=await request('/rest/v1/rpc/'+CONNECTED360_RPC.prodCoachDays,{
+      method:'POST',token,body:JSON.stringify(params),
+    });
+    return verifyConnected360CoachExerciseDays(Array.isArray(raw)?raw[0]:raw,{clientId});
+  }
+  async function connected360ProductionCoachRecipients(token,clientId){
+    assertConnected360Production();
+    if(!token)throw new Error('M26_AUTH_REQUIRED');
+    connected360CoachActivityParams(clientId);
+    const raw=await request('/rest/v1/rpc/'+CONNECTED360_RPC.prodCoachRecipients,{
+      method:'POST',token,body:'{}',
+    });
+    return verifyConnected360CoachRecipients(Array.isArray(raw)?raw[0]:raw,{clientId});
+  }
+  async function connected360ProductionCoachConsentStatus(token,coachId){
+    assertConnected360Production();
+    if(!token)throw new Error('M26_AUTH_REQUIRED');
+    const raw=await request('/rest/v1/rpc/'+CONNECTED360_RPC.prodCoachConsentStatus,{
+      method:'POST',token,body:JSON.stringify(connected360CoachConsentStatusParams(coachId)),
+    });
+    return verifyConnected360CoachConsentStatus(Array.isArray(raw)?raw[0]:raw);
+  }
+  async function setConnected360ProductionCoachConsent(token,decision){
+    assertConnected360Production();
+    if(!token)throw new Error('M26_AUTH_REQUIRED');
+    const params=connected360CoachConsentParams(decision);
+    const raw=await request('/rest/v1/rpc/'+CONNECTED360_RPC.prodCoachConsentSet,{
+      method:'POST',token,body:JSON.stringify(params),
+    });
+    return verifyConnected360CoachConsentReceipt(Array.isArray(raw)?raw[0]:raw,params);
   }
   async function connected360ProductionCapabilities(token){
     assertConnected360Production();
@@ -1835,7 +2128,7 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     const hr=payload?.heartRateDaily,ex=payload?.exerciseEvidence;
     if(!token||!UUID_PATTERN.test(String(grantId||''))
       ||payload?.schema!=='iberfit.connected360.v46.ingest.v1'
-      ||!Array.isArray(hr)||!Array.isArray(ex)||hr.length>7||ex.length>10
+      ||!Array.isArray(hr)||!Array.isArray(ex)||hr.length>7||ex.length>CONNECTED360_PRODUCTION_WORKOUT_BATCH_LIMIT
       ||(hr.length+ex.length)<1)
       throw new Error('M26_V46_PRODUCTION_PAYLOAD_INVALID');
     const body=JSON.stringify({p_grant_id:grantId,p_payload:{
@@ -2229,9 +2522,44 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     importConnected360QaV45,
     importConnected360QaV46,
     extendConnected360QaV46Grant,
+    connected360DocumentCandidateAvailable,
+    connected360DocumentCandidateRequest,
+    connected360DocumentCandidateTransition,
+    connected360DocumentCandidateInbox,
+    connected360DocumentCandidateReview,
+    connected360DocumentCandidateDecide,
+    connected360AndroidDetailCandidateAvailable,
+    connected360AndroidCandidateCoachDetailRecipients,
+    setConnected360AndroidCandidateCoachDetailConsent,
+    connected360AndroidCandidateCoachActivityPage,
+    connected360AndroidCandidateCoachExerciseDays,
+    connected360AppleCandidateAvailable,
+    connected360AppleCandidateStatus,
+    connected360AppleCandidateHistory,
+    connected360DualOwnerCandidateAvailable,
+    connected360AndroidCandidateOwnerHistory,
+    connected360AppleCandidateOwnerTrends,
+    connected360AppleCandidateCoachRecipients,
+    setConnected360AppleCandidateCoachConsent,
+    connected360AppleCandidateCoachExerciseDays,
+    connected360DualCoachCandidateAvailable,
+    connected360DualCoachCandidateDays,
+    connected360AppleCandidateCoachTrendRecipients,
+    setConnected360AppleCandidateCoachTrendConsent,
+    connected360AppleCandidateCoachTrends,
+    connected360AppleCandidateCoachDetailRecipients,
+    setConnected360AppleCandidateCoachDetailConsent,
+    connected360AppleCandidateCoachActivityPage,
+    authorizeConnected360AppleCandidate,
+    importConnected360AppleCandidate,
     connected360ProductionCapabilities,
     connected360ProductionAuthorizationStatus,
     connected360ProductionSummary,
+    connected360ProductionActivityPage,
+    connected360ProductionCoachExerciseDays,
+    connected360ProductionCoachRecipients,
+    connected360ProductionCoachConsentStatus,
+    setConnected360ProductionCoachConsent,
     connected360DailyProduction,
     authorizeConnected360Production,
     importConnected360Production,

@@ -194,6 +194,114 @@ export function isRealWriteQARelevant(file){
     QA_REAL_WRITE_PREFIXES.some(prefix=>path.startsWith(prefix+'/'));
 }
 
+
+// Specialized local gates are mandatory when their existing PR path filters
+// match. Keep parity with workflow YAML (tested independently); this never
+// substitutes for the authenticated or physical acceptance after integration.
+const SPECIALIZED_GATES=Object.freeze([
+ {workflow:".github/workflows/m26-c-connected360-isolated-pg17.yml",
+  paths:[
+   "supabase/migrations/20261111131000_connected360_v47_last_seven_owner_history.sql",
+   "supabase/rollbacks/20261111131000_connected360_v47_last_seven_owner_history.rollback.sql",
+   "scripts/data-safety/m26_c_v47_isolated_pg17.sh",
+   "supabase/release-procedures/connected360_v*.sql",
+   "supabase/migrations/*connected360*.sql",
+   "qa/sql/connected360-release-chain/**",
+   "scripts/data-safety/connected360_v48_v58_isolated_pg17.sh",
+   "supabase/release-procedures/gx_connected360_report_observations_v1*.sql",
+   "supabase/release-procedures/gx_connected360_document_*.sql",
+   "qa/sql/connected360-document/**",
+   "scripts/data-safety/gx_document_consent_isolated_pg17.sh",
+   "supabase/release-procedures/gx_reassessment_*.sql",
+   "supabase/release-procedures/gx_report_evidence_v1.sql",
+   "supabase/release-procedures/gx_report_guards_v1.sql",
+   "supabase/release-procedures/gx_followup_v1.sql",
+   "supabase/release-procedures/gx_publication_v1.sql",
+   "supabase/migrations/20261015141000_m44_report_canonical_draft_bootstrap_v1.sql",
+   "supabase/migrations/20261015151000_m44_privileged_assurance_fence_v1.sql",
+   "qa/sql/gx-reassessment/**",
+   "scripts/data-safety/gx_reassessment_isolated_pg17.sh",
+   "scripts/data-safety/run_disposable_pg17_ci.sh",
+   ".github/workflows/m26-c-connected360-isolated-pg17.yml",
+  ],
+  checks:["isolated-pg17-roles-and-rollback","isolated-pg17-provider-release-chain","isolated-pg17-document-consent","isolated-pg17-reassessment"]},
+ {workflow:".github/workflows/connected360-android-native-qa.yml",
+  paths:[
+   "native/android-health-connect/**",
+   "native/android/health-connect/**",
+   "tests/m26_rc59_2_historical_device_acquisition.test.mjs",
+   "native/android-host/phone-app/**",
+   "src/m26/wearables/qa-native-channel.js",
+   "src/m26/wearables/qa-native-import.js",
+   "src/m26/wearables/controller.js",
+   "src/m26/wearables/foreground-sync.js",
+   "src/m26/wearables/remote-sync.js",
+   "src/m26/wearables/bridge-service.js",
+   "src/m26/wearables/free-policy.js",
+   "src/m26/wearables/native-transport.js",
+   "src/m26/wearables/contracts.js",
+   "src/m26/wearables/historical-acquisition.js",
+   "tests/m26_connected360_foreground_autosync.test.mjs",
+   "tests/m26_connected360_qa_session_transport.test.mjs",
+   "tests/m26_connected360_qa_native_import.test.mjs",
+   "tests/m26_connected360_native_consent_generation.test.mjs",
+   ".github/workflows/connected360-android-native-qa.yml",
+  ],
+  checks:["android-health-connect-library","android-existing-phone-host"]},
+ {workflow:".github/workflows/connected360-apple-native-qa.yml",
+  paths:[
+   "native/apple/**",
+   "tests/m26_connected360_apple_webview_origin.test.mjs",
+   "tests/m26_connected360_ios_qa_app_isolation.test.mjs",
+   "tests/m26_connected360_apple_healthkit_qa_bridge.test.mjs",
+   ".github/workflows/connected360-apple-native-qa.yml",
+  ],
+  checks:["Xcode iOS + watchOS compile"]},
+ {workflow:".github/workflows/connected360-android-release-emulator-smoke.yml",
+  paths:[
+   "native/android-host/**",
+   "qa/connected360/android-release-emulator-startup.sh",
+   ".github/workflows/connected360-android-release-emulator-smoke.yml",
+   "src/m26/wearables/v46-prod-native-channel.js",
+   "src/m26/wearables/controller.js",
+  ],
+  checks:["release-emulator-startup"]},
+ {workflow:".github/workflows/m44-wip-report-quality.yml",
+  paths:[
+   "src/m26/workflows/**",
+   "src/m26/engagement/**",
+   "src/m26/publication/client-content.js",
+   "src/m26/app/workflow-controller.js",
+   "src/m26/modules/route-render.js",
+   "supabase/migrations/*m44*",
+   "supabase/release-procedures/gx_reassessment_*.sql",
+   "supabase/release-procedures/gx_connected360_document_*.sql",
+   "supabase/release-procedures/gx_connected360_report_observations_v1*.sql",
+   "supabase/functions/iberfit-evolution-report-emission-v1/**",
+   "tests/m26_post_gx350_reassessment_*.test.mjs",
+   "tests/m44*",
+   "tests/m43_report_draft_safety.test.mjs",
+   "tests/m26_premium_automatic_reports.test.mjs",
+   "qa/m44/**",
+   "public/m26/evolution-report.css",
+   "playwright.m44-report.config.mjs",
+   ".github/workflows/m44-wip-report-quality.yml",
+  ],
+  checks:["M44 and M43 canonical reporting contracts","M44 premium A4 Chromium desktop tablet mobile","M44 trusted Edge issuer and real pdf-lib PDF bytes","M44 real Canary packager, relative budgets and module integrity"]},
+]);
+function matchesSpecializedPath(path,pattern){
+  // All registered patterns are exact paths, terminal /**, or segment-local *.
+  if(pattern.endsWith('/**'))return isWithin(path,pattern.slice(0,-3));
+  if(!pattern.includes('*'))return path===pattern;
+  const escape=value=>value.replace(/[.*+?^$(){}|[\]\\]/gu,'\\$&');
+  return new RegExp('^'+pattern.split('*').map(escape).join('[^/]*')+'$','u').test(path);
+}
+export function specializedChecksForFiles(files=[]){
+  const normalized=files.map(normalizePath);
+  return SPECIALIZED_GATES.filter(group=>normalized.some(path=>group.paths.some(pattern=>matchesSpecializedPath(path,pattern))))
+    .flatMap(group=>group.checks);
+}
+
 export function requiredChecksForFiles(files=[]){
   const normalized=[...new Set(files.map(normalizePath).filter(Boolean))];
   const required=[...ALWAYS_REQUIRED];
@@ -219,7 +327,8 @@ export function requiredChecksForFiles(files=[]){
     required.push('qa-real-write-certification-gate');
   }
 
-  return Object.freeze(required);
+  required.push(...specializedChecksForFiles(normalized));
+  return Object.freeze([...new Set(required)]);
 }
 
 function latestRunByName(checkRuns=[]){
