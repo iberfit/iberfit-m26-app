@@ -197,3 +197,23 @@ test('Apple recovery keeps confirmed evidence across an empty final page but not
  empty.setPage({records:[],nextCursor:null});await empty.sync.runPage();await empty.sync.runPage();
  assert.deepEqual(empty.reads.map(x=>x.days),[30,30,30]);assert.equal(empty.reads[2].cursor,null);assert.equal(empty.writes.length,0);
 });
+
+test('GX closure: Apple history coalesces a refresh during a pending read and never refreshes after retirement',async()=>{
+ class Node{
+  constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.listeners={};this.isConnected=true;this.disabled=false;this.checked=false;this.hidden=false;this.textContent='';}
+  append(...nodes){this.children.push(...nodes);}replaceChildren(...nodes){this.children=nodes;}
+  setAttribute(){}addEventListener(name,fn){this.listeners[name]=fn;}remove(){this.isConnected=false;}
+  click(){if(!this.disabled)return this.listeners.click?.();}
+ }
+ const wrap=new Node('div');wrap.ownerDocument={createElement:tag=>new Node(tag)};
+ let release,reads=0;const wait=()=>new Promise(resolve=>setImmediate(resolve));
+ const transport={connected360AppleCandidateAvailable:()=>true,connected360AppleCandidateStatus:async()=>active,
+  authorizeConnected360AppleCandidate:async()=>{},importConnected360AppleCandidate:async()=>{},
+  connected360AppleCandidateHistory:async()=>{reads++;if(reads===1)await new Promise(resolve=>{release=resolve;});return {rows:[],nextCursor:null};}};
+ const panel=mountConnected360AppleExerciseQaPanel(wrap,{transport,native:{available:()=>true},foreground:{},
+  getIdentity:()=>({role:'client',ownerId:owner,clientId}),getToken:async()=>'test-token-only',stillCurrent:()=>true});
+ panel.refreshAfterSync();await wait();assert.equal(reads,1);
+ panel.refreshAfterSync();panel.refreshAfterSync();assert.equal(reads,1);
+ release();await wait();assert.equal(reads,2);
+ panel.retire();panel.refreshAfterSync();await wait();assert.equal(reads,2);
+});

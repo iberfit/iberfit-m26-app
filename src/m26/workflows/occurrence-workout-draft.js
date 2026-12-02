@@ -243,7 +243,7 @@ export function applyOccurrenceWorkoutAck(draft,command,ack){
   if(action==='start'){
     if(draft.phase!=='ready'||draft.execution.status!=='ready'
       ||command.baseRevision!==draft.occurrenceRevision
-      ||ack.remoteRevision<=draft.occurrenceRevision
+      ||ack.remoteRevision!==draft.occurrenceRevision+1
       ||ack.executionRevision!==1)fail('ACK_START_INVALID');
     startExecution(draft.execution);
     if(serverAt){
@@ -255,10 +255,10 @@ export function applyOccurrenceWorkoutAck(draft,command,ack){
     if(draft.phase!=='active'
       ||command.baseRevision!==draft.occurrenceRevision
       ||command.payload.executionBaseRevision!==draft.executionRevision
-      ||ack.executionRevision<=draft.executionRevision
+      ||ack.executionRevision!==draft.executionRevision+1
       ||(['progress','pause','resume'].includes(action)&&ack.remoteRevision!==draft.occurrenceRevision)
       ||(action==='complete'&&(draft.execution.status!=='completed'
-        ||ack.remoteRevision<=draft.occurrenceRevision)))
+        ||ack.remoteRevision!==draft.occurrenceRevision+1)))
       fail('ACK_CAS_INVALID');
     if(action==='pause'){
       if(draft.execution.status!=='active')fail('ACK_PAUSE_INVALID');

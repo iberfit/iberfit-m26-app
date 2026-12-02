@@ -5,14 +5,14 @@ import {connected360AppleActivityPage,connected360AppleRecentRows,connected360Ow
 import {createAppleForegroundQaChannel,createAppleForegroundQaSync,createAppleForegroundApprovalBinding} from '../src/m26/wearables/apple-foreground-qa-channel.js';
 const ownerId='11111111-1111-4111-8111-111111111111',clientId='22222222-2222-4222-8222-222222222222',grantId='33333333-3333-4333-8333-333333333333';
 const at=Date.parse('2026-11-30T18:00:00Z'),prefix='iberfit.connected360.apple.foreground.qa.';
-function fixture({origin='https://m26-canary.iberfit.cl',approved=true,server=true,enabled=true}={}){
+function fixture({origin='https://m26-canary.iberfit.cl',approved=true,server=true,enabled=true,continuation=false}={}){
  let id=0,actor={role:'client',ownerId,clientId};const sent=[],listeners=new Set(),calls=[];
  const emit=v=>{for(const cb of [...listeners])cb({detail:v});};
  const scope={location:{origin},crypto:{randomUUID:()=>`44444444-4444-4444-8444-${String(++id).padStart(12,'0')}`},setTimeout,clearTimeout,
  addEventListener:(event,cb)=>listeners.add(cb),removeEventListener:(event,cb)=>listeners.delete(cb),
  webkit:{messageHandlers:{iberfitConnected360AppleForegroundQa:{postMessage(cmd){sent.push(cmd);
  if(cmd.action==='health.bind')queueMicrotask(()=>emit({schema:prefix+'bound.v1',binding:cmd.binding,requestId:cmd.requestId,approved}));
- if(cmd.action==='health.readPage')queueMicrotask(()=>emit({schema:prefix+'page.v1',binding:cmd.binding,requestId:cmd.requestId,page:{schema:'iberfit.connected360.v54.apple.page.v1',provider:'apple_health',days:cmd.days,cursor:cmd.cursor,nextCursor:null,acquiredAt:new Date(at).toISOString(),records:[{observationKey:'a'.repeat(64),sport:'running',startedAt:'2026-11-30T16:00:00.000Z',endedAt:'2026-11-30T17:00:00.000Z',activeSeconds:3600,distanceMeters:10000}],readPermissionStatus:'not_disclosed',persisted:false}}));
+ if(cmd.action==='health.readPage')queueMicrotask(()=>emit({schema:prefix+'page.v1',binding:cmd.binding,requestId:cmd.requestId,page:{schema:'iberfit.connected360.v54.apple.page.v1',provider:'apple_health',days:cmd.days,cursor:cmd.cursor,nextCursor:continuation&&cmd.cursor===null?'55555555-5555-4555-8555-555555555555':null,acquiredAt:new Date(at).toISOString(),records:[{observationKey:'a'.repeat(64),sport:'running',startedAt:'2026-11-30T16:00:00.000Z',endedAt:'2026-11-30T17:00:00.000Z',activeSeconds:3600,distanceMeters:10000}],readPermissionStatus:'not_disclosed',persisted:false}}));
  }}}}};
  const transport={connected360AppleCandidateAvailable:()=>enabled,connected360AppleCandidateStatus:async()=>{calls.push('status');return {ok:true,provider:'apple_health',serverEnabled:true,authorized:server,reason:server?'authorized':'consent-required',grantId:server?grantId:null,revocationCursor:0,scopes:server?['exerciseSessions']:[]};},importConnected360AppleCandidate:async()=>{calls.push('import');return {ok:true,provider:'apple_health',persisted:true,inserted:1,updated:0,unchanged:0,sourceIdentityVerified:false,automaticSyncCertified:false};}};
  return {scope,sent,calls,listeners,emit,transport,getIdentity:()=>actor,getToken:async()=>'valid-secret-test-token',canRun:()=>true,now:()=>at,setActor:a=>{actor=a}};
@@ -161,4 +161,35 @@ test('V61 native binding cannot inherit a different grant generation before read
  await assert.rejects(channel.readCandidatePage({days:30,status:{...status,revocationCursor:1}}),/GRANT_CHANGED/);
  assert.equal(h.sent.filter(c=>c.action==='health.readPage').length,0);
  channel.destroy();
+});
+
+test('GX closure: a confirmed first Apple page refreshes once even when the next import fails',async()=>{
+ const h=fixture({continuation:true}),notify=[];let writes=0;
+ const original=h.transport.importConnected360AppleCandidate;
+ h.transport.importConnected360AppleCandidate=async(...args)=>{
+  if(++writes===2)throw Error('later-page-network-error');return original(...args);
+ };
+ const sync=createAppleForegroundQaSync({...h,onPersisted:page=>notify.push(page)});
+ try{await assert.rejects(sync.trigger(),/later-page-network-error/);
+ assert.equal(writes,2);assert.equal(notify.length,1);assert.equal(notify[0].inserted,1);}
+ finally{sync.destroy();}
+});
+
+test('GX closure: multiple Apple pages trigger only one refresh',async()=>{
+ const h=fixture({continuation:true}),notify=[];
+ const sync=createAppleForegroundQaSync({...h,onPersisted:page=>notify.push(page)});
+ try{await sync.trigger();assert.equal(h.calls.filter(x=>x==='import').length,2);assert.equal(notify.length,1);}
+ finally{sync.destroy();}
+});
+
+test('GX closure: partial Apple persistence never notifies a replacement owner',async()=>{
+ const h=fixture({continuation:true}),notify=[];let writes=0;
+ const original=h.transport.importConnected360AppleCandidate;
+ h.transport.importConnected360AppleCandidate=async(...args)=>{
+  if(++writes===2)h.setActor({role:'client',ownerId:'66666666-6666-4666-8666-666666666666',clientId});
+  return original(...args);
+ };
+ const sync=createAppleForegroundQaSync({...h,onPersisted:page=>notify.push(page)});
+ try{await assert.rejects(sync.trigger(),/OWNER_CHANGED/);assert.equal(writes,2);assert.equal(notify.length,0);}
+ finally{sync.destroy();}
 });

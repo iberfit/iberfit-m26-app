@@ -179,10 +179,19 @@ export function createAppleForegroundQaSync({scope=globalThis,transport,getIdent
   if(signal.aborted)return {skipped:'invalidated'};
   ready=local;
   if(!local)return {skipped:'local-approval-required'};
-  const result=await runConnected360ForegroundPages({signal,canRun:()=>available()&&ready,
-    runPage:()=>coordinator.runPage({signal}),onPage:page=>{if(page?.ok===true&&(page.inserted||page.updated))onPersisted(page);},now});
-  if(!signal.aborted&&available()&&ready)onResult(result);
-  return result;
+  // Coalesce confirmed writes across the bounded sweep. A later page can
+  // fail after an earlier page committed; still notify the same live owner.
+  let persisted=null;
+  const owner={...getIdentity()};
+  const sameLiveOwner=()=>{const current=getIdentity();return current?.role==='client'&&owner?.role==='client'&&current.ownerId===owner.ownerId&&current.clientId===owner.clientId;};
+  try{
+   const result=await runConnected360ForegroundPages({signal,canRun:()=>available()&&ready,
+    runPage:()=>coordinator.runPage({signal}),onPage:page=>{if(page?.ok===true&&(page.inserted||page.updated))persisted=page;},now});
+   if(!signal.aborted&&available()&&ready&&sameLiveOwner())onResult(result,{persisted:Boolean(persisted)});
+   return result;
+  }finally{
+   if(persisted&&!signal.aborted&&available()&&ready&&sameLiveOwner())onPersisted(persisted);
+  }
  }});
  function trigger(options){return scheduler.trigger(options);}
  function suspend(){scheduler.invalidate();coordinator.suspend();native.suspend();ready=false;}

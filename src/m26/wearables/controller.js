@@ -651,7 +651,7 @@ export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,get
  consent.disabled=true;
  panel.append(el('h4','Certificación de actividad Apple Salud'),el('p',foreground?'Solo Canary y cuenta de pruebas. Autoriza la actividad en el iPhone y el permiso de IBERFIT. La sincronización se inicia al abrir o recuperar la conexión, sin lecturas en segundo plano.':'Solo Canary y cuenta de pruebas autorizada. Autoriza la prueba local de historial en el iPhone. El permiso de IBERFIT es independiente. No es sincronización automática de producción.'),label,consent,sync,history,status,content,navigation);
  wrap.append(panel);
- let retired=false,epoch=0,abort=null;
+ let retired=false,epoch=0,abort=null,refreshPending=false;
  const expected=getIdentity();
  const active=()=>{
   const current=getIdentity();
@@ -664,14 +664,14 @@ export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,get
   consent.disabled=busy||!check.checked;sync.disabled=history.disabled=check.disabled=busy;
   previous.disabled=busy||previousCursors.length===0;next.disabled=busy||nextCursor===null;
  };controls(false);
- const retire=()=>{if(retired)return;retired=true;epoch++;abort?.abort();abort=null;if(coordinator)coordinator.destroy();clearHistory();panel.remove();};
+ const retire=()=>{if(retired)return;retired=true;refreshPending=false;epoch++;abort?.abort();abort=null;if(coordinator)coordinator.destroy();clearHistory();panel.remove();};
  const run=async(work)=>{
   if(!active()||abort)return;
   const request=++epoch,controller=new AbortController();abort=controller;controls(true);
   const live=()=>active()&&epoch===request&&!controller.signal.aborted;
   try{await work({signal:controller.signal,live});}
   catch{if(live()){status.textContent='No se pudo confirmar la operación. Revisa los permisos y reintenta; los registros ya guardados se conservan.';}}
-  finally{if(epoch===request){abort=null;if(active())controls(false);else retire();}}
+  finally{if(epoch===request){abort=null;if(active()){controls(false);if(refreshPending){refreshPending=false;void loadHistory(null,[]);}}else retire();}}
  };
  check.addEventListener('change',()=>controls(Boolean(abort)));
  consent.addEventListener('click',()=>run(async({signal,live})=>{
@@ -711,10 +711,11 @@ export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,get
   const result=foreground?await foreground.trigger({force:true}):await runConnected360ForegroundPages({runPage:()=>coordinator.runPage({signal}),canRun:live,signal});
   if(!live())return;
   if(result?.ok!==true){status.textContent='No se ha iniciado la importación. Comprueba el permiso del servidor y la autorización local.';return;}
+  refreshPending=false; // This explicit read covers the completed sweep.
   await readHistory({signal,live});if(!live())return;
   if(result.workoutHistoryPending)status.textContent+=' Quedan páginas por importar; continúa mientras siga vigente la autorización local.';
  }));
- const refreshAfterSync=()=>{if(foreground&&active()&&!abort)void loadHistory(null,[]);};
+ const refreshAfterSync=()=>{if(!foreground||!active())return;if(abort){refreshPending=true;return;}void loadHistory(null,[]);};
  return Object.freeze({panel,provider:'apple_health',active,retire,refreshAfterSync});
 }
 
@@ -818,6 +819,7 @@ export function createWearableController({
   let appleForegroundPanel=null,appleOwnerFeed=null;
   const appleForegroundEnabled=transport?.connected360AppleCandidateAvailable?.()===true
     &&isAppleForegroundQaAvailable(globalThis);
+  const refreshAppleActivities=()=>{appleForegroundPanel?.refreshAfterSync?.();appleOwnerFeed?.refresh?.();};
   const appleForeground=appleForegroundEnabled?createAppleForegroundQaSync({
     transport,getIdentity:qaClientIdentity,getToken,persistentApproval:true,
     canRun:()=>{
@@ -826,7 +828,8 @@ export function createWearableController({
         &&identity.role==='client'&&Boolean(identity.ownerId)&&Boolean(identity.clientId)
         &&isOnline()&&root.ownerDocument?.visibilityState!=='hidden';
     },
-    onResult:result=>{if(result?.ok===true){appleForegroundPanel?.refreshAfterSync?.();appleOwnerFeed?.refresh?.();}},
+    onPersisted:refreshAppleActivities,
+    onResult:(result,{persisted}={})=>{if(result?.ok===true&&!persisted)refreshAppleActivities();},
     onError:error=>emitDiagnostic('connected360-apple-foreground-qa',error),
   }):null;
   let appleReadEpoch=0;
@@ -1332,14 +1335,14 @@ export function createWearableController({
     const status=el('p');status.setAttribute('role','status');
     const content=el('div'),navigation=el('div');
     const button=(copy,handler)=>{const b=el('button',copy);b.type='button';b.addEventListener('click',()=>{if(active()&&!abort)void handler();});return b;};
-    let retired=false,epoch=0,abort=null,cursor=null,trail=[],nextCursor=null,provider=null;
+    let retired=false,epoch=0,abort=null,cursor=null,trail=[],nextCursor=null,provider=null,refreshPending=false;
     const active=()=>{const current=qaClientIdentity();return !retired&&mounted&&!productionHistoryRetired&&productionHistoryMutationDepth===0
       &&host.isConnected&&panel.isConnected&&isOnline()&&root.ownerDocument?.visibilityState!=='hidden'
       &&transport.connected360AppleCandidateAvailable?.()===true&&(!dual||transport.connected360DualOwnerCandidateAvailable?.()===true)&&identityEpoch===nativeIdentityEpoch
       &&current.role==='client'&&current.ownerId===expected.ownerId&&current.clientId===expected.clientId;};
     const retry=button('Actualizar actividad',()=>load(null,[],null));
     panel.append(heading,status,retry,content,navigation);host.append(panel);host.hidden=false;
-    const retire=()=>{if(retired)return;retired=true;epoch++;abort?.abort();abort=null;panel.remove();if(!host.querySelector?.('[data-prod-connected360]'))host.hidden=true;};
+    const retire=()=>{if(retired)return;retired=true;refreshPending=false;epoch++;abort?.abort();abort=null;panel.remove();if(!host.querySelector?.('[data-prod-connected360]'))host.hidden=true;};
     function render(page,at,target,history,source='apple_health'){
       const recent=source==='apple_health'?connected360AppleRecentRows(page.rows,{now:at,limit:mode==='compact'?3:10}):page.rows;
       const rows=mode==='full'?page.rows:recent;
@@ -1440,9 +1443,9 @@ export function createWearableController({
           if(live())render(page,new Date(),target,history,which);
         }
       }catch{if(live()){panel.hidden=false;host.hidden=false;status.textContent='No se pudo consultar el historial autorizado. Puedes reintentar.';}}
-      finally{if(request===epoch){abort=null;retry.disabled=false;if(!active())retire();}}
+      finally{if(request===epoch){abort=null;retry.disabled=false;if(!active())retire();else if(refreshPending){refreshPending=false;void load(null,[],null);}}}
     }
-    const refresh=()=>{if(active()&&!abort)void load(null,[],null);};
+    const refresh=()=>{if(!active())return;if(abort){refreshPending=true;return;}void load(null,[],null);};
     refresh();return Object.freeze({host,active,retire,refresh});
   }
   function appendCoachSharing(wrap,{clientId,stillCurrent,provider='health_connect',longitudinal=false,detail=false}){
