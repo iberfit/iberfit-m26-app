@@ -27,7 +27,7 @@ before="$(db -Atc "SELECT md5(jsonb_agg(to_jsonb(e) ORDER BY id)::text) FROM pub
 # entire transaction, restoring exact schema and existing activity.
 work="$(mktemp -d)"; chmod 700 "$work"; trap 'rm -rf -- "$work"' EXIT
 schema_digest(){
- docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER -e PGDATABASE postgres:17-alpine pg_dump --schema-only --format=plain | sed '/^\\\\restrict /d;/^\\\\unrestrict /d' | sha256sum | cut -d ' ' -f 1
+ docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER -e PGDATABASE postgres:17-alpine pg_dump --schema-only --format=plain | sed '/^\\restrict /d;/^\\unrestrict /d' | sha256sum | cut -d ' ' -f 1
 }
 schema_before="$(schema_digest)"
 [[ "$schema_before" =~ ^[a-f0-9]{64}$ ]]
