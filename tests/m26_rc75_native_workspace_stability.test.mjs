@@ -62,3 +62,10 @@ test('RC75 mantiene fail-closed en el backend canónico V12 sin bloquear producc
   assert.match(transport,/M26_CLIENT_CREATE_INVALID_RESPONSE/u);
   assert.doesNotMatch(native,/service_role|service-role|SUPABASE_SERVICE/iu);
 });
+
+test('command dialog adapts to short mobile viewports with independently scrollable results',()=>{
+  const native=read('src/m26/ui/native-workspace.js');
+  assert.match(native,/\.m26-coach-command-dialog\{[^}]*max-height:min\(85dvh,42rem\)!important;display:flex!important;flex-direction:column!important;min-height:0!important;overflow:auto!important/u);
+  assert.match(native,/\.m26-coach-command-results\{[^}]*flex:1 1 auto!important;min-height:0!important;[^}]*overflow:auto!important;overscroll-behavior:contain!important/u);
+  assert.match(native,/\.m26-coach-command-backdrop\{padding:max\(\.65rem,env\(safe-area-inset-top\)\)/u);
+});

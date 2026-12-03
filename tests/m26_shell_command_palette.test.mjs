@@ -231,3 +231,20 @@ test('role chooser prevents shortcut from opening the underlying command dialog'
   assert.equal(openCoachCommandPalette(doc),false);
   assert.equal(palette.hidden,true);
 });
+
+test('command palette only releases the background inert state it acquired',()=>{
+  const vm=createShellViewModel(coachState({selectedClientId:clientA}));
+  const {doc,palette}=commandDocument(vm);
+  const node=initial=>{
+    const attrs=new Set(initial?['inert']:[]);
+    return {matches:()=>true,hasAttribute:k=>attrs.has(k),setAttribute:k=>attrs.add(k),removeAttribute:k=>attrs.delete(k)};
+  };
+  const sidebar=node(true),workspace=node(false);
+  palette.parentElement={children:[sidebar,workspace,palette]};
+  openCoachCommandPalette(doc);
+  assert.equal(sidebar.hasAttribute('inert'),true);
+  assert.equal(workspace.hasAttribute('inert'),true);
+  closeCoachCommandPalette(doc);
+  assert.equal(sidebar.hasAttribute('inert'),true);
+  assert.equal(workspace.hasAttribute('inert'),false);
+});

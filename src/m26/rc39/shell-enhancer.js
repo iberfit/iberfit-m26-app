@@ -10,6 +10,7 @@ const SHELL_DISCLOSURE_BOUND_DOCUMENTS=new WeakSet();
 const COACH_COMMAND_BOUND_DOCUMENTS=new WeakSet();
 const COACH_COMMAND_CONTEXTS=new WeakMap();
 const COACH_COMMAND_PROVIDERS=new WeakMap();
+const COACH_COMMAND_INERT_TARGETS=new WeakMap();
 const COACH_COMMAND_LIMIT=12;
 
 function queueFocus(callback){
@@ -282,6 +283,19 @@ export function renderCoachCommandResults(documentLike=globalThis.document,query
   return items;
 }
 
+function lockCoachCommandBackground(palette){
+  if(COACH_COMMAND_INERT_TARGETS.has(palette))return;
+  const targets=[...(palette.parentElement?.children||[])].filter(node=>
+    node!==palette&&node.matches?.('.m26-skip-link,.m26-sidebar,.m26-workspace')&&!node.hasAttribute?.('inert'));
+  for(const node of targets)node.setAttribute?.('inert','');
+  COACH_COMMAND_INERT_TARGETS.set(palette,targets);
+}
+
+function releaseCoachCommandBackground(palette){
+  for(const node of COACH_COMMAND_INERT_TARGETS.get(palette)||[])node.removeAttribute?.('inert');
+  COACH_COMMAND_INERT_TARGETS.delete(palette);
+}
+
 export function openCoachCommandPalette(documentLike=globalThis.document){
   const vm=COACH_COMMAND_CONTEXTS.get(documentLike);
   const {launcher,palette,search}=commandElements(documentLike);
@@ -290,6 +304,7 @@ export function openCoachCommandPalette(documentLike=globalThis.document){
   if(!palette.hidden)return true;
   dismissOpenShellDisclosure(documentLike,{restoreFocus:false});
   palette.hidden=false;
+  lockCoachCommandBackground(palette);
   launcher.setAttribute?.('aria-expanded','true');
   search.value='';
   renderCoachCommandResults(documentLike,'');
@@ -305,6 +320,7 @@ export function closeCoachCommandPalette(documentLike=globalThis.document,{resto
   const {launcher,palette}=commandElements(documentLike);
   if(!palette||palette.hidden)return false;
   palette.hidden=true;
+  releaseCoachCommandBackground(palette);
   launcher?.setAttribute?.('aria-expanded','false');
   COACH_COMMAND_PROVIDERS.get(documentLike)?.closed?.();
   if(restoreFocus&&launcher)queueFocus(()=>{

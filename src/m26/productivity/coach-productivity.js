@@ -203,7 +203,7 @@ export function createCoachProductivityController({root,store,ownerId,storage=gl
 
   function commandAreas(){
     const items=[];
-    for(const node of root.querySelectorAll?.('[data-m26-area]')||[]){const area=text(node.getAttribute?.('data-m26-area'),100);const label=text(node.textContent,160);if(area&&label)items.push({area,label});}
+    for(const node of root.querySelectorAll?.('[data-m26-area]')||[]){if(node.closest?.('[data-coach-command-palette]'))continue;const area=text(node.getAttribute?.('data-m26-area'),100);const label=text(node.textContent,160);if(area&&label)items.push({area,label});}
     return uniqueBy(items,(item)=>item.area);
   }
 
