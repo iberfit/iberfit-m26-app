@@ -10,15 +10,40 @@ export function parseAndroidReleaseVersion(source){
     throw new Error('IBERFIT_ANDROID_RELEASE_VERSION_INVALID');
   return Object.freeze({code:Number(code[1]),name:name[1]});
 }
-// Web-only production promotions retain the already signed Android host.
-// A changed or unverified native tree still requires a monotonically newer APK.
-export function shouldSignAndroidRelease({sameSource=false,comparison}={}){
+// Gradle consumes all three native trees, including source sets outside android-host.
+// Non-recursive Git trees are complete immutable snapshots, unlike compare.files.
+const ANDROID_NATIVE_TREES=Object.freeze(['android-host','android','android-health-connect']);
+const isSha=value=>typeof value==='string'&&/^[a-f0-9]{40}$/u.test(value);
+const incomplete=()=>new Error('IBERFIT_ANDROID_NATIVE_COMPARISON_INCOMPLETE');
+async function readTree(get,sha){
+  if(!isSha(sha))throw incomplete();
+  const tree=await get('git/trees/'+sha);
+  if(tree?.sha!==sha||tree.truncated!==false||!Array.isArray(tree.tree))
+    throw incomplete();
+  return tree.tree;
+}
+function childTree(entries,path){
+  const matches=entries.filter(entry=>entry?.path===path);
+  if(matches.length!==1||matches[0].type!=='tree'||
+    matches[0].mode!=='040000'||!isSha(matches[0].sha))
+    throw incomplete();
+  return matches[0].sha;
+}
+export async function readAndroidNativeIdentity(get,sourceSha){
+  if(!isSha(sourceSha))throw incomplete();
+  const commit=await get('git/commits/'+sourceSha);
+  if(commit?.sha!==sourceSha||!isSha(commit.tree?.sha))throw incomplete();
+  const root=await readTree(get,commit.tree.sha);
+  const native=await readTree(get,childTree(root,'native'));
+  return Object.freeze(Object.fromEntries(
+    ANDROID_NATIVE_TREES.map(path=>[path,childTree(native,path)])));
+}
+// A changed or unverified Android tree must never reuse an older signed APK.
+export function shouldSignAndroidRelease({sameSource=false,previousNative,currentNative}={}){
   if(sameSource)return true;
-  if(!comparison||comparison.status!=='ahead'
-    ||!Array.isArray(comparison.files)||comparison.files.length>=300
-    ||comparison.files.some(file=>!file||typeof file.filename!=='string'))
-    throw new Error('IBERFIT_ANDROID_NATIVE_COMPARISON_INCOMPLETE');
-  return comparison.files.some(file=>file.filename.startsWith('native/android-host/'));
+  if(!ANDROID_NATIVE_TREES.every(path=>isSha(previousNative?.[path])&&isSha(currentNative?.[path])))
+    throw incomplete();
+  return ANDROID_NATIVE_TREES.some(path=>previousNative[path]!==currentNative[path]);
 }
 
 export function assertAndroidReleaseUpgrade(current,previous,sameSource){
@@ -71,10 +96,12 @@ async function main(){
     if(!/^[a-f0-9]{40}$/u.test(previousManifest.sourceSha||''))
       throw new Error('IBERFIT_ANDROID_PREVIOUS_SOURCE_INVALID');
     const sameSource=previousManifest.sourceSha===manifest.sourceSha;
-    const comparison=sameSource?null:await get(
-      'compare/'+previousManifest.sourceSha+'...'+manifest.sourceSha
-    );
-    const signRequired=shouldSignAndroidRelease({sameSource,comparison});
+    const [previousNative,currentNative]=sameSource?[null,null]:await Promise.all([
+      readAndroidNativeIdentity(get,previousManifest.sourceSha),
+      readAndroidNativeIdentity(get,manifest.sourceSha),
+    ]);
+    const signRequired=shouldSignAndroidRelease({sameSource,previousNative,currentNative});
+    assertAndroidReleaseUpgrade(current,previousVersion,sameSource||!signRequired);
     if(!signRequired){
       if(process.env.GITHUB_OUTPUT)
         appendFileSync(process.env.GITHUB_OUTPUT,'sign_required=false\n');
@@ -83,7 +110,6 @@ async function main(){
         'current_source',manifest.sourceSha);
       return;
     }
-    assertAndroidReleaseUpgrade(current,previousVersion,sameSource);
     console.log('IBERFIT_ANDROID_PREVIOUS_RELEASE',prior.id,
       previousVersion.code,previousVersion.name);
   }
