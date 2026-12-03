@@ -525,14 +525,22 @@ export function createShellController({ root, store, renderRoute = () => '', get
     return true;
   }
 
-  function renderSafely(state=readShellSnapshot()){
+  function renderSafely(state){
     if(shellInteractionActive()){
-      queuedState=state;
+      // The deferred frame must read the latest state, not clone an archive
+      // during every keystroke or retain an obsolete owner snapshot.
+      if(state===undefined){
+        needsFreshState=true;
+        queuedState=null;
+      }else if(!needsFreshState){
+        queuedState=state;
+      }
       return false;
     }
+    const next=needsFreshState||state===undefined?readShellSnapshot():state;
     queuedState=null;
     needsFreshState=false;
-    return renderNow(state);
+    return renderNow(next);
   }
 
   function scheduleRender(state){
@@ -549,8 +557,8 @@ export function createShellController({ root, store, renderRoute = () => '', get
     renderQueued=true;
     const token=generation;
     queueMicrotask(()=>{
-      renderQueued=false;
       if(token!==generation)return;
+      renderQueued=false;
       if(shellInteractionActive())return;
       const next=needsFreshState?readShellSnapshot():queuedState;
       needsFreshState=false;

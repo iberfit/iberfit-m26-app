@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {createCanonicalStore} from '../src/m26/canonical-store.js';
 import {createProductionState} from '../src/m26/production-state.js';
 
@@ -150,4 +151,40 @@ test('bounded identity and application access reads preserve verified role claim
  store.reset();
  assert.equal(store.getSessionActorSnapshot().identity,null);
  assert.deepEqual(store.getOnboardingAccessSnapshot().applicationAccess.authorizedRoles,[]);
+});
+
+test('deferred render requests do not clone state while interaction is active and stale tasks cannot clear the next mount queue',()=>{
+ const shell=source('../src/m26/shell/shell-controller.js');
+ const start=shell.indexOf('  function flushDeferredRender(){');
+ const end=shell.indexOf('  function onPointerDown(event){',start);
+ assert.ok(start>=0&&end>start);
+ const tasks=[],painted=[];
+ let reads=0,active=true,latest='first';
+ const controller=runInNewContext(
+  `let queuedState=null,needsFreshState=false,renderQueued=false,generation=1,interactionPointerTarget=null;
+   ${shell.slice(start,end)}
+   ({renderSafely,scheduleRender,flushDeferredRender,
+     remount:()=>{generation++;renderQueued=false;queuedState=null;needsFreshState=false;},
+     isQueued:()=>renderQueued})`,
+  {queueMicrotask:fn=>tasks.push(fn),shellInteractionActive:()=>active,
+   readShellSnapshot:()=>{reads++;return latest;},renderNow:state=>painted.push(state)},
+ );
+ for(let i=0;i<100;i++)assert.equal(controller.renderSafely(),false);
+ assert.equal(reads,0);
+ controller.renderSafely('old');
+ active=false;latest='new';
+ assert.equal(controller.flushDeferredRender(),true);
+ tasks.shift()();
+ assert.equal(reads,1);
+ assert.deepEqual(painted,['new']);
+ controller.scheduleRender();
+ controller.remount();
+ latest='remounted';
+ controller.scheduleRender();
+ tasks.shift()();
+ assert.equal(controller.isQueued(),true);
+ tasks.shift()();
+ assert.equal(controller.isQueued(),false);
+ assert.deepEqual(painted,['new','remounted']);
+ assert.equal(reads,2);
 });
