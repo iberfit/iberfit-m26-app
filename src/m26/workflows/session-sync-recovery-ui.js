@@ -2,7 +2,6 @@ const REVIEWABLE_SYNC_STATES=new Set(['conflict','rejected']);
 export const TRAINING_SERVICE_NOT_ACTIVE='TRAINING_SERVICE_NOT_ACTIVE';
 const ACTIONABLE_FAILURE_MESSAGES=Object.freeze({
   ENTITY_NOT_FOUND:{message:'La sesión aún no existe en el servidor. El borrador está conservado: vuelve a revisar la sesión antes de publicar; no crees copias.',focusSelector:'[data-session-action="preview"]'},
-  REVISION_MISMATCH:{message:'La sesión cambió desde otra pestaña o dispositivo. Actualiza su información antes de volver a publicar.',focusSelector:'[data-session-action="preview"]'},
   PREVIEW_REQUIRED:{message:'Revisa la vista previa de la sesión y confirma los datos antes de publicarla.',focusSelector:'[data-session-action="preview"]'},
   M26_SESSION_CONFIRM_NOT_VISIBLE:{message:'La publicación fue aceptada, pero no se pudo confirmar su visibilidad. El borrador se conserva. Revisa el estado antes de repetir.',focusSelector:'[data-session-action="preview"]'},
   // These failures occur before a remote start is committed. Give Client a
@@ -13,7 +12,7 @@ const ACTIONABLE_FAILURE_MESSAGES=Object.freeze({
   M26_AUTH_REQUIRED:'Tu acceso necesita renovarse antes de iniciar. Vuelve a autenticarte y abre la misma sesión; no se han perdido datos.',
   M26_EXECUTION_NOT_READY:'Esta ejecución ya no está en preparación. Revisa si tienes una sesión en curso o recuperable antes de intentar otra.',
   M26_COMMAND_CONTRACT_INVALID:'La aplicación no pudo validar la orden de inicio. Actualiza la sesión y vuelve a entrar; si persiste, el equipo IBERFIT debe revisar la autorización.',
-  REVISION_MISMATCH:'La sesión ha cambiado desde que la abriste. Vuelve a entrar desde Sesiones para cargar su última revisión.',
+  REVISION_MISMATCH:{message:'La sesión ha cambiado desde que la abriste, posiblemente en otro dispositivo. Carga su última revisión antes de continuar.',focusSelector:'[data-session-action="preview"]'},
   INVALID_TRANSITION:'El estado de esta sesión ha cambiado y ya no permite iniciar otra ejecución. Revisa la sesión actualizada.',
   CONFIRMED_APPOINTMENT_REQUIRED:'El servidor solicita una cita confirmada para este inicio. Si tu sesión es guiada en la app, pide al equipo IBERFIT que revise su habilitación.',
   ACTIVE_EXECUTION_EXISTS:'Ya existe un entrenamiento activo asociado a tu cuenta. Revisa la recuperación de sesión antes de iniciar otro; no se ha creado una ejecución duplicada.',

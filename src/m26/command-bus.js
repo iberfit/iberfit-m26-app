@@ -164,6 +164,12 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
     typeof getRefreshOwner!=='function')
     throw new Error('M26_ACK_REFRESH_POLICY_INVALID');
   let pendingProgressRefresh=null,disposed=false;
+  function requireActive(){if(disposed)throw new Error('M26_COMMAND_BUS_DISPOSED');}
+  function validateAckIdentity(command,response){
+    const receipt=response?.receipt;
+    const pairs=[[response?.operationId,command.operationId],[response?.operation_id,command.operationId],[receipt?.operation_id,command.operationId],[response?.entityId,command.entityId],[receipt?.entity_id,command.entityId],[response?.clientId,command.clientId],[receipt?.client_id,command.clientId],[response?.commandType,command.type],[receipt?.command_type,command.type],[response?.entityType,command.entityType],[receipt?.entity_type,command.entityType]];
+    if(pairs.some(([actual,expected])=>actual!=null&&String(actual)!==String(expected)))throw new Error('M26_COMMAND_ACK_IDENTITY_MISMATCH');
+  }
   function cancelProgressRefresh(){
     if(!pendingProgressRefresh)return false;
     clearTimeout(pendingProgressRefresh.timer);
@@ -345,18 +351,24 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
   }
 
   async function preflight(commandInput) {
+    requireActive();
     const command = createCommand(commandInput,{registry,role:getRole?.()});
     const token = await getToken();
     if (!token) throw new Error('M26_AUTH_REQUIRED');
+    requireActive();
     const response = await transport.preflight(token, command);
+    requireActive();
     return { command, response };
   }
 
   async function enqueue(commandInput) {
+    requireActive();
     const command = createCommand(commandInput,{registry,role:getRole?.()});
     await assertNotTerminalExecutionMutation(command);
     const createdAt=safeCreatedAt(commandInput?.createdAt);
-    const queued = await persist(command, 'pending', { createdAt, retryable: true, queuedOffline: true,attempts:safeAttempts(commandInput?.attempts),nextRetryAt:null,queueOrder:await nextQueueOrder() });
+    const queueOrder=await nextQueueOrder();
+    requireActive();
+    const queued = await persist(command, 'pending', { createdAt, retryable: true, queuedOffline: true,attempts:safeAttempts(commandInput?.attempts),nextRetryAt:null,queueOrder });
     // Offline enqueue also crosses async storage boundaries. A completion
     // ACK may land while its queue order or persistence was being written.
     if(terminalProgressForbidden(command)){
@@ -373,7 +385,9 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
   }
 
   async function executeOnce(command, {createdAt,attempts=0,queuedOffline=false,queueOrder=null,onAck=null}={}) {
+    requireActive();
     const token = await getToken();
+    requireActive();
     if (!token) throw new Error('M26_AUTH_REQUIRED');
     // An execution may have completed while a stale callback awaited token
     // refresh. On a fresh page this also restores exact persisted terminal ACKs
@@ -382,7 +396,9 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
     const previousAttempts=safeAttempts(attempts);
     const queueMeta={createdAt,attempts:previousAttempts,nextRetryAt:null,retryable:true,queuedOffline:queuedOffline===true};
     if(safeQueueOrder(queueOrder)!==null)queueMeta.queueOrder=safeQueueOrder(queueOrder);
+    requireActive();
     const queued = await persist(command, 'pending', queueMeta);
+    requireActive();
     // The completion ACK may land *during* IndexedDB persistence. Recheck at
     // the last synchronous dispatch boundary, before any transport request.
     // Preserve the local operation as rejected, never as a retryable write.
@@ -400,9 +416,11 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
       throw new Error('M26_EXECUTION_ALREADY_COMPLETED');
     }
     try {
+      requireActive();
       const response = await transport.execute(token, command);
       const kind = String(response?.kind || response?.status || '').toLowerCase();
       if (kind === 'ack' || kind === 'duplicate') {
+        validateAckIdentity(command,response);
         recordConfirmedExecutionRevision(command,response);
         if(isExecutionCompletionCommand(command)){
           // Close the live browser race immediately. No storage failure may
@@ -414,7 +432,7 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
         // bootstrap refresh. A slow refresh must never leave the next set
         // using the previous baseRevision. This hook is advisory and cannot
         // turn an authoritative ACK into another mutation or failed result.
-        if(typeof onAck==='function'){
+        if(!disposed&&typeof onAck==='function'){
           try{onAck(response,command);}catch{}
         }
         let acknowledged=null,localReceiptOk=true;
@@ -456,11 +474,12 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
         if(!deferredProgressRefresh)cancelProgressRefresh();
         if(deferredCompletionRefresh){
           setTimeout(()=>{
-            void Promise.resolve().then(()=>rehydrate({reason:kind,response})).catch(error=>{
+            if(disposed)return;
+            void Promise.resolve().then(()=>{if(!disposed)return rehydrate({reason:kind,response});}).catch(error=>{
               try{onPostAckRefreshError(error,{commandType:command.type,operationId:command.operationId});}catch{}
             });
           },0);
-        }else if(!deferredProgressRefresh&&typeof rehydrate==='function'){
+        }else if(!disposed&&!deferredProgressRefresh&&typeof rehydrate==='function'){
           try { await rehydrate({reason:kind,response}); }
           catch { refreshOk=false; }
         }
@@ -503,6 +522,7 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
   }
 
   function execute(commandInput,{onAck=null}={}) {
+    if(disposed)return Promise.reject(new Error('M26_COMMAND_BUS_DISPOSED'));
     if(onAck!==null&&typeof onAck!=='function')throw new Error('M26_ACK_OBSERVER_INVALID');
     const command = createCommand(commandInput,{registry,role:getRole?.()}),fingerprint=commandFingerprint(command);
     if(terminalProgressForbidden(command))return Promise.reject(new Error('M26_EXECUTION_ALREADY_COMPLETED'));
@@ -540,6 +560,7 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
   }
 
   async function retry(operationId) {
+    requireActive();
     const confirmed=confirmedRemoteOperations.get(operationId);
     if(confirmed)return confirmed.result;
     const records = await repository.list();
@@ -553,6 +574,7 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
   }
 
   async function runFlush({ limit = 20, stopOnConflict = false } = {}) {
+    requireActive();
     // After a process restart, an ACK tombstone can survive the recovery
     // checkpoint. Apply its completion boundary before selecting any queued
     // command from the same execution lineage.
@@ -562,7 +584,7 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
         await sealConfirmedExecutionCompletion(record);
     }
     const requested=Number(limit);const safeLimit=Number.isFinite(requested)?Math.max(1,Math.min(100,Math.trunc(requested))):20;const at=nowMs();const results=[];
-    while(results.length<safeLimit){
+    while(!disposed&&results.length<safeLimit){
       const records=await repository.list();
       const pendingRecords=records.filter((item)=>item.status==='pending'&&item.retryable!==false&&!confirmedRemoteOperations.has(item.operationId));
       const due=pendingRecords.filter((item)=>dueAt(item.nextRetryAt)<=at).sort(compareQueueOrder);

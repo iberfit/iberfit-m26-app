@@ -94,12 +94,14 @@ function openCanonicalIndexedDb({indexedDBImpl,dbName,version}){
   };
 
   opening=new Promise((resolve,reject)=>{
+    let abandoned=false;
     const request=indexedDBImpl.open(dbName,version);
     request.onupgradeneeded=()=>{
       indexedDbUpgradeStores(request.result,dbName,'key_value');
     };
     request.onsuccess=()=>{
       const db=request.result;
+      if(abandoned){db.close();return;}
       db.onversionchange=()=>{
         clear();
         db.close();
@@ -116,6 +118,7 @@ function openCanonicalIndexedDb({indexedDBImpl,dbName,version}){
       reject(request.error||new Error('M26_INDEXED_DB_OPEN_FAILED'));
     };
     request.onblocked=()=>{
+      abandoned=true;
       clear();
       reject(new Error('M26_INDEXED_DB_BLOCKED'));
     };
@@ -153,12 +156,14 @@ export function createIndexedDbKeyValueStore({
     if(!db){
       if(!databasePromise){
         databasePromise=new Promise((resolve,reject)=>{
+          let abandoned=false;
           const request=indexedDBImpl.open(dbName,resolvedVersion);
           request.onupgradeneeded=()=>{
             indexedDbUpgradeStores(request.result,dbName,storeName);
           };
           request.onsuccess=()=>{
             const opened=request.result;
+            if(abandoned){opened.close();return;}
             opened.onversionchange=()=>{
               databasePromise=null;
               opened.close();
@@ -166,10 +171,13 @@ export function createIndexedDbKeyValueStore({
             resolve(opened);
           };
           request.onerror=()=>{
+            if(abandoned)return;
             databasePromise=null;
             reject(request.error||new Error('M26_INDEXED_DB_OPEN_FAILED'));
           };
           request.onblocked=()=>{
+            if(abandoned)return;
+            abandoned=true;
             databasePromise=null;
             reject(new Error('M26_INDEXED_DB_BLOCKED'));
           };

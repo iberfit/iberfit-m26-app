@@ -1225,7 +1225,7 @@ export function createIriExternalReportController({
         ...report,
         printPreview:Object.freeze({kind:'unavailable',pages:Object.freeze([]),totalPages:0,truncated:false}),
         printPreviewAvailable:false,
-        printPreviewError:clean(error?.message,120)||'M26_IRI_EXTERNAL_REPORT_PREVIEW_UNAVAILABLE',
+        printPreviewError:cleanText(error?.message,120)||'M26_IRI_EXTERNAL_REPORT_PREVIEW_UNAVAILABLE',
       });
     }
   }
