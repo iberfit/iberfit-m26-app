@@ -47,7 +47,11 @@ test('disposable PG17 CI uses per-run random credentials, loopback and cleanup',
  const allowlist=body.match(/^  (scripts\/data-safety\/[a-z0-9_./|]+\.sh(?:\|scripts\/data-safety\/[a-z0-9_./]+\.sh)*)\) ;;$/mu);
  assert.ok(allowlist,'exact runner allowlist');
  assert.deepEqual(invoked,expected,'all four required isolated suites exactly once');
- assert.deepEqual(allowlist[1].split('|').sort(),expected,'launcher must permit only those four suites');
+ const stagedWorkflow=fs.readFileSync('.github/workflows/post-gx350-cutover-inventory.yml','utf8');
+ const extra='scripts/data-safety/post_gx350_legacy_active_stage_pg17.sh';
+ assert.equal((stagedWorkflow.match(/run: bash scripts\/data-safety\/run_disposable_pg17_ci\.sh scripts\/data-safety\/post_gx350_legacy_active_stage_pg17\.sh/gmu)||[]).length,1);
+ assert.doesNotMatch(stagedWorkflow,/secrets\./u);
+ assert.deepEqual(allowlist[1].split('|').sort(),[...expected,extra].sort(),'launcher permits only the four established suites and the exact legacy compatibility rehearsal');
  assert.match(body,/^\s*\*\) exit 65 ;;$/mu);
  assert.equal((workflow.match(/run_disposable_pg17_ci\.sh scripts\/data-safety\//gu)||[]).length,expected.length);
  assert.doesNotMatch(workflow,/synthetic-local-only/u);
