@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createSessionVault} from '../src/m26/app/session-vault.js';
+import {createKeyValueOperationRepository} from '../src/m26/platform/offline-command-repository.js';
 import {escapeHtml} from '../src/m26/platform/html-escape.js';
 import {createBrowserKeyValueStore,createIndexedDbKeyValueStore} from '../src/m26/platform/key-value-store.js';
 import {createCommandBus,createMemoryOperationRepository} from '../src/m26/command-bus.js';
@@ -164,4 +165,61 @@ test('failed physical logout reports uncertainty and suppresses stale vault read
   assert.equal(b.load(),null);
   storage.failRemove(false);
   assert.equal(a.clear(),true);
+});
+
+test('failed migration preserves a valid legacy operation instead of deleting it',async()=>{
+  const key='m26:operation:owner-legacy:op-legacy';
+  const raw={operationId:'op-legacy',status:'pending',schemaVersion:1};
+  let removed=0,writes=0;
+  const storage={entries:async()=>[[key,raw]],get:async()=>undefined,set:async()=>{writes++;throw new Error('quota');},remove:async()=>{removed++;}};
+  const repository=createKeyValueOperationRepository({storage,ownerId:'owner-legacy'});
+  const list=await repository.list();
+  assert.equal(list.length,1);
+  assert.equal(list[0].operationId,'op-legacy');
+  assert.equal(list[0].schemaVersion,2);
+  assert.equal(writes,1);
+  assert.equal(removed,0);
+  assert.equal(await repository.get('missing'),null);
+  assert.equal(removed,0);
+});
+test('telemetry stop prevents late response from mutating outbox; restart reconciles the same batch',async()=>{
+  const entered=deferred(),response=deferred();
+  let sends=0,applied=0,failed=0;
+  const batch={clientId:'client-401',sessionId:'session-401',executionId:'execution-401',eventIds:[],payload:{}};
+  const sync=createTelemetryRemoteSync({
+    transport:{importTelemetryBatch:async()=>{sends++;if(sends===1){entered.resolve();return response.promise;}throw new Error('M26_TEST_RESTART');}},
+    outbox:{prune:async()=>{},batches:async()=>[batch],summary:async()=>({pendingCount:1,terminalCount:0}),pending:async()=>[],applyBatchAck:async()=>{applied++;},markBatchFailure:async()=>{failed++;return {disposition:'retry'};}},
+    getToken:async()=>'jwt',isOnline:()=>true
+  });
+  const first=sync.flush();
+  await entered.promise;
+  sync.stop();
+  const target={addEventListener(){},removeEventListener(){}};
+  sync.start({target,flushInitial:false});
+  const restarted=sync.flush();
+  response.resolve({});
+  await assert.rejects(first,/M26_TELEMETRY_REMOTE_STOPPED/);
+  assert.equal((await restarted).ok,false);
+  assert.equal(sends,2);
+  assert.equal(applied,0);
+  assert.equal(failed,1,'only current generation may update failure state');
+  sync.stop();
+});
+test('vault created during storage quota failure still clears old readable credentials',()=>{
+  const storage=testStorage();
+  createSessionVault({storage}).save(sessionFor('a'));
+  storage.failSet(true);
+  const vault=createSessionVault({storage});
+  assert.equal(vault.load()?.user.id,'a');
+  assert.equal(vault.clear(),true);
+  storage.failSet(false);
+  assert.equal(createSessionVault({storage}).load(),null);
+});
+test('silent credential write failure does not leave a previous identity for reload',()=>{
+  const storage=testStorage();
+  const vault=createSessionVault({storage});
+  vault.save(sessionFor('a'));
+  storage.setItem=()=>{};
+  vault.save(sessionFor('b'));
+  assert.equal(createSessionVault({storage}).load(),null);
 });

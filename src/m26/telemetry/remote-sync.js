@@ -177,7 +177,7 @@ export function createTelemetryRemoteSync({
     )
   );
 
-  let inFlight=null;
+  let inFlight=null,inFlightOwner=null,restartInFlight=null;
   let retryTimer=null;
   let started=false;
   let generation=0,stopped=false;
@@ -301,18 +301,22 @@ export function createTelemetryRemoteSync({
           token,
           batch.payload
         );
+        ensureActive();
         const ack=validateTelemetryBatchAck(batch,rawAck);
         await outbox.applyBatchAck(batch,ack);
+        ensureActive();
         accepted+=ack.acceptedEventIds.length;
         duplicate+=ack.duplicateEventIds.length;
         rejected+=ack.rejectedEventIds.length;
       }catch(error){
+        ensureActive();
         const status=safeStatus(error);
         const errorCode=safeErrorCode(error);
         const failure=await outbox.markBatchFailure(
           batch,
           {status,errorCode}
         );
+        ensureActive();
         diagnostic('M26_TELEMETRY_REMOTE_BATCH_FAILED',error);
         const summary=await outbox.summary();
         await scheduleNextDue(owner);
@@ -348,12 +352,24 @@ export function createTelemetryRemoteSync({
 
   function flush(){
     if(stopped)return Promise.resolve(Object.freeze({ok:false,stopped:true}));
-    if(inFlight)return inFlight;
     const owner=generation;
+    if(inFlight&&inFlightOwner===owner)return inFlight;
+    if(inFlight){
+      // A restarted controller must not inherit the old generation's result,
+      // nor overlap its outstanding request. The same idempotent batch may
+      // then be reconciled by the current generation.
+      if(restartInFlight?.owner===owner)return restartInFlight.work;
+      const restart=inFlight.catch(()=>{}).then(()=>{
+        if(!active(owner))return Object.freeze({ok:false,stopped:true});
+        return flush();
+      }).finally(()=>{if(restartInFlight?.work===restart)restartInFlight=null;});
+      restartInFlight={owner,work:restart};
+      return restart;
+    }
     const work=performFlush(owner).finally(()=>{
-      if(inFlight===work)inFlight=null;
+      if(inFlight===work){inFlight=null;inFlightOwner=null;}
     });
-    inFlight=work;
+    inFlight=work;inFlightOwner=owner;
     return work;
   }
 

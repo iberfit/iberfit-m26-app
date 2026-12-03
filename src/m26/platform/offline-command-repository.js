@@ -17,7 +17,13 @@ export function createKeyValueOperationRepository({storage=createBrowserKeyValue
     ownerId:owner,
     schemaVersion:SCHEMA_VERSION,
     async put(record){const normalized=normalize(record);if(!normalized)throw new Error('M26_OPERATION_RECORD_INVALID');await storage.set(key(normalized.operationId),normalized);},
-    async get(operationId){const expected=key(operationId),value=normalize(await storage.get(expected));if(!value||String(value.operationId)!==String(operationId)){await storage.remove(expected);return null;}return value;},
+    async get(operationId){
+      const expected=key(operationId),raw=await storage.get(expected);
+      if(raw===undefined||raw===null)return null;
+      const value=normalize(raw);
+      if(!value||String(value.operationId)!==String(operationId)){await storage.remove(expected);return null;}
+      return value;
+    },
     async remove(operationId){await storage.remove(key(operationId));},
     async list(){
       qaStage('rc64-operation-repository-list-start');
@@ -27,18 +33,16 @@ export function createKeyValueOperationRepository({storage=createBrowserKeyValue
       const out=[];
       for(const [storageKey,raw] of storedEntries){
         const value=normalize(raw);
-        try{
-          if(!value||storageKey!==key(value.operationId)){
-            await storage.remove(storageKey);
-            continue;
-          }
-          if(value.schemaVersion!==raw?.schemaVersion||value.ownerId!==raw?.ownerId){
-            await storage.set(storageKey,value);
-          }
-          out.push(clone(value));
-        }catch{
+        if(!value||storageKey!==key(value.operationId)){
           await storage.remove(storageKey);
+          continue;
         }
+        // Migration is opportunistic: a valid legacy command remains recoverable
+        // even when quota, locking or transient storage failure prevents a rewrite.
+        if(value.schemaVersion!==raw?.schemaVersion||value.ownerId!==raw?.ownerId){
+          try{await storage.set(storageKey,value);}catch{}
+        }
+        out.push(clone(value));
       }
       qaStage('rc64-operation-repository-normalize-ready');
       return out.sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
