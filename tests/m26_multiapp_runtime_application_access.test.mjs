@@ -15,7 +15,7 @@ function between(source,start,end){
 
 test('runtime role switch authorizes only from applicationAccess',()=>{
   const handler=between(applicationSource,'async function onSwitchRole(event){','function onInspectOperation');
-  assert.match(handler,/const applicationAccess=store\.getState\(\)\.applicationAccess\|\|\{\};/u);
+  assert.match(handler,/const applicationAccess=store\.getOnboardingAccessSnapshot\(\)\.applicationAccess\|\|\{\};/u);
   assert.match(handler,/const allowed=Array\.isArray\(applicationAccess\.authorizedRoles\)\?applicationAccess\.authorizedRoles:\[\];/u);
   assert.match(handler,/canSwitchApplication\(applicationAccess\)\|\|!allowed\.includes\(role\)/u);
   assert.doesNotMatch(handler,/identity\.authorizedRoles|canSwitchApplication\(identity\)|const identity=/u);

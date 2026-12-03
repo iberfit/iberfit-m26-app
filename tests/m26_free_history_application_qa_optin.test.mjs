@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 const s=readFileSync('src/m26/app/application.js','utf8');
 test('Client history demand is strictly QA-only and opt-in, never a PROD default',()=>{
  assert.match(s,/runtime\.qaOnly===true&&runtime\.canary===true\s*&&runtimeConfig\?\.freeClientCompletedHistoryDemand===true/);
- assert.match(s,/store\.getState\(\)\.identity\?\.role==='client'/);
+ assert.match(s,/store\.getSessionActorSnapshot\(\)\.identity\?\.role==='client'/);
  assert.ok(s.includes('if(freeHistoryDemandEnabled){'));
  assert.ok(s.includes('clientHistoryDemand.mount();'));
 });

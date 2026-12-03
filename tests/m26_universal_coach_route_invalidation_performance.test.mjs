@@ -128,3 +128,26 @@ test('workspace intent and role projections do not copy the historical archive',
  store.reset();
  assert.equal(store.getWorkspaceScopeSnapshot().identity,null);
 });
+
+test('bounded identity and application access reads preserve verified role claims across actor resets',()=>{
+ const store=createCanonicalStore(historyState());
+ for(const role of ['client','coach','admin']){
+  const next=historyState();
+  next.identity={id:'verified-'+role,role,clientId:role==='client'?'a':null};
+  next.applicationAccess={authorizedRoles:['client','coach','admin'],roleChoiceConfirmed:role!=='client'};
+  store.reset(next);
+  const full=store.getState();
+  const actor=store.getSessionActorSnapshot().identity;
+  assert.deepEqual(actor,full.identity);
+  const access=store.getOnboardingAccessSnapshot();
+  assert.equal(access.identity.role,full.identity.role);
+  assert.deepEqual(access.applicationAccess,full.applicationAccess);
+  access.applicationAccess.authorizedRoles.push('forbidden');
+  assert.deepEqual(store.getOnboardingAccessSnapshot().applicationAccess,full.applicationAccess);
+  assert.equal('collections' in access,false);
+  assert.equal('collections' in store.getWorkspaceScopeSnapshot(),false);
+ }
+ store.reset();
+ assert.equal(store.getSessionActorSnapshot().identity,null);
+ assert.deepEqual(store.getOnboardingAccessSnapshot().applicationAccess.authorizedRoles,[]);
+});
