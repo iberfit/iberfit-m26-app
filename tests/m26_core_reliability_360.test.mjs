@@ -235,15 +235,49 @@ test('browser operation listing reads one IndexedDB snapshot, retains fallback p
   const {store,idb,session}=storageFixture();
   for(let index=0;index<24;index++)await store.set('owner-a:'+String(index).padStart(2,'0'),{index});
   await store.set('owner-b:00',{index:99});
-  session.setItem('core:owner-a:00',JSON.stringify({index:100}));
+  session.setItem('core:owner-a:legacy',JSON.stringify({index:100}));
   session.removeItem('core:owner-a:01');
   const before=idb.state.transactions;
   const result=await store.entries('owner-a:');
-  assert.equal(result.length,24);
-  assert.deepEqual(result[0],['owner-a:00',{index:100}]);
+  assert.equal(result.length,25);
+  assert.deepEqual(result[0],['owner-a:00',{index:0}]);
+  assert.deepEqual(result.at(-1),['owner-a:legacy',{index:100}]);
   assert.deepEqual(result[1],['owner-a:01',{index:1}]);
   assert.equal(idb.state.transactions-before,1);
   assert.equal(result.some(([key])=>key.startsWith('owner-b:')),false);
   result[1][1].index=-1;
   assert.deepEqual(await store.get('owner-a:01'),{index:1});
+});
+
+test('confirmed browser mirrors never shadow newer revisions or deletions from another tab',async()=>{
+  const {store,options}=storageFixture();
+  const second=createBrowserKeyValueStore({...options,sessionStorageImpl:testStorage()});
+  await store.set('owner-a:record',{revision:1});
+  await second.set('owner-a:record',{revision:2});
+  assert.deepEqual(await store.get('owner-a:record'),{revision:2});
+  assert.deepEqual(await store.entries('owner-a:'),[['owner-a:record',{revision:2}]]);
+  await second.remove('owner-a:record');
+  assert.equal(await store.get('owner-a:record'),undefined);
+  assert.deepEqual(await store.keys('owner-a:'),[]);
+  assert.deepEqual(await store.entries('owner-a:'),[]);
+  assert.equal(await createBrowserKeyValueStore(options).get('owner-a:record'),undefined);
+});
+test('a session-only draft survives primary timeout and keeps its fallback after reload',async()=>{
+  const session=testStorage();
+  const options={sessionStorageImpl:session,indexedDBImpl:{open(){return {};}},dbName:'mirror-timeout',sessionPrefix:'fallback:',primaryDeadlineMs:25};
+  const store=createBrowserKeyValueStore(options);
+  await store.set('draft',{revision:4});
+  assert.deepEqual(await store.get('draft'),{revision:4});
+  assert.deepEqual(await createBrowserKeyValueStore(options).entries('draft'),[['draft',{revision:4}]]);
+});
+test('unmarked historical session-only records remain available without migration',async()=>{
+  const {store,session}=storageFixture();
+  session.setItem('core:legacy',JSON.stringify({revision:7}));
+  assert.deepEqual(await store.get('legacy'),{revision:7});
+  assert.deepEqual(await store.entries('legacy'),[['legacy',{revision:7}]]);
+});
+test('browser storage cannot confirm deletion with neither persistent adapter',async()=>{
+  const store=createBrowserKeyValueStore({sessionStorageImpl:{},indexedDBImpl:{}});
+  await assert.rejects(store.remove('record'),/M26_STORAGE_DELETE_UNVERIFIED/);
+  await assert.rejects(store.clear(),/M26_STORAGE_DELETE_UNVERIFIED/);
 });

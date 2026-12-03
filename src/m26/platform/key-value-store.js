@@ -270,14 +270,19 @@ function withBrowserPrimaryDeadline(operation,deadlineMs){
 
 export function createBrowserKeyValueStore(options={}){
   const memory=createMemoryKeyValueStore();
-  let session=null,primary=null;
+  let session=null,sessionMirrors=null,primary=null;
   let primaryTimedOut=false;
   const primaryDeadlineMs=browserPrimaryDeadline(options.primaryDeadlineMs);
 
   try{
-    session=createWebStorageKeyValueStore({
-      storage:options.sessionStorageImpl??globalThis.sessionStorage,
-      prefix:options.sessionPrefix||'iberfit:m26:session-kv:',
+    const storage=options.sessionStorageImpl??globalThis.sessionStorage;
+    const prefix=options.sessionPrefix||'iberfit:m26:session-kv:';
+    session=createWebStorageKeyValueStore({storage,prefix});
+    // A separate namespace marks only copies confirmed by IndexedDB.
+    // Historical unmarked values may be session-only drafts; do not
+    // reinterpret or silently discard them during an app upgrade.
+    sessionMirrors=createWebStorageKeyValueStore({
+      storage,prefix:'__m26_kv_confirmed_mirror__:'+JSON.stringify(prefix)+':',
     });
   }catch{}
 
@@ -310,24 +315,42 @@ export function createBrowserKeyValueStore(options={}){
   async function read(key){
     const logical=String(key);
     if(deleted.has(logical))return undefined;
+    let fallback,confirmedMirror=false;
     if(session){
       try{
-        const value=await session.get(logical);
-        if(value!==undefined)return value;
+        fallback=await session.get(logical);
+        if(fallback!==undefined){
+          confirmedMirror=(await sessionMirrors?.get(logical))===true;
+          if(!confirmedMirror)return fallback;
+        }
       }catch{}
     }
-    return primaryCall(()=>primary.get(logical),undefined);
+    // A confirmed mirror is not an independent write. A successful
+    // canonical read (including absence after a deletion in another tab)
+    // takes precedence. On genuine primary failure retain the same-tab
+    // recovery path instead of mistaking failure for a missing record.
+    const canonical=await primaryCall(async()=>({value:await primary.get(logical)}),null);
+    return canonical===null?fallback:canonical.value;
+  }
+  async function retireSessionMirror(logical){
+    if(!sessionMirrors)return;
+    await sessionMirrors.remove(logical);
+    if(await sessionMirrors.get(logical)!==undefined)throw new Error('M26_STORAGE_STALE_COPY');
+  }
+  async function dropSessionCopy(logical){
+    await session.remove(logical);
+    if(await session.get(logical)!==undefined)throw new Error('M26_STORAGE_STALE_COPY');
+    await retireSessionMirror(logical);
   }
   async function removeCopies(logical){
     const sessionOk=!session||await sessionAttempt(async()=>{
-      await session.remove(logical);
-      if(await session.get(logical)!==undefined)throw new Error('M26_STORAGE_DELETE_UNVERIFIED');
+      await dropSessionCopy(logical);
     });
     const primaryOk=!primary||await primaryCall(async signal=>{
       await primary.remove(logical,{signal});
       return (await primary.get(logical))===undefined;
     },false);
-    if(!sessionOk||!primaryOk)throw new Error('M26_STORAGE_DELETE_UNVERIFIED');
+    if((!session&&!primary)||!sessionOk||!primaryOk)throw new Error('M26_STORAGE_DELETE_UNVERIFIED');
   }
   return Object.freeze({
     async get(key){await mutationTail;return read(key);},
@@ -335,14 +358,25 @@ export function createBrowserKeyValueStore(options={}){
       return serializeMutation(async()=>{
         const logical=String(key),payload=clone(value);
         if(payload===undefined)throw new Error('M26_STORAGE_VALUE_INVALID');
-        const sessionOk=await sessionAttempt(()=>session.set(logical,payload));
+        const sessionOk=await sessionAttempt(async()=>{
+          // Clear previous mirror provenance BEFORE storing an independent
+          // fallback. A failed/aborted primary write must not hide that draft.
+          await retireSessionMirror(logical);
+          await session.set(logical,payload);
+        });
         const primaryOk=await primaryCall(async signal=>{await primary.set(logical,payload,{signal});return true;},false);
         if(!sessionOk&&!primaryOk)throw new Error('M26_STORAGE_PERSISTENCE_FAILED');
         // When one copy is stale, retire it before reporting success.
-        if(!sessionOk&&session&&!await sessionAttempt(async()=>{
-          await session.remove(logical);
-          if(await session.get(logical)!==undefined)throw new Error('M26_STORAGE_STALE_COPY');
-        }))throw new Error('M26_STORAGE_STALE_COPY');
+        if(!sessionOk&&session&&!await sessionAttempt(()=>dropSessionCopy(logical)))throw new Error('M26_STORAGE_STALE_COPY');
+        if(primaryOk&&sessionOk){
+          const marked=await sessionAttempt(async()=>{
+            await sessionMirrors.set(logical,true);
+            if(await sessionMirrors.get(logical)!==true)throw new Error('M26_STORAGE_STALE_COPY');
+          });
+          // A mirror that cannot be classified cannot safely shadow a
+          // confirmed IndexedDB value. Preserve the canonical value.
+          if(!marked&&!await sessionAttempt(()=>dropSessionCopy(logical)))throw new Error('M26_STORAGE_STALE_COPY');
+        }
         // The pre-existing bounded session-only fallback still allows a reload
         // in the same tab when IndexedDB is inaccessible.
         if(!primaryOk&&primary&&!primaryTimedOut&&!await primaryCall(async signal=>{
@@ -368,11 +402,14 @@ export function createBrowserKeyValueStore(options={}){
       if(session){try{sessionKeys=await session.keys(prefix);}catch{}}
       qaStage('rc64-browser-storage-session-keys-ready');
       qaStage('rc64-browser-storage-primary-keys-start');
-      const primaryKeys=await primaryCall(()=>primary.keys(prefix),[]);
+      const primaryKeys=await primaryCall(()=>primary.keys(prefix),null);
       qaStage('rc64-browser-storage-primary-keys-ready');
+      let mirrors=new Set();
+      if(primaryKeys!==null&&sessionMirrors){try{mirrors=new Set(await sessionMirrors.keys(prefix));}catch{}}
       const memoryKeys=await memory.keys(prefix);
       qaStage('rc64-browser-storage-memory-keys-ready');
-      const keys=[...new Set([...sessionKeys,...primaryKeys,...memoryKeys])].filter(key=>!deleted.has(key)).sort();
+      const eligibleSessionKeys=sessionKeys.filter(key=>!mirrors.has(key));
+      const keys=[...new Set([...eligibleSessionKeys,...(primaryKeys||[]),...memoryKeys])].filter(key=>!deleted.has(key)).sort();
       qaStage('rc64-browser-storage-keys-ready');
       return keys;
     },
@@ -392,7 +429,10 @@ export function createBrowserKeyValueStore(options={}){
       qaStage('rc64-browser-storage-keys-ready');
       qaStage('rc64-browser-storage-entry-keys-ready');
       const merged=new Map(primaryEntries||[]);
+      let mirrors=new Set();
+      if(primaryEntries!==null&&sessionMirrors){try{mirrors=new Set(await sessionMirrors.keys(prefix));}catch{}}
       for(const [key,value] of sessionEntries){
+        if(mirrors.has(key))continue;
         if(value!==undefined||!merged.has(key))merged.set(key,value);
       }
       const out=[...merged].filter(([key])=>!deleted.has(key)).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
@@ -407,6 +447,7 @@ export function createBrowserKeyValueStore(options={}){
           for(const key of await session.keys(wanted))deleted.add(key);
           await session.clear(wanted);
           if((await session.keys(wanted)).length)throw new Error('M26_STORAGE_DELETE_UNVERIFIED');
+          await sessionMirrors?.clear(wanted);
         });
         if(primary)primaryOk=await primaryCall(async signal=>{
           for(const key of await primary.keys(wanted))deleted.add(key);
@@ -414,7 +455,7 @@ export function createBrowserKeyValueStore(options={}){
           return (await primary.keys(wanted)).length===0;
         },false);
         await memory.clear(wanted);
-        if(!sessionOk||!primaryOk)throw new Error('M26_STORAGE_DELETE_UNVERIFIED');
+        if((!session&&!primary)||!sessionOk||!primaryOk)throw new Error('M26_STORAGE_DELETE_UNVERIFIED');
         for(const key of deleted)if(key.startsWith(wanted))deleted.delete(key);
       });
     },
