@@ -103,7 +103,7 @@ test('same canonical route repairs stale rendered markup instead of returning si
 
 test('touch pointerup inside mobile Más activates the route before the native click can be lost',()=>{
   const start=source.indexOf('function onPointerRelease(event){');
-  const end=source.indexOf('function onPointerCancel()',start);
+  const end=source.indexOf('function onPointerCancel(event)',start);
 
   assert.ok(start>=0,'pointer release handler must receive the PointerEvent');
   assert.ok(end>start,'pointer release handler must remain locally bounded');

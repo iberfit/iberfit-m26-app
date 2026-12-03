@@ -1,3 +1,8 @@
+## INTERACTION EXCELLENCE 360 · checkpoint 03/12/2026
+- LIVE certificado `79853b593a40846b5c74c5218a0d2a2e0b0076ee`, promoción [47187427141](https://github.com/iberfit/iberfit-m26-app/actions/runs/47187427141): 7855 PASS, 1 omitida, 56 controles adicionales PASS, Lighthouse 98/100, LCP 2261 ms; recuperación acceso y auditoría real PASS.
+- Android independiente PR #1486: incremento obligatorio tras cambios nativos, pendiente certificación y firma; no afirmar APK publicado ni dispositivo físico probado.
+- INTERACTION EXCELLENCE 360 WIP rama `feat/interaction-excellence-360`: auditoría focal de navegación, leases y foco; candidato no certificado. No mutaciones Supabase ni reducción de gates. Mantener una única PR principal y sincronizar base tras cerrar Android.
+
 ## REAL TRAINING 360 · modelo DR autorizado y ensayo aislado · 19/11/2026
 - LIVE Pages publicado y certificado: SHA `d8f1765326c27670be30dfe4b7d3aa4bc336fc93`, [release #44541120964](https://github.com/iberfit/iberfit-m26-app/actions/runs/44541120964) SUCCESS. Entrenamiento fechado sigue cerrado (U60 EXECUTE denegado; U72 ausente).
 - Aprobado: **conservar la clave ES256 actual en PROD**. Solo tras un desastre, reconstruir en infraestructura de recuperación con **nueva clave de firma** y exigir nueva autenticación; NO presuponer que cambiar JWT invalida refresh tokens.
