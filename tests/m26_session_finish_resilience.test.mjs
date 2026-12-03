@@ -53,12 +53,12 @@ function harness({finishTimeoutMs=30,commandBus=null,recoveryCoordinator=null,on
     status:'disponible',visibleToClient:true,clientVisibilityLevel:'full',
     deliveryModality:'guiada_en_app',deliveryOwnership:'guided_in_app',blocks:[]};
   const context={session,execution,catalog:{has:()=>true,get:()=>null,search:()=>[]},actor:{role:'client',clientId:'client-finish-1'},actionState:createActionState(),commandBus,recoveryCoordinator,onExit};
-  const errors=[];let renders=0;
-  const controller=createSessionController({root,getContext:()=>context,render:()=>{renders+=1;},onError:e=>errors.push(e),finishTimeoutMs,
+  const errors=[];let renders=0;let current=context;
+  const controller=createSessionController({root,getContext:()=>current,render:()=>{renders+=1;},onError:e=>errors.push(e),finishTimeoutMs,
     liveTelemetryController:{stop:async()=>{},start:async()=>{},pause:async()=>{},resume:async()=>{}},lifecycleTarget:null,visibilityTarget:null});
   const fire=async(k,target)=>Promise.all([...listeners.get(k)||[]].map(fn=>fn({target,preventDefault(){}})));
   controller.mount();
-  return {finish,exit,context,execution,errors,controller,listeners,fire,get renders(){return renders;}};
+  return {finish,exit,context,execution,errors,controller,listeners,fire,setContext(next){current=next;},get renders(){return renders;}};
 }
 
 test('un cierre remoto que no responde sale de busy y no permite duplicar una finalización incierta',async()=>{
@@ -137,5 +137,38 @@ test('U20: exit with failed recovery checkpoint stays open, enables retry and ex
   assert.equal(h.exit.getAttribute('aria-busy'),null);
   assert.ok(h.renders>=1);
   assert.equal(h.errors.length,1);
+  h.controller.destroy();
+});
+
+test('late finish ACK cannot persist or render a replacement execution',async()=>{
+  let resolveCommand;let replacementWrites=0;
+  const h=harness({commandBus:{execute:command=>new Promise(resolve=>{
+    resolveCommand=()=>resolve({ok:true,kind:'ack',command:{operationId:command.operationId},response:{remoteRevision:8}});
+  })}});
+  await h.fire('click',h.finish);
+  const replacement={...h.context,execution:{...awaitingFeedback(),id:'replacement',clientId:'other-client'},
+    recoveryCoordinator:{persist:async()=>{replacementWrites++;},settle:async()=>{}},
+    actor:{role:'client',userId:'other-user',clientId:'other-client'}};
+  h.setContext(replacement);
+  const before=h.renders;
+  resolveCommand();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(replacementWrites,0);
+  assert.equal(h.renders,before);
+  assert.equal(replacement.execution.status,'awaiting_feedback');
+  h.controller.destroy();
+});
+
+test('pending exit does not navigate a replacement execution after persistence resolves',async()=>{
+  let release;let exits=0;
+  const h=harness({finishTimeoutMs:1000,recoveryCoordinator:{
+    persist:()=>new Promise(resolve=>{release=resolve;}),settle:async()=>{},
+  },onExit:()=>{exits++;}});
+  const pending=h.fire('click',h.exit);
+  while(!release)await Promise.resolve();
+  h.setContext({...h.context,execution:{...awaitingFeedback(),id:'replacement',clientId:'other-client'},recoveryCoordinator:null});
+  release();
+  await pending;
+  assert.equal(exits,0);
   h.controller.destroy();
 });

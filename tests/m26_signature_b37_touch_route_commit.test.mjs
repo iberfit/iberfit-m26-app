@@ -31,9 +31,9 @@ test('B37: delayed touch commits fail closed on newer navigation, logout or acco
   const block=navBlock();
   assert.match(block,/const ticket=\+\+touchRouteTicket/u);
   assert.match(block,/ticket!==touchRouteTicket\|\|version!==generation\|\|!unsubscribe/u);
-  assert.match(block,/String\(latest\.identity\?\.id\|\|''\)===ownerId/u);
-  assert.match(block,/String\(latest\.identity\?\.role\|\|''\)===expectedRole/u);
-  assert.match(block,/String\(latest\.activeArea\|\|''\)===previousArea/u);
+  assert.match(block,/String\(latest\.identity\?\.id\|\|''\)!==ownerId/u);
+  assert.match(block,/String\(latest\.identity\?\.role\|\|''\)!==expectedRole/u);
+  assert.match(block,/String\(latest\.activeArea\|\|''\)!==previousArea/u);
   assert.match(block,/commitRoute\(\);/u);
   assert.match(source,/function destroy\(\)\s*\{[^]*?generation\+=1;/u);
 });

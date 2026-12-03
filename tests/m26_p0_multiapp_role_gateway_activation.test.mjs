@@ -30,8 +30,8 @@ test('P0: actual gateway handler dispatches one authorized role intent and relea
   };
   const releases=[];
   const factory=new Function('root','releasePointerInteraction','releaseFormInteraction',
-    block+'return onRoleChoiceClick;');
-  const handler=factory(root,()=>releases.push('pointer'),()=>releases.push('form'));
+    'let touchRouteTicket=0;'+block+'return {onRoleChoiceClick,ticket:()=>touchRouteTicket};');
+  const {onRoleChoiceClick:handler,ticket}=factory(root,()=>releases.push('pointer'),()=>releases.push('form'));
   let stopped=0,prevented=0;
   const button={getAttribute:k=>k==='data-m26-switch-role'?'coach':null};
   const click={
@@ -42,6 +42,7 @@ test('P0: actual gateway handler dispatches one authorized role intent and relea
   handler(click);
   assert.deepEqual(releases,['pointer','form']);
   assert.equal(events.length,1);
+  assert.equal(ticket(),1,'role choice invalidates earlier navigation');
   assert.equal(events[0].type,'m26:switch-role');
   assert.equal(events[0].detail.role,'coach');
   assert.equal(stopped,1);

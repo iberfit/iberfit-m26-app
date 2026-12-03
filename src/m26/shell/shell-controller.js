@@ -998,10 +998,11 @@ export function createShellController({ root, store, renderRoute = () => '', get
       const intentStillCurrent=()=>{
         if(ticket!==touchRouteTicket||version!==generation||!unsubscribe)return false;
         const latest=store.getWorkspaceScopeSnapshot?.()??store.getState();
-        return String(latest.identity?.id||'')===ownerId
-          &&String(latest.identity?.role||'')===expectedRole
-          &&String(latest.activeArea||'')===previousArea
-          &&String(latest.selectedClientId||'')===expectedClientId;
+        if(String(latest.identity?.id||'')!==ownerId
+          ||String(latest.identity?.role||'')!==expectedRole
+          ||String(latest.activeArea||'')!==previousArea
+          ||String(latest.selectedClientId||'')!==expectedClientId)return false;
+        return true;
       };
       const commitRoute=()=>runRouteViewTransition(
         ()=>{
