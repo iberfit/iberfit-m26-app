@@ -55,7 +55,7 @@ import {rankCoachClientDocuments} from '../productivity/coach-productivity.js';
 import {classifyCoachListMeasurement,decideCoachVirtualization,markCoachListMeasurement} from '../productivity/large-list-policy.js';
 import {guidedRequiredProgress} from '../ui/guided-input.js';
 
-function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));}
+import {escapeHtml} from '../platform/html-escape.js';
 
 const IRI_DRAFT_SCOPE='iri-first-session';
 const IRI_REMOTE_SYNC_DELAY_MS=4_000;

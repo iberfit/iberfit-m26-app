@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createIndexedDbKeyValueStore} from '../src/m26/platform/key-value-store.js';
+import {createSessionVault} from '../src/m26/app/session-vault.js';
+import {escapeHtml} from '../src/m26/platform/html-escape.js';
+import {createBrowserKeyValueStore,createIndexedDbKeyValueStore} from '../src/m26/platform/key-value-store.js';
 import {createCommandBus,createMemoryOperationRepository} from '../src/m26/command-bus.js';
 import {createM26Transport,resolveM26Runtime} from '../src/m26/supabase-transport.js';
 import {createTelemetryRemoteSync} from '../src/m26/telemetry/remote-sync.js';
@@ -74,6 +76,92 @@ test('revision mismatch preserves actionable focus metadata',()=>{
 test('IRI score and report preview recovery have defined escaping and cleaning functions',()=>{
   const workflow=readFileSync(new URL('../src/m26/app/workflow-controller.js',import.meta.url),'utf8');
   const report=readFileSync(new URL('../src/m26/workflows/iri-external-report-controller.js',import.meta.url),'utf8');
-  assert.match(workflow,/function escapeHtml\(value\)/);
+  assert.match(workflow,/import \{escapeHtml\} from/);
+  assert.equal(escapeHtml(String.fromCharCode(60,62,38,34,39)), '&lt;&gt;&amp;&quot;&#39;');
   assert.match(report,/printPreviewError:cleanText\(error\?\.message,120\)/);
+});
+
+function testStorage(){
+  const values=new Map();
+  let failSet=false,failRemove=false;
+  return {get length(){return values.size;},key:i=>[...values.keys()][i]??null,getItem:k=>values.get(k)??null,
+    setItem(k,v){if(failSet)throw new Error('set failed');values.set(k,String(v));},
+    removeItem(k){if(failRemove)throw new Error('remove failed');values.delete(k);},
+    failSet:v=>{failSet=v;},failRemove:v=>{failRemove=v;}};
+}
+function testIndexedDB(){
+  const values=new Map();
+  const state={failSet:false,failRemove:false};
+  const db={objectStoreNames:{contains:()=>true},close(){},transaction(){
+    const tx={abort(){queueMicrotask(()=>tx.onabort?.());}};
+    const req=(fn,fail=false)=>{
+      const request={};
+      queueMicrotask(()=>{if(fail){request.error=new Error('fake IDB failure');request.onerror?.();tx.onerror?.();return;}
+        request.result=fn();request.onsuccess?.();tx.oncomplete?.();});
+      return request;
+    };
+    tx.objectStore=()=>({get:key=>req(()=>values.get(key)),
+      put:(value,key)=>req(()=>values.set(key,structuredClone(value)),state.failSet),
+      delete:key=>req(()=>values.delete(key),state.failRemove),
+      openKeyCursor(){const request={};const keys=[...values.keys()];let i=0;
+        const next=()=>queueMicrotask(()=>{request.result=i<keys.length?{key:keys[i++],continue:next}:null;request.onsuccess?.();});
+        next();return request;}
+    });
+    return tx;
+  }};
+  return {state,api:{open(){const request={result:db};queueMicrotask(()=>request.onsuccess?.());return request;}}};
+}
+function storageFixture(){
+  const session=testStorage(),idb=testIndexedDB();
+  const options={sessionStorageImpl:session,indexedDBImpl:idb.api,dbName:'core-reliability-storage',sessionPrefix:'core:',primaryDeadlineMs:100};
+  return {session,idb,options,store:createBrowserKeyValueStore(options)};
+}
+test('successful primary write removes stale session copy and survives recreation',async()=>{
+  const {store,session,options}=storageFixture();
+  await store.set('record',{revision:1});
+  session.failSet(true);
+  await store.set('record',{revision:2});
+  assert.deepEqual(await store.get('record'),{revision:2});
+  assert.deepEqual(await createBrowserKeyValueStore(options).get('record'),{revision:2});
+});
+test('unverified deletion does not succeed or resurrect locally',async()=>{
+  const {store,idb}=storageFixture();
+  await store.set('record',{revision:1});
+  idb.state.failRemove=true;
+  await assert.rejects(store.remove('record'),/M26_STORAGE_DELETE_UNVERIFIED/);
+  assert.equal(await store.get('record'),undefined);
+  await assert.rejects(store.clear(),/M26_STORAGE_DELETE_UNVERIFIED/);
+  idb.state.failRemove=false;
+  await store.remove('record');
+  assert.equal(await store.get('record'),undefined);
+});
+test('memory-only browser write never reports persistent success',async()=>{
+  const {store,session,idb}=storageFixture();
+  session.failSet(true);idb.state.failSet=true;
+  await assert.rejects(store.set('record',{revision:1}),/M26_STORAGE_PERSISTENCE_FAILED/);
+});
+const sessionFor=id=>({token:'token-'+id,refreshToken:'refresh-'+id,expiresAt:2000000000,user:{id,email:id+'@example.test'}});
+test('vault reload observes logout from another instance',()=>{
+  const storage=testStorage(),a=createSessionVault({storage}),b=createSessionVault({storage});
+  a.save(sessionFor('a'));
+  assert.deepEqual(b.load(),sessionFor('a'));
+  a.clear();
+  assert.equal(b.load(),null);
+});
+test('failed session save does not revive previous persisted identity',()=>{
+  const storage=testStorage(),diagnostics=[],a=createSessionVault({storage,onPersistenceFailure:code=>diagnostics.push(code)});
+  a.save(sessionFor('a'));
+  storage.failSet(true);
+  assert.deepEqual(a.save(sessionFor('b')),sessionFor('b'));
+  storage.failSet(false);
+  assert.equal(createSessionVault({storage}).load(),null);
+  assert.ok(diagnostics.includes('M26_SESSION_PERSISTENCE_UNAVAILABLE'));
+});
+test('failed physical logout reports uncertainty and suppresses stale vault reads',()=>{
+  const storage=testStorage(),a=createSessionVault({storage}),b=createSessionVault({storage});
+  a.save(sessionFor('a'));b.load();storage.failRemove(true);
+  assert.equal(a.clear(),false);
+  assert.equal(b.load(),null);
+  storage.failRemove(false);
+  assert.equal(a.clear(),true);
 });

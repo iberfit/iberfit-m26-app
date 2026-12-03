@@ -532,7 +532,7 @@ export function preserveLoginInputsDuringMount(root,render){
 
 export async function createM26Application({root=document.querySelector('#app'),runtimeConfig=globalThis.__IBERFIT_M26_RUNTIME__||{},locationLike=globalThis.location,historyLike=globalThis.history,connected360AppleCertificationHarness=false,connected360AndroidDetailCertificationHarness=false,connected360DualCoachCertificationHarness=false,connected360DocumentCertificationHarness=false}={}){
   if(!root)throw new Error('M26_APP_ROOT_REQUIRED');
-  const runtime=resolveM26Runtime(runtimeConfig,locationLike);const vault=createSessionVault();
+  const runtime=resolveM26Runtime(runtimeConfig,locationLike);const vault=createSessionVault({onPersistenceFailure:code=>reportSoftDiagnostic('session-vault-persistence',new Error(code))});
   const posthogObserver=createIberfitPosthogObserver({
     root,config:runtimeConfig?.analytics||{},
     production:runtimeConfig?.production===true,qaOnly:runtime.qaOnly,
@@ -1686,10 +1686,17 @@ export async function createM26Application({root=document.querySelector('#app'),
         reportSoftDiagnostic('u60-dated-closed-unavailable',error);
       }
     }
+    const operationOwnerLease=hydrationLeaseFor(session);
+    async function operationOwnerToken(){
+      if(!operationOwnerLease||hydrationLeaseFor(session)!==operationOwnerLease)throw new Error('M26_AUTH_OWNER_CHANGED');
+      await refreshSessionIfNeeded();
+      if(hydrationLeaseFor(session)!==operationOwnerLease||session?.user?.id!==ownerId)throw new Error('M26_AUTH_OWNER_CHANGED');
+      return currentToken();
+    }
     operationRepository=createKeyValueOperationRepository({ownerId});draftRepository=createEngagementDraftRepository({ownerId});sessionTemplateRepository=createSessionTemplateRepository({ownerId});telemetryOutbox=createTelemetryDurableOutbox({ownerId});
     qaStage('rc64-setup-repositories-ready');
-    telemetryRemoteSync=createTelemetryRemoteSync({transport,outbox:telemetryOutbox,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},isOnline:()=>navigator.onLine!==false,onDiagnostic:(code,error)=>reportDiagnostic(code,error)});
-    commandBus=createCommandBus({transport,repository:operationRepository,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},rehydrate:hydrate,onPostAckRefreshError:(error)=>reportDiagnostic('session-completion-refresh-after-ack',error),registry:runtimeRegistry.registry.length?runtimeRegistry.registry:M26_COMMAND_REGISTRY,getRole:()=>store.getState().identity?.role,
+    telemetryRemoteSync=createTelemetryRemoteSync({transport,outbox:telemetryOutbox,getToken:operationOwnerToken,isOnline:()=>navigator.onLine!==false,onDiagnostic:(code,error)=>reportDiagnostic(code,error)});
+    commandBus=createCommandBus({transport,repository:operationRepository,getToken:operationOwnerToken,rehydrate:hydrate,onPostAckRefreshError:(error)=>reportDiagnostic('session-completion-refresh-after-ack',error),registry:runtimeRegistry.registry.length?runtimeRegistry.registry:M26_COMMAND_REGISTRY,getRole:()=>store.getState().identity?.role,
       // Explicit QA synthetic Client A rollout: no PROD or other actor has
       // deferred post-ACK reads. Confirmation and CAS remain immediate.
       progressAckRefreshWindowMs:runtime.qaOnly===true&&runtime.canary===true
@@ -2253,7 +2260,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     }
   }
   function onInspectOperation(event){const operation=event.detail?.operation;const message=operation?`Operación ${castilianStatusLabel(operation.status).toLowerCase()}. ${operation.errorCode?'Requiere revisión.':'Sin incidencias registradas.'}`:'Operación no encontrada';globalThis.dispatchEvent(new CustomEvent('m26:toast',{detail:{message}}));}
-  function finishLogout({token,scope='local',message='',noticeKind='status',preserveWorkflowDrafts=true}={}){hydrationCoordinator.cancel();invalidateAuthAttempt();loginBusy=false;vault.clear();session=null;activeApplicationRole=null;refreshInFlight=null;refreshInFlightOwnerSession=null;mfaState=null;sessionRetryAvailable=false;authMode='login';destroyControllers({preserveWorkflowDrafts});store.reset();authMessage(message,noticeKind);void transport?.logout?.(token,{scope}).catch(()=>{});}
+  function finishLogout({token,scope='local',message='',noticeKind='status',preserveWorkflowDrafts=true}={}){hydrationCoordinator.cancel();invalidateAuthAttempt();loginBusy=false;const vaultCleared=vault.clear();session=null;activeApplicationRole=null;refreshInFlight=null;refreshInFlightOwnerSession=null;mfaState=null;sessionRetryAvailable=false;authMode='login';destroyControllers({preserveWorkflowDrafts});store.reset();authMessage(vaultCleared?message:'Sesión cerrada. No se pudo confirmar el borrado completo de los datos locales. Antes de compartir este dispositivo, elimina los datos del sitio desde el navegador.',vaultCleared?noticeKind:'error');void transport?.logout?.(token,{scope}).catch(()=>{});}
   function onLogout(){const token=currentToken();finishLogout({token,scope:'local'});}
   function onLogoutAllSessions(){
     if(!session)return false;

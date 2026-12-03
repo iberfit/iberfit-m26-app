@@ -168,7 +168,13 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
   function validateAckIdentity(command,response){
     const receipt=response?.receipt;
     const pairs=[[response?.operationId,command.operationId],[response?.operation_id,command.operationId],[receipt?.operation_id,command.operationId],[response?.entityId,command.entityId],[receipt?.entity_id,command.entityId],[response?.clientId,command.clientId],[receipt?.client_id,command.clientId],[response?.commandType,command.type],[receipt?.command_type,command.type],[response?.entityType,command.entityType],[receipt?.entity_type,command.entityType]];
-    if(pairs.some(([actual,expected])=>actual!=null&&String(actual)!==String(expected)))throw new Error('M26_COMMAND_ACK_IDENTITY_MISMATCH');
+    const revision=Number(response?.remoteRevision);
+    const receiptRevision=receipt?.remote_revision;
+    const receiptBase=receipt?.base_revision;
+    if(pairs.some(([actual,expected])=>actual!=null&&String(actual)!==String(expected))
+      ||(receiptBase!=null&&Number(receiptBase)!==command.baseRevision)
+      ||(receiptRevision!=null&&Number(receiptRevision)!==revision))throw new Error('M26_COMMAND_ACK_IDENTITY_MISMATCH');
+    if(command.entityType==='session_execution'&&response?.remoteRevision!=null&&(!Number.isSafeInteger(revision)||revision<=command.baseRevision))throw new Error('M26_COMMAND_ACK_REVISION_INVALID');
   }
   function cancelProgressRefresh(){
     if(!pendingProgressRefresh)return false;

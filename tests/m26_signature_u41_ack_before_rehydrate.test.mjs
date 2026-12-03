@@ -409,9 +409,10 @@ test('U54 refuses early completion confirmation for wrong operation ID, conflict
       assert.equal(execution.status,'awaiting_feedback');
       assert.notEqual(execution.syncStatus,'clean');
     }else{
-      const reply=await action.value;
-      assert.equal(reply.ok,true);
-      assert.equal(execution.status,'completed','full command path still applies confirmed result');
+      await assert.rejects(action.value,/M26_COMMAND_ACK_(?:IDENTITY_MISMATCH|REVISION_INVALID)/);
+      assert.equal(execution.status,'awaiting_feedback');
+      assert.notEqual(execution.syncStatus,'clean');
+      assert.equal((await repository.list())[0].retryable,true);
     }
   }
 });
