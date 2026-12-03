@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {verifyInventory,loadInventory} from '../scripts/ops/verify_post_gx350_cutover_inventory.mjs';
+import {verifyInventory,loadInventory} from '../../scripts/ops/verify_post_gx350_cutover_inventory.mjs';
 test('exact inventory is complete and explicitly non-authorizing',()=>{const x=verifyInventory(loadInventory());assert.equal(x.sqlPairs,32);assert.equal(x.edgeSourceChanges,4);assert.equal(x.productionAuthorized,false)});
 for(const [name,mutate] of [
  ['authorization',m=>m.productionAuthorized=true],
