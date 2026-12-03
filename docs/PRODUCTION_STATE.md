@@ -1,7 +1,7 @@
 ## INTERACTION EXCELLENCE 360 · checkpoint 03/12/2026
 - LIVE certificado `79853b593a40846b5c74c5218a0d2a2e0b0076ee`, promoción [47187427141](https://github.com/iberfit/iberfit-m26-app/actions/runs/47187427141): 7855 PASS, 1 omitida, 56 controles adicionales PASS, Lighthouse 98/100, LCP 2261 ms; recuperación acceso y auditoría real PASS.
 - Android independiente PR #1486: incremento obligatorio tras cambios nativos, pendiente certificación y firma; no afirmar APK publicado ni dispositivo físico probado.
-- INTERACTION EXCELLENCE 360 WIP rama `feat/interaction-excellence-360`: auditoría focal de navegación, leases y foco; candidato no certificado. No mutaciones Supabase ni reducción de gates. Mantener una única PR principal y sincronizar base tras cerrar Android.
+- INTERACTION EXCELLENCE 360 WIP [PR #1487](https://github.com/iberfit/iberfit-m26-app/pull/1487): navegación, leases, foco, reconciliación de sesión por propietario, constructor, controles guiados y paleta de comandos con proveedor único. El candidato intermedio `1552df981a8b52` superó CI, auditoría, SonarCloud y Session QA; los commits posteriores requieren nueva certificación, incluida matriz real de navegador y dispositivos. Android #1486 integrado en Canary `00cd517953fc`, 6/6 workflows push; distribución firmada pendiente. No mutaciones Supabase ni reducción de gates. Una única PR principal, sin promoción hasta certificar el SHA exacto.
 
 ## REAL TRAINING 360 · modelo DR autorizado y ensayo aislado · 19/11/2026
 - LIVE Pages publicado y certificado: SHA `d8f1765326c27670be30dfe4b7d3aa4bc336fc93`, [release #44541120964](https://github.com/iberfit/iberfit-m26-app/actions/runs/44541120964) SUCCESS. Entrenamiento fechado sigue cerrado (U60 EXECUTE denegado; U72 ausente).

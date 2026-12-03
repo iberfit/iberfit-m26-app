@@ -575,3 +575,39 @@ test('Coach completed-work evidence opens with touch or keyboard and keeps occur
   expect(overflow).toBeLessThanOrEqual(2);
   expect(errors).toEqual([]);
 });
+
+test('Coach command palette retains ranked actions, modal focus and visible controls on compact screens',async({page},testInfo)=>{
+  const errors=browserErrors(page);
+  await page.goto('/qa/admin-interaction/coach-form-continuity.fixture.html',{waitUntil:'domcontentloaded'});
+  await expect.poll(()=>page.evaluate(()=>globalThis.__IBERFIT_COACH_FORM_QA__?.mounted===true)).toBe(true);
+  await page.evaluate(()=>globalThis.__IBERFIT_COACH_FORM_QA__.setClientScenario('one'));
+  const launcher=page.locator('[data-coach-command-open]');
+  const palette=page.locator('[data-coach-command-palette]');
+  const search=palette.locator('[data-coach-command-search]');
+  const workspace=page.locator('.m26-shell > .m26-workspace');
+  if(testInfo.project.use.hasTouch)await launcher.tap();else await launcher.click();
+  await expect(palette).toBeVisible();
+  await expect(launcher).toHaveAttribute('aria-expanded','true');
+  await expect(workspace).toHaveAttribute('inert','');
+  await expect(search).toBeFocused();
+  await search.fill('Preparar sesión · Ana Pérez');
+  const task=palette.locator('[data-coach-task-key="prepare-session"]');
+  await expect(task).toBeVisible();
+  await expect(task).toContainText('Ana Pérez');
+  // A short landscape viewport must leave the dialog and action reachable.
+  await page.setViewportSize({width:390,height:420});
+  await task.scrollIntoViewIfNeeded();
+  const hit=await task.evaluate(node=>{
+    const rect=node.getBoundingClientRect();
+    const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+    return x>=0&&x<=innerWidth&&y>=0&&y<=innerHeight&&
+      (node===document.elementFromPoint(x,y)||node.contains(document.elementFromPoint(x,y)));
+  });
+  expect(hit).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(palette).toBeHidden();
+  await expect(launcher).toHaveAttribute('aria-expanded','false');
+  await expect(workspace).not.toHaveAttribute('inert','');
+  await expect(launcher).toBeFocused();
+  expect(errors).toEqual([]);
+});
