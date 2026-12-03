@@ -1244,8 +1244,28 @@ export async function createM26Application({root=document.querySelector('#app'),
       templates:Array.isArray(workspace?.templates)?workspace.templates:[],
     });
   }
+  const templateSyncTails=new WeakMap();
+  function captureTemplateScope(){
+    const repository=sessionTemplateRepository;
+    const lease=hydrationLeaseFor(session);
+    const actor=store.getSessionActorSnapshot().identity;
+    const role=String(actor?.role||'').trim().toLowerCase();
+    const ownerId=session?.user?.id;
+    const scopedTransport=transport;
+    const isCurrent=()=>{
+      const current=store.getSessionActorSnapshot().identity;
+      return Boolean(repository&&lease&&ownerId&&actor?.id===ownerId
+        &&SESSION_TEMPLATE_ROLES.has(role)
+        &&sessionTemplateRepository===repository&&transport===scopedTransport
+        &&hydrationLeaseFor(session)===lease&&session?.user?.id===ownerId
+        &&current?.id===ownerId&&String(current?.role||'').trim().toLowerCase()===role);
+    };
+    const assertCurrent=()=>{if(!isCurrent())throw new Error('M26_COACH_TEMPLATE_SYNC_STALE_SCOPE');};
+    return {repository,scopedTransport,role,isCurrent,assertCurrent};
+  }
   async function syncSessionTemplateWorkspace({renderAfter=false}={}){
-    const role=String(store.getState().identity?.role||'').trim().toLowerCase();
+    const scope=captureTemplateScope();
+    const {role,repository}=scope;
     if(
       !sessionTemplateRepository||
       !runtime.enabled||
@@ -1255,9 +1275,23 @@ export async function createM26Application({root=document.querySelector('#app'),
       return Object.freeze({ok:true,skipped:true,remote:false});
     }
 
+    scope.assertCurrent();
+    // Serialize per repository, not across accounts. A failed predecessor
+    // cannot poison later saves; a queued stale scope never sends a request.
+    const previous=templateSyncTails.get(repository)||Promise.resolve();
+    const pending=previous.catch(()=>{}).then(()=>runSessionTemplateWorkspaceSync(scope,{renderAfter}));
+    templateSyncTails.set(repository,pending);
+    try{return await pending;}
+    finally{if(templateSyncTails.get(repository)===pending)templateSyncTails.delete(repository);}
+  }
+  async function runSessionTemplateWorkspaceSync(scope,{renderAfter}){
+    const {repository:sessionTemplateRepository,scopedTransport,assertCurrent}=scope;
+    assertCurrent();
     await refreshSessionIfNeeded();
+    assertCurrent();
     const token=currentToken();
-    const remote=await transport.getSessionTemplateWorkspace(token);
+    const remote=await scopedTransport.getSessionTemplateWorkspace(token);
+    assertCurrent();
     let merged=sessionTemplateRepository.workspace();
 
     if(remote.found===true){
@@ -1278,10 +1312,13 @@ export async function createM26Application({root=document.querySelector('#app'),
 
     let result=null;
     if(!remoteAlreadyCanonical&&merged.templates.length){
-      result=await transport.upsertSessionTemplateWorkspace(token,{
+      const sent=templateWorkspaceComparable(merged);
+      result=await scopedTransport.upsertSessionTemplateWorkspace(token,{
         workspace:merged,
         remoteRevision:remote.found===true?remote.revision:0,
       });
+      assertCurrent();
+      let acknowledged=sent;
 
       if(result.conflict===true){
         if(result.found===true&&result.workspace){
@@ -1291,25 +1328,31 @@ export async function createM26Application({root=document.querySelector('#app'),
           );
         }else{
           merged=sessionTemplateRepository.replaceWorkspace(
-            merged,
+            sessionTemplateRepository.workspace(),
             {remoteRevision:0},
           );
         }
 
-        result=await transport.upsertSessionTemplateWorkspace(token,{
+        acknowledged=templateWorkspaceComparable(merged);
+        result=await scopedTransport.upsertSessionTemplateWorkspace(token,{
           workspace:merged,
           remoteRevision:result.found===true?result.revision:0,
         });
+        assertCurrent();
 
         if(result.conflict===true){
           throw new Error('M26_COACH_TEMPLATE_SYNC_CONFLICT');
         }
       }
 
-      merged=sessionTemplateRepository.replaceWorkspace(
-        result.workspace||merged,
-        {remoteRevision:result.revision},
-      );
+      // An edit made while the RPC was pending belongs to the next sync;
+      // never replace that durable local edit with an older remote ACK.
+      const localChanged=templateWorkspaceComparable(sessionTemplateRepository.workspace())!==acknowledged;
+      if(localChanged){
+        merged=sessionTemplateRepository.mergeWorkspace(result.workspace||merged,{remoteRevision:result.revision});
+      }else{
+        merged=sessionTemplateRepository.replaceWorkspace(result.workspace||merged,{remoteRevision:result.revision});
+      }
     }else if(remote.found===true){
       merged=sessionTemplateRepository.replaceWorkspace(
         merged,
@@ -1332,6 +1375,9 @@ export async function createM26Application({root=document.querySelector('#app'),
   }
   async function saveCurrentSessionTemplate(name){
     if(!sessionUi?.draft||!sessionTemplateRepository)throw new Error('M26_SESSION_TEMPLATE_REPOSITORY_REQUIRED');
+    const scope=captureTemplateScope();
+    const editor=sessionUi;
+    scope.assertCurrent();
     const saved=sessionTemplateRepository.save(name,sessionUi.draft);
     sessionUi.templates=sessionTemplateRepository.list();
     sessionUi.actionState.status='success';
@@ -1348,12 +1394,13 @@ export async function createM26Application({root=document.querySelector('#app'),
         );
       }catch(error){
         reportSoftDiagnostic('coach-template-sync-after-save',error);
+        if(!scope.isCurrent()||sessionUi!==editor)return saved;
         sessionUi.actionState.status='success';
         sessionUi.actionState.message='Plantilla guardada en este dispositivo. La sincronización se reintentará al reconectar.';
       }
     }
 
-    sessionUi.templates=sessionTemplateRepository.list();
+    if(scope.isCurrent()&&sessionUi===editor)sessionUi.templates=sessionTemplateRepository.list();
     return saved;
   }
   function loadCurrentSessionTemplate(templateId){
