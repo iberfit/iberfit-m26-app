@@ -69,3 +69,15 @@ test('command dialog adapts to short mobile viewports with independently scrolla
   assert.match(native,/\.m26-coach-command-results\{[^}]*flex:1 1 auto!important;min-height:0!important;[^}]*overflow:auto!important;overscroll-behavior:contain!important/u);
   assert.match(native,/\.m26-coach-command-backdrop\{padding:max\(\.65rem,env\(safe-area-inset-top\)\)/u);
 });
+
+test('runtime stylesheet preserves command overlay geometry and compact launcher access',()=>{
+  const native=read('src/m26/ui/native-workspace.js');
+  const runtime=read('src/m26/design/runtime-static.css');
+  for(const selector of ['.m26-coach-command-backdrop','.m26-coach-command-dialog','.m26-coach-command-results']){
+    const start=native.indexOf(selector+'{');
+    const rule=native.slice(start,native.indexOf('}',start)+1);
+    assert.ok(start>=0&&runtime.includes(rule),selector+' runtime style must match source');
+  }
+  const adaptive=read('src/m26/design/adaptive-layout.css');
+  assert.match(adaptive,/\[data-m26-layout="compact-touch"\] \.m26-coach-command-launcher \{[^}]*display: inline-flex;[^}]*min-height: 44px;/u);
+});

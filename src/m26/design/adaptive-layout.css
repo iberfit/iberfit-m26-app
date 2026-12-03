@@ -57,12 +57,16 @@
   font-size: clamp(1.25rem,6vw,1.55rem);
 }
 
-[data-m26-layout="compact-touch"]
-.m26-operation-status,
-
-[data-m26-layout="compact-touch"]
-.m26-coach-command-launcher {
+[data-m26-layout="compact-touch"] .m26-operation-status {
   display: none;
+}
+
+[data-m26-layout="compact-touch"] .m26-coach-command-launcher {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 [data-m26-layout="compact-touch"] .m26-main {

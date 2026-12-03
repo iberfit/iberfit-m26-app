@@ -63,7 +63,7 @@ test('open disclosures survive shell replacement without forcing unrelated contr
   assert.match(shell,/function disclosureBaseKey\(details\)/u);
   assert.match(shell,/function captureDisclosureContinuity\(\)/u);
   assert.match(shell,/function restoreDisclosureContinuity\(snapshot=\[\]\)/u);
-  assert.match(shell,/const disclosureSnapshot=captureDisclosureContinuity\(\);\s*root\.innerHTML = markup;\s*lastMarkup=markup;\s*restoreDisclosureContinuity\(disclosureSnapshot\);/u);
+  assert.match(shell,/const disclosureSnapshot=captureDisclosureContinuity\(\);\s*closeCoachCommandPalette\(root\.ownerDocument,\{restoreFocus:false\}\);\s*root\.innerHTML = markup;\s*lastMarkup=markup;\s*restoreDisclosureContinuity\(disclosureSnapshot\);/u);
 });
 
 
