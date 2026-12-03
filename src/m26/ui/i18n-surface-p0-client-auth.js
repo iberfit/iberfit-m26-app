@@ -1,4 +1,7 @@
 export const P0_CLIENT_AUTH_SURFACE_ROWS=Object.freeze([
+  ["Si el correo corresponde a una cuenta QA autorizada, recibirás un enlace para crear una contraseña nueva.","If the email belongs to an authorized QA account, you will receive a link to create a new password.","Si l’adresse e-mail correspond à un compte QA autorisé, vous recevrez un lien pour créer un nouveau mot de passe.","Se o e-mail corresponder a uma conta QA autorizada, receberá uma ligação para criar uma nova palavra-passe."],
+  ["Si el correo corresponde a una cuenta IBERFIT, recibirás un enlace para crear una contraseña nueva.","If the email belongs to an IBERFIT account, you will receive a link to create a new password.","Si l’adresse e-mail correspond à un compte IBERFIT, vous recevrez un lien pour créer un nouveau mot de passe.","Se o e-mail corresponder a uma conta IBERFIT, receberá uma ligação para criar uma nova palavra-passe."],
+  ["No fue posible enviar el enlace en este momento. Inténtalo de nuevo más tarde.","The link could not be sent right now. Try again later.","Impossible d’envoyer le lien pour le moment. Réessayez plus tard.","Não foi possível enviar a ligação neste momento. Tente novamente mais tarde."],
   ['Correo','Email','E-mail','E-mail'],
   ['Abre el acceso seguro','Open secure access','Ouvrir l’accès sécurisé','Abrir acesso seguro'],
   ['Reintentar acceso','Retry access','Réessayer l’accès','Tentar acesso novamente'],
