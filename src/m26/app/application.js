@@ -69,7 +69,7 @@ import {createSessionDraft,sessionDraftDefaultsFromState} from '../workflows/ses
 import {createReusableSessionDraft,createSessionTemplateRepository,createDraftFromSessionTemplate} from '../productivity/session-reuse.js';
 import {createExecution} from '../workflows/session-execution.js';
 import {renderSessionBuilder,renderGuidedExecution} from '../workflows/session-ui.js';
-import {buildExercisePerformanceMemory} from '../engagement/exercise-performance-engine.js';
+import {createExercisePerformanceMemoryReader} from '../engagement/exercise-performance-engine.js';
 import {createSessionController} from '../workflows/session-controller.js';
 import {createDatedOccurrenceQaUi} from '../workflows/occurrence-qa-ui.js';
 import {sessionCommandFailureOutcome} from '../workflows/session-sync-recovery-ui.js';
@@ -550,7 +550,7 @@ export async function createM26Application({root=document.querySelector('#app'),
   // explicitly not-loaded/loading/ready/error, never a substitute for RLS.
   let qaCoachHistory={status:'idle',clientId:null};
   const workspaceEntryGate=createWorkspaceEntryGate({getScope:()=>{
-    const state=store.getState()||{},identity=state.identity||{};
+    const state=store.getWorkspaceScopeSnapshot(),identity=state.identity||{};
     return [session?.user?.id||'',identity.id||'',identity.role||'',
       identity.clientId||'',state.selectedClientId||'',activeApplicationRole||''].join('|');
   }});
@@ -559,7 +559,7 @@ export async function createM26Application({root=document.querySelector('#app'),
   // are unchanged. Actual start still requires the server-authorized ACK.
   const firstSessionEntryReplay=createPublishedSessionEntryReplay({
     readScope:()=>{
-      const state=store.getState()||{}, identity=state.identity||{};
+      const state=store.getWorkspaceScopeSnapshot(), identity=state.identity||{};
       return {
         owner:session,
         role:identity.role,
@@ -812,7 +812,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     };
     const coachHistoryDemand=reason==='coach-history-demand';
     const requestedHistoryClient=coachHistoryDemand
-      ?String(store.getState().selectedClientId||'').trim():null;
+      ?String(store.getWorkspaceScopeSnapshot().selectedClientId||'').trim():null;
     const revisionLease=coachHistoryDemand
       ?JSON.stringify(store.getState().remoteRevisions||{}):null;
     const ackLease=coachHistoryDemand
@@ -839,7 +839,7 @@ export async function createM26Application({root=document.querySelector('#app'),
         throw new Error('M26_COACH_HISTORY_SCOPE_FORBIDDEN');
       const assertHistoryLease=()=>{
         requireOwner();
-        if(coachHistoryDemand&&String(store.getState().selectedClientId||'')!==requestedHistoryClient)
+        if(coachHistoryDemand&&String(store.getWorkspaceScopeSnapshot().selectedClientId||'')!==requestedHistoryClient)
           throw new Error('M26_COACH_HISTORY_SELECTION_CHANGED');
       };
       const primarySnapshot=qaAtomicCoach
@@ -1080,11 +1080,11 @@ export async function createM26Application({root=document.querySelector('#app'),
       // The scoped request already committed atomically. Reflect readiness
       // without waiting for an unrelated state change or another navigation.
       if(hydrationLeaseFor(session)===lease
-        &&store.getState().selectedClientId===clientId)render();
+        &&store.getWorkspaceScopeSnapshot().selectedClientId===clientId)render();
     }
     catch(error){
       if(hydrationLeaseFor(session)===lease
-        &&store.getState().selectedClientId===clientId){
+        &&store.getWorkspaceScopeSnapshot().selectedClientId===clientId){
         qaCoachHistory={status:'error',clientId};
         render();
       }
@@ -1142,29 +1142,9 @@ export async function createM26Application({root=document.querySelector('#app'),
           })
         :null;
 
-    const exerciseMemoryCache=new Map();
-
-    const exerciseMemoryFor=(exerciseId)=>{
-      const safeExerciseId=String(exerciseId||'').trim();
-
-      if(!memoryClientId||!safeExerciseId){
-        return null;
-      }
-
-      if(!exerciseMemoryCache.has(safeExerciseId)){
-        exerciseMemoryCache.set(
-          safeExerciseId,
-          buildExercisePerformanceMemory(
-            state,
-            memoryClientId,
-            safeExerciseId,
-            {limit:20},
-          ),
-        );
-      }
-
-      return exerciseMemoryCache.get(safeExerciseId);
-    };
+    const exerciseMemoryFor=createExercisePerformanceMemoryReader(
+      state,memoryClientId,{limit:20},
+    );
 
     if(sessionUi?.draft)return renderSessionBuilder({
       draft:sessionUi.draft,
@@ -1244,8 +1224,28 @@ export async function createM26Application({root=document.querySelector('#app'),
       templates:Array.isArray(workspace?.templates)?workspace.templates:[],
     });
   }
+  const templateSyncTails=new WeakMap();
+  function captureTemplateScope(){
+    const repository=sessionTemplateRepository;
+    const lease=hydrationLeaseFor(session);
+    const actor=store.getSessionActorSnapshot().identity;
+    const role=String(actor?.role||'').trim().toLowerCase();
+    const ownerId=session?.user?.id;
+    const scopedTransport=transport;
+    const isCurrent=()=>{
+      const current=store.getSessionActorSnapshot().identity;
+      return Boolean(repository&&lease&&ownerId&&actor?.id===ownerId
+        &&SESSION_TEMPLATE_ROLES.has(role)
+        &&sessionTemplateRepository===repository&&transport===scopedTransport
+        &&hydrationLeaseFor(session)===lease&&session?.user?.id===ownerId
+        &&current?.id===ownerId&&String(current?.role||'').trim().toLowerCase()===role);
+    };
+    const assertCurrent=()=>{if(!isCurrent())throw new Error('M26_COACH_TEMPLATE_SYNC_STALE_SCOPE');};
+    return {repository,scopedTransport,role,isCurrent,assertCurrent};
+  }
   async function syncSessionTemplateWorkspace({renderAfter=false}={}){
-    const role=String(store.getState().identity?.role||'').trim().toLowerCase();
+    const scope=captureTemplateScope();
+    const {role,repository}=scope;
     if(
       !sessionTemplateRepository||
       !runtime.enabled||
@@ -1255,9 +1255,23 @@ export async function createM26Application({root=document.querySelector('#app'),
       return Object.freeze({ok:true,skipped:true,remote:false});
     }
 
+    scope.assertCurrent();
+    // Serialize per repository, not across accounts. A failed predecessor
+    // cannot poison later saves; a queued stale scope never sends a request.
+    const previous=templateSyncTails.get(repository)||Promise.resolve();
+    const pending=previous.catch(()=>{}).then(()=>runSessionTemplateWorkspaceSync(scope,{renderAfter}));
+    templateSyncTails.set(repository,pending);
+    try{return await pending;}
+    finally{if(templateSyncTails.get(repository)===pending)templateSyncTails.delete(repository);}
+  }
+  async function runSessionTemplateWorkspaceSync(scope,{renderAfter}){
+    const {repository:sessionTemplateRepository,scopedTransport,assertCurrent}=scope;
+    assertCurrent();
     await refreshSessionIfNeeded();
+    assertCurrent();
     const token=currentToken();
-    const remote=await transport.getSessionTemplateWorkspace(token);
+    const remote=await scopedTransport.getSessionTemplateWorkspace(token);
+    assertCurrent();
     let merged=sessionTemplateRepository.workspace();
 
     if(remote.found===true){
@@ -1278,10 +1292,13 @@ export async function createM26Application({root=document.querySelector('#app'),
 
     let result=null;
     if(!remoteAlreadyCanonical&&merged.templates.length){
-      result=await transport.upsertSessionTemplateWorkspace(token,{
+      const sent=templateWorkspaceComparable(merged);
+      result=await scopedTransport.upsertSessionTemplateWorkspace(token,{
         workspace:merged,
         remoteRevision:remote.found===true?remote.revision:0,
       });
+      assertCurrent();
+      let acknowledged=sent;
 
       if(result.conflict===true){
         if(result.found===true&&result.workspace){
@@ -1291,25 +1308,31 @@ export async function createM26Application({root=document.querySelector('#app'),
           );
         }else{
           merged=sessionTemplateRepository.replaceWorkspace(
-            merged,
+            sessionTemplateRepository.workspace(),
             {remoteRevision:0},
           );
         }
 
-        result=await transport.upsertSessionTemplateWorkspace(token,{
+        acknowledged=templateWorkspaceComparable(merged);
+        result=await scopedTransport.upsertSessionTemplateWorkspace(token,{
           workspace:merged,
           remoteRevision:result.found===true?result.revision:0,
         });
+        assertCurrent();
 
         if(result.conflict===true){
           throw new Error('M26_COACH_TEMPLATE_SYNC_CONFLICT');
         }
       }
 
-      merged=sessionTemplateRepository.replaceWorkspace(
-        result.workspace||merged,
-        {remoteRevision:result.revision},
-      );
+      // An edit made while the RPC was pending belongs to the next sync;
+      // never replace that durable local edit with an older remote ACK.
+      const localChanged=templateWorkspaceComparable(sessionTemplateRepository.workspace())!==acknowledged;
+      if(localChanged){
+        merged=sessionTemplateRepository.mergeWorkspace(result.workspace||merged,{remoteRevision:result.revision});
+      }else{
+        merged=sessionTemplateRepository.replaceWorkspace(result.workspace||merged,{remoteRevision:result.revision});
+      }
     }else if(remote.found===true){
       merged=sessionTemplateRepository.replaceWorkspace(
         merged,
@@ -1332,6 +1355,9 @@ export async function createM26Application({root=document.querySelector('#app'),
   }
   async function saveCurrentSessionTemplate(name){
     if(!sessionUi?.draft||!sessionTemplateRepository)throw new Error('M26_SESSION_TEMPLATE_REPOSITORY_REQUIRED');
+    const scope=captureTemplateScope();
+    const editor=sessionUi;
+    scope.assertCurrent();
     const saved=sessionTemplateRepository.save(name,sessionUi.draft);
     sessionUi.templates=sessionTemplateRepository.list();
     sessionUi.actionState.status='success';
@@ -1348,12 +1374,13 @@ export async function createM26Application({root=document.querySelector('#app'),
         );
       }catch(error){
         reportSoftDiagnostic('coach-template-sync-after-save',error);
+        if(!scope.isCurrent()||sessionUi!==editor)return saved;
         sessionUi.actionState.status='success';
         sessionUi.actionState.message='Plantilla guardada en este dispositivo. La sincronización se reintentará al reconectar.';
       }
     }
 
-    sessionUi.templates=sessionTemplateRepository.list();
+    if(scope.isCurrent()&&sessionUi===editor)sessionUi.templates=sessionTemplateRepository.list();
     return saved;
   }
   function loadCurrentSessionTemplate(templateId){
@@ -1501,7 +1528,7 @@ export async function createM26Application({root=document.querySelector('#app'),
 
     // Owner- and workspace-bound lease: hydration may swap identity or the
     // selected client while this async discard waits for a fresh token.
-    const actorId=String(store.getState().identity?.id||session?.user?.id||'').trim();
+    const actorId=String(store.getSessionActorSnapshot().identity?.id||session?.user?.id||'').trim();
     const assertCurrentDraftScope=()=>{
       const state=store.getState(),identity=state.identity||{};
       const latestActorId=String(identity.id||session?.user?.id||'').trim();
@@ -1629,7 +1656,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     // pagination, device history UI and Egress benchmark are certified.
     const freeHistoryDemandEnabled=runtime.qaOnly===true&&runtime.canary===true
       &&runtimeConfig?.freeClientCompletedHistoryDemand===true
-      &&store.getState().identity?.role==='client'
+      &&store.getSessionActorSnapshot().identity?.role==='client'
       &&String(session?.user?.email||'').trim().toLowerCase()==='qa.rc74.client-a@iberfit.cl';
     if(freeHistoryDemandEnabled){
       clientHistoryDemand=createClientHistoryDemandController({
@@ -1696,7 +1723,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     operationRepository=createKeyValueOperationRepository({ownerId});draftRepository=createEngagementDraftRepository({ownerId});sessionTemplateRepository=createSessionTemplateRepository({ownerId});telemetryOutbox=createTelemetryDurableOutbox({ownerId});
     qaStage('rc64-setup-repositories-ready');
     telemetryRemoteSync=createTelemetryRemoteSync({transport,outbox:telemetryOutbox,getToken:operationOwnerToken,isOnline:()=>navigator.onLine!==false,onDiagnostic:(code,error)=>reportDiagnostic(code,error)});
-    commandBus=createCommandBus({transport,repository:operationRepository,getToken:operationOwnerToken,rehydrate:hydrate,onPostAckRefreshError:(error)=>reportDiagnostic('session-completion-refresh-after-ack',error),registry:runtimeRegistry.registry.length?runtimeRegistry.registry:M26_COMMAND_REGISTRY,getRole:()=>store.getState().identity?.role,
+    commandBus=createCommandBus({transport,repository:operationRepository,getToken:operationOwnerToken,rehydrate:hydrate,onPostAckRefreshError:(error)=>reportDiagnostic('session-completion-refresh-after-ack',error),registry:runtimeRegistry.registry.length?runtimeRegistry.registry:M26_COMMAND_REGISTRY,getRole:()=>store.getSessionActorSnapshot().identity?.role,
       // Explicit QA synthetic Client A rollout: no PROD or other actor has
       // deferred post-ACK reads. Confirmation and CAS remain immediate.
       progressAckRefreshWindowMs:runtime.qaOnly===true&&runtime.canary===true
@@ -1705,9 +1732,9 @@ export async function createM26Application({root=document.querySelector('#app'),
         ?15000:0,
       getRefreshOwner:()=>hydrationLeaseFor(session),
     });
-    const service=createEngagementCommandService({commandBus,installedRegistry:installed,getRole:()=>store.getState().identity?.role,isOnline:()=>navigator.onLine!==false});
-    adminService=createAdminCommandService({transport:adminTransport,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},getAdminState:()=>store.getState().admin,getSessionLease:()=>store.getState().identity?.role==='admin'?hydrationLeaseFor(session):null,isOnline:()=>navigator.onLine!==false,refreshState:hydrate,onRefreshError:(error)=>reportDiagnostic('admin-refresh-after-ack',error)});
-    communicationService=createCommunicationService({transport:communicationTransport,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},getState:()=>store.getState().communication,getIdentity:()=>store.getState().identity,getRole:()=>store.getState().identity?.role,isOnline:()=>navigator.onLine!==false,refreshState:hydrate});
+    const service=createEngagementCommandService({commandBus,installedRegistry:installed,getRole:()=>store.getSessionActorSnapshot().identity?.role,isOnline:()=>navigator.onLine!==false});
+    adminService=createAdminCommandService({transport:adminTransport,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},getAdminState:()=>store.getState().admin,getSessionLease:()=>store.getSessionActorSnapshot().identity?.role==='admin'?hydrationLeaseFor(session):null,isOnline:()=>navigator.onLine!==false,refreshState:hydrate,onRefreshError:(error)=>reportDiagnostic('admin-refresh-after-ack',error)});
+    communicationService=createCommunicationService({transport:communicationTransport,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},getState:()=>store.getState().communication,getIdentity:()=>store.getState().identity,getRole:()=>store.getSessionActorSnapshot().identity?.role,isOnline:()=>navigator.onLine!==false,refreshState:hydrate});
     qaStage('rc64-setup-services-ready');
     recoveryStore=createExecutionRecoveryStore({ownerId});recoveryCoordinator=createExecutionRecoveryCoordinator({store:recoveryStore,commandBus,isOnline:()=>navigator.onLine!==false,getActiveContext:()=>sessionUi,onReconcileError:(error)=>reportDiagnostic('session-recovery-reconcile',error)});
     iriExternalReports=createIriExternalReportController({root,store,runtime,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},isOnline:()=>navigator.onLine!==false});
@@ -1868,15 +1895,15 @@ export async function createM26Application({root=document.querySelector('#app'),
         }:null,
       getIriExternalReport:(assessmentId,{variant='client'}={})=>variant==='coach'?iriExternalReports.coachReportForPdf(assessmentId):iriExternalReports.clientReportForPdf(assessmentId),getIriPhotogrammetryReport:(assessmentId,{variant='client'}={})=>iriPhotogrammetry.clientSnapshotForPdf(assessmentId,{audience:variant==='coach'?'coach':'client'}),ensureIriPhysicalConsent:(payload)=>iriPhotogrammetry.ensurePhysicalConsent(payload),issueEvolutionReport:async(reportId)=>{await refreshSessionIfNeeded();return evolutionReportGovernance.issue(currentToken(),{reportId});},getLatestEvolutionPdf:async(reportId)=>{await refreshSessionIfNeeded();return evolutionReportGovernance.latest(currentToken(),{reportId});},getEvolutionPdfHistory:async(reportId)=>{await refreshSessionIfNeeded();return evolutionReportGovernance.history(currentToken(),{reportId});},openEvolutionPdfById:async(issuanceId)=>{await refreshSessionIfNeeded();return evolutionReportGovernance.open(currentToken(),{issuanceId});},downloadEvolutionPdf:async(issuanceId,sha256)=>{await refreshSessionIfNeeded();return evolutionReportGovernance.download(currentToken(),{issuanceId,sha256});},withdrawEvolutionPdf:async(issuanceId,reason)=>{await refreshSessionIfNeeded();return evolutionReportGovernance.withdraw(currentToken(),{issuanceId,reason});},issueIriReport:async(assessmentId,{variant='client'}={})=>{await refreshSessionIfNeeded();return iriReportGovernance.issue(currentToken(),{assessmentId,audience:variant});},getIriReportHistory:async(assessmentId)=>{await refreshSessionIfNeeded();return iriReportGovernance.history(currentToken(),{assessmentId});},openIriIssuedReport:async(issuanceId)=>{await refreshSessionIfNeeded();return iriReportGovernance.open(currentToken(),{issuanceId});},withdrawIriIssuedReport:async(issuanceId,reason)=>{await refreshSessionIfNeeded();return iriReportGovernance.withdraw(currentToken(),{issuanceId,reason});},createReportDraft:async(payload)=>{await refreshSessionIfNeeded();return transport.createReportDraft(currentToken(),payload);},getRemoteDraft:async(clientId,assessmentId)=>{await refreshSessionIfNeeded();return transport.getIriDraft(currentToken(),clientId,assessmentId);},upsertRemoteDraft:async(payload)=>{await refreshSessionIfNeeded();return transport.upsertIriDraft(currentToken(),payload);},deleteRemoteDraft:async(clientId,assessmentId)=>{await refreshSessionIfNeeded();return transport.deleteIriDraft(currentToken(),clientId,assessmentId);},isOnline:()=>navigator.onLine!==false,inviteClientAccess:async({clientId,operationId})=>{
       const lease=hydrationLeaseFor(session);const actorId=session?.user?.id;
-      const assertCurrent=()=>{if(!lease||hydrationLeaseFor(session)!==lease||store.getState().identity?.role!=='coach'||store.getState().identity?.id!==actorId)throw Error('M26_INVITATION_SESSION_CHANGED');};
+      const assertCurrent=()=>{if(!lease||hydrationLeaseFor(session)!==lease||store.getSessionActorSnapshot().identity?.role!=='coach'||store.getSessionActorSnapshot().identity?.id!==actorId)throw Error('M26_INVITATION_SESSION_CHANGED');};
       assertCurrent();const attempt=coachInvitationAttempts.begin(lease,clientId,()=>operationId);
       await refreshSessionIfNeeded();assertCurrent();const token=currentToken();
       await ensurePrivilegedActionAssurance({transport,token,userId:actorId,friendlyName:'IBERFIT · confirmar invitación a cliente'});assertCurrent();
       const receipt=await transport.coachInviteClient(token,{clientId,operationId:attempt});assertCurrent();
       coachInvitationAttempts.settle(lease,clientId,attempt,receipt);return receipt;
     },createClientDraft:async(payload)=>{
-      const lease=hydrationLeaseFor(session),actorId=session?.user?.id,role=store.getState().identity?.role;
-      const assertCurrent=()=>{if(!lease||!['coach','admin'].includes(role)||hydrationLeaseFor(session)!==lease||store.getState().identity?.role!==role||store.getState().identity?.id!==actorId)throw Error('M26_INVITATION_SESSION_CHANGED');};
+      const lease=hydrationLeaseFor(session),actorId=session?.user?.id,role=store.getSessionActorSnapshot().identity?.role;
+      const assertCurrent=()=>{if(!lease||!['coach','admin'].includes(role)||hydrationLeaseFor(session)!==lease||store.getSessionActorSnapshot().identity?.role!==role||store.getSessionActorSnapshot().identity?.id!==actorId)throw Error('M26_INVITATION_SESSION_CHANGED');};
       assertCurrent();await refreshSessionIfNeeded();assertCurrent();const token=currentToken();
       await ensurePrivilegedActionAssurance({transport,token,userId:actorId,friendlyName:'IBERFIT · confirmar creación de cliente'});assertCurrent();
       await transport.clientOnboardingPreflight(token);assertCurrent();const result=await transport.createClientDraft(token,payload);assertCurrent();
@@ -1963,7 +1990,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       // Recovering a persisted live session before the user selects a role
       // creates sessionUi and makes onSwitchRole reject both valid options.
       // Keep recovery data durable; resume it only after role confirmation.
-      const accessBeforeChoice=store.getState().applicationAccess||{};
+      const accessBeforeChoice=store.getOnboardingAccessSnapshot().applicationAccess||{};
       const choicePending=canSwitchApplication(accessBeforeChoice)
         &&accessBeforeChoice.roleChoiceConfirmed!==true;
       const executionRestored=choicePending?false:await restoreExecutionAfterAuthentication();
@@ -1985,7 +2012,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       root.dispatchEvent?.(new Event('m26:native-wearables-ready'));
       // Signed Android or explicitly enabled Apple foreground QA host only:
       // queue an owner-scoped sync after the shell is interactive.
-      if(store.getState().identity?.role==='client'
+      if(store.getSessionActorSnapshot().identity?.role==='client'
         &&(isConnected360ProdNativeAvailable(globalThis)||wearables.appleForegroundQaReady?.()===true))
         wearables.queueNativeInitialSync();
       qaStage('rc64-wearables-post-login-mount-ready');
@@ -2096,7 +2123,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       }
       // Cross-device withdrawal is authoritative. A stale local snapshot
       // must not override the current published state when the Client enters.
-      if(store.getState().identity?.role==='client'&&draftOnline()){
+      if(store.getSessionActorSnapshot().identity?.role==='client'&&draftOnline()){
         await hydrate({reason:'session-entry-authoritative'});
         if(!isCurrent())return false;
       }
@@ -2105,7 +2132,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       if(recovered){
         resolveRecoveredSessionForEntry({
           state:store.getState(),snapshot:recovered,clientId,requestedId:sessionId,
-          role:String(store.getState().identity?.role||'client'),
+          role:String(store.getSessionActorSnapshot().identity?.role||'client'),
         });
         sessionUi={draft:null,query:'',actionState:{
           ...createActionState(),status:'success',message:'Sesión recuperada desde este dispositivo.'},
@@ -2164,7 +2191,7 @@ export async function createM26Application({root=document.querySelector('#app'),
         error.userMessage='Este entrenamiento tiene varias fechas independientes. El inicio por fecha todavía no está habilitado; la prescripción original permanece intacta.';
         throw error;
       }
-      const role=String(store.getState().identity?.role||'');
+      const role=String(store.getSessionActorSnapshot().identity?.role||'');
       if(!normalized.id||!normalized.clientId||!normalized.blocks.length){
         const node=root.querySelector?.('[data-workflow-status="session"]');
         if(node){node.textContent='La sesión publicada no contiene bloques ejecutables.';node.dataset.status='error';}
@@ -2211,7 +2238,7 @@ export async function createM26Application({root=document.querySelector('#app'),
   async function onSwitchRole(event){
     if(roleSwitchBusy)return false;
     const role=String(event?.detail?.role||'').trim().toLowerCase();
-    const applicationAccess=store.getState().applicationAccess||{};
+    const applicationAccess=store.getOnboardingAccessSnapshot().applicationAccess||{};
     const allowed=Array.isArray(applicationAccess.authorizedRoles)?applicationAccess.authorizedRoles:[];
     if(!canSwitchApplication(applicationAccess)||!allowed.includes(role)){
       surfaceRoleSwitchError(new Error('M26_ROLE_SWITCH_FORBIDDEN'));
@@ -2239,7 +2266,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     activeApplicationRole=role;
     try{
       await hydrate({reason:'role-switch'});
-      const state=store.getState();
+      const state=store.getOnboardingAccessSnapshot();
       if(state?.identity?.role!==role||state?.applicationAccess?.roleChoiceConfirmed!==true)
         throw new Error('M26_ROLE_SWITCH_CONFIRMATION_MISSING');
       // Do not restore Coach execution state inside Admin. A first-choice
@@ -2279,7 +2306,7 @@ export async function createM26Application({root=document.querySelector('#app'),
   async function onLogoutAndClearDevice(){
     if(deviceClearBusy||!session)return false;
     const token=currentToken();
-    const preferenceScope=String(store.getState().identity?.id||session.user?.id||'').trim();
+    const preferenceScope=String(store.getSessionActorSnapshot().identity?.id||session.user?.id||'').trim();
     deviceClearBusy=true;
     try{
       await workflow?.flushLocalDrafts?.();

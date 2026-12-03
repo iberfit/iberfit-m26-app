@@ -96,7 +96,7 @@ test('cualquier combinación con más de una app autorizada exige elección expl
   const application=read('src/m26/app/application.js');
   const enhancer=read('src/m26/rc39/shell-enhancer.js');
   assert.match(application,/const roleChoiceRequired=canSwitchApplication\(\{role:primaryRole,authorizedRoles\}\)/u);
-  assert.match(application,/const applicationAccess=store\.getState\(\)\.applicationAccess\|\|\{\};/u);
+  assert.match(application,/const applicationAccess=store\.getOnboardingAccessSnapshot\(\)\.applicationAccess\|\|\{\};/u);
   assert.match(application,/const allowed=Array\.isArray\(applicationAccess\.authorizedRoles\)\?applicationAccess\.authorizedRoles:\[\];/u);
   assert.match(application,/if\(!canSwitchApplication\(applicationAccess\)\|\|!allowed\.includes\(role\)\)\{/u);
   assert.doesNotMatch(application,/if\(!canSwitchApplication\(identity\)\|\|!allowed\.includes\(role\)\)\{/u);
@@ -327,7 +327,7 @@ test('RC74.1.2 aplicación pasa identidad activa al controlador de ejecución',(
   const application=read('src/m26/app/application.js');
   const controller=read('src/m26/workflows/session-controller.js');
   assert.match(application,/actor:\{userId:/u);
-  assert.match(application,/role:String\(store\.getState\(\)\.identity\?\.role/u);
+  assert.match(application,/role:String\(store\.getSessionActorSnapshot\(\)\.identity\?\.role/u);
   for(const action of ['correct-set','add-set','skip-set','skip-exercise','add-live-exercise']){
     assert.match(controller,new RegExp(`case '${action}'`,'u'));
   }

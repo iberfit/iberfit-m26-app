@@ -333,17 +333,27 @@ function recordMax(items,valueOf){
   return best;
 }
 
-function exposureFrom(execution,exerciseId){
-  const source=unwrap(execution)||{};
+// The index is owned by one evidence scope, never shared across renders,
+// actors or hydration revisions. Preserve the original row index fallback.
+function indexedExerciseSets(execution,cache){
+  const cached=cache.get(execution);
+  if(cached)return cached;
+  const index=new Map();
+  for(const [rowIndex,rawRow] of setRows(unwrap(execution)||{}).entries()){
+    const row=normalizeSet(rawRow,rowIndex);
+    if(!row)continue;
+    const sets=index.get(row.exerciseId)||[];
+    sets.push(row);
+    index.set(row.exerciseId,sets);
+  }
+  for(const sets of index.values())sets.sort((a,b)=>a.setNumber-b.setNumber);
+  cache.set(execution,index);
+  return index;
+}
 
-  const sets=setRows(source)
-    .map(normalizeSet)
-    .filter(
-      (row)=>row?.exerciseId===exerciseId,
-    )
-    .sort(
-      (a,b)=>a.setNumber-b.setNumber,
-    );
+function exposureFrom(execution,exerciseId,cache){
+  const source=unwrap(execution)||{};
+  const sets=indexedExerciseSets(execution,cache).get(exerciseId)||[];
 
   if(!sets.length)return null;
 
@@ -1776,7 +1786,7 @@ function exerciseEvidenceScope(state,clientId,now,{from=null,civilPeriod=false}=
     (executionConfirmed(record,blocked)?confirmed:unconfirmed).push(unwrap(record));
   }
   confirmed.sort((a,b)=>safeDate(executionDate(b)).getTime()-safeDate(executionDate(a)).getTime());
-  return {confirmed,unconfirmed,conflicts:reconciliation.conflicts.filter(group=>group.some(eligible))};
+  return {confirmed,unconfirmed,conflicts:reconciliation.conflicts.filter(group=>group.some(eligible)),setIndex:new WeakMap()};
 }
 
 export function listExercisePerformanceMemories(
@@ -1871,11 +1881,32 @@ export function buildExercisePerformanceMemory(
     exerciseEvidenceScope(state,safeClientId,now,{from,civilPeriod}),safeClientId,safeExerciseId,limit);
 }
 
+// Lazy frame-local reader: no reconciliation when no exercise is requested.
+// Callers must create a new reader for each immutable render snapshot.
+export function createExercisePerformanceMemoryReader(
+  state,clientId,{limit=50,now=new Date(),from=null,civilPeriod=false}={},
+){
+  const safeClientId=String(clientId||'').trim();
+  let scope=null;
+  const memories=new Map();
+  return exerciseId=>{
+    const safeExerciseId=String(exerciseId||'').trim();
+    if(!safeClientId||!safeExerciseId)return null;
+    if(!memories.has(safeExerciseId)){
+      scope??=exerciseEvidenceScope(state,safeClientId,now,{from,civilPeriod});
+      memories.set(safeExerciseId,buildScopedExercisePerformanceMemory(
+        scope,safeClientId,safeExerciseId,limit,
+      ));
+    }
+    return memories.get(safeExerciseId);
+  };
+}
+
 function buildScopedExercisePerformanceMemory(scope,safeClientId,safeExerciseId,limit){
-  const confirmed=scope.confirmed.map(execution=>exposureFrom(execution,safeExerciseId)).filter(Boolean);
-  const excludedUnconfirmedExposures=scope.unconfirmed.filter(execution=>exposureFrom(execution,safeExerciseId)).length;
+  const confirmed=scope.confirmed.map(execution=>exposureFrom(execution,safeExerciseId,scope.setIndex)).filter(Boolean);
+  const excludedUnconfirmedExposures=scope.unconfirmed.filter(execution=>exposureFrom(execution,safeExerciseId,scope.setIndex)).length;
   const excludedConflictingExposures=scope.conflicts.filter(group=>group.some(execution=>
-    exposureFrom(execution,safeExerciseId))).length;
+    exposureFrom(execution,safeExerciseId,scope.setIndex))).length;
 
   const safeLimit=
     Number.isInteger(Number(limit))

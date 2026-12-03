@@ -129,12 +129,14 @@ test('post-MFA mobile handoff overlaps catalog fetch with hydration but awaits i
 
 test('progressive shell mount never computes the heavy route before the first authenticated frame',()=>{
   const source=fs.readFileSync('src/m26/shell/shell-controller.js','utf8');
-  assert.match(source,/function renderWorkspaceFrame\(state=readShellSnapshot\(\)\)/u);
+  assert.match(source,/function renderWorkspaceFrame\(viewModel\)/u);
   assert.match(source,/function readShellSnapshot\(\)/u);
   assert.match(source,/renderM26Shell\(viewModel,''\)/u);
   assert.match(source,/m26:shell-frame-ready/u);
   assert.match(source,/function mount\(\{progressive=false\}=\{\}\)/u);
-  assert.match(source,/if\(progressive&&authenticated\)\{\s*renderWorkspaceFrame\(state\);\s*return;\s*\}/u);
+  assert.match(source,/if\(progressive\)\{\s*const viewModel=createShellViewModel\(state\);\s*if\(viewModel.mode==='authenticated'\)\{\s*renderWorkspaceFrame\(viewModel\);\s*return;\s*\}/u);
+  const frame=source.slice(source.indexOf('function renderWorkspaceFrame(viewModel)'),source.indexOf('function readShellSnapshot()'));
+  assert.doesNotMatch(frame,/renderRoute\(|createShellViewModel\(/u);
 });
 
 test('mobile native editable controls keep an interaction hold and preserve focus across shell rerenders',()=>{

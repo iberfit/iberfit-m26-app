@@ -310,7 +310,7 @@ test('signed native host schedules the first automatic sync only after authentic
   const app=readFileSync(new URL('../src/m26/app/application.js',import.meta.url),'utf8');
   assert.match(app,/isConnected360ProdNativeAvailable\(globalThis\)/u);
   assert.match(app,/wearables\.mount\(\{syncInitial:false\}\)/u);
-  assert.match(app,/store\.getState\(\)\.identity\?\.role==='client'/u);
+  assert.match(app,/store\.getSessionActorSnapshot\(\)\.identity\?\.role==='client'/u);
   assert.match(app,/wearables\.queueNativeInitialSync\(\)/u);
   const wearable=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
   assert.match(wearable,/requestForegroundSync\(\{force:true\}\)/u);

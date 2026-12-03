@@ -53,7 +53,7 @@ test('P0: actual gateway handler dispatches one authorized role intent and relea
 test('P0: app handles role choice as single-flight and confirms server-projected role',()=>{
   const block=bodyBetween(application,'  async function onSwitchRole(event){','  function onInspectOperation');
   assert.match(block,/if\(roleSwitchBusy\)return false;/u);
-  assert.match(block,/const applicationAccess=store\.getState\(\)\.applicationAccess\|\|\{\};/u);
+  assert.match(block,/const applicationAccess=store\.getOnboardingAccessSnapshot\(\)\.applicationAccess\|\|\{\};/u);
   assert.match(block,/!canSwitchApplication\(applicationAccess\)\|\|!allowed\.includes\(role\)/u);
   assert.match(block,/state\?\.identity\?\.role!==role/u);
   assert.match(block,/state\?\.applicationAccess\?\.roleChoiceConfirmed!==true/u);

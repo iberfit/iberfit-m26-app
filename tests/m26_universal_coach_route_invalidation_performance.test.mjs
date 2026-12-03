@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {createCanonicalStore} from '../src/m26/canonical-store.js';
 import {createProductionState} from '../src/m26/production-state.js';
 
@@ -101,4 +102,98 @@ test('UNIVERSAL: shell paints only latest state once per invalidation, strict QA
  assert.match(qa,/SIGNATURE_U26_SLOW_REAL_PAINT/u);
  assert.match(qa,/\.toBeLessThanOrEqual\(5_000\)/u);
  assert.doesNotMatch(qa,/force:true|dispatchEvent\(/u);
+});
+
+test('workspace intent and role projections do not copy the historical archive',()=>{
+ const store=createCanonicalStore(historyState());
+ const original=globalThis.structuredClone;
+ let clones=0;
+ try{
+  globalThis.structuredClone=value=>{clones++;return original(value);};
+  for(let i=0;i<100;i++){
+   const scope=store.getWorkspaceScopeSnapshot();
+   assert.equal(scope.identity.id,'coach-a');
+   assert.equal(scope.identity.role,'coach');
+   assert.equal(scope.selectedClientId,'a');
+   assert.equal(scope.activeArea,'clientes');
+   assert.equal(Object.isFrozen(scope),true);
+   assert.equal(Object.isFrozen(scope.identity),true);
+   assert.equal('collections' in scope,false);
+  }
+  assert.equal(clones,0);
+ }finally{globalThis.structuredClone=original;}
+ store.selectClient('b');
+ store.navigateFast('agenda');
+ assert.equal(store.getWorkspaceScopeSnapshot().selectedClientId,'b');
+ assert.equal(store.getWorkspaceScopeSnapshot().activeArea,'agenda');
+ store.reset();
+ assert.equal(store.getWorkspaceScopeSnapshot().identity,null);
+});
+
+test('bounded identity and application access reads preserve verified role claims across actor resets',()=>{
+ const store=createCanonicalStore(historyState());
+ for(const role of ['client','coach','admin']){
+  const next=historyState();
+  next.identity={id:'verified-'+role,role,clientId:role==='client'?'a':null};
+  next.applicationAccess={authorizedRoles:['client','coach','admin'],roleChoiceConfirmed:role!=='client'};
+  store.reset(next);
+  const full=store.getState();
+  const actor=store.getSessionActorSnapshot().identity;
+  assert.deepEqual(actor,full.identity);
+  const access=store.getOnboardingAccessSnapshot();
+  assert.equal(access.identity.role,full.identity.role);
+  assert.deepEqual(access.applicationAccess,full.applicationAccess);
+  access.applicationAccess.authorizedRoles.push('forbidden');
+  assert.deepEqual(store.getOnboardingAccessSnapshot().applicationAccess,full.applicationAccess);
+  assert.equal('collections' in access,false);
+  assert.equal('collections' in store.getWorkspaceScopeSnapshot(),false);
+ }
+ store.reset();
+ assert.equal(store.getSessionActorSnapshot().identity,null);
+ assert.deepEqual(store.getOnboardingAccessSnapshot().applicationAccess.authorizedRoles,[]);
+});
+
+test('deferred render requests do not clone state while interaction is active and stale tasks cannot clear the next mount queue',()=>{
+ const shell=source('../src/m26/shell/shell-controller.js');
+ const start=shell.indexOf('  function flushDeferredRender(){');
+ const end=shell.indexOf('  function onPointerDown(event){',start);
+ assert.ok(start>=0&&end>start);
+ const tasks=[],painted=[];
+ let reads=0,active=true,latest='first';
+ const controller=runInNewContext(
+  `let queuedState=null,needsFreshState=false,renderQueued=false,generation=1,interactionPointerTarget=null;
+   ${shell.slice(start,end)}
+   ({renderSafely,scheduleRender,flushDeferredRender,
+     remount:()=>{generation++;renderQueued=false;queuedState=null;needsFreshState=false;},
+     isQueued:()=>renderQueued})`,
+  {queueMicrotask:fn=>tasks.push(fn),shellInteractionActive:()=>active,
+   readShellSnapshot:()=>{reads++;return latest;},renderNow:state=>painted.push(state)},
+ );
+ for(let i=0;i<100;i++)assert.equal(controller.renderSafely(),false);
+ assert.equal(reads,0);
+ controller.renderSafely('old');
+ active=false;latest='new';
+ assert.equal(controller.flushDeferredRender(),true);
+ tasks.shift()();
+ assert.equal(reads,1);
+ assert.deepEqual(painted,['new']);
+ controller.scheduleRender();
+ controller.remount();
+ latest='remounted';
+ controller.scheduleRender();
+ tasks.shift()();
+ assert.equal(controller.isQueued(),true);
+ tasks.shift()();
+ assert.equal(controller.isQueued(),false);
+ assert.deepEqual(painted,['new','remounted']);
+ assert.equal(reads,2);
+});
+
+test('initial authenticated shell frame reuses one authorized view model',()=>{
+ const shell=source('../src/m26/shell/shell-controller.js');
+ const mount=shell.slice(shell.indexOf('  function mount({progressive=false}'),shell.indexOf('  function destroy()'));
+ const frame=shell.slice(shell.indexOf('  function renderWorkspaceFrame('),shell.indexOf('  function readShellSnapshot('));
+ assert.match(mount,/const viewModel=createShellViewModel\(state\);\s*if\(viewModel.mode==='authenticated'\)\{\s*renderWorkspaceFrame\(viewModel\);/u);
+ assert.equal((mount.match(/createShellViewModel\(state\)/gu)||[]).length,1);
+ assert.doesNotMatch(frame,/createShellViewModel\(|readShellSnapshot\(\)/u);
 });

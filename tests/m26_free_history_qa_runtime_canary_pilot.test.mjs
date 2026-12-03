@@ -59,5 +59,5 @@ test('deployment uses QA generator and only synthetic client A can mount history
   assert.match(application,/runtime\.qaOnly===true&&runtime\.canary===true/u);
   assert.match(application,/runtimeConfig\?\.freeClientCompletedHistoryDemand===true/u);
   assert.match(application,/qa\.rc74\.client-a@iberfit\.cl/u);
-  assert.match(application,/store\.getState\(\)\.identity\?\.role==='client'/u);
+  assert.match(application,/store\.getSessionActorSnapshot\(\)\.identity\?\.role==='client'/u);
 });

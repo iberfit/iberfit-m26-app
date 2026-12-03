@@ -186,8 +186,8 @@ test('Admin and Coach surfaces both retain real client-create capability',()=>{
   const createEnd=application.indexOf('engagement=createEngagementController',createStart);
   assert.ok(createStart>=0&&createEnd>createStart);
   const createDraft=application.slice(createStart,createEnd);
-  assert.match(createDraft,/const lease=hydrationLeaseFor\(session\),actorId=session\?\.user\?\.id,role=store\.getState\(\)\.identity\?\.role/u);
-  assert.match(createDraft,/hydrationLeaseFor\(session\)!==lease\|\|store\.getState\(\)\.identity\?\.role!==role\|\|store\.getState\(\)\.identity\?\.id!==actorId/u);
+  assert.match(createDraft,/const lease=hydrationLeaseFor\(session\),actorId=session\?\.user\?\.id,role=store\.getSessionActorSnapshot\(\)\.identity\?\.role/u);
+  assert.match(createDraft,/hydrationLeaseFor\(session\)!==lease\|\|store\.getSessionActorSnapshot\(\)\.identity\?\.role!==role\|\|store\.getSessionActorSnapshot\(\)\.identity\?\.id!==actorId/u);
   assert.match(createDraft,/assertCurrent\(\);await refreshSessionIfNeeded\(\);assertCurrent\(\);const token=currentToken\(\);/u);
   assert.match(createDraft,/await ensurePrivilegedActionAssurance\(\{transport,token,userId:actorId,[^}]*\}\);assertCurrent\(\);/u);
   assert.match(createDraft,/await transport\.clientOnboardingPreflight\(token\);assertCurrent\(\);const result=await transport\.createClientDraft\(token,payload\);assertCurrent\(\);/u);

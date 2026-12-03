@@ -87,7 +87,7 @@ test('identity switch never coalesces with an earlier owner even with identical 
 });
 test('rendering remains microtask-ordered with synchronous navigation; no rAF delay on clicks',()=>{
   const shell=readFileSync(new URL('../src/m26/shell/shell-controller.js',import.meta.url),'utf8');
-  const start=shell.indexOf('  function renderSafely(state=readShellSnapshot())');
+  const start=shell.indexOf('  function renderSafely(state)');
   const end=shell.indexOf('  function onPointerDown(',start);
   assert.ok(start>0&&end>start);
   const scheduler=shell.slice(start,end);
