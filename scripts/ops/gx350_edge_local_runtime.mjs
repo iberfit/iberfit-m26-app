@@ -23,7 +23,7 @@ function buildPackage(f,kind){
  return [x.name,bytes.toString('utf8')];
  }));
 }
-async function instantiate(files,project){
+export async function instantiate(files,project){
  let handler,authCalls=0,providerCalls=0;
  const forbidden=()=>{providerCalls++;return safe();};
  // Inputs are only immutable Git objects validated by buildPackage and the
@@ -91,6 +91,7 @@ async function instantiate(files,project){
   return {status:response.status,cors:response.headers.get('access-control-allow-origin'),ok:data?.ok??null};
  },counts:()=>({authCalls,providerCalls}),cleanup};
 }
+async function main(){
 await rehearseEdgePackages(manifest,read);
 let checks=0,instances=0;
 for(const f of manifest.functions){
@@ -117,3 +118,5 @@ for(const f of manifest.functions){
  }
 }
 console.log(JSON.stringify({schema:'iberfit.gx350.edge-local-runtime.v1',instances,checks,realLocalModules:true,externalPackagesStubbed:true,hostedGatewayVerified:false,hostedRollbackVerified:false,productionAuthorized:false,remoteWrites:0}));
+}
+if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1])await main();

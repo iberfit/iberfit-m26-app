@@ -7,7 +7,7 @@ const m=loadInventory(); verifyInventory(m);
 const o=JSON.parse(readFileSync(new URL('../../docs/ops/POST_GX350_SQL_ORDER_REVIEW.json',import.meta.url),'utf8'));
 assert.equal(o.sourceSha,m.sourceSha);assert.equal(o.productionAuthorized,false);
 assert.equal(o.combinedSqlExecutionCertified,false);assert.equal(o.orderStatus,'REVIEW_HYPOTHESIS_NOT_EXECUTED');
-assert.deepEqual([...o.installOrder].sort(),m.sqlPairs.map(x=>x.install).sort());
+assert.deepEqual([...o.installOrder].sort((a,b)=>a<b?-1:a>b?1:0),m.sqlPairs.map(x=>x.install).sort((a,b)=>a<b?-1:a>b?1:0));
 assert.deepEqual(o.emptyStageInverseOrder,[...o.installOrder].reverse().map(p=>p.replace(/\.sql$/,'.rollback.sql')));
 const name=n=>'supabase/release-procedures/'+n+'.sql';
 const preceding=(a,b)=>assert.ok(o.installOrder.indexOf(name(a))<o.installOrder.indexOf(name(b)),a+' must precede '+b);

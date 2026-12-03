@@ -14,7 +14,7 @@ assert.equal(m.sourceSha,'96738afed67fbbb042c79ee7ab40f6734d946cff');
 const o=JSON.parse(readFileSync(new URL('../../docs/ops/POST_GX350_SQL_ORDER_REVIEW.json',import.meta.url),'utf8'));
 assert.equal(o.sourceSha,m.sourceSha);
 assert.equal(o.productionAuthorized,false);
-assert.deepEqual([...o.installOrder].sort(),m.sqlPairs.map(x=>x.install).sort());
+assert.deepEqual([...o.installOrder].sort((a,b)=>a<b?-1:a>b?1:0),m.sqlPairs.map(x=>x.install).sort((a,b)=>a<b?-1:a>b?1:0));
 assert.deepEqual(o.installOrder.slice(0,13),m.connected360Order);
 const read=p=>execFileSync('/usr/bin/git',['show',m.sourceSha+':'+p],{encoding:'utf8',maxBuffer:2*1024*1024});
 const statements=o.installOrder.map((p,i)=>{

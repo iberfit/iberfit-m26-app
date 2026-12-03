@@ -77,7 +77,7 @@ function main(){
  const m=loadInventory();verifyInventory(m);
  const o=JSON.parse(readFileSync(new URL('../../docs/ops/POST_GX350_SQL_ORDER_REVIEW.json',import.meta.url),'utf8'));
  assert.equal(o.sourceSha,source);assert.equal(o.productionAuthorized,false);
- assert.deepEqual([...o.installOrder].sort(),m.sqlPairs.map(x=>x.install).sort());
+ assert.deepEqual([...o.installOrder].sort((a,b)=>a<b?-1:a>b?1:0),m.sqlPairs.map(x=>x.install).sort((a,b)=>a<b?-1:a>b?1:0));
  const steps=o.installOrder.map(p=>m.sqlPairs.find(x=>x.install===p));
  console.log('POST_GX350_RESTORED_CLONE_PROOF_ONLY:'+JSON.stringify(rehearse({steps,adapter:protectedAdapter()})));
 }

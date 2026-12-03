@@ -16,7 +16,7 @@ export function verifyInventory(m,run=git){
  if(run(['rev-parse',SOURCE+'^{tree}'])!==m.sourceTree)fail('TREE_DRIFT');
  run(['merge-base','--is-ancestor',BASE,SOURCE]);
  const before=parseTree(run(['ls-tree','-r','-z',BASE])),after=parseTree(run(['ls-tree','-r','-z',SOURCE]));
- const all=[...new Set([...before.keys(),...after.keys()])].sort();
+ const all=[...new Set([...before.keys(),...after.keys()])].sort((a,b)=>a<b?-1:a>b?1:0);
  const record=path=>({path,before:before.get(path)??null,after:after.get(path)??null});
  const changed=all.filter(p=>before.get(p)!==after.get(p));
  const delta=changed.filter(p=>p.startsWith('supabase/')).map(record);
@@ -26,7 +26,7 @@ export function verifyInventory(m,run=git){
  const group=p=>p.includes('/connected360_v')?'connected360':p.includes('gx_connected360_')?'document':p.includes('gx_reassessment_')?'reassessment':'prescription';
  const pairs=sql.filter(x=>!x.path.endsWith('.rollback.sql')).map(x=>({install:x.path,rollback:x.path.replace(/\.sql$/,'.rollback.sql'),group:group(x.path)}));
  if(pairs.length!==32||pairs.some(x=>!sql.some(y=>y.path===x.rollback))||!same(pairs,m.sqlPairs))fail('PAIR_DRIFT');
- const order=pairs.filter(x=>x.group==='connected360').map(x=>x.install).sort();
+ const order=pairs.filter(x=>x.group==='connected360').map(x=>x.install).sort((a,b)=>a<b?-1:a>b?1:0);
  if(order.length!==13||!same(order,m.connected360Order))fail('CONNECTED360_ORDER');
  const trees=['iberfit-evolution-report-emission-v1','iberfit-iri-report-emission-v1'].map(slug=>({slug,files:all.filter(p=>p.startsWith('supabase/functions/'+slug+'/')).map(record)}));
  if(!same(trees,m.edgeTrees)||!same([record('src/m26/workflows/report-trend-contract.js')],m.additionalEdgeBuildInputs))fail('EDGE_INPUT_DRIFT');

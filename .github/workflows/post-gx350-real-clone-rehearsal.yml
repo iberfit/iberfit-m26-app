@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           git merge-base --is-ancestor 96738afed67fbbb042c79ee7ab40f6734d946cff HEAD
-          test "$(git diff --name-only 96738afed67fbbb042c79ee7ab40f6734d946cff HEAD | sort)" = "$(printf '%s\n' '.github/workflows/post-gx350-cutover-inventory.yml' '.github/workflows/post-gx350-real-clone-rehearsal.yml' 'docs/ops/POST_GX350_CUTOVER_INVENTORY.json' 'docs/ops/POST_GX350_RESTORED_CLONE_DRILL.md' 'docs/ops/POST_GX350_SQL_ORDER_REVIEW.json' 'qa/connected360/legacy-active-stage-proof.mjs' 'scripts/data-safety/post_gx350_legacy_active_stage_pg17.sh' 'scripts/data-safety/run_disposable_pg17_ci.sh' 'scripts/ops/post_gx350_edge_local_rehearsal.mjs' 'scripts/ops/post_gx350_real_clone_rehearsal.sh' 'scripts/ops/post_gx350_real_clone_sql.mjs' 'scripts/ops/post_gx350_restored_clone_drill.mjs' 'scripts/ops/post_gx350_sql_order_review.mjs' 'scripts/ops/verify_post_gx350_cutover_inventory.mjs' 'qa/connected360/post_gx350_cutover_inventory.test.mjs' 'tests/post_gx350_restored_clone_drill.test.mjs' 'tests/m26_post_gx350_connected360_release_chain.test.mjs' | sort)"
+          test "$(git diff --name-only 96738afed67fbbb042c79ee7ab40f6734d946cff HEAD | sort)" = "$(printf '%s\n' '.github/workflows/post-gx350-cutover-inventory.yml' '.github/workflows/post-gx350-real-clone-rehearsal.yml' 'docs/ops/POST_GX350_CUTOVER_INVENTORY.json' 'docs/ops/POST_GX350_RESTORED_CLONE_DRILL.md' 'docs/ops/POST_GX350_SQL_ORDER_REVIEW.json' 'qa/connected360/legacy-active-stage-proof.mjs' 'scripts/data-safety/post_gx350_legacy_active_stage_pg17.sh' 'scripts/data-safety/run_disposable_pg17_ci.sh' 'scripts/ops/post_gx350_edge_local_rehearsal.mjs' 'scripts/ops/post_gx350_real_clone_rehearsal.sh' 'scripts/ops/post_gx350_real_clone_sql.mjs' 'scripts/ops/post_gx350_restored_clone_drill.mjs' 'scripts/ops/post_gx350_sql_order_review.mjs' 'scripts/ops/verify_post_gx350_cutover_inventory.mjs' 'qa/connected360/post_gx350_cutover_inventory.test.mjs' 'tests/post_gx350_restored_clone_drill.test.mjs' 'tests/m26_post_gx350_connected360_release_chain.test.mjs' 'scripts/ops/gx350_edge_local_runtime.mjs' | sort)"
           node scripts/ops/verify_post_gx350_cutover_inventory.mjs
           node scripts/ops/post_gx350_sql_order_review.mjs
       - name: Fetch previously verified encrypted recovery point only
@@ -41,7 +41,7 @@ jobs:
           umask 077
           work="$RUNNER_TEMP/iberfit-recovery"
           mkdir -m 700 "$work"
-          curl -fLsS --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2022-11-28' \
+          curl --proto '=https' --proto-redir '=https' -fLsS --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2022-11-28' \
             'https://api.github.com/repos/iberfit/iberfit-m26-app/actions/artifacts/15648303564/zip' -o "$work/cipher.zip"
           test "$(stat -c%s "$work/cipher.zip")" = 36363311
           printf '%s  %s\n' 'a24ed7f9d1038b7da35082ed3a454a221c11a14da4db596ee29d1311fa574015' "$work/cipher.zip" | sha256sum -c --status
