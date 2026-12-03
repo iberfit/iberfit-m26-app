@@ -53,6 +53,53 @@ DO $summary$ BEGIN EXECUTE (SELECT definition FROM stage_before_summary); END $s
 ALTER TABLE public.m26_wearable_v46_release_control_prod ADD CONSTRAINT c360_active_stage_new_providers_closed CHECK (NOT swimming_enabled AND NOT apple_exercise_enabled);
 UPDATE public.m26_wearable_v46_release_control_prod SET enabled=true WHERE id;
 `;
+// The restored PROD ACL differs from the original closed-stage expectation.
+// Keep service SELECT and existing definer RPCs; remove only direct writes.
+// This is deliberately within the rollback-only localhost transaction.
+assert.equal(o.installOrder[29],'supabase/release-procedures/gx_connected360_document_issuance_boundary_v1.sql');
+const issuanceAcl=`
+\\echo POST_GX350_REAL_CHECK_ISSUANCE_ACL
+LOCK TABLE public.iberfit_evolution_report_issuances_v1 IN SHARE ROW EXCLUSIVE MODE;
+DO $acl$
+DECLARE
+ ledger regclass:='public.iberfit_evolution_report_issuances_v1'::regclass;
+ finalize regprocedure:='public.iberfit_m44_finalize_evolution_report_issue_v1(uuid,uuid,bigint,text,text,text,bigint,text,text,uuid)'::regprocedure;
+ withdraw regprocedure:='public.iberfit_m44_withdraw_evolution_report_pdf_v1(uuid,text)'::regprocedure;
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_class WHERE oid=ledger AND relowner='postgres'::regrole AND relrowsecurity)
+ OR NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=finalize AND prosecdef AND proowner='postgres'::regrole)
+ OR NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=withdraw AND prosecdef AND proowner='postgres'::regrole)
+ OR NOT has_function_privilege('service_role',finalize,'EXECUTE')
+ OR NOT has_function_privilege('authenticated',withdraw,'EXECUTE')
+ OR has_function_privilege('anon',finalize,'EXECUTE')
+ OR has_function_privilege('authenticated',finalize,'EXECUTE')
+ OR has_function_privilege('anon',withdraw,'EXECUTE')
+ OR EXISTS(SELECT 1 FROM unnest(ARRAY['anon','authenticated']) a(role_name)
+  WHERE has_table_privilege(a.role_name,ledger,'INSERT,UPDATE,DELETE,TRUNCATE')
+  OR has_any_column_privilege(a.role_name,ledger,'INSERT,UPDATE'))
+ OR NOT has_table_privilege('service_role',ledger,'SELECT')
+ OR NOT has_table_privilege('service_role',ledger,'INSERT')
+ OR NOT has_table_privilege('service_role',ledger,'UPDATE')
+ OR has_table_privilege('service_role',ledger,'DELETE,TRUNCATE')
+ OR (SELECT array_agg(a.privilege_type ORDER BY a.privilege_type) FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+     WHERE c.oid=ledger AND a.grantee='service_role'::regrole AND a.grantor='postgres'::regrole AND NOT a.is_grantable)
+    IS DISTINCT FROM ARRAY['INSERT','SELECT','UPDATE']::text[]
+ THEN RAISE EXCEPTION 'POST_GX350_ISSUANCE_ACL_BASELINE_DRIFT'; END IF;
+END $acl$;
+REVOKE INSERT,UPDATE ON TABLE public.iberfit_evolution_report_issuances_v1 FROM service_role;
+DO $acl$
+DECLARE ledger regclass:='public.iberfit_evolution_report_issuances_v1'::regclass;
+BEGIN
+ IF NOT has_table_privilege('service_role',ledger,'SELECT')
+ OR EXISTS(SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) a(role_name)
+  WHERE has_table_privilege(a.role_name,ledger,'INSERT,UPDATE,DELETE,TRUNCATE')
+  OR has_any_column_privilege(a.role_name,ledger,'INSERT,UPDATE'))
+ OR NOT has_function_privilege('service_role','public.iberfit_m44_finalize_evolution_report_issue_v1(uuid,uuid,bigint,text,text,text,bigint,text,text,uuid)','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.iberfit_m44_withdraw_evolution_report_pdf_v1(uuid,text)','EXECUTE')
+ THEN RAISE EXCEPTION 'POST_GX350_ISSUANCE_ACL_CLOSURE_FAILED'; END IF;
+END $acl$;
+\\echo POST_GX350_REAL_ISSUANCE_ACL_CLOSED_SELECT_AND_RPC_RETAINED
+`;
 const end=`
 \\echo POST_GX350_REAL_CHECK_CLOSED_BOUNDARIES
 DO $close$ DECLARE f record; BEGIN
@@ -73,4 +120,4 @@ END $close$;
 ROLLBACK;
 \\echo POST_GX350_REAL_TRANSACTION_ROLLED_BACK
 `;
-process.stdout.write(begin+'\n'+statements.slice(0,13).join('\n')+'\n'+restoreLegacy+'\n'+statements.slice(13).join('\n')+'\n'+end);
+process.stdout.write(begin+'\n'+statements.slice(0,13).join('\n')+'\n'+restoreLegacy+'\n'+statements.slice(13,29).join('\n')+'\n'+issuanceAcl+'\n'+statements.slice(29).join('\n')+'\n'+end);
