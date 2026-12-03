@@ -51,3 +51,21 @@ test('M42 both workspace routes share gate and abandon stale async resumes',()=>
   assert.match(application,/function destroyControllers[^\n]+workspaceEntryGate\.cancel\(\)/u);
   assert.match(application,/M42_WORKSPACE_ALREADY_ACTIVE/u);
 });
+
+test('M42 a different selected client is not blocked by an obsolete pending entry',async()=>{
+  let scope='coach|client-a',releaseOld,releaseNew;
+  const gate=createWorkspaceEntryGate({getScope:()=>scope});
+  const old=gate.run('builder:a',async({isCurrent})=>{await new Promise(r=>releaseOld=r);return isCurrent();});
+  await Promise.resolve();
+  scope='coach|client-b';
+  try{
+    const fresh=gate.run('builder:b',async({isCurrent})=>{await new Promise(r=>releaseNew=r);return isCurrent();});
+    await Promise.resolve();
+    releaseOld();
+    assert.equal(await old,false);
+    assert.equal(gate.isBusy(),true);
+    releaseNew();
+    assert.equal(await fresh,true);
+    assert.equal(gate.isBusy(),false);
+  }finally{releaseOld?.();releaseNew?.();}
+});

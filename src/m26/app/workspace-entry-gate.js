@@ -7,6 +7,8 @@ export function createWorkspaceEntryGate({getScope}={}){
     const request=String(key||'').trim();
     if(!request||typeof task!=='function')throw new Error('M42_WORKSPACE_ENTRY_REQUIRED');
     const scope=String(getScope()||'');
+    // A pending entry in a previous workspace must not block the new one.
+    if(active&&active.scope!==scope)cancel();
     if(active){
       if(active.key===request&&active.scope===scope)return active.promise;
       throw new Error('M42_WORKSPACE_ENTRY_BUSY');
