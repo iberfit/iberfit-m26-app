@@ -74,9 +74,16 @@ test('U41 cannot advance a different Client/execution or malformed acknowledgeme
   const f=busWithResponse(()=>({kind:'ack',remoteRevision:bad}));
   const execution=executionFixture();
   const action=progressAction(execution,f.bus);
-  const r=await action.value;
-  assert.equal(r.ok,true);
+  if(bad===null){
+   // Legacy non-revisioned adapters cannot update the trusted CAS ledger.
+   assert.equal((await action.value).ok,true);
+  }else{
+   await assert.rejects(action.value,/M26_COMMAND_ACK_REVISION_INVALID/);
+   assert.equal((await f.repository.list())[0].status,'pending');
+   assert.equal((await f.repository.list())[0].retryable,true);
+  }
   assert.equal(execution.revision,3,'no invented or nonmonotonic revision');
+  assert.equal(f.bus.confirmedExecutionRevision(execution),0);
  }
 });
 test('U41 ACK hook cannot convert confirmed server success into a queued retry',async()=>{
@@ -275,8 +282,13 @@ test('U43 authenticated ACK ledger rejects false revisions, conflicts and foreig
   assert.equal(busWithResponse(respond).bus.confirmedExecutionRevision(execution),0);
   for(const [op,kind] of [['u43-conflict','conflict'],['u43-rejected','rejected'],['u43-invalid','ack']]){
     const next={...buildProgressExecutionCommand(execution,4),operationId:op};
-    const response=await f.bus.execute(next);
-    assert.equal(response.kind,kind);
+    if(op==='u43-invalid'){
+      await assert.rejects(f.bus.execute(next),/M26_COMMAND_ACK_REVISION_INVALID/);
+      assert.equal((await f.repository.list()).find(x=>x.operationId===op).status,'pending');
+    }else{
+      const response=await f.bus.execute(next);
+      assert.equal(response.kind,kind);
+    }
     assert.equal(f.bus.confirmedExecutionRevision(execution),5,
       'remote conflict, rejection and nonmonotone ACK cannot change trusted CAS');
   }
@@ -409,9 +421,10 @@ test('U54 refuses early completion confirmation for wrong operation ID, conflict
       assert.equal(execution.status,'awaiting_feedback');
       assert.notEqual(execution.syncStatus,'clean');
     }else{
-      const reply=await action.value;
-      assert.equal(reply.ok,true);
-      assert.equal(execution.status,'completed','full command path still applies confirmed result');
+      await assert.rejects(action.value,/M26_COMMAND_ACK_(?:IDENTITY_MISMATCH|REVISION_INVALID)/);
+      assert.equal(execution.status,'awaiting_feedback');
+      assert.notEqual(execution.syncStatus,'clean');
+      assert.equal((await repository.list())[0].retryable,true);
     }
   }
 });

@@ -1,4 +1,6 @@
 function clone(value){return value==null?value:structuredClone(value);}
+// Storage keys use deterministic UTF-16 code-unit ordering, not locale or numeric ordering.
+function compareKeys(a,b){return a<b?-1:a>b?1:0;}
 function qaStage(stage){
   try{
     const hook=globalThis.__IBERFIT_M26_QA_STAGE__;
@@ -12,7 +14,7 @@ export function createMemoryKeyValueStore(initial={}){
     async get(key){return clone(records.get(String(key)));},
     async set(key,value){records.set(String(key),clone(value));return clone(value);},
     async remove(key){records.delete(String(key));},
-    async keys(prefix=''){return [...records.keys()].filter((key)=>key.startsWith(String(prefix))).sort();},
+    async keys(prefix=''){return [...records.keys()].filter((key)=>key.startsWith(String(prefix))).sort(compareKeys);},
     async entries(prefix=''){const keys=await this.keys(prefix);return keys.map((key)=>[key,clone(records.get(key))]);},
     async clear(prefix=''){for(const key of await this.keys(prefix))records.delete(key);},
   });
@@ -29,7 +31,7 @@ export function createWebStorageKeyValueStore({storage=globalThis.sessionStorage
       const key=storage.key(index);if(typeof key!=='string'||!key.startsWith(namespace))continue;
       const logical=key.slice(namespace.length);if(logical.startsWith(wanted))out.push(logical);
     }
-    return [...new Set(out)].sort();
+    return [...new Set(out)].sort(compareKeys);
   }
   return Object.freeze({
     async get(key){const logical=String(key),raw=storage.getItem(fullKey(logical));if(raw==null)return undefined;try{return clone(JSON.parse(raw));}catch{try{storage.removeItem(fullKey(logical));}catch{}return undefined;}},
@@ -94,12 +96,14 @@ function openCanonicalIndexedDb({indexedDBImpl,dbName,version}){
   };
 
   opening=new Promise((resolve,reject)=>{
+    let abandoned=false;
     const request=indexedDBImpl.open(dbName,version);
     request.onupgradeneeded=()=>{
       indexedDbUpgradeStores(request.result,dbName,'key_value');
     };
     request.onsuccess=()=>{
       const db=request.result;
+      if(abandoned){db.close();return;}
       db.onversionchange=()=>{
         clear();
         db.close();
@@ -116,6 +120,7 @@ function openCanonicalIndexedDb({indexedDBImpl,dbName,version}){
       reject(request.error||new Error('M26_INDEXED_DB_OPEN_FAILED'));
     };
     request.onblocked=()=>{
+      abandoned=true;
       clear();
       reject(new Error('M26_INDEXED_DB_BLOCKED'));
     };
@@ -153,12 +158,14 @@ export function createIndexedDbKeyValueStore({
     if(!db){
       if(!databasePromise){
         databasePromise=new Promise((resolve,reject)=>{
+          let abandoned=false;
           const request=indexedDBImpl.open(dbName,resolvedVersion);
           request.onupgradeneeded=()=>{
             indexedDbUpgradeStores(request.result,dbName,storeName);
           };
           request.onsuccess=()=>{
             const opened=request.result;
+            if(abandoned){opened.close();return;}
             opened.onversionchange=()=>{
               databasePromise=null;
               opened.close();
@@ -166,10 +173,13 @@ export function createIndexedDbKeyValueStore({
             resolve(opened);
           };
           request.onerror=()=>{
+            if(abandoned)return;
             databasePromise=null;
             reject(request.error||new Error('M26_INDEXED_DB_OPEN_FAILED'));
           };
           request.onblocked=()=>{
+            if(abandoned)return;
+            abandoned=true;
             databasePromise=null;
             reject(new Error('M26_INDEXED_DB_BLOCKED'));
           };
@@ -183,26 +193,55 @@ export function createIndexedDbKeyValueStore({
     }
     return db;
   }
-  async function transaction(mode,operation){
+  async function transaction(mode,operation,signal){
     const db=await open();
+    if(signal?.aborted)throw new Error('M26_PRIMARY_STORAGE_TIMEOUT');
     return new Promise((resolve,reject)=>{
       const tx=db.transaction(storeName,mode);const store=tx.objectStore(storeName);let result;
-      try{result=operation(store,resolve,reject);}catch(error){reject(error);return;}
-      tx.onerror=()=>reject(tx.error||new Error('M26_INDEXED_DB_TRANSACTION_FAILED'));
-      tx.onabort=()=>reject(tx.error||new Error('M26_INDEXED_DB_TRANSACTION_ABORTED'));
-      tx.oncomplete=()=>resolve(result);
+      const abort=()=>{try{tx.abort();}catch{}};
+      const clean=()=>signal?.removeEventListener('abort',abort);
+      const fail=error=>{clean();reject(error);};
+      tx.onerror=()=>fail(tx.error||new Error('M26_INDEXED_DB_TRANSACTION_FAILED'));
+      tx.onabort=()=>fail(tx.error||new Error('M26_INDEXED_DB_TRANSACTION_ABORTED'));
+      tx.oncomplete=()=>{clean();resolve(result);};
+      signal?.addEventListener('abort',abort,{once:true});
+      try{result=operation(store,resolve,fail);}catch(error){abort();fail(error);}
     });
   }
   function requestResult(request){return new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(clone(request.result));request.onerror=()=>reject(request.error||new Error('M26_INDEXED_DB_REQUEST_FAILED'));});}
   return Object.freeze({
     async get(key){const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction(storeName,'readonly');requestResult(tx.objectStore(storeName).get(String(key))).then(resolve,reject);});},
-    async set(key,value){const payload=clone(value);await transaction('readwrite',(store,resolve,reject)=>{const request=store.put(payload,String(key));request.onerror=()=>reject(request.error);request.onsuccess=()=>{};});return clone(value);},
-    async remove(key){await transaction('readwrite',(store,resolve,reject)=>{const request=store.delete(String(key));request.onerror=()=>reject(request.error);request.onsuccess=()=>{};});},
+    async set(key,value,{signal}={}){const payload=clone(value);await transaction('readwrite',(store,resolve,reject)=>{const request=store.put(payload,String(key));request.onerror=()=>reject(request.error);request.onsuccess=()=>{};},signal);return clone(value);},
+    async remove(key,{signal}={}){await transaction('readwrite',(store,resolve,reject)=>{const request=store.delete(String(key));request.onerror=()=>reject(request.error);request.onsuccess=()=>{};},signal);},
     async keys(prefix=''){
-      const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction(storeName,'readonly');const store=tx.objectStore(storeName);const out=[];const request=store.openKeyCursor();request.onerror=()=>reject(request.error);request.onsuccess=()=>{const cursor=request.result;if(!cursor){resolve(out.filter((key)=>key.startsWith(String(prefix))).sort());return;}out.push(String(cursor.key));cursor.continue();};});
+      const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction(storeName,'readonly');const store=tx.objectStore(storeName);const out=[];const request=store.openKeyCursor();request.onerror=()=>reject(request.error);request.onsuccess=()=>{const cursor=request.result;if(!cursor){resolve(out.filter((key)=>key.startsWith(String(prefix))).sort(compareKeys));return;}out.push(String(cursor.key));cursor.continue();};});
     },
-    async entries(prefix=''){const out=[];for(const key of await this.keys(prefix))out.push([key,await this.get(key)]);return out;},
-    async clear(prefix=''){for(const key of await this.keys(prefix))await this.remove(key);},
+    async entries(prefix=''){
+      const db=await open(),wanted=String(prefix);
+      const tx=db.transaction(storeName,'readonly'),store=tx.objectStore(storeName);
+      // One consistent readonly snapshot instead of one transaction per key.
+      // Limit the cursor to the owner namespace when IDBKeyRange is available.
+      if(typeof store.openCursor!=='function'){
+        const out=[];for(const key of await this.keys(wanted))out.push([key,await this.get(key)]);return out;
+      }
+      return new Promise((resolve,reject)=>{
+        const out=[];
+        const range=wanted&&typeof globalThis.IDBKeyRange?.lowerBound==='function'?globalThis.IDBKeyRange.lowerBound(wanted):undefined;
+        const request=store.openCursor(range);
+        const fail=()=>reject(request.error||tx.error||new Error('M26_INDEXED_DB_REQUEST_FAILED'));
+        request.onerror=fail;tx.onerror=fail;tx.onabort=fail;
+        tx.oncomplete=()=>resolve(out.sort((a,b)=>compareKeys(a[0],b[0])));
+        request.onsuccess=()=>{
+          const cursor=request.result;
+          if(!cursor)return;
+          const key=String(cursor.key);
+          if(key.startsWith(wanted))out.push([key,clone(cursor.value)]);
+          else if(range)return;
+          cursor.continue();
+        };
+      });
+    },
+    async clear(prefix='',{signal}={}){for(const key of await this.keys(prefix)){if(signal?.aborted)throw new Error('M26_PRIMARY_STORAGE_TIMEOUT');await this.remove(key,{signal});}},
   });
 }
 
@@ -215,15 +254,16 @@ function browserPrimaryDeadline(value){
 }
 
 function withBrowserPrimaryDeadline(operation,deadlineMs){
+  const controller=new AbortController();
   let timer=null;
   const timeout=new Promise((_,reject)=>{
     timer=globalThis.setTimeout(
-      ()=>reject(new Error('M26_PRIMARY_STORAGE_TIMEOUT')),
+      ()=>{reject(new Error('M26_PRIMARY_STORAGE_TIMEOUT'));controller.abort();},
       deadlineMs
     );
   });
   return Promise.race([
-    Promise.resolve().then(operation),
+    Promise.resolve().then(()=>operation(controller.signal)),
     timeout,
   ]).finally(()=>{
     if(timer!==null)globalThis.clearTimeout(timer);
@@ -232,19 +272,35 @@ function withBrowserPrimaryDeadline(operation,deadlineMs){
 
 export function createBrowserKeyValueStore(options={}){
   const memory=createMemoryKeyValueStore();
-  let session=null,primary=null;
+  let session=null,sessionMirrors=null,primary=null;
   let primaryTimedOut=false;
   const primaryDeadlineMs=browserPrimaryDeadline(options.primaryDeadlineMs);
 
   try{
-    session=createWebStorageKeyValueStore({
-      storage:options.sessionStorageImpl??globalThis.sessionStorage,
-      prefix:options.sessionPrefix||'iberfit:m26:session-kv:',
+    const storage=options.sessionStorageImpl??globalThis.sessionStorage;
+    const prefix=options.sessionPrefix||'iberfit:m26:session-kv:';
+    session=createWebStorageKeyValueStore({storage,prefix});
+    // A separate namespace marks only copies confirmed by IndexedDB.
+    // Historical unmarked values may be session-only drafts; do not
+    // reinterpret or silently discard them during an app upgrade.
+    sessionMirrors=createWebStorageKeyValueStore({
+      storage,prefix:'__m26_kv_confirmed_mirror__:'+JSON.stringify(prefix)+':',
     });
   }catch{}
 
   try{primary=createIndexedDbKeyValueStore(options);}catch{}
-  if(!session&&!primary)return memory;
+  // Explicit in-memory repositories are distinct from browser persistence.
+  const deleted=new Set();
+  let mutationTail=Promise.resolve();
+  function serializeMutation(operation){
+    const pending=mutationTail.then(operation);
+    mutationTail=pending.catch(()=>{});
+    return pending;
+  }
+  async function sessionAttempt(operation){
+    if(!session)return false;
+    try{await operation();return true;}catch{return false;}
+  }
 
   async function primaryCall(operation,fallbackValue){
     if(!primary||primaryTimedOut)return fallbackValue;
@@ -258,52 +314,152 @@ export function createBrowserKeyValueStore(options={}){
     }
   }
 
+  async function read(key){
+    const logical=String(key);
+    if(deleted.has(logical))return undefined;
+    let fallback,confirmedMirror=false;
+    if(session){
+      try{
+        fallback=await session.get(logical);
+        if(fallback!==undefined){
+          confirmedMirror=(await sessionMirrors?.get(logical))===true;
+          if(!confirmedMirror)return fallback;
+        }
+      }catch{}
+    }
+    // A confirmed mirror is not an independent write. A successful
+    // canonical read (including absence after a deletion in another tab)
+    // takes precedence. On genuine primary failure retain the same-tab
+    // recovery path instead of mistaking failure for a missing record.
+    const canonical=await primaryCall(async()=>({value:await primary.get(logical)}),null);
+    return canonical===null?fallback:canonical.value;
+  }
+  async function retireSessionMirror(logical){
+    if(!sessionMirrors)return;
+    await sessionMirrors.remove(logical);
+    if(await sessionMirrors.get(logical)!==undefined)throw new Error('M26_STORAGE_STALE_COPY');
+  }
+  async function dropSessionCopy(logical){
+    await session.remove(logical);
+    if(await session.get(logical)!==undefined)throw new Error('M26_STORAGE_STALE_COPY');
+    await retireSessionMirror(logical);
+  }
+  async function removeCopies(logical){
+    const sessionOk=!session||await sessionAttempt(async()=>{
+      await dropSessionCopy(logical);
+    });
+    const primaryOk=!primary||await primaryCall(async signal=>{
+      await primary.remove(logical,{signal});
+      return (await primary.get(logical))===undefined;
+    },false);
+    if((!session&&!primary)||!sessionOk||!primaryOk)throw new Error('M26_STORAGE_DELETE_UNVERIFIED');
+  }
   return Object.freeze({
-    async get(key){
-      if(session){
-        try{
-          const value=await session.get(key);
-          if(value!==undefined)return value;
-        }catch{}
-      }
-      const primaryValue=await primaryCall(()=>primary.get(key),undefined);
-      if(primaryValue!==undefined)return primaryValue;
-      return memory.get(key);
-    },
+    async get(key){await mutationTail;return read(key);},
     async set(key,value){
-      if(session){try{await session.set(key,value);}catch{}}
-      await memory.set(key,value);
-      await primaryCall(()=>primary.set(key,value),undefined);
-      return clone(value);
+      return serializeMutation(async()=>{
+        const logical=String(key),payload=clone(value);
+        if(payload===undefined)throw new Error('M26_STORAGE_VALUE_INVALID');
+        const sessionOk=await sessionAttempt(async()=>{
+          // Clear previous mirror provenance BEFORE storing an independent
+          // fallback. A failed/aborted primary write must not hide that draft.
+          await retireSessionMirror(logical);
+          await session.set(logical,payload);
+        });
+        const primaryOk=await primaryCall(async signal=>{await primary.set(logical,payload,{signal});return true;},false);
+        if(!sessionOk&&!primaryOk)throw new Error('M26_STORAGE_PERSISTENCE_FAILED');
+        // When one copy is stale, retire it before reporting success.
+        if(!sessionOk&&session&&!await sessionAttempt(()=>dropSessionCopy(logical)))throw new Error('M26_STORAGE_STALE_COPY');
+        if(primaryOk&&sessionOk){
+          const marked=await sessionAttempt(async()=>{
+            await sessionMirrors.set(logical,true);
+            if(await sessionMirrors.get(logical)!==true)throw new Error('M26_STORAGE_STALE_COPY');
+          });
+          // A mirror that cannot be classified cannot safely shadow a
+          // confirmed IndexedDB value. Preserve the canonical value.
+          if(!marked&&!await sessionAttempt(()=>dropSessionCopy(logical)))throw new Error('M26_STORAGE_STALE_COPY');
+        }
+        // The pre-existing bounded session-only fallback still allows a reload
+        // in the same tab when IndexedDB is inaccessible.
+        if(!primaryOk&&primary&&!primaryTimedOut&&!await primaryCall(async signal=>{
+          await primary.remove(logical,{signal});return (await primary.get(logical))===undefined;
+        },false))throw new Error('M26_STORAGE_STALE_COPY');
+        deleted.delete(logical);
+        return clone(payload);
+      });
     },
     async remove(key){
-      if(session){try{await session.remove(key);}catch{}}
-      await memory.remove(key);
-      await primaryCall(()=>primary.remove(key),undefined);
+      return serializeMutation(async()=>{
+        const logical=String(key);
+        deleted.add(logical);
+        await memory.remove(logical);
+        await removeCopies(logical);
+        deleted.delete(logical);
+      });
     },
     async keys(prefix=''){
+      await mutationTail;
       qaStage('rc64-browser-storage-keys-start');
       let sessionKeys=[];
       if(session){try{sessionKeys=await session.keys(prefix);}catch{}}
       qaStage('rc64-browser-storage-session-keys-ready');
       qaStage('rc64-browser-storage-primary-keys-start');
-      const primaryKeys=await primaryCall(()=>primary.keys(prefix),[]);
+      const primaryKeys=await primaryCall(()=>primary.keys(prefix),null);
       qaStage('rc64-browser-storage-primary-keys-ready');
+      let mirrors=new Set();
+      if(primaryKeys!==null&&sessionMirrors){try{mirrors=new Set(await sessionMirrors.keys(prefix));}catch{}}
       const memoryKeys=await memory.keys(prefix);
       qaStage('rc64-browser-storage-memory-keys-ready');
-      const keys=[...new Set([...sessionKeys,...primaryKeys,...memoryKeys])].sort();
+      const eligibleSessionKeys=sessionKeys.filter(key=>!mirrors.has(key));
+      const keys=[...new Set([...eligibleSessionKeys,...(primaryKeys||[]),...memoryKeys])].filter(key=>!deleted.has(key)).sort(compareKeys);
       qaStage('rc64-browser-storage-keys-ready');
       return keys;
     },
     async entries(prefix=''){
       qaStage('rc64-browser-storage-entries-start');
-      const keys=await this.keys(prefix);
+      await mutationTail;
+      // Read each backing store once; keep the established session-first
+      // precedence and same-tab fallback when IndexedDB is unavailable.
+      let sessionEntries=[];
+      qaStage('rc64-browser-storage-keys-start');
+      if(session){try{sessionEntries=await session.entries(prefix);}catch{}}
+      qaStage('rc64-browser-storage-session-keys-ready');
+      qaStage('rc64-browser-storage-primary-keys-start');
+      const primaryEntries=await primaryCall(()=>primary.entries(prefix),null);
+      qaStage('rc64-browser-storage-primary-keys-ready');
+      qaStage('rc64-browser-storage-memory-keys-ready');
+      qaStage('rc64-browser-storage-keys-ready');
       qaStage('rc64-browser-storage-entry-keys-ready');
-      const out=[];
-      for(const key of keys)out.push([key,await this.get(key)]);
+      const merged=new Map(primaryEntries||[]);
+      let mirrors=new Set();
+      if(primaryEntries!==null&&sessionMirrors){try{mirrors=new Set(await sessionMirrors.keys(prefix));}catch{}}
+      for(const [key,value] of sessionEntries){
+        if(mirrors.has(key))continue;
+        if(value!==undefined||!merged.has(key))merged.set(key,value);
+      }
+      const out=[...merged].filter(([key])=>!deleted.has(key)).sort((a,b)=>compareKeys(a[0],b[0]));
       qaStage('rc64-browser-storage-entries-ready');
       return out;
     },
-    async clear(prefix=''){for(const key of await this.keys(prefix))await this.remove(key);},
+    async clear(prefix=''){
+      return serializeMutation(async()=>{
+        const wanted=String(prefix);
+        let sessionOk=!session,primaryOk=!primary;
+        if(session)sessionOk=await sessionAttempt(async()=>{
+          for(const key of await session.keys(wanted))deleted.add(key);
+          await session.clear(wanted);
+          if((await session.keys(wanted)).length)throw new Error('M26_STORAGE_DELETE_UNVERIFIED');
+          await sessionMirrors?.clear(wanted);
+        });
+        if(primary)primaryOk=await primaryCall(async signal=>{
+          for(const key of await primary.keys(wanted))deleted.add(key);
+          await primary.clear(wanted,{signal});
+          return (await primary.keys(wanted)).length===0;
+        },false);
+        await memory.clear(wanted);
+        if((!session&&!primary)||!sessionOk||!primaryOk)throw new Error('M26_STORAGE_DELETE_UNVERIFIED');
+        for(const key of deleted)if(key.startsWith(wanted))deleted.delete(key);
+      });
+    },
   });
 }

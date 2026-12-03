@@ -46,6 +46,7 @@ function syntheticServer(){
   let activeRole='coach',remoteCalls=0,refreshBroken=false;
   const entities={trainingCycles:[],sessions:[],sessionExecutions:[]};
   const received=new Map();
+  const executionRevisions=new Map();
   const transport={
     preflight:async()=>({}),
     execute:async(_token,command)=>{
@@ -72,12 +73,17 @@ function syntheticServer(){
         if(!session||session.status!=='disponible'||session.clientId!==command.clientId)return {kind:'rejected',reason:'SESSION_NOT_AVAILABLE'};
         if(activeRole==='client'&&session.deliveryOwnership!=='guided_in_app')return {kind:'rejected',reason:'COACH_LED'};
         session.status='en_curso';session.revision++;remoteRevision=session.revision;
+        executionRevisions.set(command.payload.executionId,1);
         received.set(command.operationId,remoteRevision);
-        return {kind:'ack',remoteRevision,executionRevision:1};
+        return {kind:'ack',operationId:command.operationId,remoteRevision,executionRevision:1};
       }else if(command.type==='EJECUCION_COMPLETAR'){
         const patch=command.payload.patch;
         if(patch.clientId!==clientId||patch.status!=='completed'||!patch.feedback)return {kind:'rejected',reason:'INVALID_EXECUTION'};
-        entities.sessionExecutions.push(structuredClone(patch));
+        const revision=executionRevisions.get(command.entityId);
+        if(revision===undefined||command.baseRevision!==revision)return {kind:'conflict',reason:'REVISION_MISMATCH',remoteRevision:revision??0};
+        remoteRevision=revision+1;
+        executionRevisions.set(command.entityId,remoteRevision);
+        entities.sessionExecutions.push({...structuredClone(patch),revision:remoteRevision});
       }else throw new Error('SYNTHETIC_UNEXPECTED_COMMAND:'+command.type);
       received.set(command.operationId,remoteRevision);
       return {kind:'ack',remoteRevision};
@@ -138,7 +144,9 @@ test('M43 full domain-bus flow: plan ACK → publish ACK → enable → Client e
     payload:{sessionRpe:7,comment:'He completado la sesión multideporte sin molestias',pain:false}});
   assert.equal((await finish.value).ok,true);
   assert.equal(execution.status,'completed');
+  assert.equal(execution.revision,2);
   assert.equal(s.entities.sessionExecutions.length,1);
+  assert.equal(s.entities.sessionExecutions[0].revision,2);
   assert.equal(s.entities.sessionExecutions[0].feedback.sessionRpe,7);
   assert.equal(Object.values(s.entities.sessionExecutions[0].results).length,3);
   const observed=Object.values(s.entities.sessionExecutions[0].results);

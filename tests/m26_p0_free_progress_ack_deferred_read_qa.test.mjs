@@ -58,12 +58,12 @@ test('QA opt-in coalesces verified progress ACK reads, but does not coalesce wri
  assert.deepEqual(p.errors,[]);
  p.bus.dispose();
 });
-test('false or missing identity on ACK cannot defer a canonical refresh',async()=>{
+test('foreign operation identity on ACK cannot confirm work or defer a canonical refresh',async()=>{
  const p=setup({valid:false});
- const r=await p.bus.execute(p.command(3),{onAck:()=>{}});
- assert.equal(r.refreshDeferred,false);
- assert.equal(r.refreshOk,true);
- assert.deepEqual(p.refreshes,['ack']);
+ await assert.rejects(p.bus.execute(p.command(3),{onAck:()=>assert.fail('foreign ACK observed')}),/M26_COMMAND_ACK_IDENTITY_MISMATCH/);
+ assert.equal(p.bus.confirmedExecutionRevision({id:execution,clientId:client}),0);
+ assert.equal((await p.bus.pending())[0].status,'pending');
+ assert.deepEqual(p.refreshes,[]);
  p.bus.dispose();
 });
 test('production/default without opt-in keeps every ACK full read',async()=>{
@@ -150,10 +150,18 @@ test('canonical PostgreSQL receipt is required: missing, forged, duplicated or w
  ];
  for(const c of cases){
   const f=setup({windowMs:25,...c});
-  const result=await f.bus.execute(f.command(3),{onAck:()=>{}});
-  assert.equal(result.kind,'ack',c.name);
-  assert.equal(result.refreshDeferred,false,c.name);
-  assert.deepEqual(f.refreshes,['ack'],c.name);
+  const contradictory=['foreign client','foreign execution','other command','other entity type','wrong operation','wrong base revision','wrong confirmed revision'].includes(c.name);
+  if(contradictory){
+   await assert.rejects(f.bus.execute(f.command(3),{onAck:()=>assert.fail(c.name)}),/M26_COMMAND_ACK_IDENTITY_MISMATCH/,c.name);
+   assert.equal((await f.bus.pending())[0].status,'pending',c.name);
+   assert.equal(f.bus.confirmedExecutionRevision({id:execution,clientId:client}),0,c.name);
+   assert.deepEqual(f.refreshes,[],c.name);
+  }else{
+   const result=await f.bus.execute(f.command(3),{onAck:()=>{}});
+   assert.equal(result.kind,'ack',c.name);
+   assert.equal(result.refreshDeferred,false,c.name);
+   assert.deepEqual(f.refreshes,['ack'],c.name);
+  }
   f.bus.dispose();
  }
 });

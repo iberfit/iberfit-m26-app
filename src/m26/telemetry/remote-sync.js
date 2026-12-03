@@ -177,9 +177,11 @@ export function createTelemetryRemoteSync({
     )
   );
 
-  let inFlight=null;
+  let inFlight=null,inFlightOwner=null,restartInFlight=null;
   let retryTimer=null;
   let started=false;
+  let generation=0,stopped=false;
+  const active=(owner)=>!stopped&&owner===generation;
   let eventTarget=null;
   let lastOnline=null;
 
@@ -199,7 +201,8 @@ export function createTelemetryRemoteSync({
       retryTimer=null;
     }
   }
-  function armRetry(delay){
+  function armRetry(delay,owner){
+    if(!active(owner))return;
     clearRetryTimer();
     if(!isOnline())return;
     const safeDelay=Math.max(
@@ -207,18 +210,20 @@ export function createTelemetryRemoteSync({
       Math.min(MAX_RETRY_TIMER_MS,Math.trunc(Number(delay)||MIN_RETRY_TIMER_MS))
     );
     retryTimer=setTimer(()=>{
+      if(!active(owner))return;
       retryTimer=null;
       void flush().catch((error)=>{
         diagnostic('M26_TELEMETRY_REMOTE_RETRY_FAILED',error);
       });
     },safeDelay);
   }
-  async function scheduleNextDue(){
+  async function scheduleNextDue(owner){
+    if(!active(owner))return null;
     clearRetryTimer();
     if(!isOnline())return null;
 
     const records=await outbox.pending({dueOnly:false});
-    if(!records.length)return null;
+    if(!active(owner)||!records.length)return null;
 
     const at=clock();
     let earliest=null;
@@ -233,12 +238,15 @@ export function createTelemetryRemoteSync({
 
     if(earliest===null)return null;
     const delay=Math.max(MIN_RETRY_TIMER_MS,earliest-at);
-    armRetry(delay);
+    armRetry(delay,owner);
     return delay;
   }
 
-  async function performFlush(){
+  async function performFlush(owner){
+    const ensureActive=()=>{if(!active(owner))throw new Error('M26_TELEMETRY_REMOTE_STOPPED');};
+    ensureActive();
     await outbox.prune();
+    ensureActive();
 
     if(!isOnline()){
       clearRetryTimer();
@@ -254,10 +262,11 @@ export function createTelemetryRemoteSync({
     }
 
     const dueBatches=await outbox.batches({dueOnly:true});
+    ensureActive();
 
     if(!dueBatches.length){
       const summary=await outbox.summary();
-      await scheduleNextDue();
+      await scheduleNextDue(owner);
       return Object.freeze({
         ok:true,
         online:true,
@@ -275,7 +284,7 @@ export function createTelemetryRemoteSync({
       if(!token)throw new Error('M26_AUTH_REQUIRED');
     }catch(error){
       diagnostic('M26_TELEMETRY_REMOTE_AUTH_FAILED',error);
-      armRetry(5000);
+      armRetry(5000,owner);
       throw error;
     }
 
@@ -285,27 +294,32 @@ export function createTelemetryRemoteSync({
     let rejected=0;
 
     for(const batch of dueBatches.slice(0,batchLimit)){
+      ensureActive();
       attemptedBatches+=1;
       try{
         const rawAck=await transport.importTelemetryBatch(
           token,
           batch.payload
         );
+        ensureActive();
         const ack=validateTelemetryBatchAck(batch,rawAck);
         await outbox.applyBatchAck(batch,ack);
+        ensureActive();
         accepted+=ack.acceptedEventIds.length;
         duplicate+=ack.duplicateEventIds.length;
         rejected+=ack.rejectedEventIds.length;
       }catch(error){
+        ensureActive();
         const status=safeStatus(error);
         const errorCode=safeErrorCode(error);
         const failure=await outbox.markBatchFailure(
           batch,
           {status,errorCode}
         );
+        ensureActive();
         diagnostic('M26_TELEMETRY_REMOTE_BATCH_FAILED',error);
         const summary=await outbox.summary();
-        await scheduleNextDue();
+        await scheduleNextDue(owner);
         return Object.freeze({
           ok:false,
           online:true,
@@ -323,7 +337,7 @@ export function createTelemetryRemoteSync({
     }
 
     const summary=await outbox.summary();
-    await scheduleNextDue();
+    await scheduleNextDue(owner);
     return Object.freeze({
       ok:true,
       online:true,
@@ -337,11 +351,26 @@ export function createTelemetryRemoteSync({
   }
 
   function flush(){
-    if(inFlight)return inFlight;
-    inFlight=performFlush().finally(()=>{
-      inFlight=null;
+    if(stopped)return Promise.resolve(Object.freeze({ok:false,stopped:true}));
+    const owner=generation;
+    if(inFlight&&inFlightOwner===owner)return inFlight;
+    if(inFlight){
+      // A restarted controller must not inherit the old generation's result,
+      // nor overlap its outstanding request. The same idempotent batch may
+      // then be reconciled by the current generation.
+      if(restartInFlight?.owner===owner)return restartInFlight.work;
+      const restart=inFlight.catch(()=>{}).then(()=>{
+        if(!active(owner))return Object.freeze({ok:false,stopped:true});
+        return flush();
+      }).finally(()=>{if(restartInFlight?.work===restart)restartInFlight=null;});
+      restartInFlight={owner,work:restart};
+      return restart;
+    }
+    const work=performFlush(owner).finally(()=>{
+      if(inFlight===work){inFlight=null;inFlightOwner=null;}
     });
-    return inFlight;
+    inFlight=work;inFlightOwner=owner;
+    return work;
   }
 
   function notifyStaged(){
@@ -372,6 +401,8 @@ export function createTelemetryRemoteSync({
   }
 
   function stop(){
+    stopped=true;
+    generation+=1;
     clearRetryTimer();
     if(eventTarget){
       eventTarget.removeEventListener?.('online',onOnline);
@@ -390,6 +421,7 @@ export function createTelemetryRemoteSync({
     ){
       throw new Error('M26_TELEMETRY_REMOTE_EVENT_TARGET_REQUIRED');
     }
+    stopped=false;
     eventTarget=target;
     lastOnline=Boolean(isOnline());
     eventTarget.addEventListener('online',onOnline);

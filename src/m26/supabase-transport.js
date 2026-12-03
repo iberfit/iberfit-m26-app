@@ -348,8 +348,11 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
         : canonicalBootstrapWire
           ? await parseCanonicalBootstrapResponse(response)
           : contentType.includes('application/json')
-            ? await response.json().catch(() => ({}))
-            : await response.text().catch(() => '');
+            ? await response.json().catch(error => {
+                if(response.ok||error?.name==='AbortError'||error?.name==='TypeError')throw error;
+                return {};
+              })
+            : await response.text();
       if(!canonicalBootstrapWire&&((typeof payload==='string'&&payload.length>MAX_RESPONSE_BYTES)||(payload&&typeof payload==='object'&&jsonByteLength(payload)>MAX_RESPONSE_BYTES)))throw Object.assign(new Error('M26_RESPONSE_TOO_LARGE'),{status:413});
       if (!response.ok) {
         const error = new Error(payload?.message || payload?.error_description || payload?.error || `M26_HTTP_${response.status}`);
