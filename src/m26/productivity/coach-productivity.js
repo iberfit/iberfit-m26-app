@@ -1,4 +1,5 @@
 import Fuse from '../vendor/fuse-7.5.0.basic.min.js';
+import {registerCoachCommandProvider,openCoachCommandPalette,closeCoachCommandPalette} from '../rc39/shell-enhancer.js';
 
 export const COACH_PRODUCTIVITY_SCHEMA_VERSION='iberfit.coach-productivity.v2';
 export const COACH_PRODUCTIVITY_MAX_TASK_SAMPLES=30;
@@ -179,6 +180,8 @@ export function createCoachProductivityController({root,store,ownerId,storage=gl
   if(!root?.addEventListener||!store?.getState)throw new Error('M26_COACH_PRODUCTIVITY_REQUIRED');
   const storageKey=coachProductivityStorageKey(ownerId);
   let mounted=false;let hydrationQueued=false;let unsubscribeStore=null;let paletteOpenedAt=null;
+  let unregisterPalette=null;let generation=0;
+  const documentLike=root.ownerDocument;
 
   function workspace(){return readWorkspace(storage,storageKey);}
   function persist(next){return writeWorkspace(storage,storageKey,next);}
@@ -207,7 +210,7 @@ export function createCoachProductivityController({root,store,ownerId,storage=gl
   function commandEntries(){const state=directorySnapshot();return buildCoachCommandEntries({areas:commandAreas(),clients:state?.collections?.clients||[],selectedClientId:state?.selectedClientId||null,role:String(state?.identity?.role||'').toLowerCase()});}
 
   function renderPalette(query=''){
-    const host=root.querySelector?.('[data-coach-command-results]');if(!host)return [];
+    const host=root.querySelector?.('[data-coach-command-results]');if(!host||!enabled())return [];
     const results=rankCoachCommandEntries(commandEntries(),query,{limit:14});
     setHtmlIfChanged(host,results.length?results.map(renderCommandResult).join(''):'<p class="m26-coach-command-empty">Sin coincidencias dentro de tu alcance actual.</p>');
     const statusNode=root.querySelector?.('[data-coach-command-status]');if(statusNode)statusNode.textContent=`${results.length} ${results.length===1?'resultado':'resultados'}.`;
@@ -245,10 +248,12 @@ export function createCoachProductivityController({root,store,ownerId,storage=gl
 
 
   function openPalette(){
-    if(!enabled())return false;const palette=root.querySelector?.('[data-coach-command-palette]');const input=root.querySelector?.('[data-coach-command-search]');if(!palette||!input)return false;
+    if(!enabled())return false;
+    if(unregisterPalette)return openCoachCommandPalette(documentLike);
+    const palette=root.querySelector?.('[data-coach-command-palette]');const input=root.querySelector?.('[data-coach-command-search]');if(!palette||!input)return false;
     paletteOpenedAt=Number(now());palette.hidden=false;palette.setAttribute('data-open','true');input.value='';renderPalette('');renderTaskInsights();queueMicrotask(()=>input.focus?.({preventScroll:false}));return true;
   }
-  function closePalette(){const palette=root.querySelector?.('[data-coach-command-palette]');if(!palette)return false;palette.hidden=true;palette.removeAttribute('data-open');paletteOpenedAt=null;return true;}
+  function closePalette(){if(unregisterPalette)return closeCoachCommandPalette(documentLike);const palette=root.querySelector?.('[data-coach-command-palette]');if(!palette)return false;palette.hidden=true;palette.removeAttribute('data-open');paletteOpenedAt=null;return true;}
   function status(message,kind='info'){const node=root.querySelector?.('[data-coach-productivity-status]');if(!node)return;node.textContent=String(message||'');node.dataset.status=kind;}
 
   function savedViewOptions(){
@@ -267,8 +272,8 @@ export function createCoachProductivityController({root,store,ownerId,storage=gl
       :'<span>Recientes</span><small>Aparecerán al abrir expedientes.</small>');
   }
 
-  function hydrate(){hydrationQueued=false;if(!enabled())return;savedViewOptions();renderRecents();renderTaskInsights();}
-  function queueHydrate(){if(hydrationQueued)return;hydrationQueued=true;queueMicrotask(hydrate);}
+  function hydrate(){hydrationQueued=false;if(!mounted||!enabled())return;savedViewOptions();renderRecents();renderTaskInsights();}
+  function queueHydrate(){if(hydrationQueued)return;hydrationQueued=true;const version=generation;queueMicrotask(()=>{if(version===generation)hydrate();});}
   function onShellRendered(){queueHydrate();}
 
   function rememberClient(clientId){
@@ -292,12 +297,12 @@ export function createCoachProductivityController({root,store,ownerId,storage=gl
 
   function deleteView(){
     const select=root.querySelector?.('[data-coach-saved-view]');const id=String(select?.value||'');if(!id){status('Selecciona una vista guardada para eliminarla.','error');return false;}
-    const current=workspace();const target=current.savedViews.find((item)=>item.id===id);persist({...current,savedViews:current.savedViews.filter((item)=>item.id!==id)});savedViewOptions();if(select)select.value='';status(target?`Vista “${target.name}” eliminada.`:'Vista eliminada.','success');return true;
+    const current=workspace();const target=current.savedViews.find((item)=>item.id===id);if(!persist({...current,savedViews:current.savedViews.filter((item)=>item.id!==id)})){status('No fue posible eliminar la vista en este dispositivo.','error');return false;}savedViewOptions();if(select)select.value='';status(target?`Vista “${target.name}” eliminada.`:'Vista eliminada.','success');return true;
   }
 
   function onClick(event){
-    const open=event.target.closest?.('[data-coach-command-open]');if(open){event.preventDefault?.();openPalette();return;}
-    const close=event.target.closest?.('[data-coach-command-close]');if(close){event.preventDefault?.();closePalette();return;}
+    const open=event.target.closest?.('[data-coach-command-open]');if(open){if(!unregisterPalette){event.preventDefault?.();openPalette();}return;}
+    const close=event.target.closest?.('[data-coach-command-close]');if(close){if(!unregisterPalette){event.preventDefault?.();closePalette();}return;}
     const save=event.target.closest?.('[data-coach-save-view]');if(save){event.preventDefault?.();saveView();return;}
     const remove=event.target.closest?.('[data-coach-delete-view]');if(remove){event.preventDefault?.();deleteView();return;}
     const client=event.target.closest?.('[data-m26-select-client]');if(client&&enabled())rememberClient(client.getAttribute?.('data-m26-select-client'));
@@ -305,10 +310,10 @@ export function createCoachProductivityController({root,store,ownerId,storage=gl
     if(result){
       const taskKey=String(result.getAttribute?.('data-coach-task-key')||'').trim();
       if(taskKey&&Number.isFinite(paletteOpenedAt))recordTaskSample(taskKey,Math.max(0,Number(now())-paletteOpenedAt));
-      closePalette();
+      if(!unregisterPalette)closePalette();
     }
   }
-  function onInput(event){const input=event.target.closest?.('[data-coach-command-search]');if(input)renderPalette(input.value);}
+  function onInput(event){const input=event.target.closest?.('[data-coach-command-search]');if(input&&!unregisterPalette)renderPalette(input.value);}
   function onChange(event){const saved=event.target.closest?.('[data-coach-saved-view]');if(saved&&saved.value)applyView(saved.value);}
   function onKeydown(event){
     if(!enabled()||event.defaultPrevented||event.isComposing)return;const key=String(event.key||'').toLowerCase();
@@ -321,15 +326,26 @@ export function createCoachProductivityController({root,store,ownerId,storage=gl
 
   return Object.freeze({
     mount(){
-      if(mounted)return;root.addEventListener('click',onClick);root.addEventListener('input',onInput);root.addEventListener('change',onChange);root.addEventListener('m26:shell-rendered',onShellRendered);globalThis.addEventListener?.('keydown',onKeydown);
+      if(mounted)return;mounted=true;generation++;
+      unregisterPalette=registerCoachCommandProvider(documentLike,{
+        render:renderPalette,
+        opened(){paletteOpenedAt=Number(now());renderTaskInsights();},
+        closed(){paletteOpenedAt=null;},
+      });
+      root.addEventListener('click',onClick);root.addEventListener('input',onInput);root.addEventListener('change',onChange);root.addEventListener('m26:shell-rendered',onShellRendered);
+      if(!unregisterPalette)globalThis.addEventListener?.('keydown',onKeydown);
       // Invalidation carries no historical payload. Legacy stores without
       // this API retain the historical subscription behavior.
       if(typeof store.subscribeInvalidation==='function')unsubscribeStore=store.subscribeInvalidation(queueHydrate);
       else if(typeof store.subscribe==='function')unsubscribeStore=store.subscribe(queueHydrate);
-      queueHydrate();mounted=true;
+      queueHydrate();
     },
     destroy(){
-      if(!mounted)return;root.removeEventListener('click',onClick);root.removeEventListener('input',onInput);root.removeEventListener('change',onChange);root.removeEventListener('m26:shell-rendered',onShellRendered);globalThis.removeEventListener?.('keydown',onKeydown);unsubscribeStore?.();unsubscribeStore=null;mounted=false;
+      if(!mounted)return;
+      mounted=false;generation++;hydrationQueued=false;
+      if(unregisterPalette){closeCoachCommandPalette(documentLike,{restoreFocus:false});unregisterPalette();unregisterPalette=null;}
+      paletteOpenedAt=null;
+      root.removeEventListener('click',onClick);root.removeEventListener('input',onInput);root.removeEventListener('change',onChange);root.removeEventListener('m26:shell-rendered',onShellRendered);globalThis.removeEventListener?.('keydown',onKeydown);unsubscribeStore?.();unsubscribeStore=null;
     },
     openPalette,closePalette,renderPalette,renderTaskInsights,recordTaskSample,
     clearOwner(){try{storage?.removeItem?.(storageKey);return true;}catch{return false;}},

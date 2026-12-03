@@ -8,6 +8,7 @@ import {
   coachCommandItems,
   closeCoachCommandPalette,
   openCoachCommandPalette,
+  registerCoachCommandProvider,
   shouldOpenCoachCommandShortcut,
 } from '../src/m26/rc39/shell-enhancer.js';
 
@@ -202,4 +203,31 @@ test('Tab from an external focus returns to the active palette',async()=>{
   listeners.keydown({key:'Tab',preventDefault(){prevented=true;}});
   assert.equal(prevented,true);
   assert.equal(close.focused,true);
+});
+
+test('mounted ranking provider owns result rendering until its exact registration is retired',async()=>{
+  const vm=createShellViewModel(coachState({selectedClientId:clientA}));
+  const {doc,palette,search,listeners,results}=commandDocument(vm);
+  const events=[];
+  const unregister=registerCoachCommandProvider(doc,{
+    render(query){events.push(['render',query]);return [];},
+    opened(){events.push(['opened']);},
+    closed(){events.push(['closed']);},
+  });
+  assert.equal(openCoachCommandPalette(doc),true);
+  assert.equal(openCoachCommandPalette(doc),true);
+  search.value='Bea';listeners.input({target:search});
+  assert.deepEqual(events,[['render',''],['opened'],['render','Bea']]);
+  assert.equal(results.children.length,0,'fallback must never overwrite provider results');
+  closeCoachCommandPalette(doc);assert.deepEqual(events.at(-1),['closed']);
+  unregister();
+  openCoachCommandPalette(doc);assert.equal(palette.hidden,false);
+  assert.ok(results.children.length>0,'standalone shell fallback remains available');
+  await Promise.resolve();
+});
+test('role chooser prevents shortcut from opening the underlying command dialog',()=>{
+  const vm={...createShellViewModel(coachState({selectedClientId:clientA})),needsRoleChoice:true};
+  const {doc,palette}=commandDocument(vm);
+  assert.equal(openCoachCommandPalette(doc),false);
+  assert.equal(palette.hidden,true);
 });

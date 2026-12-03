@@ -9,6 +9,7 @@ const SHELL_DISCLOSURE_SELECTOR='.m26-mobile-more[open],.m26-settings-menu[open]
 const SHELL_DISCLOSURE_BOUND_DOCUMENTS=new WeakSet();
 const COACH_COMMAND_BOUND_DOCUMENTS=new WeakSet();
 const COACH_COMMAND_CONTEXTS=new WeakMap();
+const COACH_COMMAND_PROVIDERS=new WeakMap();
 const COACH_COMMAND_LIMIT=12;
 
 function queueFocus(callback){
@@ -246,7 +247,21 @@ function createCommandResult(documentLike,item){
   return button;
 }
 
+// A mounted productivity controller provides ranked results; the shell owns
+// the dialog lifecycle and keyboard events. Before progressive mount the
+// original authorized shell catalogue remains available.
+export function registerCoachCommandProvider(documentLike,provider){
+  if(!documentLike?.addEventListener||typeof provider?.render!=='function')return null;
+  COACH_COMMAND_PROVIDERS.set(documentLike,provider);
+  bindCoachCommandPaletteSupport(documentLike);
+  return ()=>{
+    if(COACH_COMMAND_PROVIDERS.get(documentLike)===provider)COACH_COMMAND_PROVIDERS.delete(documentLike);
+  };
+}
+
 export function renderCoachCommandResults(documentLike=globalThis.document,query=''){
+  const provider=COACH_COMMAND_PROVIDERS.get(documentLike);
+  if(provider)return provider.render(query);
   const vm=COACH_COMMAND_CONTEXTS.get(documentLike);
   const {results,status}=commandElements(documentLike);
   if(!vm||!results)return Object.freeze([]);
@@ -270,12 +285,15 @@ export function renderCoachCommandResults(documentLike=globalThis.document,query
 export function openCoachCommandPalette(documentLike=globalThis.document){
   const vm=COACH_COMMAND_CONTEXTS.get(documentLike);
   const {launcher,palette,search}=commandElements(documentLike);
-  if(!vm||!launcher||!palette||!search)return false;
+  if(!vm||vm.needsRoleChoice||!launcher||!palette||!search)return false;
+  if(launcher.disabled||launcher.closest?.('[inert],[aria-hidden="true"]'))return false;
+  if(!palette.hidden)return true;
   dismissOpenShellDisclosure(documentLike,{restoreFocus:false});
   palette.hidden=false;
   launcher.setAttribute?.('aria-expanded','true');
   search.value='';
   renderCoachCommandResults(documentLike,'');
+  COACH_COMMAND_PROVIDERS.get(documentLike)?.opened?.();
   queueFocus(()=>{
     const current=commandElements(documentLike);
     if(current.palette===palette&&!palette.hidden&&current.search===search)search.focus?.({preventScroll:true});
@@ -288,6 +306,7 @@ export function closeCoachCommandPalette(documentLike=globalThis.document,{resto
   if(!palette||palette.hidden)return false;
   palette.hidden=true;
   launcher?.setAttribute?.('aria-expanded','false');
+  COACH_COMMAND_PROVIDERS.get(documentLike)?.closed?.();
   if(restoreFocus&&launcher)queueFocus(()=>{
     const current=commandElements(documentLike);
     if(current.palette===palette&&palette.hidden&&current.launcher===launcher)launcher.focus?.({preventScroll:true});
@@ -364,6 +383,7 @@ export function bindCoachCommandPaletteSupport(documentLike=globalThis.document,
     if(search)renderCoachCommandResults(documentLike,search.value);
   });
   documentLike.addEventListener('keydown',(event)=>{
+    if(event?.defaultPrevented||event?.isComposing)return;
     const {palette,search}=commandElements(documentLike);
     const isOpen=Boolean(palette&&!palette.hidden);
     if(isOpen&&event?.key==='Escape'){
