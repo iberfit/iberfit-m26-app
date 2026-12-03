@@ -281,3 +281,11 @@ test('browser storage cannot confirm deletion with neither persistent adapter',a
   await assert.rejects(store.remove('record'),/M26_STORAGE_DELETE_UNVERIFIED/);
   await assert.rejects(store.clear(),/M26_STORAGE_DELETE_UNVERIFIED/);
 });
+
+test('browser storage key and entry order is deterministic for mixed string keys',async()=>{
+  const {store}=storageFixture();
+  const expected=['owner:10','owner:2','owner:A','owner:a','owner:á'];
+  for(const key of [...expected].reverse())await store.set(key,{key});
+  assert.deepEqual(await store.keys('owner:'),expected);
+  assert.deepEqual((await store.entries('owner:')).map(([key])=>key),expected);
+});

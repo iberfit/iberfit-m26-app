@@ -1,4 +1,6 @@
 function clone(value){return value==null?value:structuredClone(value);}
+// Storage keys use deterministic UTF-16 code-unit ordering, not locale or numeric ordering.
+function compareKeys(a,b){return a<b?-1:a>b?1:0;}
 function qaStage(stage){
   try{
     const hook=globalThis.__IBERFIT_M26_QA_STAGE__;
@@ -12,7 +14,7 @@ export function createMemoryKeyValueStore(initial={}){
     async get(key){return clone(records.get(String(key)));},
     async set(key,value){records.set(String(key),clone(value));return clone(value);},
     async remove(key){records.delete(String(key));},
-    async keys(prefix=''){return [...records.keys()].filter((key)=>key.startsWith(String(prefix))).sort();},
+    async keys(prefix=''){return [...records.keys()].filter((key)=>key.startsWith(String(prefix))).sort(compareKeys);},
     async entries(prefix=''){const keys=await this.keys(prefix);return keys.map((key)=>[key,clone(records.get(key))]);},
     async clear(prefix=''){for(const key of await this.keys(prefix))records.delete(key);},
   });
@@ -29,7 +31,7 @@ export function createWebStorageKeyValueStore({storage=globalThis.sessionStorage
       const key=storage.key(index);if(typeof key!=='string'||!key.startsWith(namespace))continue;
       const logical=key.slice(namespace.length);if(logical.startsWith(wanted))out.push(logical);
     }
-    return [...new Set(out)].sort();
+    return [...new Set(out)].sort(compareKeys);
   }
   return Object.freeze({
     async get(key){const logical=String(key),raw=storage.getItem(fullKey(logical));if(raw==null)return undefined;try{return clone(JSON.parse(raw));}catch{try{storage.removeItem(fullKey(logical));}catch{}return undefined;}},
@@ -212,7 +214,7 @@ export function createIndexedDbKeyValueStore({
     async set(key,value,{signal}={}){const payload=clone(value);await transaction('readwrite',(store,resolve,reject)=>{const request=store.put(payload,String(key));request.onerror=()=>reject(request.error);request.onsuccess=()=>{};},signal);return clone(value);},
     async remove(key,{signal}={}){await transaction('readwrite',(store,resolve,reject)=>{const request=store.delete(String(key));request.onerror=()=>reject(request.error);request.onsuccess=()=>{};},signal);},
     async keys(prefix=''){
-      const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction(storeName,'readonly');const store=tx.objectStore(storeName);const out=[];const request=store.openKeyCursor();request.onerror=()=>reject(request.error);request.onsuccess=()=>{const cursor=request.result;if(!cursor){resolve(out.filter((key)=>key.startsWith(String(prefix))).sort());return;}out.push(String(cursor.key));cursor.continue();};});
+      const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction(storeName,'readonly');const store=tx.objectStore(storeName);const out=[];const request=store.openKeyCursor();request.onerror=()=>reject(request.error);request.onsuccess=()=>{const cursor=request.result;if(!cursor){resolve(out.filter((key)=>key.startsWith(String(prefix))).sort(compareKeys));return;}out.push(String(cursor.key));cursor.continue();};});
     },
     async entries(prefix=''){
       const db=await open(),wanted=String(prefix);
@@ -228,7 +230,7 @@ export function createIndexedDbKeyValueStore({
         const request=store.openCursor(range);
         const fail=()=>reject(request.error||tx.error||new Error('M26_INDEXED_DB_REQUEST_FAILED'));
         request.onerror=fail;tx.onerror=fail;tx.onabort=fail;
-        tx.oncomplete=()=>resolve(out.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0));
+        tx.oncomplete=()=>resolve(out.sort((a,b)=>compareKeys(a[0],b[0])));
         request.onsuccess=()=>{
           const cursor=request.result;
           if(!cursor)return;
@@ -409,7 +411,7 @@ export function createBrowserKeyValueStore(options={}){
       const memoryKeys=await memory.keys(prefix);
       qaStage('rc64-browser-storage-memory-keys-ready');
       const eligibleSessionKeys=sessionKeys.filter(key=>!mirrors.has(key));
-      const keys=[...new Set([...eligibleSessionKeys,...(primaryKeys||[]),...memoryKeys])].filter(key=>!deleted.has(key)).sort();
+      const keys=[...new Set([...eligibleSessionKeys,...(primaryKeys||[]),...memoryKeys])].filter(key=>!deleted.has(key)).sort(compareKeys);
       qaStage('rc64-browser-storage-keys-ready');
       return keys;
     },
@@ -435,7 +437,7 @@ export function createBrowserKeyValueStore(options={}){
         if(mirrors.has(key))continue;
         if(value!==undefined||!merged.has(key))merged.set(key,value);
       }
-      const out=[...merged].filter(([key])=>!deleted.has(key)).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+      const out=[...merged].filter(([key])=>!deleted.has(key)).sort((a,b)=>compareKeys(a[0],b[0]));
       qaStage('rc64-browser-storage-entries-ready');
       return out;
     },
