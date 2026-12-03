@@ -81,3 +81,14 @@ test('runtime stylesheet preserves command overlay geometry and compact launcher
   const adaptive=read('src/m26/design/adaptive-layout.css');
   assert.match(adaptive,/\[data-m26-layout="compact-touch"\] \.m26-coach-command-launcher \{[^}]*display: inline-flex;[^}]*min-height: 44px;/u);
 });
+
+test('compact Coach and Admin command row is shared by adaptive and production styles',()=>{
+  const adaptive=read('src/m26/design/adaptive-layout.css');
+  const runtime=read('src/m26/design/runtime-static.css');
+  const marker='/* Interaction Excellence · compact command row.';
+  const start=adaptive.indexOf(marker);
+  assert.ok(start>=0);
+  assert.ok(runtime.includes(adaptive.slice(start).trim()));
+  assert.match(adaptive,/grid-template-columns:auto minmax\(0,1fr\)!important;/u);
+  assert.match(adaptive,/grid-column:2!important;grid-row:1!important;min-width:0!important;/u);
+});

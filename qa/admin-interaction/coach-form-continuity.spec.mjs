@@ -60,6 +60,17 @@ async function forceExternalRenderDuringNextPointerDownCapture(page){
 }
 
 async function mouseDownUpOn(page,locator){
+  // A sticky toolbar can cover a geometric centre without changing the
+  // element's bounding box. Position the physical pointer on a real hit target
+  // BEFORE injecting the capture-phase race; keep all original focus and
+  // exact-node assertions after the native pointerdown/up.
+  await locator.evaluate(node=>node.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+  const hittable=await locator.evaluate(node=>{
+    const r=node.getBoundingClientRect();
+    const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+    return hit===node||node.contains(hit);
+  });
+  expect(hittable,'Physical mouse target must not be covered by a sticky or decorative layer').toBe(true);
   const box=await locator.boundingBox();
   expect(box,'Control must expose a stable pointer box').not.toBeNull();
   await page.mouse.move(box.x+box.width/2,box.y+box.height/2);

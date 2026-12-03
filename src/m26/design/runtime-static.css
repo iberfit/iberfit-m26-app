@@ -806,3 +806,20 @@
 }
 @media(max-width:690px){.m26-client-guide-presence,.m26-client-guided-welcome-presence{left:auto;right:.75rem;top:max(.75rem,env(safe-area-inset-top));bottom:auto}}
 .m26-client-guide-presence,.m26-client-guided-welcome-presence{transition:opacity 170ms ease,transform 230ms ease;will-change:opacity,transform}
+
+/* Interaction Excellence · compact command row. Keep the context selector
+   accessible without adding a second sticky toolbar row. */
+[data-m26-layout="compact-touch"] .m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-topbar-actions{
+  display:grid!important;grid-template-columns:auto minmax(0,1fr)!important;
+  width:100%!important;max-width:none!important;gap:.45rem!important;align-items:center!important;
+}
+[data-m26-layout="compact-touch"] .m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-topbar-actions > .m26-coach-command-launcher{
+  grid-column:1!important;grid-row:1!important;width:auto!important;min-width:44px!important;
+  min-height:44px!important;max-width:7rem!important;justify-content:center!important;padding:.45rem .55rem!important;gap:.35rem!important;
+}
+[data-m26-layout="compact-touch"] .m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-topbar-actions > :is(.m26-client-selector,.m26-client-context){
+  grid-column:2!important;grid-row:1!important;min-width:0!important;max-width:100%!important;
+}
+[data-m26-layout="compact-touch"] .m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-main :is(input,textarea,select,[contenteditable="true"]){
+  scroll-margin-block-start:calc(8.5rem + env(safe-area-inset-top));
+}
