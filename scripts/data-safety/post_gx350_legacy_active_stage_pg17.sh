@@ -82,6 +82,8 @@ END $foreign$;
 RESET ROLE;
 SELECT gx_test.assert(NOT EXISTS(SELECT 1 FROM private.m26_wearable_coach_consent_v49),'staged consent ledger stays empty');
 -- Explicit owner deletion must keep functioning after V50 changes.
+-- Switch the synthetic JWT back to the owner before firing the real trigger.
+SELECT gx_test.actor('10000000-0000-4000-8000-000000000001');
 BEGIN;
 INSERT INTO public.m26_wearable_consents_v44(actor_user_id,client_id,provider,action)
  VALUES('10000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','health_connect','delete');
