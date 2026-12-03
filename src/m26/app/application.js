@@ -61,6 +61,7 @@ import {canPrefetchClientCommunication} from './client-communication-prefetch.js
 import {clearIberfitExperiencePreferences} from '../ui/preferences.js';
 import {inspectOwnerDeviceData,ownerDeviceClearPrompt,clearOwnerDeviceData} from '../privacy/device-data.js';
 import {renderAccessUi} from './access-ui.js';
+import {RECOVERY_REQUEST_CONFIRMATION,RECOVERY_REQUEST_CONFIRMATION_PUBLIC,RECOVERY_LINK_INVALID,recoveryRequestConfirmation,recoveryRedirectForRuntime,recoveryNetworkError} from './recovery-request-policy.js';
 import {runWebAuthnCeremony,webAuthnSupported} from './webauthn.js';
 import {withAuthOperationTimeout} from './auth-operation-timeout.js';
 import {inspectPasswordRecoveryHash,recoveryUrlWithoutFragment} from './password-recovery.js';
@@ -207,44 +208,6 @@ function reportSoftDiagnostic(stage,error){
 }
 
 
-const RECOVERY_REQUEST_CONFIRMATION='Si el correo corresponde a una cuenta QA autorizada, recibirás un enlace para crear una contraseña nueva.';
-const RECOVERY_REQUEST_CONFIRMATION_PUBLIC='Si el correo corresponde a una cuenta IBERFIT, recibirás un enlace para crear una contraseña nueva.';
-const RECOVERY_LINK_INVALID='El enlace de recuperación no es válido o ha caducado. Solicita uno nuevo.';
-function recoveryRequestConfirmation(runtime){
-  return runtime?.qaOnly
-    ?RECOVERY_REQUEST_CONFIRMATION
-    :RECOVERY_REQUEST_CONFIRMATION_PUBLIC;
-}
-function recoveryRedirectForRuntime(runtime,locationLike=globalThis.location){
-  if(!runtime?.enabled)throw new Error('M26_BACKEND_DISABLED');
-  const host=String(runtime?.host||locationLike?.hostname||'').trim().toLowerCase();
-
-  if(runtime?.qaOnly){
-    if(host&&host!=='m26-canary.iberfit.cl')throw new Error('M26_RECOVERY_REDIRECT_INVALID');
-    return 'https://m26-canary.iberfit.cl/';
-  }
-
-  if(['app.iberfit.cl','coach.iberfit.cl'].includes(host)){
-    return `https://${host}/`;
-  }
-
-  if(['localhost','127.0.0.1','::1','[::1]'].includes(host)){
-    const protocol=String(locationLike?.protocol||'http:').toLowerCase();
-    if(!['http:','https:'].includes(protocol))throw new Error('M26_RECOVERY_REDIRECT_INVALID');
-    const rawPort=String(locationLike?.port||'').trim();
-    if(rawPort&&!/^\d{1,5}$/u.test(rawPort))throw new Error('M26_RECOVERY_REDIRECT_INVALID');
-    const port=rawPort?`:${rawPort}`:'';
-    const hostname=['::1','[::1]'].includes(host)?'[::1]':host;
-    return `${protocol}//${hostname}${port}/`;
-  }
-
-  throw new Error('M26_RECOVERY_REDIRECT_INVALID');
-}
-function recoveryNetworkError(error){
-  const code=String(error?.message||error||'');
-  if(error?.status===0||/TIMEOUT|NETWORK|FETCH|Failed to fetch/i.test(code))return 'No fue posible conectar. Comprueba tu conexión a internet e inténtalo de nuevo.';
-  return 'No fue posible enviar el enlace en este momento. Inténtalo de nuevo más tarde.';
-}
 function recoveryPasswordError(error){
   const code=String(error?.message||error||'');
   const authCode=String(error?.body?.code||error?.body?.error_code||'').trim().toLowerCase();

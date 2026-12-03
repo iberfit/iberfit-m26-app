@@ -590,3 +590,46 @@ test('U44 logged-out cold entry uses interactive first-factor without eager app 
     expect(pageErrors).toEqual([]);
   }finally{await context.close().catch(()=>{});}
 });
+
+test('password recovery stays interactive after the full workspace module fails',async({browser})=>{
+  const context=await browser.newContext({
+    baseURL:LOCAL_ORIGIN,locale:'es-CL',serviceWorkers:'block',
+    viewport:{width:1440,height:1000},
+  });
+  let workspaceRequests=0;
+  const external=[];
+  await context.route('**/*',async(route)=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==LOCAL_ORIGIN){
+      external.push(url.origin);
+      await route.abort('blockedbyclient');
+      return;
+    }
+    if(url.pathname==='/src/m26/app/application.js'){
+      workspaceRequests++;
+      await route.abort('failed');
+      return;
+    }
+    await route.continue();
+  });
+  const page=await context.newPage();
+  try{
+    await page.goto('/?u44_full_auth_smoke=1',{waitUntil:'domcontentloaded',timeout:15_000});
+    await expect(page.locator('[data-minimal-auth-repair]')).toBeVisible({timeout:12_000});
+    const login=page.locator('[data-auth-form="login"]');
+    const recovery=page.locator('[data-auth-form="request-recovery"]');
+    await login.locator('input[name="password"]').fill(['synthetic','recovery','probe'].join('-'));
+    await login.locator('[data-auth-action="forgot-password"]').click();
+    await expect(recovery).toBeVisible({timeout:1000});
+    await expect(recovery.locator('input[name="email"]')).toBeEnabled();
+    await expect(login).toBeHidden();
+    await recovery.getByRole('button',{name:'Volver al acceso',exact:true}).click();
+    await expect(login).toBeVisible({timeout:1000});
+    await expect(login.locator('input[name="password"]')).toHaveValue('');
+    await expect(recovery).toBeHidden();
+    expect(workspaceRequests).toBe(1);
+    expect(external).toEqual([]);
+  }finally{
+    await context.close().catch(()=>{});
+  }
+});

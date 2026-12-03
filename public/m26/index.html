@@ -85,6 +85,15 @@
             </div>
             <button type="submit" class="m26-primary-action" disabled aria-disabled="true">Entrar</button>
           </form>
+          <template data-minimal-recovery-template>
+          <form data-auth-form="request-recovery" data-minimal-recovery aria-label="Recuperar acceso a IBERFIT">
+            <label>Correo
+              <input type="email" name="email" autocomplete="email" inputmode="email" enterkeyhint="send" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="254" required>
+            </label>
+            <button type="submit" class="m26-primary-action">Enviar enlace seguro</button>
+            <button type="button" class="m26-tertiary-action" data-auth-action="back-to-login">Volver al acceso</button>
+          </form>
+          </template>
           <div class="m26-auth-actions" role="status" aria-live="polite" aria-atomic="true"><button type="button" class="m26-primary-action" disabled aria-disabled="true">Preparando acceso seguro…</button></div>
           <small>Acceso protegido por autenticación y permisos de cuenta.</small>
         </section>
