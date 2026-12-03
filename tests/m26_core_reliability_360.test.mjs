@@ -92,8 +92,9 @@ function testStorage(){
 }
 function testIndexedDB(){
   const values=new Map();
-  const state={failSet:false,failRemove:false};
+  const state={failSet:false,failRemove:false,transactions:0};
   const db={objectStoreNames:{contains:()=>true},close(){},transaction(){
+    state.transactions++;
     const tx={abort(){queueMicrotask(()=>tx.onabort?.());}};
     const req=(fn,fail=false)=>{
       const request={};
@@ -104,6 +105,12 @@ function testIndexedDB(){
     tx.objectStore=()=>({get:key=>req(()=>values.get(key)),
       put:(value,key)=>req(()=>values.set(key,structuredClone(value)),state.failSet),
       delete:key=>req(()=>values.delete(key),state.failRemove),
+      openCursor(){const request={};const keys=[...values.keys()].sort();let i=0;
+        const next=()=>queueMicrotask(()=>{
+          if(i>=keys.length){request.result=null;request.onsuccess?.();tx.oncomplete?.();return;}
+          const key=keys[i++];request.result={key,value:values.get(key),continue:next};request.onsuccess?.();
+        });
+        next();return request;},
       openKeyCursor(){const request={};const keys=[...values.keys()];let i=0;
         const next=()=>queueMicrotask(()=>{request.result=i<keys.length?{key:keys[i++],continue:next}:null;request.onsuccess?.();});
         next();return request;}
@@ -222,4 +229,21 @@ test('silent credential write failure does not leave a previous identity for rel
   storage.setItem=()=>{};
   vault.save(sessionFor('b'));
   assert.equal(createSessionVault({storage}).load(),null);
+});
+
+test('browser operation listing reads one IndexedDB snapshot, retains fallback precedence and owner scope',async()=>{
+  const {store,idb,session}=storageFixture();
+  for(let index=0;index<24;index++)await store.set('owner-a:'+String(index).padStart(2,'0'),{index});
+  await store.set('owner-b:00',{index:99});
+  session.setItem('core:owner-a:00',JSON.stringify({index:100}));
+  session.removeItem('core:owner-a:01');
+  const before=idb.state.transactions;
+  const result=await store.entries('owner-a:');
+  assert.equal(result.length,24);
+  assert.deepEqual(result[0],['owner-a:00',{index:100}]);
+  assert.deepEqual(result[1],['owner-a:01',{index:1}]);
+  assert.equal(idb.state.transactions-before,1);
+  assert.equal(result.some(([key])=>key.startsWith('owner-b:')),false);
+  result[1][1].index=-1;
+  assert.deepEqual(await store.get('owner-a:01'),{index:1});
 });

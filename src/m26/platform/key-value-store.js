@@ -214,7 +214,31 @@ export function createIndexedDbKeyValueStore({
     async keys(prefix=''){
       const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction(storeName,'readonly');const store=tx.objectStore(storeName);const out=[];const request=store.openKeyCursor();request.onerror=()=>reject(request.error);request.onsuccess=()=>{const cursor=request.result;if(!cursor){resolve(out.filter((key)=>key.startsWith(String(prefix))).sort());return;}out.push(String(cursor.key));cursor.continue();};});
     },
-    async entries(prefix=''){const out=[];for(const key of await this.keys(prefix))out.push([key,await this.get(key)]);return out;},
+    async entries(prefix=''){
+      const db=await open(),wanted=String(prefix);
+      const tx=db.transaction(storeName,'readonly'),store=tx.objectStore(storeName);
+      // One consistent readonly snapshot instead of one transaction per key.
+      // Limit the cursor to the owner namespace when IDBKeyRange is available.
+      if(typeof store.openCursor!=='function'){
+        const out=[];for(const key of await this.keys(wanted))out.push([key,await this.get(key)]);return out;
+      }
+      return new Promise((resolve,reject)=>{
+        const out=[];
+        const range=wanted&&typeof globalThis.IDBKeyRange?.lowerBound==='function'?globalThis.IDBKeyRange.lowerBound(wanted):undefined;
+        const request=store.openCursor(range);
+        const fail=()=>reject(request.error||tx.error||new Error('M26_INDEXED_DB_REQUEST_FAILED'));
+        request.onerror=fail;tx.onerror=fail;tx.onabort=fail;
+        tx.oncomplete=()=>resolve(out.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0));
+        request.onsuccess=()=>{
+          const cursor=request.result;
+          if(!cursor)return;
+          const key=String(cursor.key);
+          if(key.startsWith(wanted))out.push([key,clone(cursor.value)]);
+          else if(range)return;
+          cursor.continue();
+        };
+      });
+    },
     async clear(prefix='',{signal}={}){for(const key of await this.keys(prefix)){if(signal?.aborted)throw new Error('M26_PRIMARY_STORAGE_TIMEOUT');await this.remove(key,{signal});}},
   });
 }
@@ -354,10 +378,24 @@ export function createBrowserKeyValueStore(options={}){
     },
     async entries(prefix=''){
       qaStage('rc64-browser-storage-entries-start');
-      const keys=await this.keys(prefix);
+      await mutationTail;
+      // Read each backing store once; keep the established session-first
+      // precedence and same-tab fallback when IndexedDB is unavailable.
+      let sessionEntries=[];
+      qaStage('rc64-browser-storage-keys-start');
+      if(session){try{sessionEntries=await session.entries(prefix);}catch{}}
+      qaStage('rc64-browser-storage-session-keys-ready');
+      qaStage('rc64-browser-storage-primary-keys-start');
+      const primaryEntries=await primaryCall(()=>primary.entries(prefix),null);
+      qaStage('rc64-browser-storage-primary-keys-ready');
+      qaStage('rc64-browser-storage-memory-keys-ready');
+      qaStage('rc64-browser-storage-keys-ready');
       qaStage('rc64-browser-storage-entry-keys-ready');
-      const out=[];
-      for(const key of keys)out.push([key,await this.get(key)]);
+      const merged=new Map(primaryEntries||[]);
+      for(const [key,value] of sessionEntries){
+        if(value!==undefined||!merged.has(key))merged.set(key,value);
+      }
+      const out=[...merged].filter(([key])=>!deleted.has(key)).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
       qaStage('rc64-browser-storage-entries-ready');
       return out;
     },
