@@ -6,7 +6,7 @@ import {runInNewContext} from 'node:vm';
 const source=readFileSync(new URL('../src/m26/app/application.js',import.meta.url),'utf8');
 const start=source.indexOf('  function templateWorkspaceComparable(');
 const end=source.indexOf('  function loadCurrentSessionTemplate(',start);
-assert.ok(start>=0&&end>start);
+test.before(()=>{assert.ok(start>=0&&end>start);});
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
 const makeRepository=initial=>{
   let value={schemaVersion:1,templates:initial.map(id=>({id})),remoteRevision:0};

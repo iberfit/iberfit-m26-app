@@ -339,7 +339,8 @@ function indexedExerciseSets(execution,cache){
   const cached=cache.get(execution);
   if(cached)return cached;
   const index=new Map();
-  for(const row of setRows(unwrap(execution)||{}).map(normalizeSet)){
+  for(const [rowIndex,rawRow] of setRows(unwrap(execution)||{}).entries()){
+    const row=normalizeSet(rawRow,rowIndex);
     if(!row)continue;
     const sets=index.get(row.exerciseId)||[];
     sets.push(row);
