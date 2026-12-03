@@ -179,7 +179,88 @@ function removeMinimalAuthBootstrap({force=false}={}){
   minimalAuthBusy=false;
   return true;
 }
+function minimalRecoveryForm(){
+  return root.querySelector?.('[data-minimal-recovery][data-auth-form="request-recovery"]')||null;
+}
+function showMinimalRecovery(){
+  const recovery=minimalRecoveryForm(),login=minimalAuthForm(),card=minimalAuthCard();
+  if(!recovery||!login||!card)return false;
+  const password=login.querySelector?.('input[name="password"]');
+  if(password)password.value='';
+  login.hidden=true;
+  login.setAttribute('aria-hidden','true');
+  recovery.hidden=false;
+  recovery.removeAttribute('aria-hidden');
+  const page=root.querySelector?.('.m26-auth-page');
+  for(const node of [card,page]){
+    node?.setAttribute('data-auth-mode','request-recovery');
+    node?.setAttribute('data-auth-state','ready');
+  }
+  const title=card.querySelector('#m26-auth-title');
+  if(title)title.textContent='Crear o recuperar contraseña';
+  const kicker=card.querySelector('.m26-auth-kicker');
+  if(kicker)kicker.textContent='Recuperación segura';
+  const copy=card.querySelector('.m26-auth-copy>p:last-child');
+  if(copy)copy.textContent='Introduce el correo asociado a tu cuenta. Te enviaremos un enlace seguro para crear una contraseña nueva.';
+  setMinimalAuthNotice('Solicita un enlace seguro para recuperar tu acceso.');
+  recovery.querySelector('input[name="email"]')?.focus();
+  return true;
+}
+function closeMinimalRecovery(){
+  const recovery=minimalRecoveryForm();
+  if(!recovery||recovery.hidden)return false;
+  recovery.reset();
+  recovery.hidden=true;
+  recovery.setAttribute('aria-hidden','true');
+  enableMinimalAuthShell({reveal:true});
+  const kicker=minimalAuthCard()?.querySelector('.m26-auth-kicker');
+  if(kicker)kicker.textContent='Acceso privado';
+  setMinimalAuthNotice('Acceso seguro listo.');
+  minimalAuthForm()?.querySelector('input[name="email"]')?.focus();
+  return true;
+}
+async function submitMinimalRecovery(event,form){
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if(minimalAuthBusy||form.hidden||!form.reportValidity())return;
+  const email=new FormData(form).get('email');
+  minimalAuthBusy=true;
+  const controls=[...form.querySelectorAll('input,button')];
+  for(const control of controls)control.disabled=true;
+  minimalAuthCard()?.setAttribute('aria-busy','true');
+  setMinimalAuthNotice('Enviando enlace de recuperación…');
+  let policy=null;
+  let resolvedRuntime=null;
+  try{
+    const [transportModule,recoveryPolicy]=await bootstrapDeadline(Promise.all([
+      import('/src/m26/supabase-transport.js'),
+      import('/src/m26/app/recovery-request-policy.js'),
+    ]),6000,'M26_MINIMAL_RECOVERY_MODULE_TIMEOUT');
+    policy=recoveryPolicy;
+    resolvedRuntime=transportModule.resolveM26Runtime(runtime,globalThis.location);
+    const redirect=policy.recoveryRedirectForRuntime(resolvedRuntime,globalThis.location);
+    await transportModule.createM26Transport(resolvedRuntime).requestPasswordRecovery(email,redirect);
+    if(root.contains(form)&&!form.hidden)setMinimalAuthNotice(policy.recoveryRequestConfirmation(resolvedRuntime));
+  }catch(error){
+    if(root.contains(form)&&!form.hidden){
+      if(policy&&resolvedRuntime&&/QA_ACCOUNT_REQUIRED/u.test(String(error?.message||error||''))){
+        setMinimalAuthNotice(policy.recoveryRequestConfirmation(resolvedRuntime));
+      }else{
+        setMinimalAuthNotice(policy?policy.recoveryNetworkError(error):'No fue posible conectar. Comprueba tu conexión e inténtalo de nuevo.','error');
+      }
+    }
+  }finally{
+    minimalAuthBusy=false;
+    for(const control of controls)control.disabled=false;
+    if(root.contains(form))minimalAuthCard()?.setAttribute('aria-busy','false');
+  }
+}
 async function onMinimalAuthSubmit(event){
+  const recovery=event.target?.closest?.('[data-minimal-recovery][data-auth-form="request-recovery"]');
+  if(recovery&&root.contains?.(recovery)&&!globalThis.__IBERFIT_M26_APP__){
+    await submitMinimalRecovery(event,recovery);
+    return;
+  }
   const form=event.target?.closest?.('[data-auth-form="login"]');
   if(!form||!root.contains?.(form))return;
   if(globalThis.__IBERFIT_M26_APP__&&!minimalAuthBusy)return;
@@ -272,10 +353,20 @@ async function onMinimalAuthClick(event){
     return;
   }
 
+  const back=event.target?.closest?.('[data-auth-action="back-to-login"]');
+  if(back&&minimalRecoveryForm()&&!minimalRecoveryForm().hidden){
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    closeMinimalRecovery();
+    return;
+  }
   const forgot=event.target?.closest?.('[data-auth-action="forgot-password"]');
   if(!forgot)return;
   event.preventDefault();
   event.stopImmediatePropagation();
+  // Opening a password request needs neither a session nor the workspace
+  // module graph. Preserve the full-app path for older cached entry markup.
+  if(showMinimalRecovery())return;
   setMinimalAuthNotice('Cargando recuperación segura…');
   try{
     await loadFullApplication();
