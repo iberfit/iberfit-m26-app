@@ -336,12 +336,14 @@ function recordMax(items,valueOf){
 // The index is owned by one evidence scope, never shared across renders,
 // actors or hydration revisions. Preserve the original row index fallback.
 function indexedExerciseSets(execution,cache){
-  if(cache.has(execution))return cache.get(execution);
+  const cached=cache.get(execution);
+  if(cached)return cached;
   const index=new Map();
   for(const row of setRows(unwrap(execution)||{}).map(normalizeSet)){
     if(!row)continue;
-    if(!index.has(row.exerciseId))index.set(row.exerciseId,[]);
-    index.get(row.exerciseId).push(row);
+    const sets=index.get(row.exerciseId)||[];
+    sets.push(row);
+    index.set(row.exerciseId,sets);
   }
   for(const sets of index.values())sets.sort((a,b)=>a.setNumber-b.setNumber);
   cache.set(execution,index);

@@ -419,8 +419,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     }
   }
 
-  function renderWorkspaceFrame(state=readShellSnapshot()){
-    const viewModel=createShellViewModel(state);
+  function renderWorkspaceFrame(viewModel){
     const markup=renderM26Shell(viewModel,'');
     if(markup===lastMarkup){clearClientSwitchBusy();return false;}
     root.innerHTML=markup;
@@ -1127,10 +1126,12 @@ export function createShellController({ root, store, renderRoute = () => '', get
       :store.subscribe(scheduleRender);
     syncAdaptiveLayout();
     const state=readShellSnapshot();
-    const authenticated=createShellViewModel(state).mode==='authenticated';
-    if(progressive&&authenticated){
-      renderWorkspaceFrame(state);
-      return;
+    if(progressive){
+      const viewModel=createShellViewModel(state);
+      if(viewModel.mode==='authenticated'){
+        renderWorkspaceFrame(viewModel);
+        return;
+      }
     }
     renderNow(state);
   }

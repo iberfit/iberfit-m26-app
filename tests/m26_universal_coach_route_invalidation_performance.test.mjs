@@ -188,3 +188,12 @@ test('deferred render requests do not clone state while interaction is active an
  assert.deepEqual(painted,['new','remounted']);
  assert.equal(reads,2);
 });
+
+test('initial authenticated shell frame reuses one authorized view model',()=>{
+ const shell=source('../src/m26/shell/shell-controller.js');
+ const mount=shell.slice(shell.indexOf('  function mount({progressive=false}'),shell.indexOf('  function destroy()'));
+ const frame=shell.slice(shell.indexOf('  function renderWorkspaceFrame('),shell.indexOf('  function readShellSnapshot('));
+ assert.match(mount,/const viewModel=createShellViewModel\(state\);\s*if\(viewModel.mode==='authenticated'\)\{\s*renderWorkspaceFrame\(viewModel\);/u);
+ assert.equal((mount.match(/createShellViewModel\(state\)/gu)||[]).length,1);
+ assert.doesNotMatch(frame,/createShellViewModel\(|readShellSnapshot\(\)/u);
+});
