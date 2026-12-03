@@ -5,6 +5,11 @@ import {readFileSync} from 'node:fs';
 import {loadInventory,verifyInventory} from '../ops/verify_post_gx350_cutover_inventory.mjs';
 export const PREVIOUS_LIVE='81b0003c940c2c84d9ef00c3e9d19c7099a99799';
 export const REVIEWED_CANARY='5cea5dd9d9af859e97fea67c545c16823ecbcbd8';
+// First successful Pages-only release after the independently certified GX350
+// cutover. The protected production promotion of this exact source is the
+// anchor; a continuation can never introduce a new backend tree.
+export const CERTIFIED_CONTINUATION_BASE='07ff7d1577ea1361be2ffc59024357bec74c92d8';
+const CONTINUATION_PROTECTED_PATHS=Object.freeze(['supabase','backend','scripts/auth','security']);
 const ALLOWED=new Set(["scripts/release/verify_frontend_only_promotion.mjs","scripts/release/verify_backend_preactivated.mjs","scripts/release/verify_post_gx350_stable_scope.mjs","tests/post_gx350_stable_scope.test.mjs"]);
 const fail=code=>{throw Error('POST_GX350_STABLE_'+code);};
 const SHA=/^[a-f0-9]{40}$/u;
@@ -33,9 +38,34 @@ export function verifyStableEdgeMetadata(raw){
  }
  return Object.freeze({functions:LIVE_EDGES.length,backendWrites:0});
 }
+export function verifyContinuationMarker(m,{sourceSha,expectedPreviousLiveSha}={}){
+ if(m?.postGx350Continuation!==true)return false;
+ if(m.schema!=='iberfit.production.release.v1'||!SHA.test(sourceSha||'')||!SHA.test(expectedPreviousLiveSha||'')||
+  sourceSha===expectedPreviousLiveSha||sourceSha!==m.sourceSha||expectedPreviousLiveSha!==m.expectedPreviousLiveSha||
+  m.postGx350StableFrontend===true||m.gx350BackendActivation===true||m.sourceBranch!=='canary/rc74-4'||
+  m.frontendOnly!==true||m.promote!==true||m.datedTrainingMode!=='active'||m.backendActivationProof!=='verified-dated-sql-edge'||
+  m.target!=='iberfit-m26-production'||m.domain!=='app.iberfit.cl')fail('CONTINUATION_MARKER');
+ return true;
+}
+export function verifyContinuationProtectedDelta(paths){
+ if(!Array.isArray(paths)||paths.length!==0)fail('CONTINUATION_BACKEND_DRIFT');
+ return true;
+}
 export function verifyPostGx350StableScope({sourceSha,expectedPreviousLiveSha}={}){
  // Called only from protected release CLIs. Unit tests do not fake Git objects.
  const m=JSON.parse(readFileSync('.iberfit/production-release.json','utf8'));
+ if(verifyContinuationMarker(m,{sourceSha,expectedPreviousLiveSha})){
+  // Both the actual live predecessor and candidate must descend from the
+  // same certified backend baseline, with no net change in protected paths.
+  // The caller still validates the live version.json and all frontend diffs.
+  git(['merge-base','--is-ancestor',CERTIFIED_CONTINUATION_BASE,expectedPreviousLiveSha]);
+  git(['merge-base','--is-ancestor',expectedPreviousLiveSha,sourceSha]);
+  const protectedDelta=revision=>split(git(['diff','--name-only','--no-renames',CERTIFIED_CONTINUATION_BASE,revision,'--',...CONTINUATION_PROTECTED_PATHS]));
+  verifyContinuationProtectedDelta(protectedDelta(expectedPreviousLiveSha));
+  verifyContinuationProtectedDelta(protectedDelta(sourceSha));
+  // Empty scope: never exempt a changed file from frontend-only validation.
+  return Object.freeze({paths:Object.freeze([]),sourceSha,backendMutationsAuthorized:false,continuation:true});
+ }
  if(!verifyStableMarker(m,{sourceSha,expectedPreviousLiveSha}))return null;
  git(['merge-base','--is-ancestor',REVIEWED_CANARY,sourceSha]);
  verifyStableDelta(split(git(['diff','--name-only',REVIEWED_CANARY,sourceSha])));

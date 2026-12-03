@@ -102,3 +102,29 @@ test('UNIVERSAL: shell paints only latest state once per invalidation, strict QA
  assert.match(qa,/\.toBeLessThanOrEqual\(5_000\)/u);
  assert.doesNotMatch(qa,/force:true|dispatchEvent\(/u);
 });
+
+test('workspace intent and role projections do not copy the historical archive',()=>{
+ const store=createCanonicalStore(historyState());
+ const original=globalThis.structuredClone;
+ let clones=0;
+ try{
+  globalThis.structuredClone=value=>{clones++;return original(value);};
+  for(let i=0;i<100;i++){
+   const scope=store.getWorkspaceScopeSnapshot();
+   assert.equal(scope.identity.id,'coach-a');
+   assert.equal(scope.identity.role,'coach');
+   assert.equal(scope.selectedClientId,'a');
+   assert.equal(scope.activeArea,'clientes');
+   assert.equal(Object.isFrozen(scope),true);
+   assert.equal(Object.isFrozen(scope.identity),true);
+   assert.equal('collections' in scope,false);
+  }
+  assert.equal(clones,0);
+ }finally{globalThis.structuredClone=original;}
+ store.selectClient('b');
+ store.navigateFast('agenda');
+ assert.equal(store.getWorkspaceScopeSnapshot().selectedClientId,'b');
+ assert.equal(store.getWorkspaceScopeSnapshot().activeArea,'agenda');
+ store.reset();
+ assert.equal(store.getWorkspaceScopeSnapshot().identity,null);
+});

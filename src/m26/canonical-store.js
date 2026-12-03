@@ -114,6 +114,16 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
     }):null});
   }
 
+  // Navigation intents need only the current actor and selected workspace.
+  // Return primitive fields and a defensive actor projection, not history.
+  function getWorkspaceScopeSnapshot(){
+    return Object.freeze({
+      ...getSessionActorSnapshot(),
+      selectedClientId:state.selectedClientId||null,
+      activeArea:state.activeArea||'',
+    });
+  }
+
   // Dated training requires only an actor and, for Coach, the selected
   // client's planning records. Do not clone completed executions, events,
   // health records or other clients merely to mount the date controls.
@@ -302,5 +312,5 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
     return ()=>selectionListeners.delete(listener);
   }
 
-  return Object.freeze({ setHydrationFast, hydrateFast, getState, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getDatedTrainingSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
+  return Object.freeze({ setHydrationFast, hydrateFast, getState, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getWorkspaceScopeSnapshot, getDatedTrainingSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
 }
