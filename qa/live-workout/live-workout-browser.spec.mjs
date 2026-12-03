@@ -1222,3 +1222,58 @@ test('SIGNATURE U83 · Cliente Hoy Retina 390 CSS px at dPR 3 produces native PN
     await context.close();
   }
 });
+
+
+test('CORE RELIABILITY: actual IndexedDB preserves canonical revisions across independent tabs and reload',async({page,context})=>{
+  // A fresh browser context and an isolated DB: no authenticated data,
+  // remote API calls or Supabase credentials are involved.
+  const url='/qa/live-workout/core-storage-isolated.html';
+  await context.route('**'+url,route=>route.fulfill({
+    status:200,contentType:'text/html; charset=utf-8',
+    body:'<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Core storage QA</title></head><body></body></html>',
+  }));
+  const second=await context.newPage();
+  const initialize=async(tab)=>{
+    await tab.goto(url,{waitUntil:'domcontentloaded'});
+    await tab.evaluate(async()=>{
+      const {createBrowserKeyValueStore}=await import('/src/m26/platform/key-value-store.js');
+      globalThis.__coreStore=createBrowserKeyValueStore({
+        dbName:'iberfit-core-reliability-browser-qa',
+        sessionPrefix:'core-reliability-browser:',
+      });
+    });
+  };
+  try{
+    await initialize(page);
+    await initialize(second);
+    await page.evaluate(async()=>{
+      await globalThis.__coreStore.set('owner-a:operation',{revision:1});
+      await globalThis.__coreStore.set('owner-b:operation',{revision:8});
+    });
+    // The second tab has independent sessionStorage; its read uses shared IDB.
+    expect(await second.evaluate(()=>sessionStorage.getItem('core-reliability-browser:owner-a:operation'))).toBeNull();
+    expect(await second.evaluate(()=>globalThis.__coreStore.get('owner-a:operation'))).toEqual({revision:1});
+    await second.evaluate(()=>globalThis.__coreStore.set('owner-a:operation',{revision:2}));
+    expect(await page.evaluate(()=>globalThis.__coreStore.get('owner-a:operation'))).toEqual({revision:2});
+    expect(await page.evaluate(()=>globalThis.__coreStore.entries('owner-a:'))).toEqual([['owner-a:operation',{revision:2}]]);
+    await initialize(page);
+    expect(await page.evaluate(()=>globalThis.__coreStore.get('owner-a:operation'))).toEqual({revision:2});
+    await second.evaluate(()=>globalThis.__coreStore.remove('owner-a:operation'));
+    const afterDelete=await page.evaluate(async()=>({
+      missing:(await globalThis.__coreStore.get('owner-a:operation'))===undefined,
+      keys:await globalThis.__coreStore.keys('owner-a:'),
+      entries:await globalThis.__coreStore.entries('owner-a:'),
+      foreign:await globalThis.__coreStore.get('owner-b:operation'),
+    }));
+    expect(afterDelete).toEqual({missing:true,keys:[],entries:[],foreign:{revision:8}});
+    await initialize(page);
+    expect(await page.evaluate(async()=>(await globalThis.__coreStore.get('owner-a:operation'))===undefined)).toBe(true);
+    // A genuine local-only legacy draft remains accessible after a reload.
+    await page.evaluate(()=>sessionStorage.setItem('core-reliability-browser:owner-a:legacy',JSON.stringify({revision:9})));
+    await initialize(page);
+    expect(await page.evaluate(()=>globalThis.__coreStore.entries('owner-a:'))).toEqual([['owner-a:legacy',{revision:9}]]);
+    expect(await second.evaluate(()=>globalThis.__coreStore.entries('owner-a:'))).toEqual([]);
+  }finally{
+    await second.close();
+  }
+});
