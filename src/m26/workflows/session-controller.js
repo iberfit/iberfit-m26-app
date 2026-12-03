@@ -109,7 +109,19 @@ export function sameLiveExecutionOwner(expected,latest){
     &&expected.execution===latest.execution
     &&expected.commandBus===latest.commandBus
     &&String(expected.actor?.userId||'')===String(latest.actor?.userId||'')
+    &&String(expected.actor?.role||'').trim().toLowerCase()===String(latest.actor?.role||'').trim().toLowerCase()
     &&String(expected.execution.clientId||'')===String(latest.execution.clientId||''));
+}
+// Builder exits have no live execution. Keep their own identity boundary.
+function sameSessionExitWorkspace(expected,latest){
+  if(!expected||!latest)return false;
+  if(expected.execution||latest.execution)return sameLiveExecutionOwner(expected,latest);
+  return expected.draft===latest.draft
+    &&expected.commandBus===latest.commandBus
+    &&expected.onExit===latest.onExit
+    &&String(expected.actor?.userId||'')===String(latest.actor?.userId||'')
+    &&String(expected.actor?.role||'').trim().toLowerCase()===String(latest.actor?.role||'').trim().toLowerCase()
+    &&String(expected.actor?.clientId||'')===String(latest.actor?.clientId||'');
 }
 // A tap to return from a just-finished workout may land after the server
 // has acknowledged completion but before local persistence and UI refresh
@@ -1173,7 +1185,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     await context.recoveryCoordinator.settle(context.execution);
   }
   function schedulePendingExecutionSync(context=getContext(),delayMs=1250){
-    if(!context?.recoveryCoordinator?.synchronize||pendingExecutionSyncRunning)return false;
+    if(!mounted||!context?.execution||!context?.recoveryCoordinator?.synchronize||pendingExecutionSyncRunning||!sameLiveExecutionOwner(context,getContext()))return false;
     const delay=Math.max(0,Number(delayMs)||0);
     if(pendingExecutionSyncTimer){
       if(delay>0)return false;
@@ -1183,15 +1195,16 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     pendingExecutionSyncTimer=setTimeout(async()=>{
       pendingExecutionSyncTimer=null;
       const latest=getContext();
-      if(!latest?.execution||!latest?.recoveryCoordinator?.synchronize)return;
+      if(!mounted||!sameLiveExecutionOwner(context,latest)||!latest?.recoveryCoordinator?.synchronize)return;
       pendingExecutionSyncRunning=true;
       try{
         await latest.recoveryCoordinator.synchronize();
-        await persistContext(getContext()).catch(onError);
-      }catch(error){onError(error);}
+        if(mounted&&sameLiveExecutionOwner(latest,getContext()))
+          await persistContext(latest).catch(onError);
+      }catch(error){if(mounted&&sameLiveExecutionOwner(latest,getContext()))onError(error);}
       finally{
         pendingExecutionSyncRunning=false;
-        renderSession();
+        if(mounted&&sameLiveExecutionOwner(latest,getContext()))renderSession();
       }
     },delay);
     return true;
@@ -1202,8 +1215,8 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     let uiTimedOut=false;
     const remote=Promise.resolve(result.value);
     void remote.then(
-      ()=>{if(uiTimedOut)schedulePendingExecutionSync(getContext(),0);},
-      ()=>{if(uiTimedOut)schedulePendingExecutionSync(getContext(),1250);},
+      ()=>{if(uiTimedOut)schedulePendingExecutionSync(context,0);},
+      ()=>{if(uiTimedOut)schedulePendingExecutionSync(context,1250);},
     );
     return settleWithin(remote,safeProgressActionTimeout,()=>{
       uiTimedOut=true;
@@ -1613,9 +1626,11 @@ async function click(event){
       button.disabled=true;button.setAttribute('aria-busy','true');
       try{
         await settleWithin(persistContext(context),safeFinishTimeout);
+        if(!mounted||!sameSessionExitWorkspace(context,getContext()))return;
         await context.onExit?.();
-        if(target==='verificacion')queueMicrotask(()=>openSessionRecoveryReview(root));
+        if(target==='verificacion')queueMicrotask(()=>{if(mounted)openSessionRecoveryReview(root);});
       }catch(error){
+        if(!mounted||!sameSessionExitWorkspace(context,getContext()))return;
         onError(error);
         // Do not navigate after a failed or uncertain recovery checkpoint.
         // Retain the form and clearly explain how to retry a safe exit.
@@ -1661,7 +1676,7 @@ async function click(event){
     if(action==='add-live-exercise')liveAddPending=true;
     if(action==='finish')finishPending=true;
     const actionState=context.actionState;let failureFocusSelector=null,builderFocusBlockId=null,builderFocusAction=null,builderFocusScroll=false,builderFocusAlways=false;const builderInsertContext=['add-exercise','add-group','duplicate-block'].includes(action)&&context?.draft?{activeGroupId:String(context.draft.activeGroupId||'').trim()||null,blockIds:new Set((context.draft.blocks||[]).map((item)=>item?.id).filter(Boolean))}:null;button.setAttribute('aria-busy','true');button.disabled=true;
-    const task=async()=>{if(action==='publish'){try{await flushAutosave(context);}catch{/* El servidor puede confirmar aunque falle el guardado auxiliar; no crear un segundo envío. */}}else if(action==='start'){try{await flushAutosave(context);}catch{startRecoveryStorageWarning=true;}}else if(!['preview','edit-preview'].includes(action))await flushAutosave(context);if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(action==='start'){try{await flushExecutionDraft(context);}catch{startRecoveryStorageWarning=true;}}else await flushExecutionDraft(context);if(action==='finish'&&context?.commandBus&&context?.execution){await settlePriorExecutionWrites(context.commandBus,context.execution);if(!sameLiveExecutionOwner(context,getContext()))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');}if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(action==='discard-draft'){if(!context.discardDraft)throw new Error('M26_SESSION_DRAFT_DISCARD_UNAVAILABLE');return await context.discardDraft();}if(action==='save-template'){const name=String(root.querySelector?.('[data-session-template-name]')?.value||'').trim();if(!context.saveTemplate)throw new Error('M26_SESSION_TEMPLATE_SAVE_UNAVAILABLE');return await context.saveTemplate(name);}if(action==='load-template'){const templateId=String(root.querySelector?.('[data-session-template-select]')?.value||'').trim();if(!templateId)throw new Error('M26_SESSION_TEMPLATE_SELECTION_REQUIRED');if(!context.loadTemplate)throw new Error('M26_SESSION_TEMPLATE_LOAD_UNAVAILABLE');return await context.loadTemplate(templateId);}if(action==='restore-template-load'){if(!context.restoreTemplateLoad)throw new Error('M26_SESSION_TEMPLATE_UNDO_UNAVAILABLE');return await context.restoreTemplateLoad();}const payload={exerciseId:button.getAttribute('data-exercise-id'),blockId:button.getAttribute('data-block-id'),groupType:button.getAttribute('data-group-type'),restSeconds:button.getAttribute('data-rest-seconds')||undefined,durationMinutes:button.getAttribute('data-duration-minutes')||undefined,...fieldValues(root)};if(action==='reuse-exercise-memory'){const rawSets=button.getAttribute('data-reference-sets');payload.suggestion={sets:rawSets?Number(rawSets):null,reps:button.getAttribute('data-reference-reps')||'',plannedLoad:button.getAttribute('data-reference-load')||''};}if(action==='start'){payload.appointmentId=context.appointmentId;payload.sessionRevision=context.sessionRevision;}if(action==='substitute'){payload.fromExerciseId=button.getAttribute('data-from-exercise-id');payload.toExerciseId=root.querySelector?.('[data-session-substitute]')?.value;payload.reason=root.querySelector?.('[data-session-substitute-reason]')?.value;}
+    const task=async()=>{if(action==='publish'){try{await flushAutosave(context);}catch{/* El servidor puede confirmar aunque falle el guardado auxiliar; no crear un segundo envío. */}}else if(action==='start'){try{await flushAutosave(context);}catch{startRecoveryStorageWarning=true;}}else if(!['preview','edit-preview'].includes(action))await flushAutosave(context);if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(action==='start'){try{await flushExecutionDraft(context);}catch{startRecoveryStorageWarning=true;}}else await flushExecutionDraft(context);if(action==='finish'&&context?.commandBus&&context?.execution){await settlePriorExecutionWrites(context.commandBus,context.execution);if(!sameLiveExecutionOwner(context,getContext()))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');}if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(context.execution&&(!mounted||!sameLiveExecutionOwner(context,getContext())))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');if(action==='discard-draft'){if(!context.discardDraft)throw new Error('M26_SESSION_DRAFT_DISCARD_UNAVAILABLE');return await context.discardDraft();}if(action==='save-template'){const name=String(root.querySelector?.('[data-session-template-name]')?.value||'').trim();if(!context.saveTemplate)throw new Error('M26_SESSION_TEMPLATE_SAVE_UNAVAILABLE');return await context.saveTemplate(name);}if(action==='load-template'){const templateId=String(root.querySelector?.('[data-session-template-select]')?.value||'').trim();if(!templateId)throw new Error('M26_SESSION_TEMPLATE_SELECTION_REQUIRED');if(!context.loadTemplate)throw new Error('M26_SESSION_TEMPLATE_LOAD_UNAVAILABLE');return await context.loadTemplate(templateId);}if(action==='restore-template-load'){if(!context.restoreTemplateLoad)throw new Error('M26_SESSION_TEMPLATE_UNDO_UNAVAILABLE');return await context.restoreTemplateLoad();}const payload={exerciseId:button.getAttribute('data-exercise-id'),blockId:button.getAttribute('data-block-id'),groupType:button.getAttribute('data-group-type'),restSeconds:button.getAttribute('data-rest-seconds')||undefined,durationMinutes:button.getAttribute('data-duration-minutes')||undefined,...fieldValues(root)};if(action==='reuse-exercise-memory'){const rawSets=button.getAttribute('data-reference-sets');payload.suggestion={sets:rawSets?Number(rawSets):null,reps:button.getAttribute('data-reference-reps')||'',plannedLoad:button.getAttribute('data-reference-load')||''};}if(action==='start'){payload.appointmentId=context.appointmentId;payload.sessionRevision=context.sessionRevision;}if(action==='substitute'){payload.fromExerciseId=button.getAttribute('data-from-exercise-id');payload.toExerciseId=root.querySelector?.('[data-session-substitute]')?.value;payload.reason=root.querySelector?.('[data-session-substitute-reason]')?.value;}
     if(action==='repeat-previous-set'){
       // One tap is truthful only if Coach explicitly confirms the displayed prior RPE.
       const enteredRpe=String(root.querySelector?.('[data-set-field="rpe"]')?.value??'').trim();
@@ -1689,16 +1704,16 @@ async function click(event){
     function observeLateFinish(promise){
       if(action!=='finish')return;
       void Promise.resolve(promise).then(async()=>{
-        if(!finishTimedOut||!finishDispatched)return;
-        finishBlockedOperationId=null;
+        if(!finishTimedOut||!finishDispatched||!mounted||!sameLiveExecutionOwner(context,getContext()))return;
+        if(finishBlockedOperationId===finishOperationId)finishBlockedOperationId=null;
         void telemetry.stop(context.execution,{reason:'finish'});
-        await persistContext(getContext()).catch(onError);
-        renderSession();
+        await persistContext(context).catch(onError);
+        if(mounted&&sameLiveExecutionOwner(context,getContext()))renderSession();
       },async()=>{
-        if(!finishTimedOut||!finishDispatched)return;
-        finishBlockedOperationId=null;
-        await persistContext(getContext()).catch(onError);
-        renderSession();
+        if(!finishTimedOut||!finishDispatched||!mounted||!sameLiveExecutionOwner(context,getContext()))return;
+        if(finishBlockedOperationId===finishOperationId)finishBlockedOperationId=null;
+        await persistContext(context).catch(onError);
+        if(mounted&&sameLiveExecutionOwner(context,getContext()))renderSession();
       });
     }
     const invokeTask=()=>{const promise=task();observeLateFinish(promise);return promise;};
@@ -1706,6 +1721,7 @@ async function click(event){
     if(action==='add-live-exercise')runTask=()=>settleWithin(invokeTask(),safeLiveAddTimeout,()=>{liveAddTimedOut=true;if(liveAddDispatched){liveAddBlockedOperationId=liveAddOperationId;markExecutionSync(context.execution,'pending',{operationId:liveAddOperationId,errorCode:'M26_SESSION_ACTION_TIMEOUT'});}});
     else if(action==='finish')runTask=()=>settleWithin(invokeTask(),safeFinishTimeout,()=>{finishTimedOut=true;if(finishDispatched&&finishOperationId){finishBlockedOperationId=finishOperationId;markExecutionSync(context.execution,'pending',{operationId:finishOperationId,errorCode:'M26_SESSION_ACTION_TIMEOUT'});}});
     try{const outcome=actionState?await runAction(actionState,runTask):{ok:true,value:await runTask()};
+    if(context.execution&&(!mounted||!sameLiveExecutionOwner(context,getContext())))return;
     if(['start','publish','finish'].includes(action)){
       const sameOwner=action==='publish'?context?.draft&&context.draft===getContext()?.draft:
         sameLiveExecutionOwner(context,getContext());

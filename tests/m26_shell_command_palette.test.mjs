@@ -8,6 +8,7 @@ import {
   coachCommandItems,
   closeCoachCommandPalette,
   openCoachCommandPalette,
+  registerCoachCommandProvider,
   shouldOpenCoachCommandShortcut,
 } from '../src/m26/rc39/shell-enhancer.js';
 
@@ -177,4 +178,73 @@ test('eventos globales abren con shortcut, filtran y cierran con Escape/backdrop
   openCoachCommandPalette(doc);
   listeners.click({target:palette});
   assert.equal(palette.hidden,true);
+});
+
+test('shortcut does not intercept composition, repetition or already handled keys',()=>{
+  const target={tagName:'DIV',closest(){return null;}};
+  for(const flag of ['defaultPrevented','isComposing','repeat'])
+    assert.equal(shouldOpenCoachCommandShortcut({key:'k',ctrlKey:true,target,[flag]:true}),false);
+});
+test('rapid palette close and reopen do not restore focus to a stale control',async()=>{
+  const vm=createShellViewModel(coachState({selectedClientId:clientA}));
+  const {doc,palette,search,launcher}=commandDocument(vm);
+  openCoachCommandPalette(doc);closeCoachCommandPalette(doc);openCoachCommandPalette(doc);
+  await Promise.resolve();
+  assert.equal(palette.hidden,false);
+  assert.equal(doc.activeElement,search);
+  assert.notEqual(launcher.focused,true);
+});
+test('Tab from an external focus returns to the active palette',async()=>{
+  const vm=createShellViewModel(coachState({selectedClientId:clientA}));
+  const {doc,close,listeners}=commandDocument(vm);
+  openCoachCommandPalette(doc);await Promise.resolve();
+  doc.activeElement={};
+  let prevented=false;
+  listeners.keydown({key:'Tab',preventDefault(){prevented=true;}});
+  assert.equal(prevented,true);
+  assert.equal(close.focused,true);
+});
+
+test('mounted ranking provider owns result rendering until its exact registration is retired',async()=>{
+  const vm=createShellViewModel(coachState({selectedClientId:clientA}));
+  const {doc,palette,search,listeners,results}=commandDocument(vm);
+  const events=[];
+  const unregister=registerCoachCommandProvider(doc,{
+    render(query){events.push(['render',query]);return [];},
+    opened(){events.push(['opened']);},
+    closed(){events.push(['closed']);},
+  });
+  assert.equal(openCoachCommandPalette(doc),true);
+  assert.equal(openCoachCommandPalette(doc),true);
+  search.value='Bea';listeners.input({target:search});
+  assert.deepEqual(events,[['render',''],['opened'],['render','Bea']]);
+  assert.equal(results.children.length,0,'fallback must never overwrite provider results');
+  closeCoachCommandPalette(doc);assert.deepEqual(events.at(-1),['closed']);
+  unregister();
+  openCoachCommandPalette(doc);assert.equal(palette.hidden,false);
+  assert.ok(results.children.length>0,'standalone shell fallback remains available');
+  await Promise.resolve();
+});
+test('role chooser prevents shortcut from opening the underlying command dialog',()=>{
+  const vm={...createShellViewModel(coachState({selectedClientId:clientA})),needsRoleChoice:true};
+  const {doc,palette}=commandDocument(vm);
+  assert.equal(openCoachCommandPalette(doc),false);
+  assert.equal(palette.hidden,true);
+});
+
+test('command palette only releases the background inert state it acquired',()=>{
+  const vm=createShellViewModel(coachState({selectedClientId:clientA}));
+  const {doc,palette}=commandDocument(vm);
+  const node=initial=>{
+    const attrs=new Set(initial?['inert']:[]);
+    return {matches:()=>true,hasAttribute:k=>attrs.has(k),setAttribute:k=>attrs.add(k),removeAttribute:k=>attrs.delete(k)};
+  };
+  const sidebar=node(true),workspace=node(false);
+  palette.parentElement={children:[sidebar,workspace,palette]};
+  openCoachCommandPalette(doc);
+  assert.equal(sidebar.hasAttribute('inert'),true);
+  assert.equal(workspace.hasAttribute('inert'),true);
+  closeCoachCommandPalette(doc);
+  assert.equal(sidebar.hasAttribute('inert'),true);
+  assert.equal(workspace.hasAttribute('inert'),false);
 });

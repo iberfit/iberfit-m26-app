@@ -42,8 +42,19 @@ test('Coach Hoy visual evidence keeps operational content ahead of optional shor
   const viewport=testInfo.project.use.viewport||{width:1440,height:1000};
   const expectedLayout=Number(viewport.width)<=640?'compact-touch':Number(viewport.width)<=1179?'medium-touch':'expanded-pointer';
   await expect(qaRoot).toHaveAttribute('data-m26-layout',expectedLayout);
-  if(expectedLayout==='compact-touch')await expect(launcher).toBeHidden();
-  else await expect(launcher).toBeVisible();
+  // Command search is now an available action on compact Coach surfaces.
+  // Validate a real touch target while preserving operational-first hierarchy.
+  await expect(launcher).toBeVisible();
+  if(expectedLayout==='compact-touch'){
+    const button=await launcher.evaluate(node=>{
+      const r=node.getBoundingClientRect();
+      const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+      return {width:r.width,height:r.height,hittable:hit===node||node.contains(hit)};
+    });
+    expect(button.width).toBeGreaterThanOrEqual(44);
+    expect(button.height).toBeGreaterThanOrEqual(44);
+    expect(button.hittable).toBe(true);
+  }
 
   const metrics=await page.evaluate(()=>{
     const box=(selector)=>document.querySelector(selector)?.getBoundingClientRect()||null;
@@ -52,6 +63,7 @@ test('Coach Hoy visual evidence keeps operational content ahead of optional shor
     const launch=box('[data-coach-launch-self]');
     const next=box('.m26-coach-home-command');
     return {
+      topbarHeight:box('.m26-topbar')?.height??null,
       shortcutHeight:shortcut?.height??null,
       shortcutTop:shortcut?.top??null,
       routeTop:route?.top??null,
@@ -62,6 +74,7 @@ test('Coach Hoy visual evidence keeps operational content ahead of optional shor
     };
   });
 
+  if(expectedLayout==='compact-touch')expect(metrics.topbarHeight,'Compact toolbar must leave room for operational content').toBeLessThanOrEqual(176);
   expect(metrics.shortcutHeight).not.toBeNull();
   expect(metrics.shortcutHeight).toBeLessThan(100);
   expect(metrics.routeTop).not.toBeNull();

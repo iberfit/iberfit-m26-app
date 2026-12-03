@@ -60,6 +60,17 @@ async function forceExternalRenderDuringNextPointerDownCapture(page){
 }
 
 async function mouseDownUpOn(page,locator){
+  // A sticky toolbar can cover a geometric centre without changing the
+  // element's bounding box. Position the physical pointer on a real hit target
+  // BEFORE injecting the capture-phase race; keep all original focus and
+  // exact-node assertions after the native pointerdown/up.
+  await locator.evaluate(node=>node.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+  const hittable=await locator.evaluate(node=>{
+    const r=node.getBoundingClientRect();
+    const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+    return hit===node||node.contains(hit);
+  });
+  expect(hittable,'Physical mouse target must not be covered by a sticky or decorative layer').toBe(true);
   const box=await locator.boundingBox();
   expect(box,'Control must expose a stable pointer box').not.toBeNull();
   await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
@@ -573,5 +584,46 @@ test('Coach completed-work evidence opens with touch or keyboard and keeps occur
   await expect(panel.locator('script')).toHaveCount(0);
   const overflow=await panel.evaluate((node)=>node.scrollWidth-node.clientWidth);
   expect(overflow).toBeLessThanOrEqual(2);
+  expect(errors).toEqual([]);
+});
+
+test('Coach command palette retains ranked actions, modal focus and visible controls on compact screens',async({page},testInfo)=>{
+  const errors=browserErrors(page);
+  await page.goto('/qa/admin-interaction/coach-form-continuity.fixture.html',{waitUntil:'domcontentloaded'});
+  await expect.poll(()=>page.evaluate(()=>globalThis.__IBERFIT_COACH_FORM_QA__?.mounted===true)).toBe(true);
+  await page.evaluate(()=>globalThis.__IBERFIT_COACH_FORM_QA__.setClientScenario('one'));
+  const launcher=page.locator('[data-coach-command-open]');
+  const palette=page.locator('[data-coach-command-palette]');
+  const search=palette.locator('[data-coach-command-search]');
+  const workspace=page.locator('.m26-shell > .m26-workspace');
+  if(testInfo.project.use.hasTouch)await launcher.tap();else await launcher.click();
+  await expect(palette).toBeVisible();
+  await expect(launcher).toHaveAttribute('aria-expanded','true');
+  await expect(workspace).toHaveAttribute('inert','');
+  await expect(search).toBeFocused();
+  await search.fill('Preparar sesión · Ana Pérez');
+  const task=palette.locator('[data-coach-task-key="prepare-session"]');
+  await expect(task).toBeVisible();
+  await expect(task).toContainText('Ana Pérez');
+  await task.focus();
+  await page.evaluate(()=>globalThis.__IBERFIT_COACH_FORM_QA__.queueShellRefresh());
+  await expect(palette).toBeVisible();
+  await expect(task).toBeFocused();
+  await expect(search).toHaveValue('Preparar sesión · Ana Pérez');
+  // A short landscape viewport must leave the dialog and action reachable.
+  await page.setViewportSize({width:390,height:420});
+  await task.scrollIntoViewIfNeeded();
+  const hit=await task.evaluate(node=>{
+    const rect=node.getBoundingClientRect();
+    const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+    return x>=0&&x<=innerWidth&&y>=0&&y<=innerHeight&&
+      (node===document.elementFromPoint(x,y)||node.contains(document.elementFromPoint(x,y)));
+  });
+  expect(hit).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(palette).toBeHidden();
+  await expect(launcher).toHaveAttribute('aria-expanded','false');
+  await expect(workspace).not.toHaveAttribute('inert','');
+  await expect(launcher).toBeFocused();
   expect(errors).toEqual([]);
 });

@@ -36,7 +36,7 @@ test('shell render lock follows actual editable focus instead of a stale focus r
 test('form and native-select interaction protection remains unchanged',()=>{
   assert.match(source,/const INTERACTION_RELEASE_GRACE_MS=900;/u);
   assert.match(source,/const NATIVE_SELECT_INTERACTION_HOLD_MS=30_000;/u);
-  assert.match(source,/function shellInteractionActive\(\)\{return Boolean\(interactionPointerTarget\|\|focusedInteractiveControl\(\)\|\|\(formInteractionTarget&&root\.contains\?\.\(formInteractionTarget\)\)\);\}/u);
+  assert.match(source,/function shellInteractionActive\(\)\{return Boolean\(commandPaletteInteractionActive\(\)\|\|interactionPointerTarget\|\|focusedInteractiveControl\(\)\|\|\(formInteractionTarget&&root\.contains\?\.\(formInteractionTarget\)\)\);\}/u);
 });
 
 
@@ -103,7 +103,7 @@ test('same canonical route repairs stale rendered markup instead of returning si
 
 test('touch pointerup inside mobile Más activates the route before the native click can be lost',()=>{
   const start=source.indexOf('function onPointerRelease(event){');
-  const end=source.indexOf('function onPointerCancel()',start);
+  const end=source.indexOf('function onPointerCancel(event)',start);
 
   assert.ok(start>=0,'pointer release handler must receive the PointerEvent');
   assert.ok(end>start,'pointer release handler must remain locally bounded');

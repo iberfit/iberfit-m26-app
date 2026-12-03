@@ -101,3 +101,23 @@ test('dependent groups hide and disable without clearing preserved values',()=>{
   assert.equal(field.disabled,false);
   assert.equal(field.value,'Av. Apoquindo 1');
 });
+
+test('guided focus excludes readonly, hidden, inert and effectively disabled fields',()=>{
+  const readOnly=control('readonly','',{required:true});readOnly.readOnly=true;
+  const hidden=control('hidden','',{required:true,type:'hidden'});
+  const inert=control('inert','',{required:true});inert.closest=()=>({});
+  const disabled=control('fieldset','',{required:true});disabled.matches=s=>s===':disabled';
+  const ariaDisabled=control('aria','',{required:true});ariaDisabled.getAttribute=s=>s==='aria-disabled'?'true':null;
+  const next=control('next','',{required:true});
+  const root={querySelectorAll:()=>[readOnly,hidden,inert,disabled,ariaDisabled,next]};
+  assert.deepEqual(pendingRequiredControls(root),[next]);
+  assert.equal(firstNeededControl(root,{requiredOnly:true}),next);
+  assert.deepEqual(fillEmptyControls(root,{readonly:'a',hidden:'b',inert:'c',fieldset:'d',aria:'e',next:'f'}),['next']);
+});
+test('required-only focus never jumps to an invalid optional field',()=>{
+  const optional=control('optional','bad');Object.defineProperty(optional,'validity',{value:{valid:false}});
+  const required=control('required','',{required:true});
+  const root={querySelectorAll:()=>[optional,required]};
+  assert.equal(firstNeededControl(root,{requiredOnly:true}),required);
+  assert.equal(firstNeededControl(root),optional);
+});

@@ -194,3 +194,13 @@ test('P1 productividad conserva fallback de store legacy sin proyecciones',async
   controller.destroy();
   assert.equal(unsubscribed,true);
 });
+
+test('queued productivity hydration cannot execute after controller destruction',async()=>{
+  let reads=0;
+  const root={addEventListener(){},removeEventListener(){},querySelector:()=>null,querySelectorAll:()=>[]};
+  const store={getState(){reads++;return {identity:{role:'coach'}};},subscribe(){return ()=>{};}};
+  const controller=createCoachProductivityController({root,store,ownerId:'coach',storage:{getItem:()=>null}});
+  controller.mount();controller.destroy();
+  await Promise.resolve();
+  assert.equal(reads,0);
+});

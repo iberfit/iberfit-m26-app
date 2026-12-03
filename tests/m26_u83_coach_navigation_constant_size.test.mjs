@@ -40,7 +40,7 @@ test('U83: a huge Coach history never gets cloned to read the authenticated rout
 });
 
 test('U83: pointer CAS still checks current id, role, route and controller generation',()=>{
-  assert.match(shell,/const latest=store\.getNavigationSnapshot\?\.\(\)\?\?store\.getState\(\);/u);
+  assert.match(shell,/const latest=store\.getWorkspaceScopeSnapshot\?\.\(\)\?\?store\.getState\(\);/u);
   assert.match(shell,/ticket!==touchRouteTicket\|\|version!==generation\|\|!unsubscribe/u);
   assert.match(shell,/String\(latest\.identity\?\.id\|\|''\)!==ownerId/u);
   assert.match(shell,/String\(latest\.identity\?\.role\|\|''\)!==expectedRole/u);
