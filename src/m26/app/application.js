@@ -69,7 +69,7 @@ import {createSessionDraft,sessionDraftDefaultsFromState} from '../workflows/ses
 import {createReusableSessionDraft,createSessionTemplateRepository,createDraftFromSessionTemplate} from '../productivity/session-reuse.js';
 import {createExecution} from '../workflows/session-execution.js';
 import {renderSessionBuilder,renderGuidedExecution} from '../workflows/session-ui.js';
-import {buildExercisePerformanceMemory} from '../engagement/exercise-performance-engine.js';
+import {createExercisePerformanceMemoryReader} from '../engagement/exercise-performance-engine.js';
 import {createSessionController} from '../workflows/session-controller.js';
 import {createDatedOccurrenceQaUi} from '../workflows/occurrence-qa-ui.js';
 import {sessionCommandFailureOutcome} from '../workflows/session-sync-recovery-ui.js';
@@ -1142,29 +1142,9 @@ export async function createM26Application({root=document.querySelector('#app'),
           })
         :null;
 
-    const exerciseMemoryCache=new Map();
-
-    const exerciseMemoryFor=(exerciseId)=>{
-      const safeExerciseId=String(exerciseId||'').trim();
-
-      if(!memoryClientId||!safeExerciseId){
-        return null;
-      }
-
-      if(!exerciseMemoryCache.has(safeExerciseId)){
-        exerciseMemoryCache.set(
-          safeExerciseId,
-          buildExercisePerformanceMemory(
-            state,
-            memoryClientId,
-            safeExerciseId,
-            {limit:20},
-          ),
-        );
-      }
-
-      return exerciseMemoryCache.get(safeExerciseId);
-    };
+    const exerciseMemoryFor=createExercisePerformanceMemoryReader(
+      state,memoryClientId,{limit:20},
+    );
 
     if(sessionUi?.draft)return renderSessionBuilder({
       draft:sessionUi.draft,

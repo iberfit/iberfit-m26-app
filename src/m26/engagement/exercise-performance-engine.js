@@ -6,6 +6,7 @@ import {
 
 export {
   buildExercisePerformanceMemory,
+  createExercisePerformanceMemoryReader,
   buildExercisePerformanceTrend,
   listExercisePerformanceMemories,
   normalizeExerciseLoad,

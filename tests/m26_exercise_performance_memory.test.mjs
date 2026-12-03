@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   assessExercisePerformance,
   buildExercisePerformanceMemory,
+  createExercisePerformanceMemoryReader,
   buildExercisePerformanceTrend,
   listExercisePerformanceMemories,
   normalizeExerciseLoad,
@@ -1678,3 +1679,39 @@ test(
     );
   },
 );
+
+test('frame reader reconciles lazily once and preserves exact exercise evidence and client separation',()=>{
+ const now=new Date('2026-07-01T00:00:00Z');
+ const row=(exerciseId,reps)=>({exerciseId,reps,loadKg:20});
+ const executions=[
+  {id:'a',clientId,status:'completed',completedAt:'2026-06-01T10:00:00Z',
+   results:[row('sq',10),row('row',8),row('sq',6)]},
+  {id:'b',clientId,status:'completed',syncStatus:'pending',completedAt:'2026-06-02T10:00:00Z',
+   results:[row('sq',12)]},
+  {id:'c',clientId,status:'completed',completedAt:'2026-06-03T10:00:00Z',results:[row('row',5)]},
+  {id:'c',clientId,status:'completed',completedAt:'2026-06-03T10:00:00Z',results:[row('row',9)]},
+  {id:'other',clientId:'client-b',status:'completed',completedAt:'2026-06-04T10:00:00Z',results:[row('sq',99)]},
+ ];
+ let reads=0;
+ const snapshot=state(executions);
+ Object.defineProperty(snapshot.collections,'sessionExecutions',{enumerable:true,get(){reads++;return executions;}});
+ const options={now,limit:1};
+ const reader=createExercisePerformanceMemoryReader(snapshot,clientId,options);
+ assert.equal(reader(''),null);
+ assert.equal(reads,0);
+ const squat=reader('sq'),initialReads=reads;
+ assert.ok(initialReads>0);
+ const rowing=reader('row');
+ assert.equal(reads,initialReads);
+ assert.equal(reader('sq'),squat);
+ assert.equal(reads,initialReads);
+ assert.deepEqual(squat,buildExercisePerformanceMemory(state(executions),clientId,'sq',options));
+ assert.deepEqual(rowing,buildExercisePerformanceMemory(state(executions),clientId,'row',options));
+ assert.equal(squat.latest.totalReps,16);
+ assert.deepEqual(squat.latest.sets.map(set=>set.setNumber),[1,3]);
+ assert.equal(squat.excludedUnconfirmedExposures,1);
+ assert.equal(rowing.excludedConflictingExposures,1);
+ const other=createExercisePerformanceMemoryReader(snapshot,'client-b',options);
+ assert.equal(other('sq').latest.totalReps,99);
+ assert.equal(createExercisePerformanceMemoryReader(state([]),clientId,options)('sq').exposureCount,0);
+});
