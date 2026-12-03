@@ -67,6 +67,7 @@ function bootstrapDeadline(promise,timeoutMs,code){
 
 let minimalAuthInstalled=false;
 let minimalAuthBusy=false;
+let minimalLoginDuringRecovery=null;
 
 function minimalAuthForm(){
   return root.querySelector?.('[data-auth-form="login"]')||null;
@@ -183,14 +184,20 @@ function minimalRecoveryForm(){
   return root.querySelector?.('[data-minimal-recovery][data-auth-form="request-recovery"]')||null;
 }
 function showMinimalRecovery(){
-  const recovery=minimalRecoveryForm(),login=minimalAuthForm(),card=minimalAuthCard();
-  if(!recovery||!login||!card)return false;
-  const password=login.querySelector?.('input[name="password"]');
-  if(password)password.value='';
-  login.hidden=true;
-  login.setAttribute('aria-hidden','true');
-  recovery.hidden=false;
-  recovery.removeAttribute('aria-hidden');
+  const login=minimalAuthForm(),card=minimalAuthCard();
+  const template=card?.querySelector('template[data-minimal-recovery-template]');
+  const recovery=template?.content?.firstElementChild?.cloneNode(true);
+  if(!recovery||!login||!card||minimalLoginDuringRecovery)return false;
+  const password=login.querySelector('input[name="password"]');
+  if(password){password.value='';password.type='password';}
+  const toggle=login.querySelector('[data-password-toggle]');
+  if(toggle){
+    toggle.setAttribute('aria-pressed','false');
+    toggle.setAttribute('aria-label','Mostrar contraseña');
+    toggle.textContent='Mostrar';
+  }
+  minimalLoginDuringRecovery=login;
+  login.replaceWith(recovery);
   const page=root.querySelector?.('.m26-auth-page');
   for(const node of [card,page]){
     node?.setAttribute('data-auth-mode','request-recovery');
@@ -208,10 +215,10 @@ function showMinimalRecovery(){
 }
 function closeMinimalRecovery(){
   const recovery=minimalRecoveryForm();
-  if(!recovery||recovery.hidden)return false;
+  if(!recovery||!minimalLoginDuringRecovery)return false;
   recovery.reset();
-  recovery.hidden=true;
-  recovery.setAttribute('aria-hidden','true');
+  recovery.replaceWith(minimalLoginDuringRecovery);
+  minimalLoginDuringRecovery=null;
   enableMinimalAuthShell({reveal:true});
   const kicker=minimalAuthCard()?.querySelector('.m26-auth-kicker');
   if(kicker)kicker.textContent='Acceso privado';
@@ -354,7 +361,7 @@ async function onMinimalAuthClick(event){
   }
 
   const back=event.target?.closest?.('[data-auth-action="back-to-login"]');
-  if(back&&minimalRecoveryForm()&&!minimalRecoveryForm().hidden){
+  if(back&&minimalRecoveryForm()&&minimalLoginDuringRecovery){
     event.preventDefault();
     event.stopImmediatePropagation();
     closeMinimalRecovery();

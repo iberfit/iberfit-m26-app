@@ -6,11 +6,13 @@ import {recoveryRedirectForRuntime,recoveryRequestConfirmation,recoveryNetworkEr
 const entry=readFileSync(new URL('../public/m26/app.js',import.meta.url),'utf8');
 const html=readFileSync(new URL('../public/m26/index.html',import.meta.url),'utf8');
 test('lightweight recovery opens from static markup without awaiting workspace modules',()=>{
-  assert.match(html,/<form data-auth-form="request-recovery" data-minimal-recovery[^>]*hidden/u);
+  assert.match(html,/<template data-minimal-recovery-template>\s*<form data-auth-form="request-recovery" data-minimal-recovery/u);
   const open=entry.slice(entry.indexOf('function showMinimalRecovery('),entry.indexOf('function closeMinimalRecovery('));
   assert.match(open,/password\.value=''/u);
-  assert.match(open,/login\.hidden=true/u);
-  assert.match(open,/recovery\.hidden=false/u);
+  assert.match(open,/password\.type='password'/u);
+  assert.match(open,/login\.replaceWith\(recovery\)/u);
+  const close=entry.slice(entry.indexOf('function closeMinimalRecovery('),entry.indexOf('async function submitMinimalRecovery('));
+  assert.match(close,/recovery\.replaceWith\(minimalLoginDuringRecovery\)/u);
   assert.doesNotMatch(open,/await|import\(|loadFullApplication|requestPasswordRecovery/u);
   const click=entry.slice(entry.indexOf('async function onMinimalAuthClick('),entry.indexOf('function installMinimalAuthBootstrap('));
   assert.ok(click.indexOf('if(showMinimalRecovery())return;')<click.indexOf('await loadFullApplication();'));
