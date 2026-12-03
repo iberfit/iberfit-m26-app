@@ -395,7 +395,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     lastMarkup='';
     const rendered=renderNow(store.getState(),{force:true});
     if(snapshot?.kind==='locale'||snapshot?.kind==='language'){
-      pendingI18nContinuitySnapshot=snapshot;
+      pendingI18nContinuitySnapshot={snapshot,version:generation,ticket:touchRouteTicket,before:root.ownerDocument?.activeElement};
       restoreControlContinuity(snapshot,{defer:true});
     }else{
       restoreControlContinuity(snapshot);
@@ -404,9 +404,12 @@ export function createShellController({ root, store, renderRoute = () => '', get
   }
 
   function onI18nSwitchSettled(){
-    const snapshot=pendingI18nContinuitySnapshot;
+    const pending=pendingI18nContinuitySnapshot;
     pendingI18nContinuitySnapshot=null;
-    restoreControlContinuity(snapshot,{defer:true});
+    if(!pending||pending.version!==generation||pending.ticket!==touchRouteTicket||!unsubscribe)return;
+    const active=root.ownerDocument?.activeElement;
+    if(active&&active!==pending.before&&active!==root.ownerDocument?.body&&active!==findContinuityControl(pending.snapshot))return;
+    restoreControlContinuity(pending.snapshot,{defer:true});
   }
 
   function syncAdaptiveLayout(){

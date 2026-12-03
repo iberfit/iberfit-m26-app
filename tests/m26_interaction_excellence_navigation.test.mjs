@@ -11,7 +11,7 @@ test('deferred navigation rejects changed owner, role, route, selection, ticket 
   const current={identity:{id:'a',role:'coach'},activeArea:'hoy',selectedClientId:'client-a'};
   const runtime=runInNewContext(`let generation=1,touchRouteTicket=1,unsubscribe=true,ticket=1;
     ${source.slice(start,end)}
-    ({intentStillCurrent,supersede:()=>touchRouteTicket++,remount:()=>generation++,destroy:()=>{unsubscribe=false;}})`,{
+    ({intentStillCurrent,supersede:()=>touchRouteTicket++,remount:()=>generation++,destroy:()=>{unsubscribe=false;},reset:()=>{touchRouteTicket=1;generation=1;unsubscribe=true;}})`,{
       current,store:{getWorkspaceScopeSnapshot:()=>latest},
     });
   let latest=structuredClone(current);
@@ -27,6 +27,10 @@ test('deferred navigation rejects changed owner, role, route, selection, ticket 
   }
   latest=current;
   runtime.supersede();
+  assert.equal(runtime.intentStillCurrent(),false);
+  runtime.reset();runtime.remount();
+  assert.equal(runtime.intentStillCurrent(),false);
+  runtime.reset();runtime.destroy();
   assert.equal(runtime.intentStillCurrent(),false);
   const block=source.slice(source.indexOf('    if (areaButton) {'),source.indexOf('    const actionButton = event.target.closest'));
   assert.ok(block.indexOf('const ticket=++touchRouteTicket;')<block.indexOf('if(String(current.activeArea'));
@@ -83,4 +87,24 @@ test('deferred localization focus cannot run after navigation or steal a newly c
   runtime.navigate();flush();assert.equal(focused,0);
   runtime.restoreControlContinuity({kind:'locale'},{defer:true});
   flush();assert.equal(focused,1);
+});
+
+test('late language-settled event cannot reopen settings after a newer route or control selection',()=>{
+  const start=source.indexOf('  function onI18nSwitchSettled(');
+  const end=source.indexOf('  function syncAdaptiveLayout(',start);
+  assert.ok(start>=0&&end>start);
+  const body={},other={},replacement={};
+  const doc={activeElement:body,body};
+  let restores=0;
+  const runtime=runInNewContext(
+    'let generation=1,touchRouteTicket=1,unsubscribe=true,pendingI18nContinuitySnapshot=null;\n'+
+    source.slice(start,end)+
+    '({onI18nSwitchSettled,arm:()=>{pendingI18nContinuitySnapshot={snapshot:{kind:"locale"},version:generation,ticket:touchRouteTicket,before:root.ownerDocument.activeElement};},navigate:()=>touchRouteTicket++})',{
+      root:{ownerDocument:doc},findContinuityControl:()=>replacement,
+      restoreControlContinuity:()=>{restores++;},
+    });
+  runtime.arm();runtime.navigate();runtime.onI18nSwitchSettled();assert.equal(restores,0);
+  runtime.arm();doc.activeElement=other;runtime.onI18nSwitchSettled();assert.equal(restores,0);
+  doc.activeElement=body;runtime.arm();runtime.onI18nSwitchSettled();assert.equal(restores,1);
+  runtime.onI18nSwitchSettled();assert.equal(restores,1);
 });
