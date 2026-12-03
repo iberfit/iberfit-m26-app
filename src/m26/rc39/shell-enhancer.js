@@ -209,6 +209,9 @@ export function shouldOpenCoachCommandShortcut(event){
     &&Boolean(event?.ctrlKey||event?.metaKey)
     &&!event?.altKey
     &&!event?.shiftKey
+    &&!event?.defaultPrevented
+    &&!event?.isComposing
+    &&!event?.repeat
     &&!editableCommandTarget(event?.target);
 }
 
@@ -273,7 +276,10 @@ export function openCoachCommandPalette(documentLike=globalThis.document){
   launcher.setAttribute?.('aria-expanded','true');
   search.value='';
   renderCoachCommandResults(documentLike,'');
-  queueFocus(()=>search.focus?.({preventScroll:true}));
+  queueFocus(()=>{
+    const current=commandElements(documentLike);
+    if(current.palette===palette&&!palette.hidden&&current.search===search)search.focus?.({preventScroll:true});
+  });
   return true;
 }
 
@@ -282,7 +288,10 @@ export function closeCoachCommandPalette(documentLike=globalThis.document,{resto
   if(!palette||palette.hidden)return false;
   palette.hidden=true;
   launcher?.setAttribute?.('aria-expanded','false');
-  if(restoreFocus&&launcher)queueFocus(()=>launcher.focus?.({preventScroll:true}));
+  if(restoreFocus&&launcher)queueFocus(()=>{
+    const current=commandElements(documentLike);
+    if(current.palette===palette&&palette.hidden&&current.launcher===launcher)launcher.focus?.({preventScroll:true});
+  });
   return true;
 }
 
@@ -313,6 +322,11 @@ function trapCoachCommandTab(documentLike,event){
   const active=documentLike?.activeElement;
   const first=focusables[0];
   const last=focusables[focusables.length-1];
+  if(!focusables.includes(active)){
+    event.preventDefault?.();
+    (event?.shiftKey?last:first)?.focus?.({preventScroll:true});
+    return true;
+  }
   if(event?.shiftKey&&active===first){event.preventDefault?.();last.focus?.({preventScroll:true});return true;}
   if(!event?.shiftKey&&active===last){event.preventDefault?.();first.focus?.({preventScroll:true});return true;}
   return false;
@@ -374,10 +388,7 @@ export function bindCoachCommandPaletteSupport(documentLike=globalThis.document,
       trapCoachCommandTab(documentLike,event);
       return;
     }
-    if(shouldOpenCoachCommandShortcut(event)){
-      event.preventDefault?.();
-      openCoachCommandPalette(documentLike);
-    }
+    if(shouldOpenCoachCommandShortcut(event)&&openCoachCommandPalette(documentLike))event.preventDefault?.();
   });
   COACH_COMMAND_BOUND_DOCUMENTS.add(documentLike);
   return true;

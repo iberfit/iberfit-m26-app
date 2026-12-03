@@ -172,3 +172,18 @@ test('pending exit does not navigate a replacement execution after persistence r
   assert.equal(exits,0);
   h.controller.destroy();
 });
+
+test('pending builder exit cannot navigate a replacement draft',async()=>{
+  let release;let exits=0;
+  const h=harness({finishTimeoutMs:1000});
+  const context={draft:{id:'draft-a',clientId:'client-a'},actor:{role:'coach',userId:'coach-a'},
+    autosaveDraft:()=>new Promise(resolve=>{release=resolve;}),onExit:()=>{exits++;}};
+  h.setContext(context);
+  const pending=h.fire('click',h.exit);
+  while(!release)await Promise.resolve();
+  h.setContext({...context,draft:{id:'draft-b',clientId:'client-b'}});
+  release();
+  await pending;
+  assert.equal(exits,0);
+  h.controller.destroy();
+});

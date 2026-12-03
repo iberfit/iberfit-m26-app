@@ -4,11 +4,14 @@ function hiddenByTree(control){
   if(!control)return true;
   if(control.hidden===true)return true;
   if(control.getAttribute?.('aria-hidden')==='true')return true;
-  return Boolean(control.closest?.('[hidden],[aria-hidden="true"]'));
+  return Boolean(control.closest?.('[hidden],[aria-hidden="true"],[inert]'));
 }
 
 export function guidedControlIsAvailable(control){
-  return Boolean(control&&!control.disabled&&!hiddenByTree(control));
+  return Boolean(control&&!control.disabled&&!control.readOnly&&
+    String(control.type||'').toLowerCase()!=='hidden'&&
+    control.getAttribute?.('aria-disabled')!=='true'&&
+    !control.matches?.(':disabled')&&!hiddenByTree(control));
 }
 
 export function guidedControlIsEmpty(control){
@@ -74,6 +77,7 @@ export function firstNeededControl(root,{
   const controls=[...(root?.querySelectorAll?.(selector)||[])];
   const invalid=controls.find((control)=>
     guidedControlIsAvailable(control)&&
+    (!requiredOnly||Boolean(control.required))&&
     control.willValidate!==false&&control.validity?.valid===false
   );
   if(invalid)return invalid;

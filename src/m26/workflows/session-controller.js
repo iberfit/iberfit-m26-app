@@ -112,6 +112,17 @@ export function sameLiveExecutionOwner(expected,latest){
     &&String(expected.actor?.role||'').trim().toLowerCase()===String(latest.actor?.role||'').trim().toLowerCase()
     &&String(expected.execution.clientId||'')===String(latest.execution.clientId||''));
 }
+// Builder exits have no live execution. Keep their own identity boundary.
+function sameSessionExitWorkspace(expected,latest){
+  if(!expected||!latest)return false;
+  if(expected.execution||latest.execution)return sameLiveExecutionOwner(expected,latest);
+  return expected.draft===latest.draft
+    &&expected.commandBus===latest.commandBus
+    &&expected.onExit===latest.onExit
+    &&String(expected.actor?.userId||'')===String(latest.actor?.userId||'')
+    &&String(expected.actor?.role||'').trim().toLowerCase()===String(latest.actor?.role||'').trim().toLowerCase()
+    &&String(expected.actor?.clientId||'')===String(latest.actor?.clientId||'');
+}
 // A tap to return from a just-finished workout may land after the server
 // has acknowledged completion but before local persistence and UI refresh
 // have settled. Never navigate until ownership and the durable local state
@@ -1615,10 +1626,11 @@ async function click(event){
       button.disabled=true;button.setAttribute('aria-busy','true');
       try{
         await settleWithin(persistContext(context),safeFinishTimeout);
-        if(!mounted||!sameLiveExecutionOwner(context,getContext()))return;
+        if(!mounted||!sameSessionExitWorkspace(context,getContext()))return;
         await context.onExit?.();
-        if(target==='verificacion')queueMicrotask(()=>openSessionRecoveryReview(root));
+        if(target==='verificacion')queueMicrotask(()=>{if(mounted)openSessionRecoveryReview(root);});
       }catch(error){
+        if(!mounted||!sameSessionExitWorkspace(context,getContext()))return;
         onError(error);
         // Do not navigate after a failed or uncertain recovery checkpoint.
         // Retain the form and clearly explain how to retry a safe exit.

@@ -178,3 +178,28 @@ test('eventos globales abren con shortcut, filtran y cierran con Escape/backdrop
   listeners.click({target:palette});
   assert.equal(palette.hidden,true);
 });
+
+test('shortcut does not intercept composition, repetition or already handled keys',()=>{
+  const target={tagName:'DIV',closest(){return null;}};
+  for(const flag of ['defaultPrevented','isComposing','repeat'])
+    assert.equal(shouldOpenCoachCommandShortcut({key:'k',ctrlKey:true,target,[flag]:true}),false);
+});
+test('rapid palette close and reopen do not restore focus to a stale control',async()=>{
+  const vm=createShellViewModel(coachState({selectedClientId:clientA}));
+  const {doc,palette,search,launcher}=commandDocument(vm);
+  openCoachCommandPalette(doc);closeCoachCommandPalette(doc);openCoachCommandPalette(doc);
+  await Promise.resolve();
+  assert.equal(palette.hidden,false);
+  assert.equal(doc.activeElement,search);
+  assert.notEqual(launcher.focused,true);
+});
+test('Tab from an external focus returns to the active palette',async()=>{
+  const vm=createShellViewModel(coachState({selectedClientId:clientA}));
+  const {doc,close,listeners}=commandDocument(vm);
+  openCoachCommandPalette(doc);await Promise.resolve();
+  doc.activeElement={};
+  let prevented=false;
+  listeners.keydown({key:'Tab',preventDefault(){prevented=true;}});
+  assert.equal(prevented,true);
+  assert.equal(close.focused,true);
+});

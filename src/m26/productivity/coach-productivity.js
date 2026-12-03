@@ -311,8 +311,9 @@ export function createCoachProductivityController({root,store,ownerId,storage=gl
   function onInput(event){const input=event.target.closest?.('[data-coach-command-search]');if(input)renderPalette(input.value);}
   function onChange(event){const saved=event.target.closest?.('[data-coach-saved-view]');if(saved&&saved.value)applyView(saved.value);}
   function onKeydown(event){
-    if(!enabled())return;const key=String(event.key||'').toLowerCase();
-    if(key==='k'&&(event.ctrlKey||event.metaKey)&&!event.altKey){event.preventDefault?.();openPalette();return;}
+    if(!enabled()||event.defaultPrevented||event.isComposing)return;const key=String(event.key||'').toLowerCase();
+    const editable=event.target?.isContentEditable||['input','textarea','select'].includes(String(event.target?.tagName||'').toLowerCase())||event.target?.closest?.('input,textarea,select,[contenteditable="true"]');
+    if(key==='k'&&(event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&!event.repeat&&!editable){if(openPalette())event.preventDefault?.();return;}
     const palette=root.querySelector?.('[data-coach-command-palette]');if(!palette||palette.hidden)return;
     if(key==='escape'){event.preventDefault?.();closePalette();return;}
     if(key==='enter'&&event.target.closest?.('[data-coach-command-search]')){const first=root.querySelector?.('[data-coach-command-result]');if(first){event.preventDefault?.();first.click?.();}}
