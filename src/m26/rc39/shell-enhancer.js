@@ -300,8 +300,8 @@ export function openCoachCommandPalette(documentLike=globalThis.document){
   const vm=COACH_COMMAND_CONTEXTS.get(documentLike);
   const {launcher,palette,search}=commandElements(documentLike);
   if(!vm||vm.needsRoleChoice||!launcher||!palette||!search)return false;
-  if(launcher.disabled||launcher.closest?.('[inert],[aria-hidden="true"]'))return false;
   if(!palette.hidden)return true;
+  if(launcher.disabled||launcher.closest?.('[inert],[aria-hidden="true"]'))return false;
   dismissOpenShellDisclosure(documentLike,{restoreFocus:false});
   palette.hidden=false;
   lockCoachCommandBackground(palette);
@@ -309,6 +309,7 @@ export function openCoachCommandPalette(documentLike=globalThis.document){
   search.value='';
   renderCoachCommandResults(documentLike,'');
   COACH_COMMAND_PROVIDERS.get(documentLike)?.opened?.();
+  if(palette.dispatchEvent)palette.dispatchEvent(new CustomEvent('m26:command-palette-opened',{bubbles:true}));
   queueFocus(()=>{
     const current=commandElements(documentLike);
     if(current.palette===palette&&!palette.hidden&&current.search===search)search.focus?.({preventScroll:true});
@@ -327,6 +328,7 @@ export function closeCoachCommandPalette(documentLike=globalThis.document,{resto
     const current=commandElements(documentLike);
     if(current.palette===palette&&palette.hidden&&current.launcher===launcher)launcher.focus?.({preventScroll:true});
   });
+  if(palette.dispatchEvent)palette.dispatchEvent(new CustomEvent('m26:command-palette-closed',{bubbles:true,detail:{restoreFocus}}));
   return true;
 }
 

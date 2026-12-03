@@ -108,3 +108,28 @@ test('late language-settled event cannot reopen settings after a newer route or 
   doc.activeElement=body;runtime.arm();runtime.onI18nSwitchSettled();assert.equal(restores,1);
   runtime.onI18nSwitchSettled();assert.equal(restores,1);
 });
+
+test('command palette interaction holds same-scope refresh but retires across workspace changes',()=>{
+  const start=source.indexOf('  function commandWorkspaceKey(');
+  const end=source.indexOf('  function touchTextEntry(',start);
+  assert.ok(start>=0&&end>start);
+  const scope={identity:{id:'coach-a',role:'coach'},activeArea:'clientes',selectedClientId:'client-a'};
+  let latest=structuredClone(scope),closed=0,blurred=0,released=0;
+  const active={blur(){blurred++;}},pointer={};
+  const palette={hidden:false,contains:node=>node===active||node===pointer};
+  const runtime=runInNewContext(
+    'let commandPaletteScope=null,interactionPointerTarget=pointer;'+source.slice(start,end)+
+    '({onCommandPaletteOpened,commandPaletteInteractionActive})',{
+      store:{getWorkspaceScopeSnapshot:()=>latest},
+      root:{querySelector:()=>palette,ownerDocument:{activeElement:active}},
+      pointer,
+      closeCoachCommandPalette:()=>{closed++;palette.hidden=true;},
+      releasePointerInteraction:()=>{released++;},
+    });
+  runtime.onCommandPaletteOpened();
+  assert.equal(runtime.commandPaletteInteractionActive(),true);
+  latest={...scope,selectedClientId:'client-b'};
+  assert.equal(runtime.commandPaletteInteractionActive(),false);
+  assert.equal(closed,1);assert.equal(blurred,1);assert.equal(released,1);
+  assert.equal(runtime.commandPaletteInteractionActive(),false);
+});

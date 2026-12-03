@@ -18,6 +18,7 @@ import {createRouteViewModel} from '../modules/route-view-model.js';
 import {runRouteViewTransition} from '../experience/route-view-transitions.js';
 import {schedulePriorityNavigation} from './navigation.js';
 import {adminClientContextArea} from '../admin/navigation.js';
+import {closeCoachCommandPalette} from '../rc39/shell-enhancer.js';
 
 const ACTION_CENTER_TITLE_ID='m26-coach-action-center-title';
 const ACTION_CENTER_CARD_SELECTOR='.m26-coach-priority-card';
@@ -176,6 +177,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
   let interactionReleaseTimer=null;
   let formInteractionTarget=null;
   let pendingI18nContinuitySnapshot=null;
+  let commandPaletteScope=null;
 
   const SHELL_INTERACTIVE_SELECTOR='input,textarea,select,[contenteditable="true"],details > summary,button';
   const SHELL_FOCUS_INTERACTIVE_SELECTOR='input,textarea,select,[contenteditable="true"]';
@@ -201,7 +203,43 @@ export function createShellController({ root, store, renderRoute = () => '', get
     const active=root.ownerDocument?.activeElement;
     return active&&root.contains?.(active)&&active.matches?.(SHELL_FOCUS_INTERACTIVE_SELECTOR)?active:null;
   }
-  function shellInteractionActive(){return Boolean(interactionPointerTarget||focusedInteractiveControl()||(formInteractionTarget&&root.contains?.(formInteractionTarget)));}
+  function commandWorkspaceKey(){
+    const state=store.getWorkspaceScopeSnapshot?.()??store.getState();
+    return JSON.stringify([state.identity?.id||'',state.identity?.role||'',state.activeArea||'',state.selectedClientId||'']);
+  }
+  function onCommandPaletteOpened(){commandPaletteScope=commandWorkspaceKey();}
+  function onCommandPaletteClosed(event){
+    const scope=commandPaletteScope;
+    commandPaletteScope=null;
+    const restoreFocus=event.detail?.restoreFocus===true;
+    const version=generation;
+    queueMicrotask(()=>{
+      if(version!==generation||!unsubscribe)return;
+      if(!flushDeferredRender()||!restoreFocus)return;
+      // A deferred shell replacement must not discard the dialog's return
+      // focus, or overwrite a focus the person deliberately chose afterwards.
+      queueMicrotask(()=>{
+        if(version!==generation||!unsubscribe||scope!==commandWorkspaceKey())return;
+        const doc=root.ownerDocument;
+        if(doc?.activeElement&&doc.activeElement!==doc.body)return;
+        root.querySelector?.('[data-coach-command-open]')?.focus?.({preventScroll:true});
+      });
+    });
+  }
+  function commandPaletteInteractionActive(){
+    if(commandPaletteScope===null)return false;
+    const palette=root.querySelector?.('[data-coach-command-palette]');
+    if(!palette||palette.hidden){commandPaletteScope=null;return false;}
+    if(commandPaletteScope===commandWorkspaceKey())return true;
+    // Do not retain a dialog or its keyboard lease across an external change
+    // of actor, role, route or selected client.
+    closeCoachCommandPalette(root.ownerDocument,{restoreFocus:false});
+    if(palette.contains?.(interactionPointerTarget))releasePointerInteraction({deferRender:false});
+    const active=root.ownerDocument?.activeElement;
+    if(palette.contains?.(active))active?.blur?.();
+    return false;
+  }
+  function shellInteractionActive(){return Boolean(commandPaletteInteractionActive()||interactionPointerTarget||focusedInteractiveControl()||(formInteractionTarget&&root.contains?.(formInteractionTarget)));}
   function touchTextEntry(node){
     const direct=node?.closest?.(SHELL_TOUCH_TEXT_ENTRY_SELECTOR)||null;
     if(direct)return direct;
@@ -436,6 +474,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
   function renderWorkspaceFrame(viewModel){
     const markup=renderM26Shell(viewModel,'');
     if(markup===lastMarkup){clearClientSwitchBusy();return false;}
+    closeCoachCommandPalette(root.ownerDocument,{restoreFocus:false});
     root.innerHTML=markup;
     lastMarkup=markup;
     syncAdaptiveLayout();
@@ -506,6 +545,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
       }
     }
     const disclosureSnapshot=captureDisclosureContinuity();
+    closeCoachCommandPalette(root.ownerDocument,{restoreFocus:false});
     root.innerHTML = markup;
     lastMarkup=markup;
     restoreDisclosureContinuity(disclosureSnapshot);
@@ -1156,6 +1196,8 @@ export function createShellController({ root, store, renderRoute = () => '', get
     root.addEventListener('input',onInputActivity);
     root.addEventListener('submit',onFormSubmit);
     root.addEventListener('m26:i18n-switch-settled',onI18nSwitchSettled);
+    root.addEventListener('m26:command-palette-opened',onCommandPaletteOpened);
+    root.addEventListener('m26:command-palette-closed',onCommandPaletteClosed);
     root.addEventListener('pointerdown',onPointerDown,{capture:true,passive:true});
     root.addEventListener('pointerup',onPointerRelease,{capture:true,passive:true});
     root.addEventListener('pointercancel',onPointerCancel,{capture:true,passive:true});
@@ -1186,6 +1228,8 @@ export function createShellController({ root, store, renderRoute = () => '', get
   function destroy() {
     const openMobileMore=root.querySelector?.('details.m26-mobile-more[open]');
     if(openMobileMore)setMobileMoreOpen(openMobileMore,false);
+    closeCoachCommandPalette(root.ownerDocument,{restoreFocus:false});
+    commandPaletteScope=null;
     generation+=1;
     renderQueued=false;
     queuedState=null;
@@ -1204,6 +1248,8 @@ export function createShellController({ root, store, renderRoute = () => '', get
     root.removeEventListener('input',onInputActivity);
     root.removeEventListener('submit',onFormSubmit);
     root.removeEventListener('m26:i18n-switch-settled',onI18nSwitchSettled);
+    root.removeEventListener('m26:command-palette-opened',onCommandPaletteOpened);
+    root.removeEventListener('m26:command-palette-closed',onCommandPaletteClosed);
     root.removeEventListener('pointerdown',onPointerDown,true);
     root.removeEventListener('pointerup',onPointerRelease,true);
     root.removeEventListener('pointercancel',onPointerCancel,true);

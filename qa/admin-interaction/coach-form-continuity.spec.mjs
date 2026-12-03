@@ -594,6 +594,11 @@ test('Coach command palette retains ranked actions, modal focus and visible cont
   const task=palette.locator('[data-coach-task-key="prepare-session"]');
   await expect(task).toBeVisible();
   await expect(task).toContainText('Ana Pérez');
+  await task.focus();
+  await page.evaluate(()=>globalThis.__IBERFIT_COACH_FORM_QA__.queueShellRefresh());
+  await expect(palette).toBeVisible();
+  await expect(task).toBeFocused();
+  await expect(search).toHaveValue('Preparar sesión · Ana Pérez');
   // A short landscape viewport must leave the dialog and action reachable.
   await page.setViewportSize({width:390,height:420});
   await task.scrollIntoViewIfNeeded();
