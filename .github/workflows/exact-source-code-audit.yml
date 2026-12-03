@@ -1,0 +1,66 @@
+name: IBERFIT exact source offline code audit
+on:
+  push:
+    branches: [audit/code-integral-20261203]
+    paths: ['.github/workflows/exact-source-code-audit.yml']
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '07ff7d1577ea1361be2ffc59024357bec74c92d8'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Export immutable tracked code only and parse JavaScript
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '07ff7d1577ea1361be2ffc59024357bec74c92d8'
+          python3 - <<'PY'
+          import pathlib, subprocess, zipfile, hashlib, json, os
+          allowed={'.js','.mjs','.cjs','.ts','.tsx','.jsx','.sql','.py','.sh','.ps1','.kt','.kts','.java','.swift','.gradle','.toml','.yml','.yaml','.json','.html','.css','.xml','.webmanifest'}
+          roots={'src','public','native','supabase','backend','scripts','tests','qa','.github'}
+          rootfiles={'package.json','package-lock.json','.sonarcloud.properties'}
+          files=[]
+          for name in subprocess.check_output(['git','ls-files','-z']).decode().split('\0'):
+              p=pathlib.Path(name)
+              if not name or not p.is_file() or p.is_symlink(): continue
+              if (p.parts[0] not in roots or p.suffix.lower() not in allowed) and name not in rootfiles: continue
+              if p.stat().st_size>4*1024*1024: continue
+              if any(s in ('node_modules','.env','secrets') for s in p.parts): continue
+              files.append(name)
+          dest=pathlib.Path(os.environ['RUNNER_TEMP'])/'iberfit-code-audit'
+          dest.mkdir()
+          manifest={'sha':'07ff7d1577ea1361be2ffc59024357bec74c92d8','files':[]}
+          with zipfile.ZipFile(dest/'source.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for name in files:
+                  b=pathlib.Path(name).read_bytes()
+                  z.writestr(name,b)
+                  manifest['files'].append({'path':name,'sha256':hashlib.sha256(b).hexdigest(),'bytes':len(b)})
+          (dest/'manifest.json').write_text(json.dumps(manifest))
+          print('TRACKED_CODE_FILES',len(files))
+          PY
+          python3 - <<'PY'
+          import pathlib, subprocess, concurrent.futures, json, os
+          dest=pathlib.Path(os.environ['RUNNER_TEMP'])/'iberfit-code-audit'
+          m=json.loads((dest/'manifest.json').read_text())
+          files=[x['path'] for x in m['files'] if x['path'].endswith(('.js','.mjs','.cjs')) and '/vendor/' not in x['path'] and x['path'].startswith(('src/','scripts/','public/m26/','tests/','qa/'))]
+          def check(p):
+              x=subprocess.run(['node','--check',p],capture_output=True,timeout=30)
+              return {'file':p,'ok':x.returncode==0}
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as e: results=list(e.map(check,files))
+          (dest/'syntax.json').write_text(json.dumps(results))
+          print('JS_SYNTAX',len(results),'FAIL',sum(not x['ok'] for x in results))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iberfit-exact-code-audit-source
+          path: ${{ runner.temp }}/iberfit-code-audit/
+          retention-days: 1
+          if-no-files-found: error
