@@ -1,0 +1,51 @@
+{
+  "schema": "iberfit.brand.norte.reference.v1",
+  "status": "reference-import-only",
+  "baselineSha": "6f85d1f5a936d73104d594fbae207106d58a8001",
+  "source": {
+    "repository": "iberfit/iberfitweb",
+    "pullRequest": 24,
+    "commit": "fbba5a161bb29d3a4bf7dba38540d04ebe7d7c76",
+    "directory": "candidate/v628/assets/"
+  },
+  "identity": {
+    "mark": "Norte 02",
+    "originalPaths": 8,
+    "rotationDegrees": 4.51398846,
+    "rotationCenter": [
+      347,
+      312
+    ],
+    "wordmark": "Huella óptica",
+    "wordmarkActivation": "requires exact approved-master correspondence and visual acceptance",
+    "runtimeActivation": false
+  },
+  "assets": [
+    {
+      "path": "public/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg",
+      "gitBlobSha": "a97753e12ff059a54f971310acde03d6b9500d9a",
+      "status": "approved-geometry-reference"
+    },
+    {
+      "path": "public/m26/assets/brand/norte/iberfit-isotipo-norte-verde.svg",
+      "gitBlobSha": "fd0905482979eea88b41da130b1324a1081d46be",
+      "status": "approved-geometry-reference"
+    },
+    {
+      "path": "public/m26/assets/brand/norte/iberfit-firma-norte-claro.svg",
+      "gitBlobSha": "3fd64a8b031c49aef570712af8019c2f2586505f",
+      "status": "candidate-signature-reference"
+    },
+    {
+      "path": "public/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg",
+      "gitBlobSha": "7a4177bd1f4ce856be5c0dbcaaf39892c8ff9afa",
+      "status": "candidate-signature-reference"
+    }
+  ],
+  "policy": {
+    "preserveHistoricalRasterEvidence": true,
+    "allowRecolor": false,
+    "allowReconstruction": false,
+    "uiTokensAreNotLogoColors": true
+  }
+}
