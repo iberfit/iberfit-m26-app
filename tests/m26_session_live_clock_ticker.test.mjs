@@ -163,3 +163,34 @@ test('Session Live clock ticker stops while document is hidden and resumes when 
   controller.destroy();
   assert.equal(clock.intervals.size,0);
 });
+
+
+test('SIGNATURE rest feedback requires same confirmed foreground deadline and is not replayed after background',()=>{
+  const root=makeRoot({'[data-session-elapsed]':makeNode(),'[data-session-rest]':makeNode(),'[data-session-live-state]':makeNode()});
+  const events=[];
+  root.ownerDocument.defaultView={CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail;}}};
+  root.dispatchEvent=event=>events.push(event.detail.kind);
+  const visibility=new FakeTarget(),lifecycle=new FakeTarget(),clock=makeClock();
+  const originalNow=Date.now;
+  let now=Date.parse('2026-12-03T12:00:00Z');
+  Date.now=()=>now;
+  const context={actor:{role:'client',userId:'client-clock'},execution:{id:'e',status:'active',syncStatus:'clean',activeSince:new Date(now).toISOString(),restUntil:new Date(now+3000).toISOString()}};
+  const controller=createSessionController({root,getContext:()=>context,render:()=>{},liveTelemetryController:telemetryStub,lifecycleTarget:lifecycle,visibilityTarget:visibility,clockTarget:clock});
+  try{
+    controller.mount();
+    now+=3000;[...clock.intervals.values()][0].fn();
+    assert.deepEqual(events,['restComplete']);
+    [...clock.intervals.values()][0].fn();
+    assert.deepEqual(events,['restComplete']);
+    context.execution.restUntil=new Date(now+3000).toISOString();
+    [...clock.intervals.values()][0].fn();
+    visibility.visibilityState='hidden';visibility.emit('visibilitychange');
+    now+=4000;visibility.visibilityState='visible';visibility.emit('visibilitychange');
+    assert.deepEqual(events,['restComplete']);
+    context.execution.restUntil=new Date(now+4000).toISOString();
+    [...clock.intervals.values()][0].fn();
+    context.execution.restUntil=new Date(now).toISOString();
+    [...clock.intervals.values()][0].fn();
+    assert.deepEqual(events,['restComplete'],'manual correction is not natural expiry');
+  }finally{controller.destroy();Date.now=originalNow;}
+});

@@ -51,3 +51,18 @@ test('navegadores sin Vibration API degradan silenciosamente',()=>{
   setSessionHapticsEnabled(true,storage);
   assert.equal(triggerSessionHaptic('setComplete',{storage,navigatorLike:{}}),false);
 });
+
+import {confirmedSetHapticEligible} from '../src/m26/workflows/session-controller.js';
+
+test('SIGNATURE only new confirmed set receipts emit completion feedback',()=>{
+  const base={action:'complete-set',dispatchKind:'command',execution:{syncStatus:'clean'},outcome:{ok:true,value:{ok:true,kind:'ack'}}};
+  assert.equal(confirmedSetHapticEligible(base),true);
+  assert.equal(confirmedSetHapticEligible({...base,action:'repeat-previous-set'}),true);
+  for(const patch of [
+    {action:'skip-set'},{action:'finish'},{dispatchKind:'queued'},
+    {execution:{syncStatus:'pending'}},
+    {outcome:{ok:true,value:{ok:true,kind:'duplicate'}}},
+    {outcome:{ok:false,error:new Error('timeout')}},
+    {outcome:{ok:true,value:{ok:false,kind:'ack'}}}
+  ])assert.equal(confirmedSetHapticEligible({...base,...patch}),false);
+});
