@@ -1,3 +1,6 @@
+import {appointmentStatusLabel} from '../domain/appointment.js';
+import {appointmentModalityLabel} from '../domain/modality.js';
+
 export const FULLCALENDAR_STANDARD_VERSION='7.0.2';
 export const FULLCALENDAR_SOURCE_KIND='npm-registry-pinned-7.0.2';
 export const RC62_AGENDA_TIME_ZONE='America/Santiago';
@@ -205,6 +208,18 @@ function fallbackCard(root,appointmentId){
   return null;
 }
 
+// Keep the canonical appointment projection intact; add presentation labels
+// only to the vendor's visible event title. No status inferred from colour,
+// time elapsed or an imported wearable activity.
+export function agendaEventDisplayTitle(event){
+  const status=appointmentStatusLabel(event?.extendedProps?.status);
+  const modality=appointmentModalityLabel(event?.extendedProps?.modality);
+  return [text(event?.title,180)||'Sesión IBERFIT',status,modality].join(' · ');
+}
+function displayEvents(events){
+  return events.map(event=>({...event,title:agendaEventDisplayTitle(event)}));
+}
+
 export function fullCalendarCoachOptions({
   events=[],
   compact=false,
@@ -242,7 +257,7 @@ export function fullCalendarCoachOptions({
       week:'Semana',
       day:'Día',
     }),
-    events,
+    events:displayEvents(events),
     eventClick(info){
       info?.jsEvent?.preventDefault?.();
       onAppointmentFocus(info?.event?.id||info?.event?.extendedProps?.appointmentId||'');
@@ -265,6 +280,8 @@ export function createRc62AgendaCalendarController({
   let generation=0;
   let mounted=false;
   let lastEventSignature=null;
+  let pendingCalendarHost=null;
+  let pendingCalendarSignature=null;
   let lastCalendarDate=null;
   let failedHost=null;
   let failedSignature=null;
@@ -273,6 +290,8 @@ export function createRc62AgendaCalendarController({
 
   function destroyCalendar(){
     generation++;
+    pendingCalendarHost=null;
+    pendingCalendarSignature=null;
     try{
       const displayed=calendar?.getDate?.();
       const date=safeDate(displayed);
@@ -331,13 +350,14 @@ export function createRc62AgendaCalendarController({
     // A vendor failure must not schedule itself forever via MutationObserver.
     // Changed appointments, explicit retry or reconnect are recovery signals.
     if(failedHost===host&&failedSignature===signature)return;
+    if(pendingCalendarHost===host&&pendingCalendarSignature===signature)return;
     if(calendar&&calendarHost===host){
       // FullCalendar mutates the DOM; without the signature fence, our own
       // MutationObserver can trigger an unbounded remove/re-add/render loop.
       if(lastEventSignature===signature)return;
       try{
         calendar.removeAllEvents?.();
-        calendar.addEventSource?.(events);
+        calendar.addEventSource?.(displayEvents(events));
         const window=agendaVisibleHourWindow(events);
         calendar.setOption?.('slotMinTime',window.slotMinTime);
         calendar.setOption?.('slotMaxTime',window.slotMaxTime);
@@ -353,10 +373,21 @@ export function createRc62AgendaCalendarController({
 
     destroyCalendar();
     const request=++generation;
+    pendingCalendarHost=host;
+    pendingCalendarSignature=signature;
     try{host.dataset.calendarStatus='loading';}catch{}
     try{
       const FullCalendar=await loadFullCalendarStandard({scope,documentLike:scope?.document||globalThis.document});
       if(request!==generation||host.isConnected===false)return;
+      // A role/route switch can happen during the shared vendor load, before
+      // the next scheduled observer refresh. Do not mount stale scoped data.
+      const latest=store.getState();
+      if(!mounted||!agendaRoleEligible(latest?.identity?.role)||root.querySelector('[data-rc62-agenda-calendar]')!==host||!desktopEligible())return;
+      const latestEvents=buildRc62AgendaEvents(latest?.collections?.appointments||[]);
+      if(agendaEventSignature(latestEvents)!==signature){
+        scheduleRefresh();
+        return;
+      }
       const focusAppointment=(appointmentId)=>{
         const card=fallbackCard(root,appointmentId);
         card?.scrollIntoView?.({block:'center',behavior:'auto'});
@@ -384,6 +415,11 @@ export function createRc62AgendaCalendarController({
       calendarHost=null;
       lastEventSignature=null;
       showFallback(host,signature);
+    }finally{
+      if(request===generation){
+        pendingCalendarHost=null;
+        pendingCalendarSignature=null;
+      }
     }
   }
 

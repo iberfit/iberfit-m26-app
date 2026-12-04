@@ -9,6 +9,7 @@ import {
   agendaRoleEligible,
   buildRc62AgendaEvents,
   fullCalendarCoachOptions,
+  agendaEventDisplayTitle,
 } from '../src/m26/agenda/fullcalendar-agenda.js';
 
 const read=(path)=>fs.readFileSync(path,'utf8').replace(/\r\n/g,'\n');
@@ -135,4 +136,23 @@ test('RC62.1 preserves durable Agenda Standard closeout and cross-cutting rails'
   assert.match(roadmap,/RC62_1=CLOSED_AGENDA_STANDARD/u);
   assert.match(roadmap,/PREMIUM_REPORT_PARITY=REQUIRED_ALL_FORMAL_REPORTS_IRI_LEVEL/u);
   assert.match(roadmap,/RC59_2_HEALTH_CONNECT_PHYSICAL_E2E=PENDING_ANDROID_DEVICE/u);
+});
+
+test('SIGNATURE calendar states and modalities are explicit text, never inferred from colour',()=>{
+  const records=[
+    {id:'a',title:'Fuerza',status:'confirmed',modality:'presencial'},
+    {id:'b',title:'Movilidad',status:'completed',modality:'guided_app'},
+    {id:'c',title:'Running',status:'pending',modality:'online'},
+    {id:'d',title:'Sin verificar',status:'other',modality:'other'},
+  ].map(row=>({...row,startAt:'2026-12-04T10:00:00-03:00',endAt:'2026-12-04T11:00:00-03:00'}));
+  const events=buildRc62AgendaEvents(records);
+  const labels=fullCalendarCoachOptions({events}).events.map(event=>event.title);
+  assert.deepEqual(labels,[
+    'Fuerza · Confirmada · Presencial',
+    'Movilidad · Realizada · Guiada en la aplicación',
+    'Running · Pendiente de confirmación · En línea',
+    'Sin verificar · Sin estado · Sin modalidad',
+  ]);
+  assert.equal(events[0].title,'Fuerza','canonical projection remains untouched');
+  assert.equal(agendaEventDisplayTitle(events[3]),labels[3]);
 });

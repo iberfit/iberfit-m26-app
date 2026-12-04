@@ -40,6 +40,7 @@ function calendarHarness({compact=false,failRender=false,failUpdate=false}={}){
   let mutation;
   const events=new Map(),onlineEvents=new Map();
   let records=[appointment('a')];
+  let role='coach';
   const viewport={
     matches:true,addEventListener(){},removeEventListener(){},
   };
@@ -81,7 +82,7 @@ function calendarHarness({compact=false,failRender=false,failUpdate=false}={}){
   const store={
     getState(){
       return {
-        identity:{role:'coach'},
+        identity:{role},
         collections:{appointments:records},
       };
     },
@@ -100,6 +101,7 @@ function calendarHarness({compact=false,failRender=false,failUpdate=false}={}){
     selectDate(value){lastCalendar.date=new Date(value);},
     setCompact(value){compactMatches=value;onCompactChange?.();},
     setAppointments(value){records=value;},
+    setRole(value){role=value;},
   };
 }
 
@@ -415,4 +417,30 @@ test('M45 hanging FullCalendar vendor asset times out, cleans dead script and ca
   const instance=await loadFullCalendarStandard({scope,documentLike,scriptTimeoutMs:25});
   assert.equal(typeof instance.Calendar,'function');
   assert.equal(attempts,2);
+});
+
+
+test('SIGNATURE pending vendor resolution cannot mount after role changes',async()=>{
+  const h=calendarHarness();
+  h.controller.mount();
+  const pending=h.flush();
+  h.setRole('client');
+  await pending;
+  assert.equal(h.calls.construct,0);
+  assert.equal(h.calls.render,0);
+  h.controller.destroy();
+});
+
+test('SIGNATURE pending vendor resolution refreshes latest appointments before constructing',async()=>{
+  const h=calendarHarness();
+  h.controller.mount();
+  const pending=h.flush();
+  h.setAppointments([appointment('new')]);
+  await pending;
+  assert.equal(h.calls.construct,0);
+  await h.flush();
+  assert.equal(h.calls.construct,1);
+  assert.equal(h.getOptions().events[0].id,'new');
+  assert.match(h.getOptions().events[0].title,/Confirmada · Presencial/u);
+  h.controller.destroy();
 });
