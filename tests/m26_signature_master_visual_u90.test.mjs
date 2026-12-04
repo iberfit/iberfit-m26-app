@@ -291,3 +291,15 @@ test('U116 Retina 4K gallery shows authorized fictitious Admin body, not a denia
    assert.ok(block.includes(token),'U116 source contract '+token);
  assert.match(suite,/adminSurface:role==='admin'\?'authorized-synthetic':'not-applicable'/);
 });
+
+
+test('U96 independently checks original horizontal Norte signature and square mobile isotipo',()=>{
+ const suite=readFileSync(new URL('../qa/device-experience/signature-u96-retina4k.spec.mjs',import.meta.url),'utf8');
+ assert.match(suite,/iberfit-firma-norte-oscuro\.svg/u);
+ assert.match(suite,/iberfit-isotipo-norte-dorado\.svg/u);
+ assert.match(suite,/isNorte\(mark,signaturePath\)/u);
+ assert.match(suite,/isNorte\(mobileBrand,nortePath\)/u);
+ assert.match(suite,/status\.mark\.width\/status\.mark\.height\)\.toBeCloseTo\(33\/7,1\)/u);
+ assert.match(suite,/status\.mark\.css\/status\.mark\.cssHeight/u);
+ assert.match(suite,/img\.decode\(\)/u);
+});

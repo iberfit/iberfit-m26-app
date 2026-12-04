@@ -76,3 +76,16 @@ test('IRI assembles the complete annex before one serialization and avoids unuse
  assert.match(source,/await appendExternal\(document,externalBytes,annex\);\s*const pdf=new Uint8Array\(await document\.save/u);
  assert.match(source,/artifactHash=await sha256\(pdf\)/u);
 });
+
+
+test('IRI technical PDF retains exact compact brand fonts without runtime subset reconstruction',()=>{
+ const source=renderer();
+ assert.match(source,/const subset=clientEditorial;/u);
+ for(const name of ['regular','bold','serifBold'])assert.ok(source.includes('doc.embedFont('+name+',{subset})'));
+ assert.match(source,/new WeakMap<object,Map<string,number>>\(\)/u);
+ assert.match(source,/font\.widthOfTextAtSize\(value,size\)/u);
+ assert.match(source,/if\(cache\.size<1024\)cache\.set\(key,width\)/u);
+ assert.match(source,/if\(lines\.length>=maxLines\)return lines/u);
+ assert.match(source,/pdfWrap\(font,size,value,width,maxLines\)/u);
+ assert.match(source,/pdfWrap\(fonts\.regular,8\.45,item,w-40,3\)/u);
+});

@@ -245,20 +245,37 @@ function pdfDate(value:unknown){
   const raw=pdfSafe(value,64),m=raw.match(/^(\d{4})-(\d{2})-(\d{2})/u);
   return m?m[3]+'/'+m[2]+'/'+m[1]:(raw||'Sin fecha');
 }
-function pdfWrap(font:any,size:number,value:unknown,maxWidth:number){
+// Font instances are document-scoped. Cache exact widths, never approximate
+// shaping/kerning or retain report strings in a global shared string cache.
+const iriPdfWidths=new WeakMap<object,Map<string,number>>();
+function iriPdfWidth(font:any,size:number,value:string){
+  let cache=iriPdfWidths.get(font);
+  if(!cache){cache=new Map();iriPdfWidths.set(font,cache);}
+  const key=size+'|'+value;
+  const hit=cache.get(key);
+  if(hit!==undefined)return hit;
+  const width=font.widthOfTextAtSize(value,size);
+  if(cache.size<1024)cache.set(key,width);
+  return width;
+}
+function pdfWrap(font:any,size:number,value:unknown,maxWidth:number,maxLines:number){
+  if(maxLines<=0)return [];
   const words=pdfSafe(value).split(/\s+/u).filter(Boolean),lines:string[]=[];
   let line='';
   for(const word of words){
     const next=line?line+' '+word:word;
-    if(font.widthOfTextAtSize(next,size)<=maxWidth){line=next;continue;}
-    if(line)lines.push(line);
+    if(iriPdfWidth(font,size,next)<=maxWidth){line=next;continue;}
+    if(line){
+      lines.push(line);
+      if(lines.length>=maxLines)return lines;
+    }
     line=word;
   }
   if(line)lines.push(line);
   return lines.length?lines:['—'];
 }
 function pdfText(page:any,font:any,value:unknown,x:number,y:number,width:number,size=9.2,lineHeight=12.5,color=PDF_C.ink,maxLines=8){
-  const lines=pdfWrap(font,size,value,width).slice(0,maxLines);
+  const lines=pdfWrap(font,size,value,width,maxLines);
   lines.forEach((line,index)=>page.drawText(line,{x,y:y-index*lineHeight,size,font,color}));
   return y-lines.length*lineHeight;
 }
@@ -306,7 +323,7 @@ function pdfBullets(page:any,fonts:any,title:string,items:unknown[],x:number,y:n
 function pdfEditorialPanel(page:any,fonts:any,title:string,items:unknown[],x:number,topY:number,w:number){
   const rows=(Array.isArray(items)?items:[]).map((item)=>pdfSafe(item,420)).filter(Boolean).slice(0,4);
   if(!rows.length)return topY;
-  const wrapped=rows.map((item)=>pdfWrap(fonts.regular,8.45,item,w-40).slice(0,3));
+  const wrapped=rows.map((item)=>pdfWrap(fonts.regular,8.45,item,w-40,3));
   const height=34+wrapped.reduce((sum,lines)=>sum+lines.length*11.1+7,0);
   const bottom=topY-height;
   page.drawRectangle({x,y:bottom,width:w,height,color:PDF_C.cream2,opacity:.13,borderColor:PDF_C.gold,borderWidth:.55,borderOpacity:.32});
@@ -336,11 +353,14 @@ async function iriReportFonts(doc:any,appOrigin:string,clientEditorial:boolean){
     clientEditorial?iriReportFontBytes(appOrigin,'report-serif-regular.ttf'):Promise.resolve(null),
   ]);
   doc.registerFontkit(fontkit);
+  // Technical reports use the same compact first-party TTFs without costly
+  // per-document glyph-subset reconstruction. Client keeps its proven mode.
+  const subset=clientEditorial;
   return {
-    regular:await doc.embedFont(regular,{subset:true}),
-    bold:await doc.embedFont(bold,{subset:true}),
-    ...(serif?{serif:await doc.embedFont(serif,{subset:true})}:{}),
-    serifBold:await doc.embedFont(serifBold,{subset:true}),
+    regular:await doc.embedFont(regular,{subset}),
+    bold:await doc.embedFont(bold,{subset}),
+    ...(serif?{serif:await doc.embedFont(serif,{subset})}:{}),
+    serifBold:await doc.embedFont(serifBold,{subset}),
     // The italic style is kept for existing personal signature captions only.
     serifItalic:await doc.embedFont(StandardFonts.TimesRomanItalic),
   };
