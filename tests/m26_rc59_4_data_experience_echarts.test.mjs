@@ -476,12 +476,14 @@ test('SIGNATURE period selection reuses ready charts, synchronizes badge and kee
       return true;
     },
   };
-  const status={},chip={};
+  const status={},chip={},meter={hidden:true,value:0};
   const card={dataset:{currentPeriod:'28'},getAttribute(){return JSON.stringify({7:{points,daysWithData:1,coverage:1/7}});},
-    querySelector(selector){return {'m26-echart':chart,'[data-m26-visible-period-label]':status,'[data-m26-visible-period-chip]':chip}[selector]||null;}};
+    querySelector(selector){return {'m26-echart':chart,'[data-m26-visible-period-label]':status,'[data-m26-visible-period-chip]':chip,'[data-period-coverage]':meter}[selector]||null;}};
   assert.equal(applyEvolutionPeriodSelection([card],7),7);
   assert.equal(card.dataset.currentPeriod,'7');
   assert.equal(chip.textContent,'7 días');
+  assert.equal(meter.hidden,false);
+  assert.equal(meter.value,1/7);
   assert.match(status.textContent,/7 días · 1 día con dato, 14 % de cobertura/u);
   assert.equal(calls,1);
   assert.equal(clones,0);

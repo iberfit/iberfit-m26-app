@@ -40,3 +40,6 @@ Se alinean los tokens locales del inicio Cliente y la semana con Norte; se reduc
 
 ### Checkpoint 30 — Information Design / cobertura longitudinal
 Se representa la cobertura exacta de la ventana mediante un meter nativo decorativo (el valor textual accesible existente se conserva), nunca una meta de adherencia. Se distingue cobertura desconocida de cero y se sincroniza en el mismo refresco del periodo; cuatro idiomas, modo de contraste forzado y pruebas unitarias/navegador. Sin consultas, dependencias, cálculos clínicos ni cambios de registros. Certificación del SHA pendiente.
+
+### Checkpoint 31 — corrección de regresión de cobertura
+Commit 30: 7.922 aprobadas, 5 fallos, 1 omitida. Los cinco contratos de seguridad visual detectaron una regla display:none añadida al meter; se elimina esa regla y se deja al atributo hidden nativo gestionar su ausencia, aplicando display:block solo al meter visible. Se amplía prueba de actualización del valor exacto; no se modifican los cinco contratos fallidos. Nueva regresión pendiente antes de avanzar en otros cambios.
