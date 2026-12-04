@@ -1082,7 +1082,7 @@
   --iberfit-v3-surface:#13221C;
   --iberfit-v3-surface-raised:#192E24;
   --iberfit-v3-panel:#192E24;
-  --iberfit-v3-panel-raised:#20352A;
+  --iberfit-v3-panel-raised:#20342A;
   --iberfit-v3-text:var(--iberfit-signature-ivory);
   --iberfit-v3-text-secondary:var(--iberfit-signature-muted);
   --iberfit-v3-gold:#C5A059;
@@ -1094,7 +1094,7 @@
 }
 .m26-shell[data-m26-role="client"]{
   --iberfit-v3-panel:#192E24;
-  --iberfit-v3-panel-raised:#20352A;
+  --iberfit-v3-panel-raised:#20342A;
 }
 .m26-shell[data-m26-role="coach"]{
   --iberfit-v3-panel:#142820;

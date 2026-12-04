@@ -17,7 +17,7 @@ test('warm vocabulary is shared but density and treatments remain role specific'
   for(const role of ['client','coach','admin'])
     assert.ok(b12.includes('.m26-shell[data-m26-role="'+role+'"]'));
   for(const [role,panel,raised] of [
-    ['client','#192E24','#20352A'],
+    ['client','#192E24','#20342A'],
     ['coach','#142820','#192E24'],
     ['admin','#162820','#192E24'],
   ]){
@@ -48,7 +48,7 @@ const contrast=(a,b)=>{
  return (high+.05)/(low+.05);
 };
 test('SIGNATURE warm text, muted labels and caramel retain high contrast on raised forest',()=>{
-  for(const surface of ['#0B1310','#13221C','#192E24','#20352A','#142820','#162820']){
+  for(const surface of ['#0B1310','#13221C','#192E24','#20342A','#142820','#162820']){
     for(const ink of ['#F5F5F0','#BAC8C0','#D7BA7C'])
       assert.ok(contrast(ink,surface)>=7,ink+' lacks AAA normal text contrast on '+surface);
     assert.ok(contrast('#C5A059',surface)>=4.5,'gold text must meet AA on '+surface);
