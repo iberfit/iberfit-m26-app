@@ -5794,16 +5794,18 @@ m26-echart[data-density="compact"]{
 /* SIGNATURE · Connected360 chronology: one editorial group per civil day. */
 .m26-activity-day{
   min-width:0;
-  margin-block:1.15rem;
+  margin-block:clamp(1.15rem,2.6vw,1.8rem);
 }
 .m26-activity-day>h5{
-  margin:0 0 .45rem;
-  color:var(--iberfit-color-text-subtle);
+  margin:0 0 .6rem;
+  color:var(--iberfit-color-text-secondary);
   font-family:var(--iberfit-font-family-ui,inherit);
-  font-size:.82rem;
+  font-size:.85rem;
   font-weight:650;
-  line-height:1.4;
+  line-height:1.45;
+  overflow-wrap:anywhere;
 }
+.m26-activity-day>h5>time{font-variant-numeric:tabular-nums}
 .m26-activity-day>.m26-activity-day-list{
   list-style:none;
   margin:0;
@@ -5813,9 +5815,9 @@ m26-echart[data-density="compact"]{
 .m26-activity-day-list>.m26-activity-entry{
   display:grid;
   grid-template-columns:minmax(0,1fr);
-  gap:.3rem;
+  gap:.45rem;
   min-width:0;
-  padding:.85rem .8rem .85rem .95rem;
+  padding:clamp(.9rem,2vw,1.25rem) .8rem clamp(.9rem,2vw,1.25rem) 1rem;
   border-block-end:1px solid var(--iberfit-color-border);
   border-inline-start:2px solid var(--iberfit-color-border-strong);
   overflow-wrap:anywhere;
@@ -5823,19 +5825,27 @@ m26-echart[data-density="compact"]{
 .m26-activity-entry[data-activity-origin="confirmed"]{
   border-inline-start-color:var(--iberfit-color-accent);
 }
-.m26-activity-entry>strong{
-  font-size:clamp(1rem,1.5vw,1.2rem);
-  line-height:1.25;
+.m26-activity-entry-heading{
+  display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;
+  gap:.25rem .8rem;min-width:0;
+}
+.m26-activity-entry-heading>strong{
+  flex:1 1 11rem;min-width:0;
+  font-size:clamp(1.05rem,1.7vw,1.3rem);
+  line-height:1.28;
   color:var(--iberfit-color-text-primary);
   font-weight:650;
+  overflow-wrap:anywhere;
 }
-.m26-activity-entry>.m26-activity-entry-detail{
-  margin:0;
-  color:var(--iberfit-color-text-subtle);
-  font-size:.9rem;
-  line-height:1.55;
+.m26-activity-entry-heading>.m26-activity-entry-detail{
+  margin:0;min-width:0;
+  color:var(--iberfit-color-text-secondary);
+  font-size:.85rem;
+  line-height:1.5;
   font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
 }
+.m26-activity-entry-heading[data-activity-clock="observed"]>.m26-activity-entry-detail{flex:0 0 auto}
 .m26-activity-entry>:is(.m26-activity-entry-source,.m26-activity-entry-retained){
   display:block;
   color:var(--iberfit-color-text-secondary);
@@ -5847,38 +5857,42 @@ m26-echart[data-density="compact"]{
 }
 @media(max-width:520px){
   .m26-activity-day{margin-block:1rem}
-  .m26-activity-day-list>.m26-activity-entry{padding:.75rem .4rem .75rem .7rem}
+  .m26-activity-day-list>.m26-activity-entry{padding:.85rem .4rem .85rem .7rem}
+  .m26-activity-entry-heading>strong{flex-basis:8rem}
 }
 @media(forced-colors:active){
   .m26-activity-day-list>.m26-activity-entry{border-color:CanvasText}
-  .m26-activity-entry>:is(strong,p,small){color:CanvasText}
+  .m26-activity-entry-heading>:is(strong,p),.m26-activity-entry>small{color:CanvasText}
 }
 
 /* SIGNATURE · Observed activity metrics, without additional card surfaces. */
 .m26-activity-entry>.m26-activity-metrics{
   display:grid;
   grid-template-columns:repeat(auto-fit,minmax(min(100%,7.5rem),1fr));
-  gap:.65rem .9rem;
+  gap:.7rem 1rem;
   min-width:0;
-  margin:.35rem 0 .5rem;
-  padding:0;
+  margin:.25rem 0 .35rem;
+  padding:.65rem 0 .15rem;
+  border-block-start:1px solid var(--iberfit-color-border);
 }
-.m26-activity-metrics>div{min-width:0}
+.m26-activity-metrics>div{min-width:0;overflow-wrap:anywhere}
 .m26-activity-metrics dt{
   color:var(--iberfit-color-text-subtle);
-  font-size:.75rem;
+  font-size:.78rem;
   line-height:1.4;
 }
 .m26-activity-metrics dd{
-  margin:.12rem 0 0;
+  margin:.18rem 0 0;
   color:var(--iberfit-color-text-primary);
-  font-size:clamp(1rem,1.5vw,1.3rem);
+  font-size:clamp(1.08rem,1.7vw,1.42rem);
   font-weight:650;
+  letter-spacing:-.015em;
   font-variant-numeric:tabular-nums;
   line-height:1.3;
   overflow-wrap:anywhere;
 }
 @media(forced-colors:active){
+  .m26-activity-metrics{border-color:CanvasText}
   .m26-activity-metrics :is(dt,dd){color:CanvasText}
 }
 

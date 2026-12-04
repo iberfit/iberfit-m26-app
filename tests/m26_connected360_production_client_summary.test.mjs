@@ -565,6 +565,8 @@ test('SIGNATURE activity chronology renders semantic dates, distinct origins and
   assert.match(renderer,/list\.setAttribute\('role','list'\)/u);
   assert.match(renderer,/item\.dataset\.activityOrigin=row\.source==='iberfit'\?'confirmed':'imported'/u);
   assert.match(renderer,/detail\.textContent=row\.dayDetail/u);
+  assert.match(renderer,/titleRow\.append\(label,detail\)/u);
+  assert.match(renderer,/titleRow\.dataset\.activityClock='observed'/u);
   assert.match(renderer,/Registro conservado de una autorización anterior/u);
   assert.doesNotMatch(renderer,/innerHTML|insertAdjacentHTML|\bfetch\(|\.rpc\(|localStorage/u);
   const css=readFileSync(new URL('../src/m26/design/role-surfaces.css',import.meta.url),'utf8').split('/* SIGNATURE · Connected360 chronology:')[1];

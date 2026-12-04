@@ -137,6 +137,9 @@ test('SIGNATURE Connected360 real day renderer keeps source, metrics and long la
   await expect(page.locator('.m26-activity-entry-retained')).toBeVisible();
   await expect(page.locator('[data-activity-origin="imported"]').last()).toContainText('min/100 m');
   await expect(page.locator('.m26-activity-metrics')).toHaveCount(2);
+  await expect(page.locator('.m26-activity-entry-heading')).toHaveCount(3);
+  await expect(page.locator('[data-activity-clock="observed"] .m26-activity-entry-detail')).toHaveText(['09:00','08:00']);
+  await expect(page.locator('[data-activity-origin="confirmed"] .m26-activity-entry-detail')).toHaveText('Finalizado 18:00');
   await expect(page.locator('.m26-activity-metrics').first().locator('dt')).toHaveText(['Duración activa','Duración total','Distancia','Ritmo activo estimado']);
   await expect(page.locator('.m26-activity-metrics').last().locator('dt')).toHaveText(['Duración total','Distancia','Ritmo total estimado']);
   await expect(page.locator('.m26-activity-metrics').last().locator('dd').last()).toHaveText('3:00 min/100 m');

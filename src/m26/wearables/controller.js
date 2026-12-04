@@ -747,10 +747,14 @@ export function renderProductionWorkoutDays(document,rows,beforeStartedAt=null){
       const source=document.createElement('small');
       source.className='m26-activity-entry-source';
       source.textContent=row.source==='iberfit'?'Entrenamiento IBERFIT confirmado':row.provider==='apple_health'?'Actividad importada · Apple Salud':'Actividad importada · Health Connect';
-      item.append(label,detail);
+      const titleRow=document.createElement('div');
+      titleRow.className='m26-activity-entry-heading';
+      titleRow.append(label,detail);
+      item.append(titleRow);
       const display=connected360ActivityDisplayParts(row);
       if(display){
         detail.textContent=display.time;
+        titleRow.dataset.activityClock='observed';
         const metrics=document.createElement('dl');
         metrics.className='m26-activity-metrics';
         for(const metric of display.metrics){

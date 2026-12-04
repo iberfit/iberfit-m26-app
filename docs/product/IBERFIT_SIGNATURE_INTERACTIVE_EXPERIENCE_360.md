@@ -43,3 +43,6 @@ Se representa la cobertura exacta de la ventana mediante un meter nativo decorat
 
 ### Checkpoint 31 — corrección de regresión de cobertura
 Commit 30: 7.922 aprobadas, 5 fallos, 1 omitida. Los cinco contratos de seguridad visual detectaron una regla display:none añadida al meter; se elimina esa regla y se deja al atributo hidden nativo gestionar su ausencia, aplicando display:block solo al meter visible. Se amplía prueba de actualización del valor exacto; no se modifican los cinco contratos fallidos. Nueva regresión pendiente antes de avanzar en otros cambios.
+
+### Checkpoint 32 — Connected360 editorial / cronología
+Commit 31 CI, Fast Lane, Session QA y Android correctos. Se agrupa título y hora observada en una cabecera flexible que conserva el texto original cuando no hay métricas estructuradas. Se refina jerarquía de fecha, separación de métricas y tipografía, sin nuevas tarjetas, iconos inventados, cálculos ni consultas. Se amplía prueba de navegador con hora exacta y finalización confirmada; pruebas visuales previas intactas. No se afirma certificación autenticada ni despliegue.
