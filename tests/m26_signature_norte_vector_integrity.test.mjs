@@ -119,3 +119,15 @@ test('Primary web identity selects the original Norte vector with legacy raster 
   const critical=sw.split('const CRITICAL_APP_SHELL=Object.freeze([')[1].split(']);')[0];
   assert.ok(critical.includes("'"+mark+"'"));
 });
+
+test('Access watermark and principal identity share the same original Norte vector without raster filtering',()=>{
+  const path='/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg';
+  const critical=read('public/m26/preauth-critical.css').toString('utf8');
+  const premium=read('src/m26/design/iberfit-premium-v3.css').toString('utf8');
+  for(const source of [critical,premium]){
+    const rule=source.match(/\.m26-auth-page::after\s*\{([^}]+)\}/u)?.[1]||'';
+    assert.ok(rule.includes(path));
+    assert.doesNotMatch(rule,/\bfilter\s*:/u);
+    assert.match(rule,/pointer-events\s*:\s*none/u);
+  }
+});

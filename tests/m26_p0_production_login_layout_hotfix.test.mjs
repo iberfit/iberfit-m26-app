@@ -46,7 +46,7 @@ test('login surface is premium, responsive, branded and safe on short viewports'
   assert.match(authCardRule,/border-radius:12px/u);
   assert.match(css,/PREAUTH PREMIUM DIGITAL V3/u);
   assert.match(css,/\.m26-auth-card\{[^}]*color-scheme:dark[^}]*linear-gradient\(155deg,rgba\(26,46,38,\.96\),rgba\(16,29,24,\.985\)\)[^}]*box-shadow:/u);
-  assert.match(css,/url\("\/public\/isotipo-iberfit\.png"\)/u);
+  assert.match(css,/url\("\/m26\/assets\/brand\/norte\/iberfit-isotipo-norte-dorado\.svg"\)/u);
   assert.doesNotMatch(css,/color-scheme:light/u);
   assert.doesNotMatch(css,/#fffdf8|#f8f4eb/iu);
   assert.match(css,/\.m26-auth-brand\{[^}]*justify-items:center/u);

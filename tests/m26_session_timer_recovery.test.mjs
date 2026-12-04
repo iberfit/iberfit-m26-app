@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 
 import {
   advanceExpiredRest,
@@ -120,4 +121,17 @@ test('SIGNATURE rest ring refuses absent, contradictory, future or inactive evid
   execution.status='active';
   execution.events.push({type:'REST_ADJUSTED',at:stamp(start+5000),payload:{deltaSeconds:NaN}});
   assert.equal(restCountdownProgress(execution,start+10000),null);
+});
+
+
+test('SIGNATURE hides only the decorative rest ring when evidence is unavailable, never session controls',()=>{
+  const css=readFileSync(new URL('../src/m26/design/premium-ux.css',import.meta.url),'utf8');
+  const block=css.split('/* SIGNATURE_INTERACTIVE_REST_RING_BEGIN */')[1]?.split('/* SIGNATURE_INTERACTIVE_REST_RING_END */')[0]||'';
+  assert.ok(block);
+  const hidden=[...block.matchAll(/([^{}]+)\{[^{}]*display\s*:\s*none[^{}]*\}/gu)].map(m=>m[1].trim());
+  assert.deepEqual(hidden,['.m26-session-rest-ring[hidden]']);
+  assert.doesNotMatch(block,/visibility\s*:\s*hidden|pointer-events\s*:\s*none/u);
+  const renderer=readFileSync(new URL('../src/m26/workflows/session-ui.js',import.meta.url),'utf8');
+  assert.match(renderer,/<svg class="m26-session-rest-ring"[^>]*aria-hidden="true" focusable="false"/u);
+  assert.match(renderer,/<strong role="timer" aria-live="off"/u);
 });
