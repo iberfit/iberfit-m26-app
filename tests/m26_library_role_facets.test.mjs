@@ -10,6 +10,7 @@ import {
   renderExerciseLibraryGroups,
   renderLibraryExerciseCard,
   exerciseAnatomyRegions,
+  exerciseAnatomyViewStates,
   renderExerciseAnatomySvg,
   renderLibraryFacetController,
 } from '../src/m26/library/exercise-media-ui.js';
@@ -152,6 +153,11 @@ test('SIGNATURE anatomy maps exact catalogue regions, preserves role visibility 
   assert.deepEqual(exerciseAnatomyRegions(item,'coach'),{primary:['quad'],secondary:['glute']});
   assert.deepEqual(exerciseAnatomyRegions(item,'client'),{primary:['quad'],secondary:[]});
   assert.deepEqual(exerciseAnatomyRegions({primary_muscles:['movilidad','romboides','constructor','core']},'admin'),{primary:[],secondary:[]});
+  const coachRegions=exerciseAnatomyRegions(item,'coach');
+  const clientRegions=exerciseAnatomyRegions(item,'client');
+  assert.deepEqual(exerciseAnatomyViewStates(coachRegions,'front'),{primary:true,secondary:false});
+  assert.deepEqual(exerciseAnatomyViewStates(coachRegions,'back'),{primary:false,secondary:true});
+  assert.deepEqual(exerciseAnatomyViewStates(clientRegions,'back'),{primary:false,secondary:false});
   const front=renderExerciseAnatomySvg(exerciseAnatomyRegions(item),'front');
   const back=renderExerciseAnatomySvg(exerciseAnatomyRegions(item),'back');
   assert.match(front,/data-anatomy-region="quad" data-anatomy-state="primary"/u);

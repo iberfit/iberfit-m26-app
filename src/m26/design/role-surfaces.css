@@ -5887,16 +5887,17 @@ m26-echart[data-density="compact"]{
 .m26-anatomy-disclosure>summary{cursor:pointer;min-height:44px;padding:.7rem .15rem;font-weight:600}
 .m26-anatomy-disclosure>summary:focus-visible,.m26-anatomy-controls>button:focus-visible{outline:2px solid var(--iberfit-color-focus);outline-offset:3px}
 m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
-.m26-anatomy-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem}
-.m26-anatomy-controls>button{min-height:44px;padding:.45rem .3rem;border:1px solid var(--iberfit-color-border);border-radius:.45rem;background:transparent;color:var(--iberfit-color-text-primary);font-size:.78rem;white-space:normal}
+.m26-anatomy-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;margin-block-end:.65rem}
+.m26-anatomy-controls>button{min-height:44px;padding:.55rem .4rem;border:1px solid var(--iberfit-color-border);border-radius:.45rem;background:transparent;color:var(--iberfit-color-text-primary);font-size:.84rem;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
 .m26-anatomy-controls>button[aria-pressed="true"]{border-color:var(--iberfit-color-accent);background:var(--iberfit-color-surface-raised,var(--iberfit-color-surface));font-weight:700}
-.m26-anatomy-figure{display:grid;place-items:center;padding:.8rem;background:color-mix(in srgb,var(--iberfit-color-text-primary) 4%,transparent);border-radius:.6rem}
-.m26-anatomy-svg{display:block;max-width:100%;height:auto;width:clamp(105px,55%,150px);color:var(--iberfit-color-text-secondary)}
+.m26-anatomy-figure{display:grid;place-items:center;min-width:0;padding:clamp(.65rem,2vw,1.15rem);background:color-mix(in srgb,var(--iberfit-color-text-primary) 3%,transparent);border-block:1px solid var(--iberfit-color-border)}
+.m26-anatomy-svg{display:block;max-width:100%;height:auto;width:clamp(120px,64%,190px);color:var(--iberfit-color-text-secondary)}
 .m26-anatomy-outline{fill:color-mix(in srgb,currentColor 12%,transparent);stroke:currentColor;stroke-width:.8;stroke-linejoin:round}
 .m26-anatomy-svg [data-anatomy-state] path{fill:color-mix(in srgb,currentColor 17%,transparent);stroke:currentColor;stroke-width:.45;stroke-linejoin:round}
 .m26-anatomy-svg [data-anatomy-state="primary"] path{fill:var(--iberfit-color-accent,#C5A059);stroke:var(--iberfit-color-text-primary);stroke-width:.8}
 .m26-anatomy-svg [data-anatomy-state="secondary"] path{fill:color-mix(in srgb,var(--iberfit-color-accent,#C5A059) 25%,transparent);stroke:var(--iberfit-color-accent);stroke-width:1.2;stroke-dasharray:2 1.5}
-.m26-anatomy-legend{display:flex;flex-wrap:wrap;gap:.5rem .8rem;padding:.6rem 0;font-size:.75rem}
+.m26-anatomy-legend{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .9rem;min-block-size:3rem;padding:.65rem 0;font-size:.82rem;line-height:1.4}
+.m26-anatomy-view-empty{margin:0;color:var(--iberfit-color-text-secondary);overflow-wrap:anywhere}
 .m26-anatomy-legend>span{display:inline-flex;align-items:center;gap:.35rem}
 .m26-anatomy-legend>span::before{content:"";width:.85rem;height:.85rem;border:1px solid var(--iberfit-color-accent);border-radius:2px;background:var(--iberfit-color-accent)}
 .m26-anatomy-legend>[data-anatomy-state="secondary"]::before{background:transparent;border-style:dashed}

@@ -162,7 +162,10 @@ test('SIGNATURE library muscle atlas is lazy, keyboard-operable and respects rol
   await summary.focus();
   await summary.press('Enter');
   await expect(page.locator('[data-anatomy-region="quad"]')).toHaveAttribute('data-anatomy-state','primary');
+  const legend=page.locator('.m26-anatomy-legend');
+  await expect(legend).toHaveText('Principal');
   await page.locator('[data-anatomy-view="back"]').click();
+  await expect(legend).toHaveText('Secundario');
   await expect(page.locator('[data-anatomy-view="back"]')).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('[data-anatomy-region="glute"]')).toHaveAttribute('data-anatomy-state','secondary');
   await expect(page.locator('[data-anatomy-view="front"]')).toHaveAttribute('aria-pressed','false');
@@ -170,6 +173,18 @@ test('SIGNATURE library muscle atlas is lazy, keyboard-operable and respects rol
   await captureEvidenceScreenshot(page,{path:OUT+'/'+safeSlug(testInfo.project.name)+'-signature-library-anatomy.png',fullPage:true,animations:'disabled',caret:'hide'});
   await page.emulateMedia({forcedColors:'active'});
   await expect(page.locator('.m26-anatomy-legend')).toBeVisible();
+  await page.evaluate(async()=>{
+    const {renderLibraryExerciseCard}=await import('/src/m26/library/exercise-media-ui.js');
+    const item={id:'qa-anatomy',name_es:'Sentadilla',primary_muscles:['cuádriceps'],secondary_muscles:['glúteos']};
+    document.querySelector('main').innerHTML=renderLibraryExerciseCard(item,null,{role:'client'});
+  });
+  await page.locator('.m26-library-details>summary').click();
+  await page.locator('.m26-anatomy-disclosure>summary').click();
+  await expect(legend).toHaveText('Principal');
+  await page.locator('[data-anatomy-view="back"]').click();
+  await expect(legend).toHaveText('No hay grupos musculares destacados en esta vista.');
+  await expect(page.locator('[data-anatomy-state="secondary"]')).toHaveCount(0);
+  await expect(page.locator('[data-anatomy-region="glute"]')).toHaveAttribute('data-anatomy-state','neutral');
 });
 
 test('SIGNATURE actual evolution reading and trust stay synchronized across period changes',async({page},testInfo)=>{

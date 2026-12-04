@@ -687,6 +687,14 @@ export function exerciseAnatomyRegions(exercise={},role='coach'){
   for(const key of primary)secondary.delete(key);
   return {primary:[...primary],secondary:[...secondary]};
 }
+export function exerciseAnatomyViewStates(regions,view='front'){
+  const shapes=ANATOMY_SHAPES[view==='back'?'back':'front'];
+  const keys=Object.keys(shapes);
+  return {
+    primary:keys.some(key=>regions.primary.includes(key)),
+    secondary:keys.some(key=>!regions.primary.includes(key)&&regions.secondary.includes(key)),
+  };
+}
 export function renderExerciseAnatomySvg(regions,view='front'){
   const shapes=ANATOMY_SHAPES[view==='back'?'back':'front'];
   const paths=Object.entries(shapes).map(([key,d])=>{
@@ -718,11 +726,16 @@ if(globalThis.customElements&&globalThis.HTMLElement&&!globalThis.customElements
       if(!Array.isArray(regions?.primary)||!Array.isArray(regions?.secondary))return;
       const front=Object.keys(ANATOMY_SHAPES.front);
       const initial=[...regions.primary,...regions.secondary].some(key=>front.includes(key))?'front':'back';
-      this.innerHTML='<div class="m26-anatomy-controls"><button type="button" data-anatomy-view="front" aria-pressed="false">Vista anterior</button><button type="button" data-anatomy-view="back" aria-pressed="false">Vista posterior</button></div><div class="m26-anatomy-figure"></div><div class="m26-anatomy-legend"><span data-anatomy-state="primary">Principal</span>'+(regions.secondary.length?'<span data-anatomy-state="secondary">Secundario</span>':'')+'</div><p class="m26-data-footnote">Esquema orientativo según el catálogo. No mide activación muscular. Consulta también la descripción del ejercicio.</p>';
+      this.innerHTML='<div class="m26-anatomy-controls"><button type="button" data-anatomy-view="front" aria-pressed="false">Vista anterior</button><button type="button" data-anatomy-view="back" aria-pressed="false">Vista posterior</button></div><div class="m26-anatomy-figure"></div><div class="m26-anatomy-legend" role="status" aria-atomic="true"></div><p class="m26-data-footnote">Esquema orientativo según el catálogo. No mide activación muscular. Consulta también la descripción del ejercicio.</p>';
       const figure=this.querySelector('.m26-anatomy-figure');
+      const legend=this.querySelector('.m26-anatomy-legend');
       const buttons=[...this.querySelectorAll('[data-anatomy-view]')];
       const select=view=>{
         figure.innerHTML=renderExerciseAnatomySvg(regions,view);
+        const visible=exerciseAnatomyViewStates(regions,view);
+        legend.innerHTML=(visible.primary?'<span data-anatomy-state="primary">Principal</span>':'')+
+          (visible.secondary?'<span data-anatomy-state="secondary">Secundario</span>':'')+
+          (!visible.primary&&!visible.secondary?'<p class="m26-anatomy-view-empty">No hay grupos musculares destacados en esta vista.</p>':'');
         for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.anatomyView===view));
       };
       for(const button of buttons)button.addEventListener('click',()=>select(button.dataset.anatomyView));

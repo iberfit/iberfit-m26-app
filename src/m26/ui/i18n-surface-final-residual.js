@@ -23,6 +23,7 @@ export const FINAL_RESIDUAL_SURFACE_ROWS=Object.freeze([
 ["Explorar mapa muscular","Explore muscle map","Explorer la carte musculaire","Explorar mapa muscular"],
 ["Vista anterior","Front view","Vue antérieure","Vista anterior"],
 ["Vista posterior","Back view","Vue postérieure","Vista posterior"],
+["No hay grupos musculares destacados en esta vista.","No muscle groups are highlighted in this view.","Aucun groupe musculaire n’est mis en évidence dans cette vue.","Não existem grupos musculares destacados nesta vista."],
 ["Esquema orientativo según el catálogo. No mide activación muscular. Consulta también la descripción del ejercicio.","Illustrative diagram based on the catalogue. It does not measure muscle activation. See the exercise description as well.","Schéma indicatif basé sur le catalogue. Il ne mesure pas l’activation musculaire. Consultez aussi la description de l’exercice.","Esquema indicativo segundo o catálogo. Não mede a ativação muscular. Consulte também a descrição do exercício."],
 ["Principal","Primary","Principal","Principal"],
 ["Secundario","Secondary","Secondaire","Secundário"],
