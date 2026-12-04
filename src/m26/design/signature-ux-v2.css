@@ -45,10 +45,6 @@ body{
   min-height:4.25rem;
 }
 
-.m26-shell .m26-brand img{
-  filter:drop-shadow(0 8px 16px rgba(0,0,0,.24));
-}
-
 .m26-shell .m26-nav-group>div{
   gap:.28rem;
 }

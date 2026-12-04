@@ -69,3 +69,39 @@ test('Reference staging preserves historical certification without claiming word
   assert.ok(['reference-import-only','candidate-integration'].includes(manifest.status));
   assert.equal(manifest.assets.filter(a=>a.status==='candidate-signature-reference').length,2);
 });
+
+test('Approved Norte marks are release-pinned offline without broad SVG precaching',()=>{
+  const sw=read('public/m26/sw.js').toString('utf8');
+  const generator=read('scripts/generate_rc58_app_shell.mjs').toString('utf8');
+  const marker='const APP_SHELL=/* RC58_GENERATED_APP_SHELL */';
+  const line=sw.split('\n').find(l=>l.startsWith(marker));
+  assert.ok(line);
+  const shell=JSON.parse(line.slice(marker.length,-1));
+  for(const name of Object.keys(expected)){
+    const path=root+name;
+    const webPath=path.replace(/^public/u,'');
+    if(name.includes('isotipo')){
+      assert.ok(shell.includes(webPath),webPath);
+      assert.ok(generator.includes("'"+path+"'"),path);
+    }else{
+      assert.ok(!shell.includes(webPath),'candidate signature must not be precached before activation');
+    }
+  }
+  assert.ok(shell.includes('/public/isotipo-iberfit.png'));
+  assert.ok(!shell.includes('/m26/runtime-config.js'));
+});
+
+test('Sidebar branding has one undecorated presentation owner without changing its layout',()=>{
+  const vision=read('src/m26/design/brand-vision.css').toString('utf8');
+  const role=read('src/m26/design/role-surfaces.css').toString('utf8');
+  const signature=read('src/m26/design/signature-ux-v2.css').toString('utf8');
+  const block=vision.match(/\.m26-shell \.m26-sidebar \.m26-brand img\{([^}]+)\}/u)?.[1]||'';
+  assert.match(block,/width:2\.65rem;/u);
+  assert.match(block,/height:2\.65rem;/u);
+  assert.match(block,/border:0;/u);
+  assert.match(block,/background:none;/u);
+  assert.match(block,/box-shadow:none;/u);
+  assert.match(block,/flex-shrink:0;/u);
+  assert.doesNotMatch(role.match(/\.m26-brand img \{([^}]+)\}/u)?.[1]||'',/gradient|shadow|filter/u);
+  assert.doesNotMatch(signature,/\.m26-shell \.m26-brand img\{\s*filter:drop-shadow/u);
+});

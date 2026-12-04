@@ -560,28 +560,7 @@
 
 .m26-brand img {
   box-sizing: border-box;
-  padding: .34rem;
-  border: 1px solid rgba(228,205,152,.16);
-  border-radius: .95rem;
-
-  background:
-    radial-gradient(
-      circle at 28% 18%,
-      rgba(255,255,255,.09),
-      transparent 36%
-    ),
-    linear-gradient(
-      145deg,
-      rgba(32,78,56,.98),
-      rgba(7,31,21,.99)
-    );
-
-  box-shadow:
-    var(--iberfit-premium-highlight),
-    0 10px 22px rgba(0,0,0,.25);
-
-  filter:
-    drop-shadow(0 3px 5px rgba(0,0,0,.22));
+  object-fit: contain;
 }
 
 /* ------------------------------------------------------------
