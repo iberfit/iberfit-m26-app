@@ -984,6 +984,12 @@ for(const role of ['client','coach','admin']){
             return names.map(name=>css.getPropertyValue(name).trim().toUpperCase());
           })(),
           workspaceBackdrop:getComputedStyle(root.querySelector('.m26-workspace')).backgroundColor,
+          adminHeroMark:(()=>{
+            const mark=main?.querySelector('.m26-admin-hero>.m26-signature-mark');
+            if(!mark)return null;
+            const css=getComputedStyle(mark);
+            return {opacity:Number(css.opacity),width:mark.getBoundingClientRect().width};
+          })(),
           adminKpiRgb:(()=>{
             const panel=main?.querySelector('[data-admin-surface="command-center"] .m30-admin-kpis');
             return panel?(getComputedStyle(panel).backgroundColor.match(/\d+(?:\.\d+)?/g)||[]).slice(0,3).map(Number):null;
@@ -998,6 +1004,10 @@ for(const role of ['client','coach','admin']){
           ({client:'#192E24',coach:'#142820',admin:'#162820'})[role]]
       );
       expect(metrics.workspaceBackdrop,role+' '+area+' actual workspace backdrop').toBe('rgb(11, 19, 16)');
+      if(role==='admin'&&metrics.adminHeroMark){
+        expect(metrics.adminHeroMark.opacity,area+' subordinate official watermark').toBeLessThanOrEqual(.06);
+        expect(metrics.adminHeroMark.width,area+' restrained official watermark scale').toBeLessThanOrEqual(metrics.viewport<=680?145:241);
+      }
       expect(metrics.body,role+' '+area+' genuine route must be visible').toBe(true);
       expect(metrics.placeholder,role+' '+area+' must not substitute fake route markup').toBe(false);
       if(role==='admin')expect(metrics.permissionDenied,role+' '+area+' must expose actual permitted synthetic Admin body').toBe(false);
