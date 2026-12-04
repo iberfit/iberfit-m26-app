@@ -178,6 +178,35 @@ function finiteAttribute(element,name){
   return finite(raw);
 }
 
+// Daily wearable data has a real calendar window. Missing days are gaps,
+// never zeroes, interpolated values or equally spaced recorded-only dates.
+function calendarDayMs(value){
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/u.test(value))return null;
+  const ms=Date.parse(value+'T00:00:00.000Z');
+  return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===value?ms:null;
+}
+function calendarSeries(points,startDate,endDate){
+  const start=calendarDayMs(startDate),end=calendarDayMs(endDate);
+  const dayMs=86400000;
+  if(start===null||end===null||end<start||(end-start)/dayMs>=365){
+    throw new Error('M26_ECHART_CALENDAR_RANGE_INVALID');
+  }
+  const byDay=new Map();
+  for(const point of points){
+    const date=calendarDayMs(point.date);
+    if(date===null||date<start||date>end||byDay.has(date)){
+      throw new Error('M26_ECHART_CALENDAR_POINT_INVALID');
+    }
+    byDay.set(date,point.value);
+  }
+  const categories=[],values=[];
+  for(let day=start;day<=end;day+=dayMs){
+    categories.push(new Date(day).toISOString().slice(0,10));
+    values.push(byDay.has(day)?byDay.get(day):null);
+  }
+  return {categories,values};
+}
+
 export function buildLongitudinalLineOption({
   points=[],
   label='Métrica',
@@ -190,6 +219,8 @@ export function buildLongitudinalLineOption({
   referenceLabel='Media 28 días',
   comparisonValue=null,
   comparisonLabel='28 días previos',
+  calendarStart=null,
+  calendarEnd=null,
 }={}){
   const normalized=(Array.isArray(points)?points:[])
     .map(chartInputPoint)
@@ -211,6 +242,8 @@ export function buildLongitudinalLineOption({
     normalized.length>0&&
     normalized.every((point)=>Boolean(point.date));
 
+  const calendar=calendarStart!==null||calendarEnd!==null
+    ?calendarSeries(normalized,calendarStart,calendarEnd):null;
   const axisText=
     semantic.textSecondary;
 
@@ -226,7 +259,7 @@ export function buildLongitudinalLineOption({
     comparisonColor:dataViz.series6,
   });
 
-  const latest=normalized.at(-1)||null;
+  const latest=(calendar?[...normalized].sort((a,b)=>a.date.localeCompare(b.date)):normalized).at(-1)||null;
 
   return Object.freeze({
     animation:!reducedMotion,
@@ -292,7 +325,7 @@ export function buildLongitudinalLineOption({
       type:'category',
       boundaryGap:false,
       data:Object.freeze(
-        normalized.map((point)=>point.category)
+        calendar?.categories||normalized.map((point)=>point.category)
       ),
       axisLabel:Object.freeze({
         hideOverlap:true,
@@ -356,19 +389,16 @@ export function buildLongitudinalLineOption({
         name:String(label||'Métrica'),
         type:'line',
         data:Object.freeze(
-          normalized.map((point)=>point.value)
+          calendar?.values||normalized.map((point)=>point.value)
         ),
         showSymbol:
-          compact
+          Boolean(calendar)||compact
           ||normalized.length<=20,
         symbolSize:
           compact
             ?6
             :5,
-        smooth:
-          compact
-            ?0.28
-            :0.2,
+        smooth:calendar?false:(compact?0.28:0.2),
         connectNulls:false,
         emphasis:Object.freeze({
           focus:'series',
@@ -545,6 +575,8 @@ if(canRegister()&&!globalThis.customElements.get('m26-echart')){
         comparisonLabel:
           this.getAttribute('data-comparison-label')
           ||'28 días previos',
+        calendarStart:this.getAttribute('data-calendar-start'),
+        calendarEnd:this.getAttribute('data-calendar-end'),
       }),
       {
         notMerge:true,

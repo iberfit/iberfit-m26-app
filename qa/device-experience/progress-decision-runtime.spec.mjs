@@ -87,10 +87,12 @@ test('SIGNATURE longitudinal period changes preserve ready SVG chart and open ac
     card.dataset.currentPeriod='28';
     const initial=[{date:'2026-11-10',value:4000,quality:'alta'},{date:'2026-11-30',value:5000,quality:'alta'}];
     const next=[{date:'2026-11-30',value:5000,quality:'alta'}];
-    card.setAttribute('data-m26-period-series',JSON.stringify({7:{points:next,daysWithData:1,coverage:1/7},28:{points:initial,daysWithData:2,coverage:2/28},365:{points:[],daysWithData:0,coverage:0}}));
+    card.setAttribute('data-m26-period-series',JSON.stringify({7:{points:next,daysWithData:1,coverage:1/7,startDate:'2026-11-24',endDate:'2026-11-30'},28:{points:initial,daysWithData:2,coverage:2/28,startDate:'2026-11-03',endDate:'2026-11-30'},365:{points:[],daysWithData:0,coverage:0,startDate:'2025-12-01',endDate:'2026-11-30'}}));
     card.innerHTML='<span data-m26-visible-period-chip>28 días</span><m26-echart role="group" class="m26-echart" data-label="Pasos" data-unit="pasos" aria-label="Pasos, 28 días"></m26-echart><p data-m26-visible-period-label role="status"></p><details class="m26-data-fallback" open><summary>Ver datos del gráfico</summary><div class="m26-data-table-wrap"><table><tbody><tr><td>2026-11-10</td></tr></tbody></table></div></details>';
     const chart=card.querySelector('m26-echart');
     chart.setAttribute('data-points',JSON.stringify(initial));
+    chart.setAttribute('data-calendar-start','2026-11-03');
+    chart.setAttribute('data-calendar-end','2026-11-30');
     document.body.prepend(card);
     globalThis.__signaturePeriodFixture={card,chart,select:days=>applyEvolutionPeriodSelection([card],days)};
   });
@@ -98,6 +100,8 @@ test('SIGNATURE longitudinal period changes preserve ready SVG chart and open ac
   await expect(card.locator('m26-echart')).toHaveAttribute('data-chart-state','ready');
   await page.evaluate(()=>globalThis.__signaturePeriodFixture.select(7));
   await expect(card.locator('[data-m26-visible-period-chip]')).toHaveText('7 días');
+  await expect(card.locator('m26-echart')).toHaveAttribute('data-calendar-start','2026-11-24');
+  await expect(card.locator('m26-echart')).toHaveAttribute('data-calendar-end','2026-11-30');
   await expect(card.locator('details')).toHaveAttribute('open','');
   await expect(card.locator('tbody')).toContainText('2026-11-30');
   await expect(card.locator('tbody')).not.toContainText('2026-11-10');

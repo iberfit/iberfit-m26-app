@@ -480,7 +480,7 @@ test('SIGNATURE period selection reuses ready charts, synchronizes badge and kee
   assert.equal(applyEvolutionPeriodSelection([card],7),7);
   assert.equal(card.dataset.currentPeriod,'7');
   assert.equal(chip.textContent,'7 días');
-  assert.match(status.textContent,/7 días · 1 días con dato, 14 % de cobertura/u);
+  assert.match(status.textContent,/7 días · 1 día con dato, 14 % de cobertura/u);
   assert.equal(calls,1);
   assert.equal(clones,0);
   applyEvolutionPeriodSelection([card],7);
@@ -500,4 +500,41 @@ test('SIGNATURE period selection retains lifecycle replacement fallback for non-
   assert.equal(attrs['data-points'],'[]');
   assert.match(attrs['aria-label'],/7 días/u);
   assert.equal(card.dataset.currentPeriod,'7');
+});
+
+
+test('SIGNATURE daily chart preserves real calendar gaps and genuine zero values',()=>{
+  const option=buildLongitudinalLineOption({
+    points:[{date:'2026-08-14',value:0},{date:'2026-08-16',value:7000}],
+    calendarStart:'2026-08-13',calendarEnd:'2026-08-17',
+  });
+  assert.deepEqual(option.xAxis.data,['2026-08-13','2026-08-14','2026-08-15','2026-08-16','2026-08-17']);
+  assert.deepEqual(option.series[0].data,[null,0,null,7000,null]);
+  assert.equal(option.series[0].connectNulls,false);
+  assert.equal(option.series[0].smooth,false);
+  assert.equal(option.series[0].showSymbol,true);
+  assert.deepEqual(option.series[0].markPoint.data[0].coord,['2026-08-16',7000]);
+});
+
+test('SIGNATURE calendar windows are bounded, civil-date correct and reject contradictory daily points',()=>{
+  const leap=buildLongitudinalLineOption({points:[{date:'2024-02-29',value:2}],calendarStart:'2024-02-28',calendarEnd:'2024-03-01'});
+  assert.deepEqual(leap.xAxis.data,['2024-02-28','2024-02-29','2024-03-01']);
+  assert.deepEqual(leap.series[0].data,[null,2,null]);
+  for(const [start,end] of [['2026-02-30','2026-03-01'],['2026-08-17','2026-08-16'],['2025-01-01','2026-01-01']]){
+    assert.throws(()=>buildLongitudinalLineOption({calendarStart:start,calendarEnd:end}),/M26_ECHART_CALENDAR_RANGE_INVALID/u);
+  }
+  const day={date:'2026-08-16',value:2};
+  for(const points of [[day,day],[{date:'2026-08-14',value:1}],[{label:'invalid',value:1}]]){
+    assert.throws(()=>buildLongitudinalLineOption({points,calendarStart:'2026-08-15',calendarEnd:'2026-08-17'}),/M26_ECHART_CALENDAR_POINT_INVALID/u);
+  }
+  const annual=buildLongitudinalLineOption({points:[day],calendarStart:'2026-01-01',calendarEnd:'2026-12-31'});
+  assert.equal(annual.series[0].data.length,365);
+  assert.equal(annual.series[0].data.filter(v=>v!==null).length,1);
+});
+
+test('SIGNATURE daily windows are wired to the authorized aggregate and explain gaps',()=>{
+  const aggregate=buildLongitudinalAggregation(stateFixture(),CLIENT,{now:NOW});
+  const html=renderLongitudinalDataExperience(aggregate,{role:'client'});
+  assert.match(html,/data-calendar-start="2026-07-20" data-calendar-end="2026-08-16"/u);
+  assert.match(html,/Los huecos del gráfico representan días sin registro, no valores cero/u);
 });

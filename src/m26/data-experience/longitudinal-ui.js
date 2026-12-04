@@ -273,7 +273,7 @@ function metricCard(aggregate,key,role){
   `;
 
   const defaultPeriod=professional?90:28;
-  return `<article class="m26-panel m26-data-metric-card" data-metric="${escapeHtml(key)}" data-m26-period-series="${periodSeriesForMetric(aggregate,key)}" data-m26-current-period="${defaultPeriod}"><div class="m26-panel-heading"><div><p class="m26-eyebrow">${professional?'Comparativa longitudinal':'Evolución'}</p><div class="m26-guidance-inline"><h3>${escapeHtml(meta.label)}</h3>${metricGuidance}</div></div><span class="m26-chip" data-m26-visible-period-chip>${professional?'90 días':'28 días'}</span></div>${professional?coachSummary:clientSummary}<m26-echart role="group" class="m26-echart" data-label="${escapeHtml(meta.label)}" data-unit="${escapeHtml(meta.unit)}" data-points="${chartPayload(metric.points)}"${references} aria-label="${escapeHtml(`${meta.label}, evolución de ${professional?'90':'28'} días con media de 28 días${professional&&comparison?.comparable?' y baseline previo':''}`)}"></m26-echart><p class="m26-data-next-step" data-m26-visible-period-label role="status">Ventana del gráfico: ${defaultPeriod} días · ${escapeHtml(dataDaysText(metric))} días con dato.</p>${fallbackTable(metric,meta)}</article>`;
+  return `<article class="m26-panel m26-data-metric-card" data-metric="${escapeHtml(key)}" data-m26-period-series="${periodSeriesForMetric(aggregate,key)}" data-m26-current-period="${defaultPeriod}"><div class="m26-panel-heading"><div><p class="m26-eyebrow">${professional?'Comparativa longitudinal':'Evolución'}</p><div class="m26-guidance-inline"><h3>${escapeHtml(meta.label)}</h3>${metricGuidance}</div></div><span class="m26-chip" data-m26-visible-period-chip>${professional?'90 días':'28 días'}</span></div>${professional?coachSummary:clientSummary}<m26-echart role="group" class="m26-echart" data-label="${escapeHtml(meta.label)}" data-unit="${escapeHtml(meta.unit)}" data-points="${chartPayload(metric.points)}" data-calendar-start="${escapeHtml(metric.startDate)}" data-calendar-end="${escapeHtml(metric.endDate)}"${references} aria-label="${escapeHtml(`${meta.label}, evolución de ${professional?'90':'28'} días con media de 28 días${professional&&comparison?.comparable?' y baseline previo':''}`)}"></m26-echart><p class="m26-data-next-step"><small>Los huecos del gráfico representan días sin registro, no valores cero.</small></p><p class="m26-data-next-step" data-m26-visible-period-label role="status">Ventana del gráfico: ${defaultPeriod} días · ${escapeHtml(dataDaysText(metric))} días con dato.</p>${fallbackTable(metric,meta)}</article>`;
 }
 
 function adherencePanel(aggregate,role){
@@ -385,6 +385,14 @@ export function applyEvolutionPeriodSelection(cards,requested){
     const description=label+', evolución de '+chosen+' días con datos realmente registrados'+
       (finite(chart.getAttribute('data-reference-value'))===null?'':' · referencia: '+String(chart.getAttribute('data-reference-label')||'Media 28 días'))+
       (finite(chart.getAttribute('data-comparison-value'))===null?'':' · comparación: '+String(chart.getAttribute('data-comparison-label')||'28 días previos'));
+    // Both the ready instance and its lifecycle fallback use the new window.
+    if(typeof snapshot.startDate==='string'&&typeof snapshot.endDate==='string'){
+      chart.setAttribute('data-calendar-start',snapshot.startDate);
+      chart.setAttribute('data-calendar-end',snapshot.endDate);
+    }else{
+      chart.removeAttribute?.('data-calendar-start');
+      chart.removeAttribute?.('data-calendar-end');
+    }
     if(chart.updateSeries?.(snapshot.points,description)!==true){
       const replacement=chart.cloneNode(false);
       replacement.setAttribute('data-points',JSON.stringify(snapshot.points));
@@ -401,7 +409,7 @@ export function applyEvolutionPeriodSelection(cards,requested){
       const total=Number.isInteger(snapshot.daysWithData)?snapshot.daysWithData:0;
       const coverage=finite(snapshot.coverage);
       status.textContent='Ventana del gráfico: '+chosen+' días · '+total+
-        ' días con dato'+(coverage===null?'':', '+percent(coverage)+' de cobertura')+'.';
+        (total===1?' día con dato':' días con dato')+(coverage===null?'':', '+percent(coverage)+' de cobertura')+'.';
     }
     card.dataset.currentPeriod=String(chosen);
   }
