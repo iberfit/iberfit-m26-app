@@ -98,3 +98,16 @@ test('SIGNATURE initial IRI cover selects exact Norte mark without overriding cu
  const custom=buildIriReportHtml({draft:patriciaLikeDraft(),variant:'client',logoUrl:'/public/custom-logo.png'});
  assert.match(custom,/class="cover-isotipo" src="\/public\/custom-logo\.png" alt=/u);
 });
+
+
+test('IRI report does not treat missing symptoms or skipped mobility results as a favourable finding',()=>{
+ const draft=patriciaLikeDraft();
+ draft.mobility.ankle={leftBest:8,rightBest:8};
+ draft.diagnosis={};
+ const html=buildIriReportHtml({draft,variant:'client',iriOnly:true});
+ assert.match(html,/Síntomas: sin información registrada/u);
+ assert.doesNotMatch(html,/La movilidad se utiliza como una fortaleza/u);
+ draft.mobility.ankle={skipped:true,leftBest:91,rightBest:92};
+ const skipped=buildIriReportHtml({draft,variant:'client',iriOnly:true});
+ assert.doesNotMatch(skipped,/91,0 cm|92,0 cm/u);
+});

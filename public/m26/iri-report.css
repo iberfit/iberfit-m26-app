@@ -883,8 +883,11 @@ th{color:var(--iberfit-color-forest-700);font-size:5.4pt;text-transform:uppercas
 .iri-mobility-comparison>div{display:grid;gap:7mm}
 .iri-bilateral-row{padding-top:3mm;border-top:.25mm solid color-mix(in srgb,var(--iberfit-color-forest-950) 15%,transparent)}
 .iri-bilateral-row>span{display:block;color:var(--iberfit-color-forest-700);font-size:6.4pt;font-weight:var(--iberfit-font-weight-bold);letter-spacing:.07em;text-transform:uppercase}
-.iri-bilateral-values{display:flex;justify-content:space-between;gap:5mm;margin:2.2mm 0}
-.iri-bilateral-values strong{font-family:var(--iberfit-font-family-editorial);font-size:10.5pt;font-weight:var(--iberfit-font-weight-medium)}
+.iri-bilateral-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5mm;margin:2.2mm 0}
+.iri-bilateral-values strong{font-family:var(--iberfit-font-family-editorial);font-size:10.5pt;font-weight:var(--iberfit-font-weight-medium);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.iri-bilateral-values strong:last-child{text-align:right}
+.iri-bilateral-row[data-bilateral-state="partial"] .iri-bilateral-values,.iri-bilateral-row[data-bilateral-state="skipped"] .iri-bilateral-values{color:var(--iberfit-color-forest-700)}
+.iri-bilateral-row[data-bilateral-state="signed"] .iri-bilateral-values{border-bottom:.25mm solid color-mix(in srgb,var(--iberfit-color-forest-950) 15%,transparent);padding-bottom:1.5mm}
 .iri-bilateral-axis{position:relative;display:grid;grid-template-columns:1fr 2mm 1fr;align-items:center;height:3mm}
 .iri-bilateral-axis:before{content:"";position:absolute;left:0;right:0;top:50%;height:1.1mm;transform:translateY(-50%);background:color-mix(in srgb,var(--iberfit-color-forest-700) 12%,transparent)}
 .iri-bilateral-axis>b{position:relative;z-index:2;width:2mm;height:5mm;background:color-mix(in srgb,var(--iberfit-color-forest-700) 24%,transparent)}

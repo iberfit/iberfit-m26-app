@@ -20,25 +20,27 @@ export function renderFunctionalProfile(scoring={}){
   return `<figure class="iri-functional-profile is-partial"><figcaption>Perfil funcional disponible</figcaption><div class="iri-profile-list">${domains.map((item)=>`<div><span>${esc(item.label)}</span><strong>${item.score===null?'No puntuable':esc(fmt(item.score/10,1)+'/10')}</strong><i aria-hidden="true"><b class="w-pct-${item.score===null?0:Math.round(item.score)}"></b></i></div>`).join('')}</div><p>La cobertura actual no permite construir un perfil completo sin fingir comparabilidad. Los dominios ausentes permanecen como no puntuables. La composición corporal y la fotogrametría no alteran esta puntuación.</p></figure>`;
 }
 
+export function mobilitySideValues(test={},min=-Infinity){
+  return {
+    left:test?.skipped===true?null:measuredNumber(test?.leftBest,min),
+    right:test?.skipped===true?null:measuredNumber(test?.rightBest,min),
+    skipped:test?.skipped===true,
+  };
+}
 function bilateralValue(value){
-  return finite(value)?fmt(value,1)+' cm':'—';
+  return value===null?'Sin medición':fmt(value,1)+' cm';
 }
-function bilateralPercent(value,max){
-  const n=Number(value);
-  return Number.isFinite(n)&&max>0?Math.max(0,Math.min(100,Math.round(n/max*100))):0;
-}
-function bilateralRow(label,left,right,note=''){
-  const l=Number(left),r=Number(right);
-  const max=Math.max(Number.isFinite(l)?l:0,Number.isFinite(r)?r:0,10);
-  return `<article class="iri-bilateral-row"><span>${esc(label)}</span><div class="iri-bilateral-values"><strong>Izquierda ${esc(bilateralValue(left))}</strong><strong>Derecha ${esc(bilateralValue(right))}</strong></div><div class="iri-bilateral-axis" aria-hidden="true"><i class="iri-bilateral-left w-pct-${bilateralPercent(left,max)}"></i><b></b><i class="iri-bilateral-right w-pct-${bilateralPercent(right,max)}"></i></div>${note?`<small>${esc(note)}</small>`:''}</article>`;
+function bilateralRow(label,{left,right,skipped}){
+  const comparable=left!==null&&right!==null;
+  const showBars=comparable&&left>=0&&right>=0;
+  const max=Math.max(left??0,right??0,10);
+  const note=skipped?'Prueba no realizada':!comparable?'Sin comparación bilateral':left===right?'Mismo valor registrado en ambos lados':`Diferencia observada: ${fmt(Math.abs(left-right),1)} cm`;
+  const axis=showBars?`<div class="iri-bilateral-axis" aria-hidden="true"><i class="iri-bilateral-left w-pct-${Math.round(left/max*100)}"></i><b></b><i class="iri-bilateral-right w-pct-${Math.round(right/max*100)}"></i></div>`:'';
+  return `<article class="iri-bilateral-row" data-bilateral-state="${skipped?'skipped':!comparable?'partial':showBars?'nonnegative':'signed'}"><span>${esc(label)}</span><div class="iri-bilateral-values"><strong>Izquierda ${esc(bilateralValue(left))}</strong><strong>Derecha ${esc(bilateralValue(right))}</strong></div>${axis}<small>${esc(note)}</small></article>`;
 }
 export function renderMobilityMap(mobility={}){
-  const ankle=mobility?.ankle||{},posterior=mobility?.posteriorChain||{};
-  const ankleDiff=finite(ankle.leftBest)&&finite(ankle.rightBest)?Math.abs(Number(ankle.leftBest)-Number(ankle.rightBest)):null;
-  const posteriorDiff=finite(posterior.leftBest)&&finite(posterior.rightBest)?Math.abs(Number(posterior.leftBest)-Number(posterior.rightBest)):null;
-  const ankleNote=ankleDiff===null?'Sin comparación bilateral':ankleDiff===0?'Equilibrio idéntico entre lados':ankleDiff<=1?'Diferencia muy pequeña entre lados':`Diferencia de ${fmt(ankleDiff,1)} cm entre lados`;
-  const posteriorNote=posteriorDiff===null?'Sin comparación bilateral':posteriorDiff===0?'Equilibrio idéntico entre lados':posteriorDiff<=1?`Diferencia pequeña: ${fmt(posteriorDiff,1)} cm`:`Diferencia de ${fmt(posteriorDiff,1)} cm entre lados`;
-  return `<figure class="iri-mobility-comparison" role="img" aria-label="Mapa funcional de movilidad: comparación bilateral entre lado izquierdo y derecho"><figcaption>Mapa funcional · comparación bilateral</figcaption><div>${bilateralRow('Tobillo · rodilla a pared',ankle.leftBest,ankle.rightBest,ankleNote)}${bilateralRow('Cadena posterior',posterior.leftBest,posterior.rightBest,posteriorNote)}</div><p>La comparación muestra diferencias entre lados sin convertirlas automáticamente en un problema.</p></figure>`;
+  const ankle=mobilitySideValues(mobility?.ankle,0),posterior=mobilitySideValues(mobility?.posteriorChain);
+  return `<figure class="iri-mobility-comparison"><figcaption>Mapa funcional · comparación bilateral</figcaption><div>${bilateralRow('Tobillo · rodilla a pared',ankle)}${bilateralRow('Cadena posterior',posterior)}</div><p>Las barras comparan distancias no negativas dentro de cada prueba. Los valores con signo se leen directamente. Una diferencia entre lados no demuestra por sí sola un problema.</p></figure>`;
 }
 function strengthVariantLabel(value){
   const raw=String(value??'').trim().toLowerCase();

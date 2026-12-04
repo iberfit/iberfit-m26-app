@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
 import {recoveryObservations,bodyMeasurements,measuredNumber} from '../src/m26/workflows/iri-report-measurements.js';
-import {renderEffortCurve} from '../src/m26/workflows/iri-report-visuals.js';
+import {renderEffortCurve,renderMobilityMap,mobilitySideValues} from '../src/m26/workflows/iri-report-visuals.js';
 test('shared IRI measurement contract parity',()=>assert.equal(readFileSync('src/m26/workflows/iri-report-measurements.js','utf8'),readFileSync('supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-report-measurements.js','utf8')));
 test('recovery phases and missing minutes are never connected',()=>{
  const g=recoveryObservations({restingHr:70,finalHr:150,twoMinuteHr:100});
@@ -22,4 +22,18 @@ test('Elite body composition exposes contradictory measured compartments without
  const a=bodyMeasurements({weightKg:80,bodyFatPercent:25,fatMassKg:32});assert.equal(a.fatConflict,true);assert.equal(a.fatMassKg,32);assert.equal(a.leanMassKg,null);
  const b=bodyMeasurements({weightKg:80,bodyFatPercent:25,leanMassKg:50});assert.equal(b.leanConflict,true);assert.equal(b.leanMassKg,60);assert.equal(b.leanMassDerived,true);
  assert.equal(bodyMeasurements({weightKg:80,bodyFatPercent:25,fatMassKg:20.2}).fatConflict,false);
+});
+
+
+test('IRI bilateral displays observed signed values, distinguishes missing and skipped, and preserves real zero',()=>{
+ assert.deepEqual(mobilitySideValues({leftBest:'8,5',rightBest:0},0),{left:8.5,right:0,skipped:false});
+ assert.deepEqual(mobilitySideValues({skipped:true,leftBest:9,rightBest:10},0),{left:null,right:null,skipped:true});
+ assert.deepEqual(mobilitySideValues({leftBest:-2,rightBest:'0x10'},0),{left:null,right:null,skipped:false});
+ const html=renderMobilityMap({ankle:{leftBest:0,rightBest:8},posteriorChain:{leftBest:'-2,5',rightBest:3}});
+ assert.match(html,/Izquierda 0,0 cm/u);assert.match(html,/w-pct-0/u);
+ assert.match(html,/Izquierda -2,5 cm/u);assert.match(html,/Diferencia observada: 5,5 cm/u);
+ assert.equal((html.match(/class="iri-bilateral-axis"/gu)||[]).length,1);
+ const missing=renderMobilityMap({ankle:{skipped:true,leftBest:9,rightBest:10},posteriorChain:{leftBest:2}});
+ assert.doesNotMatch(missing,/class="iri-bilateral-axis"|9,0 cm|10,0 cm/u);
+ assert.match(missing,/Prueba no realizada/u);assert.match(missing,/Derecha Sin medición/u);
 });
