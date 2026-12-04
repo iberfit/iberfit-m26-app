@@ -9,6 +9,8 @@ import {
   normalizeLibraryFacet,
   renderExerciseLibraryGroups,
   renderLibraryExerciseCard,
+  exerciseAnatomyRegions,
+  renderExerciseAnatomySvg,
   renderLibraryFacetController,
 } from '../src/m26/library/exercise-media-ui.js';
 
@@ -143,4 +145,22 @@ test('Media 360 discovery uses approved role-visible video, not merely manifest 
   assert.equal(libraryMediaMatches({...rich,items:[{...item,published:false}]},id,'with-video','coach'),false);
   assert.equal(libraryMediaMatches({...rich,items:[{...item,technical_video:{src:'https://unsafe.invalid/video.mp4'}}]},id,'with-video','coach'),false);
   assert.equal(libraryMediaMatches(null,id,'without-image','admin'),true);
+});
+
+test('SIGNATURE anatomy maps exact catalogue regions, preserves role visibility and never guesses broad labels',()=>{
+  const item={primary_muscles:['Cuádriceps','global','core'],secondary_muscles:['glúteos','cuadriceps','músculo objetivo']};
+  assert.deepEqual(exerciseAnatomyRegions(item,'coach'),{primary:['quad'],secondary:['glute']});
+  assert.deepEqual(exerciseAnatomyRegions(item,'client'),{primary:['quad'],secondary:[]});
+  assert.deepEqual(exerciseAnatomyRegions({primary_muscles:['movilidad','romboides','constructor','core']},'admin'),{primary:[],secondary:[]});
+  const front=renderExerciseAnatomySvg(exerciseAnatomyRegions(item),'front');
+  const back=renderExerciseAnatomySvg(exerciseAnatomyRegions(item),'back');
+  assert.match(front,/data-anatomy-region="quad" data-anatomy-state="primary"/u);
+  assert.match(back,/data-anatomy-region="glute" data-anatomy-state="secondary"/u);
+  assert.doesNotMatch(front,/<script|<image|https?:/u);
+  const html=renderLibraryExerciseCard(exercises[0],null,{role:'coach'});
+  assert.match(html,/Explorar mapa muscular/u);
+  assert.doesNotMatch(html,/<svg class="m26-anatomy-svg"|<svg viewBox="0 0 140 290"/u);
+  const client=renderLibraryExerciseCard(exercises[0],null,{role:'client'});
+  assert.match(client,/&quot;secondary&quot;:\[\]/u);
+  assert.doesNotMatch(renderLibraryExerciseCard({...exercises[0],primary_muscles:['global'],secondary_muscles:[]},null),/m26-exercise-anatomy/u);
 });

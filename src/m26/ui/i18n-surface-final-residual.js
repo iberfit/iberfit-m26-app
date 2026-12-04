@@ -1,4 +1,10 @@
 export const FINAL_RESIDUAL_SURFACE_ROWS=Object.freeze([
+["Explorar mapa muscular","Explore muscle map","Explorer la carte musculaire","Explorar mapa muscular"],
+["Vista anterior","Front view","Vue antérieure","Vista anterior"],
+["Vista posterior","Back view","Vue postérieure","Vista posterior"],
+["Esquema orientativo según el catálogo. No mide activación muscular. Consulta también la descripción del ejercicio.","Illustrative diagram based on the catalogue. It does not measure muscle activation. See the exercise description as well.","Schéma indicatif basé sur le catalogue. Il ne mesure pas l’activation musculaire. Consultez aussi la description de l’exercice.","Esquema indicativo segundo o catálogo. Não mede a ativação muscular. Consulte também a descrição do exercício."],
+["Principal","Primary","Principal","Principal"],
+["Secundario","Secondary","Secondaire","Secundário"],
 ["Borrador del ciclo guardado en este dispositivo. Puedes validar cuando completes los datos.","Cycle draft saved on this device. Validate after completing the required details.","Brouillon du cycle enregistré sur cet appareil. Validez une fois les informations nécessaires complétées.","Rascunho do ciclo guardado neste dispositivo. Valide quando completar os dados necessários."],
 ["No fue posible guardar este borrador. Conserva la pantalla abierta y revisa el almacenamiento local.","Could not save this draft. Keep this screen open and check local storage.","Impossible d’enregistrer ce brouillon. Gardez cet écran ouvert et vérifiez le stockage local.","Não foi possível guardar este rascunho. Mantenha o ecrã aberto e verifique o armazenamento local."],
 ["Borrador del ciclo recuperado desde este dispositivo.","Cycle draft restored from this device.","Brouillon du cycle restauré depuis cet appareil.","Rascunho do ciclo recuperado deste dispositivo."],

@@ -146,3 +146,27 @@ test('SIGNATURE Connected360 real day renderer keeps source, metrics and long la
   await page.emulateMedia({forcedColors:'active'});
   await expect(page.locator('.m26-activity-entry-source').first()).toBeVisible();
 });
+
+test('SIGNATURE library muscle atlas is lazy, keyboard-operable and respects role metadata',async({page},testInfo)=>{
+  await page.goto('/qa/visual/signature-norte-identity.fixture.html',{waitUntil:'domcontentloaded'});
+  await page.addStyleTag({url:'/src/m26/design/role-surfaces.css'});
+  await page.evaluate(async()=>{
+    const {renderLibraryExerciseCard}=await import('/src/m26/library/exercise-media-ui.js');
+    const item={id:'qa-anatomy',name_es:'Sentadilla',primary_muscles:['cuádriceps'],secondary_muscles:['glúteos'],instructions_es:['Controla el movimiento.']};
+    document.querySelector('main').innerHTML=renderLibraryExerciseCard(item,null,{role:'coach'});
+  });
+  await expect(page.locator('.m26-anatomy-svg')).toHaveCount(0);
+  await page.locator('.m26-library-details>summary').click();
+  const summary=page.locator('.m26-anatomy-disclosure>summary');
+  await summary.focus();
+  await summary.press('Enter');
+  await expect(page.locator('[data-anatomy-region="quad"]')).toHaveAttribute('data-anatomy-state','primary');
+  await page.locator('[data-anatomy-view="back"]').click();
+  await expect(page.locator('[data-anatomy-view="back"]')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('[data-anatomy-region="glute"]')).toHaveAttribute('data-anatomy-state','secondary');
+  await expect(page.locator('[data-anatomy-view="front"]')).toHaveAttribute('aria-pressed','false');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  await captureEvidenceScreenshot(page,{path:OUT+'/'+safeSlug(testInfo.project.name)+'-signature-library-anatomy.png',fullPage:true,animations:'disabled',caret:'hide'});
+  await page.emulateMedia({forcedColors:'active'});
+  await expect(page.locator('.m26-anatomy-legend')).toBeVisible();
+});

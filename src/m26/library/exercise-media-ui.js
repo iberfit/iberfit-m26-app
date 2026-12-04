@@ -645,6 +645,93 @@ export function renderExerciseMedia({
   return `<div class="m26-exercise-media-experience" data-exercise-media-experience="${e(exerciseId)}">${visual}${guidance}</div>`;
 }
 
+// SIGNATURE: schematic anatomical regions, never EMG or inferred recruitment.
+// Exact catalogue aliases only; broad or deep muscle labels stay in the text.
+const ANATOMY_REGIONS=Object.freeze({
+  pectoral:['chest'],pectorales:['chest'],
+  biceps:['biceps'],triceps:['triceps'],
+  deltoides:['shoulder-front','shoulder-back'], 'deltoides anterior':['shoulder-front'], 'deltoides posterior':['shoulder-back'],
+  cuadriceps:['quad'],isquiotibiales:['hamstring'],aductores:['adductor'],
+  gluteos:['glute'],gluteo:['glute'],
+  'dorsal ancho':['lat'],dorsales:['lat'],
+  gemelos:['calf'],pantorrilla:['calf'],pantorrillas:['calf'],
+  abdominales:['abdomen'],oblicuos:['oblique']
+});
+const ANATOMY_SHAPES=Object.freeze({
+  front:Object.freeze({
+    chest:'M48 53 Q57 47 69 52 L69 77 Q54 82 43 71 Z',
+    'shoulder-front':'M47 49 Q32 48 29 66 L41 72 L48 57 Z',
+    biceps:'M30 72 Q25 88 25 103 L36 106 L42 76 Z',
+    abdomen:'M60 82 L69 81 L69 119 L59 115 Z',
+    oblique:'M44 79 L57 83 L56 113 L48 120 L42 102 Z',
+    quad:'M48 145 L60 149 L65 171 L58 204 L44 200 L43 176 Z',
+    adductor:'M62 148 L69 151 L66 183 L61 197 L60 173 Z'
+  }),
+  back:Object.freeze({
+    'shoulder-back':'M48 49 Q32 48 29 66 L41 73 L48 57 Z',
+    triceps:'M30 73 L41 75 L37 104 L25 106 Q24 90 30 73 Z',
+    lat:'M44 72 L67 61 L67 105 L50 120 L43 99 Z',
+    glute:'M48 122 Q60 117 69 123 L69 145 Q55 156 45 145 Z',
+    hamstring:'M46 151 L59 151 L65 159 L60 201 L45 204 L42 179 Z',
+    calf:'M46 217 Q58 209 61 222 L56 250 L50 260 L43 243 Z'
+  })
+});
+const ANATOMY_OUTLINE='M59 11 Q70 3 81 11 Q90 20 85 35 L79 43 L79 49 Q96 46 106 58 L113 86 L119 114 L124 140 L122 154 L115 156 L110 144 L107 119 L99 94 L97 82 L94 104 L92 119 L98 144 L98 174 L94 208 L97 230 L91 263 L96 276 L94 282 L77 282 L76 270 L79 234 L76 207 L70 159 L64 207 L61 234 L64 270 L63 282 L46 282 L44 276 L49 263 L43 230 L46 208 L42 174 L42 144 L48 119 L46 104 L43 82 L41 94 L33 119 L30 144 L25 156 L18 154 L16 140 L21 114 L27 86 L34 58 Q44 46 61 49 L61 43 L55 35 Q50 20 59 11 Z';
+export function exerciseAnatomyRegions(exercise={},role='coach'){
+  const groups=values=>new Set((Array.isArray(values)?values:[]).flatMap(value=>{
+    const key=fold(value);
+    return Object.hasOwn(ANATOMY_REGIONS,key)?ANATOMY_REGIONS[key]:[];
+  }));
+  const primary=groups(exercise.primary_muscles);
+  const secondary=role==='client'?new Set():groups(exercise.secondary_muscles);
+  for(const key of primary)secondary.delete(key);
+  return {primary:[...primary],secondary:[...secondary]};
+}
+export function renderExerciseAnatomySvg(regions,view='front'){
+  const shapes=ANATOMY_SHAPES[view==='back'?'back':'front'];
+  const paths=Object.entries(shapes).map(([key,d])=>{
+    const state=regions.primary.includes(key)?'primary':regions.secondary.includes(key)?'secondary':'neutral';
+    return '<g data-anatomy-region="'+key+'" data-anatomy-state="'+state+'"><path d="'+d+'"/><path transform="translate(140 0) scale(-1 1)" d="'+d+'"/></g>';
+  }).join('');
+  return '<svg viewBox="0 0 140 290" width="140" height="290" aria-hidden="true" focusable="false" class="m26-anatomy-svg"><path class="m26-anatomy-outline" d="'+ANATOMY_OUTLINE+'"/>'+paths+'</svg>';
+}
+function renderExerciseAnatomyDisclosure(item,role){
+  const regions=exerciseAnatomyRegions(item,role);
+  if(!regions.primary.length&&!regions.secondary.length)return '';
+  return '<details class="m26-anatomy-disclosure"><summary>Explorar mapa muscular</summary><m26-exercise-anatomy data-anatomy-regions="'+e(JSON.stringify(regions))+'"></m26-exercise-anatomy></details>';
+}
+if(globalThis.customElements&&globalThis.HTMLElement&&!globalThis.customElements.get('m26-exercise-anatomy')){
+  class ExerciseAnatomyElement extends globalThis.HTMLElement{
+    connectedCallback(){
+      this.disclosure=this.parentElement;
+      this.onToggle=()=>{if(this.disclosure?.open&&!this.firstElementChild)this.mount();};
+      this.disclosure?.addEventListener('toggle',this.onToggle);
+      this.onToggle();
+    }
+    disconnectedCallback(){
+      this.disclosure?.removeEventListener('toggle',this.onToggle);
+      this.disclosure=null;
+    }
+    mount(){
+      let regions;
+      try{regions=JSON.parse(this.getAttribute('data-anatomy-regions'));}catch{return;}
+      if(!Array.isArray(regions?.primary)||!Array.isArray(regions?.secondary))return;
+      const front=Object.keys(ANATOMY_SHAPES.front);
+      const initial=[...regions.primary,...regions.secondary].some(key=>front.includes(key))?'front':'back';
+      this.innerHTML='<div class="m26-anatomy-controls"><button type="button" data-anatomy-view="front" aria-pressed="false">Vista anterior</button><button type="button" data-anatomy-view="back" aria-pressed="false">Vista posterior</button></div><div class="m26-anatomy-figure"></div><div class="m26-anatomy-legend"><span data-anatomy-state="primary">Principal</span>'+(regions.secondary.length?'<span data-anatomy-state="secondary">Secundario</span>':'')+'</div><p class="m26-data-footnote">Esquema orientativo según el catálogo. No mide activación muscular. Consulta también la descripción del ejercicio.</p>';
+      const figure=this.querySelector('.m26-anatomy-figure');
+      const buttons=[...this.querySelectorAll('[data-anatomy-view]')];
+      const select=view=>{
+        figure.innerHTML=renderExerciseAnatomySvg(regions,view);
+        for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.anatomyView===view));
+      };
+      for(const button of buttons)button.addEventListener('click',()=>select(button.dataset.anatomyView));
+      select(initial);
+    }
+  }
+  globalThis.customElements.define('m26-exercise-anatomy',ExerciseAnatomyElement);
+}
+
 export function renderLibraryExerciseCard(item,manifest,{role='coach'}={}){
   const searchText=[
     ...exerciseSearchNames(item),item.pattern,item.equipment,item.difficulty,item.intent,
@@ -692,7 +779,7 @@ export function renderLibraryExerciseCard(item,manifest,{role='coach'}={}){
       units?`<span><strong>Registro</strong>${e(units)}</span>`:'',
     ]).filter(Boolean).join('');
   const detailLabel=role==='client'?'Cómo hacerlo':'Protocolo y detalles';
-  const detail=`<details class="m26-library-details"><summary><span>${detailLabel}</span><span class="m26-library-details-action" aria-hidden="true"></span></summary><div class="m26-library-details-panel"><div class="m26-library-facts">${facts}</div><p><strong>Músculos principales:</strong> ${e(primary)}</p>${role!=='client'&&secondary?`<p><strong>Músculos secundarios:</strong> ${e(secondary)}</p>`:''}${instructions.length?`<h4>Ejecución</h4><ol>${instructions.map((line)=>`<li>${e(line)}</li>`).join('')}</ol>`:'<p class="m26-notice is-warning">Este ejercicio necesita un protocolo de ejecución más detallado antes de utilizarse con clientes.</p>'}${precautions.length?`<p><strong>Precauciones:</strong> ${e(precautions.join(' · '))}</p>`:'<p><strong>Precauciones:</strong> Detener ante dolor, mareo o pérdida de control técnico.</p>'}</div></details>`;
+  const detail=`<details class="m26-library-details"><summary><span>${detailLabel}</span><span class="m26-library-details-action" aria-hidden="true"></span></summary><div class="m26-library-details-panel"><div class="m26-library-facts">${facts}</div><p><strong>Músculos principales:</strong> ${e(primary)}</p>${role!=='client'&&secondary?`<p><strong>Músculos secundarios:</strong> ${e(secondary)}</p>`:''}${renderExerciseAnatomyDisclosure(item,role)}${instructions.length?`<h4>Ejecución</h4><ol>${instructions.map((line)=>`<li>${e(line)}</li>`).join('')}</ol>`:'<p class="m26-notice is-warning">Este ejercicio necesita un protocolo de ejecución más detallado antes de utilizarse con clientes.</p>'}${precautions.length?`<p><strong>Precauciones:</strong> ${e(precautions.join(' · '))}</p>`:'<p><strong>Precauciones:</strong> Detener ante dolor, mareo o pérdida de control técnico.</p>'}</div></details>`;
 
   const adminMeasurement=role==='admin'
     ?`<form data-exercise-measurement-form data-exercise-id="${e(item.id)}" data-expected-revision="${e(item.measurementProfileRevision??0)}">
