@@ -45,7 +45,7 @@ function fixtures(overrides={}){
   return {
     versionSource:JSON.stringify(version),
     runtimeSource:`window.__IBERFIT_M26_RUNTIME__ = Object.freeze(${JSON.stringify(runtime)});`,
-    indexSource:'<img src="/public/isotipo-iberfit.png"><link href="/src/m26/design/auth-native.css">',
+    indexSource:'<img src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg 1x"><link href="/src/m26/design/auth-native.css">',
     swSource:overrides.swSource||swSource,
     wrapperSource:overrides.wrapperSource||wrapperSource,
     sourceSha:SOURCE_SHA,

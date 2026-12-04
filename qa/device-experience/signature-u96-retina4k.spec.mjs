@@ -59,7 +59,9 @@ test('SIGNATURE U96 · 3 roles × 3 devices at native Retina/4K without rasteriz
         });
         const status=await page.evaluate(()=>{
           const fontFaces=[...document.fonts].map(f=>({family:f.family,status:f.status}));
-          const mark=document.querySelector('img[src="/public/isotipo-iberfit.png"]');
+          const mark=document.querySelector('.m26-brand img');
+          const nortePath='/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg';
+          const isNorte=img=>Boolean(img?.complete&&img.naturalWidth>0&&img.naturalHeight>0&&new URL(img.currentSrc).pathname===nortePath);
           const mobileBrand=document.querySelector('.m26-topbar-brand-mark');
           const shell=document.querySelector('.m26-shell');
           // The real Admin Command Center renders .m26-admin-route, not .m26-route.
@@ -75,8 +77,8 @@ test('SIGNATURE U96 · 3 roles × 3 devices at native Retina/4K without rasteriz
             heading:heading?.textContent?.trim()||'',
             headingFont:heading?getComputedStyle(heading).fontFamily:'',
             svgIcons:document.querySelectorAll('svg[viewBox]').length,
-            mark:mark?{loaded:mark.complete&&mark.naturalWidth>0,width:mark.naturalWidth,height:mark.naturalHeight,css:mark.getBoundingClientRect().width}:null,
-            mobileBrand:mobileBrand?{visible:getComputedStyle(mobileBrand).display!=='none',width:mobileBrand.getBoundingClientRect().width,height:mobileBrand.getBoundingClientRect().height,loaded:mobileBrand.complete&&mobileBrand.naturalWidth===173&&mobileBrand.naturalHeight===192,top:mobileBrand.getBoundingClientRect().top,left:mobileBrand.getBoundingClientRect().left,right:mobileBrand.getBoundingClientRect().right,centerY:mobileBrand.getBoundingClientRect().top+mobileBrand.getBoundingClientRect().height/2,titleLeft:mobileBrand.nextElementSibling?.getBoundingClientRect().left,titleCenterY:(mobileBrand.nextElementSibling?.getBoundingClientRect().top||0)+(mobileBrand.nextElementSibling?.getBoundingClientRect().height||0)/2,headingDisplay:getComputedStyle(mobileBrand.parentElement).display,headingDirection:getComputedStyle(mobileBrand.parentElement).flexDirection}:null,
+            mark:mark?{loaded:isNorte(mark),width:mark.naturalWidth,height:mark.naturalHeight,css:mark.getBoundingClientRect().width}:null,
+            mobileBrand:mobileBrand?{visible:getComputedStyle(mobileBrand).display!=='none',width:mobileBrand.getBoundingClientRect().width,height:mobileBrand.getBoundingClientRect().height,loaded:isNorte(mobileBrand),top:mobileBrand.getBoundingClientRect().top,left:mobileBrand.getBoundingClientRect().left,right:mobileBrand.getBoundingClientRect().right,centerY:mobileBrand.getBoundingClientRect().top+mobileBrand.getBoundingClientRect().height/2,titleLeft:mobileBrand.nextElementSibling?.getBoundingClientRect().left,titleCenterY:(mobileBrand.nextElementSibling?.getBoundingClientRect().top||0)+(mobileBrand.nextElementSibling?.getBoundingClientRect().height||0)/2,headingDisplay:getComputedStyle(mobileBrand.parentElement).display,headingDirection:getComputedStyle(mobileBrand.parentElement).flexDirection}:null,
             fontFaces,
           };
         });
@@ -100,8 +102,9 @@ test('SIGNATURE U96 · 3 roles × 3 devices at native Retina/4K without rasteriz
         expect(status.svgIcons,role+' '+device.key+' vector UI icons').toBeGreaterThan(0);
         expect(status.mark,role+' '+device.key+' official logo element').not.toBeNull();
         expect(status.mark.loaded).toBe(true);
-        expect(status.mark.width).toBe(173);
-        expect(status.mark.height).toBe(192);
+        expect(status.mark.width).toBeGreaterThan(0);
+        expect(status.mark.height).toBeGreaterThan(0);
+        expect(status.mark.width/status.mark.height).toBeCloseTo(1,1);
         expect(status.mark.css).toBeLessThanOrEqual(device.dpr===3?57:86);
         expect(status.mobileBrand).not.toBeNull();
         if(device.key==='mobile'){

@@ -1,6 +1,6 @@
 {
   "schema": "iberfit.brand.norte.reference.v1",
-  "status": "reference-import-only",
+  "status": "candidate-integration",
   "baselineSha": "6f85d1f5a936d73104d594fbae207106d58a8001",
   "source": {
     "repository": "iberfit/iberfitweb",
@@ -18,7 +18,14 @@
     ],
     "wordmark": "Huella óptica",
     "wordmarkActivation": "requires exact approved-master correspondence and visual acceptance",
-    "runtimeActivation": false
+    "runtimeActivation": true,
+    "runtimeScope": [
+      "web-preauth",
+      "web-sidebar",
+      "web-compact-topbar"
+    ],
+    "legacyFallback": "img-src retains historical PNG; modern browsers select exact Norte SVG via srcset",
+    "wordmarkRuntimeActivation": false
   },
   "assets": [
     {

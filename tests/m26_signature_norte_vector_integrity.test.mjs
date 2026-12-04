@@ -105,3 +105,17 @@ test('Sidebar branding has one undecorated presentation owner without changing i
   assert.doesNotMatch(role.match(/\.m26-brand img \{([^}]+)\}/u)?.[1]||'',/gradient|shadow|filter/u);
   assert.doesNotMatch(signature,/\.m26-shell \.m26-brand img\{\s*filter:drop-shadow/u);
 });
+
+test('Primary web identity selects the original Norte vector with legacy raster fallback',()=>{
+  const mark='/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg';
+  const html=read('public/m26/index.html').toString('utf8');
+  const shell=read('src/m26/shell/shell-render.js').toString('utf8');
+  const attrs='src="/public/isotipo-iberfit.png" srcset="'+mark+' 1x"';
+  assert.ok(html.includes('class="m26-auth-logo" '+attrs));
+  assert.ok(shell.includes('class="m26-brand"><img '+attrs));
+  assert.ok(shell.includes('class="m26-topbar-brand-mark" '+attrs));
+  assert.equal(manifest.identity.wordmarkRuntimeActivation,false);
+  const sw=read('public/m26/sw.js').toString('utf8');
+  const critical=sw.split('const CRITICAL_APP_SHELL=Object.freeze([')[1].split(']);')[0];
+  assert.ok(critical.includes("'"+mark+"'"));
+});

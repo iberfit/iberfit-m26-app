@@ -99,11 +99,6 @@
   opacity:.58!important;
   background:linear-gradient(90deg,transparent,rgba(197,160,89,.42),transparent)!important;
 }
-.m26-auth-logo{
-  border-color:rgba(197,160,89,.22)!important;
-  background:rgba(11,19,16,.72)!important;
-  box-shadow:0 12px 28px rgba(0,0,0,.22)!important;
-}
 .m26-auth-card .m26-eyebrow,
 .m26-auth-kicker,
 .m26-auth-intro-kicker{color:#D7BA7C!important}

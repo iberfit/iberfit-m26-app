@@ -281,12 +281,6 @@ body{
   background:linear-gradient(90deg,transparent,rgba(240,217,162,.55),transparent);
 }
 
-.m26-auth-logo{
-  border-color:rgba(228,205,152,.28);
-  background:rgba(3,15,10,.44);
-  box-shadow:0 12px 28px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.04);
-}
-
 .m26-auth-card h1{
   letter-spacing:-.045em;
   text-wrap:balance;

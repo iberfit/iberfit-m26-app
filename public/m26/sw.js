@@ -15,6 +15,7 @@ const CRITICAL_APP_SHELL=Object.freeze([
   '/m26/offline.css',
   '/m26/offline.js',
   '/public/isotipo-iberfit.png',
+  '/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg',
   '/m26/icons/icon-192.png',
   '/src/m26/supabase-transport.js',
   '/src/m26/app/session-vault.js',
