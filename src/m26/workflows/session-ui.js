@@ -75,7 +75,7 @@ function renderCurrentExerciseSetJourney(execution,step){
   if(!journey)return '';
   const labels={recorded:'Registrada',skipped:'Omitida',pending:'Pendiente'};
   const marks=journey.entries.map(item=>`<li data-set-journey-state="${item.state}"${item.current?' aria-current="step"':''}><span>${item.number}</span><small>${labels[item.state]}</small></li>`).join('');
-  return `<section class="m26-live-set-journey" data-session-set-journey aria-label="Series de este ejercicio"><div class="m26-live-set-journey-heading"><strong>Series de este ejercicio</strong><small>${journey.recorded} / ${journey.total} · ${journey.skipped} omitidas</small></div><ol class="m26-live-set-journey-marks" start="${journey.before+1}">${marks}</ol>${journey.before||journey.after?`<p class="m26-data-footnote">Series visibles: ${journey.entries[0].number} – ${journey.entries.at(-1).number} / ${journey.total}</p>`:''}</section>`;
+  return `<section class="m26-live-set-journey" data-session-set-journey aria-label="Series de este ejercicio"><div class="m26-live-set-journey-heading"><strong>Series de este ejercicio</strong><small>${journey.recorded} / ${journey.total}${journey.skipped?' · '+plural(journey.skipped,'omitida','omitidas'):''}</small></div><ol class="m26-live-set-journey-marks" start="${journey.before+1}">${marks}</ol>${journey.before||journey.after?`<p class="m26-data-footnote">Series visibles: ${journey.entries[0].number} – ${journey.entries.at(-1).number} / ${journey.total}</p>`:''}</section>`;
 }
 function renderCurrentExerciseHistory(execution,step){
   const totalSets=Number(step?.totalSets||0);
@@ -1862,6 +1862,7 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
     role,
     showCredit:true,
     fallback:false,
+    enableViewer:true,
   });
   const recorded=executionResultForStep(execution,step);
   const currentQueueItem=execution?.queue?.[execution.index]||null;

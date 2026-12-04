@@ -404,3 +404,12 @@ test('SIGNATURE recorded series never claims confirmed save while sync is pendin
   assert.match(html,/data-set-journey-state="recorded" aria-current="step"/u);
   assert.match(html,/data-session-rest-expired role="status" hidden/u);
 });
+
+test('SIGNATURE journey does not mention omissions when all existing work is recorded',()=>{
+  const s=session();const x=createExecution({session:s,clientId:s.clientId});startExecution(x);
+  recordSet(x,s,{reps:10,rpe:7});
+  const html=renderGuidedExecution({execution:x,session:s,catalog,role:'client'});
+  const journey=html.slice(html.indexOf('data-session-set-journey'),html.indexOf('data-session-next-queue-cue'));
+  assert.match(journey,/1 \/ 2/);
+  assert.doesNotMatch(journey,/omitida/iu);
+});

@@ -203,3 +203,17 @@ test('Session UI continues to use the shared exercise renderer for the rest prev
   assert.match(source,/compact:true/);
   assert.doesNotMatch(source,/<img\b/);
 });
+
+test('SIGNATURE current exercise allows explicit large reference in both roles without loading a second viewer for the upcoming exercise',()=>{
+  for(const role of ['client','coach']){
+    const {html,first,second}=renderRest({role});
+    assert.equal((html.match(/data-exercise-media-open aria-haspopup="dialog"/g)||[]).length,1);
+    const current=html.indexOf('data-exercise-media="'+first.id+'"');
+    const upcoming=html.indexOf('data-exercise-media="'+second.id+'"');
+    assert.ok(current>=0&&upcoming>=0);
+    const currentEnd=html.indexOf('</figure>',current);
+    const nextEnd=html.indexOf('</figure>',upcoming);
+    assert.match(html.slice(current,currentEnd),/data-exercise-media-open/);
+    assert.doesNotMatch(html.slice(upcoming,nextEnd),/data-exercise-media-open/);
+  }
+});
