@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {createHash} from 'node:crypto';
+
+const read=path=>fs.readFileSync(new URL('../'+path,import.meta.url));
+const manifest=JSON.parse(read('src/m26/design/norte-identity.json'));
+const root='public/m26/assets/brand/norte/';
+const expected=Object.freeze({
+  'iberfit-isotipo-norte-dorado.svg':'a97753e12ff059a54f971310acde03d6b9500d9a',
+  'iberfit-isotipo-norte-verde.svg':'fd0905482979eea88b41da130b1324a1081d46be',
+  'iberfit-firma-norte-claro.svg':'3fd64a8b031c49aef570712af8019c2f2586505f',
+  'iberfit-firma-norte-oscuro.svg':'7a4177bd1f4ce856be5c0dbcaaf39892c8ff9afa',
+});
+const gitBlob=bytes=>createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+const svg=name=>read(root+name).toString('utf8');
+const paths=source=>Array.from(source.matchAll(/<path\b[^>]*\bd="([^"]+)"/gu),m=>m[1]);
+const gold=svg('iberfit-isotipo-norte-dorado.svg');
+const green=svg('iberfit-isotipo-norte-verde.svg');
+const light=svg('iberfit-firma-norte-claro.svg');
+const dark=svg('iberfit-firma-norte-oscuro.svg');
+
+test('Norte references retain independent pinned Git blob identity and origin',()=>{
+  assert.equal(manifest.source.repository,'iberfit/iberfitweb');
+  assert.equal(manifest.source.commit,'fbba5a161bb29d3a4bf7dba38540d04ebe7d7c76');
+  assert.equal(manifest.source.pullRequest,24);
+  assert.equal(manifest.assets.length,Object.keys(expected).length);
+  assert.deepEqual(Object.fromEntries(manifest.assets.map(a=>[a.path,a.gitBlobSha])),
+    Object.fromEntries(Object.entries(expected).map(([name,sha])=>[root+name,sha])));
+  for(const [name,sha] of Object.entries(expected)){
+    assert.equal(gitBlob(read(root+name)),sha,name);
+  }
+});
+
+test('Norte original eight paths and exact optical orientation survive all four variants',()=>{
+  assert.equal(paths(gold).length,8);
+  assert.deepEqual(paths(green),paths(gold));
+  for(const signature of [light,dark]){
+    assert.equal(paths(signature).length,15);
+    assert.deepEqual(paths(signature).slice(0,8),paths(gold));
+  }
+  assert.deepEqual(paths(light).slice(8),paths(dark).slice(8));
+  for(const source of [gold,green,light,dark]){
+    assert.ok(source.includes('rotate(4.51398846 347 312)'));
+  }
+  assert.equal(manifest.identity.rotationDegrees,4.51398846);
+  assert.deepEqual(manifest.identity.rotationCenter,[347,312]);
+});
+
+test('Norte is static self-contained vector artwork, not externally loaded or recolored',()=>{
+  for(const source of [gold,green,light,dark]){
+    assert.doesNotMatch(source,/<(?:script|foreignObject|image|use|style)\b|(?:href|src|on\w+)\s*=|url\s*\(/iu);
+    assert.match(source,/^<svg\b/u);
+  }
+  assert.match(gold,/fill="#B8973A"/u);
+  assert.match(green,/fill="#1F3D2B"/u);
+  assert.match(light,/id="wordmark" fill="#1F3D2B"/u);
+  assert.match(dark,/id="wordmark" fill="#F5F5F0"/u);
+  assert.equal(manifest.policy.allowRecolor,false);
+  assert.equal(manifest.policy.allowReconstruction,false);
+  assert.equal(manifest.policy.uiTokensAreNotLogoColors,true);
+});
+
+test('Reference staging preserves historical certification without claiming wordmark approval',()=>{
+  assert.equal(manifest.policy.preserveHistoricalRasterEvidence,true);
+  const history=JSON.parse(read('src/m26/design/brand-truth.json'));
+  assert.equal(history.officialAsset.path,'public/isotipo-iberfit.png');
+  assert.equal(history.officialAsset.sha256,'d4707b688db39e11fee7d027bf9d3f2514225dfc806797ae3f9379d710ef07aa');
+  assert.ok(['reference-import-only','candidate-integration'].includes(manifest.status));
+  assert.equal(manifest.assets.filter(a=>a.status==='candidate-signature-reference').length,2);
+});
