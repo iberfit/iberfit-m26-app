@@ -12,6 +12,7 @@ import {
   renderLongitudinalDataExperience,
   applyEvolutionMetricSelection,
   applyEvolutionPeriodSelection,
+  evolutionPeriodReading,
 } from '../src/m26/data-experience/longitudinal-ui.js';
 import {
   buildLongitudinalAggregation,
@@ -537,4 +538,22 @@ test('SIGNATURE daily windows are wired to the authorized aggregate and explain 
   const html=renderLongitudinalDataExperience(aggregate,{role:'client'});
   assert.match(html,/data-calendar-start="2026-07-20" data-calendar-end="2026-08-16"/u);
   assert.match(html,/Los huecos del gráfico representan días sin registro, no valores cero/u);
+});
+
+test('SIGNATURE selected period reading never extrapolates annual or mixed-method evidence',()=>{
+  const aggregate=buildLongitudinalAggregation(stateFixture(),CLIENT,{now:NOW});
+  const week=evolutionPeriodReading(aggregate.windows.d7.metrics.steps,7,'pasos');
+  const year=evolutionPeriodReading(aggregate.windows.d365.metrics.steps,365,'pasos');
+  assert.equal(week.daysWithData,'7 / 7');
+  assert.equal(week.coverage,'100 %');
+  assert.equal(year.daysWithData,'90 / 365');
+  assert.equal(year.coverage,'25 %');
+  assert.notEqual(week.average,year.average);
+  const empty=evolutionPeriodReading({daysWithData:0,average:0,latest:0,min:0,max:0},7,'pasos');
+  assert.equal(empty.average,'—');assert.equal(empty.latest,'—');assert.equal(empty.coverage,'0 %');
+  const zero=evolutionPeriodReading({daysWithData:1,average:0,latest:0,min:0,max:0,comparable:true},7,'pasos');
+  assert.equal(zero.average,'0 pasos');assert.equal(zero.latest,'0 pasos');
+  const mixed=evolutionPeriodReading({daysWithData:2,average:45,latest:42,min:42,max:48,comparable:false},7,'ms');
+  assert.equal(mixed.average,'—');assert.equal(mixed.range,'—');assert.equal(mixed.latest,'42 ms');
+  assert.match(renderLongitudinalDataExperience(aggregate,{role:'client'}),/data-m26-period-reading/u);
 });

@@ -112,6 +112,7 @@ test('SIGNATURE longitudinal period changes preserve ready SVG chart and open ac
   await page.evaluate(()=>globalThis.__signaturePeriodFixture.select(28));
   await expect(card.locator('m26-echart')).toHaveAttribute('data-chart-state','ready');
   await expect(card.locator('tbody')).toContainText('2026-11-10');
+  await expect(card.locator('details')).toHaveAttribute('open','');
 });
 
 
@@ -169,4 +170,31 @@ test('SIGNATURE library muscle atlas is lazy, keyboard-operable and respects rol
   await captureEvidenceScreenshot(page,{path:OUT+'/'+safeSlug(testInfo.project.name)+'-signature-library-anatomy.png',fullPage:true,animations:'disabled',caret:'hide'});
   await page.emulateMedia({forcedColors:'active'});
   await expect(page.locator('.m26-anatomy-legend')).toBeVisible();
+});
+
+test('SIGNATURE actual evolution reading and trust stay synchronized across period changes',async({page},testInfo)=>{
+  await page.goto('/qa/visual/signature-norte-identity.fixture.html',{waitUntil:'domcontentloaded'});
+  await page.addStyleTag({url:'/src/m26/design/role-surfaces.css'});
+  await page.evaluate(async()=>{
+    const {buildLongitudinalAggregation}=await import('/src/m26/intelligence/longitudinal-aggregation.js');
+    const {renderLongitudinalDataExperience}=await import('/src/m26/data-experience/longitudinal-ui.js');
+    const now=new Date('2026-12-03T12:00:00Z');
+    const rows=[['2026-12-02',8000],['2026-11-20',4000],['2026-09-01',0]].map(([date,steps])=>({clientId:'qa-period',provider:'health_connect',date,steps,quality:'alta',sourceUpdatedAt:date+'T10:00:00Z'}));
+    const state={collections:{wearableDailySummaries:rows,appointments:[],sessionExecutions:[],checkins:[],iriAssessments:[]}};
+    const aggregate=buildLongitudinalAggregation(state,'qa-period',{now});
+    document.querySelector('main').innerHTML=renderLongitudinalDataExperience(aggregate,{role:'client'});
+  });
+  const card=page.locator('[data-metric="steps"]');
+  const period=page.locator('[data-m26-evolution-period]');
+  await period.selectOption('7');
+  await expect(card.locator('[data-period-reading="daysWithData"]')).toHaveText('1 / 7');
+  await expect(card.locator('[data-period-reading="coverage"]')).toHaveText('14 %');
+  await expect(card.locator('[data-period-reading="average"]')).toContainText('8');
+  await period.selectOption('365');
+  await expect(card.locator('[data-period-reading="daysWithData"]')).toHaveText('3 / 365');
+  await expect(card.locator('[data-m26-visible-period-chip]')).toHaveText('365 días');
+  await expect(card.locator('[data-m26-period-trust]')).toContainText('1 %');
+  await expect(card.locator('m26-echart')).toHaveAttribute('data-calendar-end','2026-12-03');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  await captureEvidenceScreenshot(page,{path:OUT+'/'+safeSlug(testInfo.project.name)+'-signature-period-reading.png',fullPage:true,animations:'disabled',caret:'hide'});
 });

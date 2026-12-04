@@ -1,4 +1,11 @@
 export const FINAL_RESIDUAL_SURFACE_ROWS=Object.freeze([
+["Lectura del periodo","Period overview","Lecture de la période","Leitura do período"],
+["Días con datos","Days with data","Jours avec données","Dias com dados"],
+["Media del periodo","Period average","Moyenne de la période","Média do período"],
+["Rango del periodo","Period range","Plage de la période","Intervalo do período"],
+["Método no comparable en este periodo.","Method not comparable in this period.","Méthode non comparable sur cette période.","Método não comparável neste período."],
+["La media corresponde solo a los días con datos.","The average includes only days with data.","La moyenne porte uniquement sur les jours avec données.","A média inclui apenas os dias com dados."],
+["Comparativa de referencia · 28 días","Reference comparison · 28 days","Comparaison de référence · 28 jours","Comparação de referência · 28 dias"],
 ["Explorar mapa muscular","Explore muscle map","Explorer la carte musculaire","Explorar mapa muscular"],
 ["Vista anterior","Front view","Vue antérieure","Vista anterior"],
 ["Vista posterior","Back view","Vue postérieure","Vista posterior"],
