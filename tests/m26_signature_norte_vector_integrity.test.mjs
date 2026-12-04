@@ -67,7 +67,7 @@ test('Reference staging preserves historical certification without claiming word
   assert.equal(history.officialAsset.path,'public/isotipo-iberfit.png');
   assert.equal(history.officialAsset.sha256,'d4707b688db39e11fee7d027bf9d3f2514225dfc806797ae3f9379d710ef07aa');
   assert.ok(['reference-import-only','candidate-integration'].includes(manifest.status));
-  assert.equal(manifest.assets.filter(a=>a.status==='candidate-signature-reference').length,2);
+  assert.equal(manifest.assets.filter(a=>a.status==='exact-web-master-candidate').length,2);
 });
 
 test('Approved Norte marks are release-pinned offline without broad SVG precaching',()=>{
@@ -80,12 +80,8 @@ test('Approved Norte marks are release-pinned offline without broad SVG precachi
   for(const name of Object.keys(expected)){
     const path=root+name;
     const webPath=path.replace(/^public/u,'');
-    if(name.includes('isotipo')){
-      assert.ok(shell.includes(webPath),webPath);
-      assert.ok(generator.includes("'"+path+"'"),path);
-    }else{
-      assert.ok(!shell.includes(webPath),'candidate signature must not be precached before activation');
-    }
+    assert.ok(shell.includes(webPath),webPath);
+    assert.ok(generator.includes("'"+path+"'"),path);
   }
   assert.ok(shell.includes('/public/isotipo-iberfit.png'));
   assert.ok(!shell.includes('/m26/runtime-config.js'));
@@ -111,13 +107,15 @@ test('Primary web identity selects the original Norte vector with legacy raster 
   const html=read('public/m26/index.html').toString('utf8');
   const shell=read('src/m26/shell/shell-render.js').toString('utf8');
   const attrs='src="/public/isotipo-iberfit.png" srcset="'+mark+' 1x"';
-  assert.ok(html.includes('class="m26-auth-logo" '+attrs));
-  assert.ok(shell.includes('class="m26-brand"><img '+attrs));
+  const signatureAttrs='src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg 1x"';
+  assert.ok(html.includes('class="m26-auth-logo m26-norte-signature" '+signatureAttrs));
+  assert.ok(shell.includes('class="m26-brand"><img '+signatureAttrs));
   assert.ok(shell.includes('class="m26-topbar-brand-mark" '+attrs));
-  assert.equal(manifest.identity.wordmarkRuntimeActivation,false);
+  assert.equal(manifest.identity.wordmarkRuntimeActivation,true);
   const sw=read('public/m26/sw.js').toString('utf8');
   const critical=sw.split('const CRITICAL_APP_SHELL=Object.freeze([')[1].split(']);')[0];
   assert.ok(critical.includes("'"+mark+"'"));
+  assert.ok(critical.includes("'/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg'"));
 });
 
 test('Access watermark and principal identity share the same original Norte vector without raster filtering',()=>{

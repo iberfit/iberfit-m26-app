@@ -192,7 +192,7 @@ test('M44 fails closed on invalid, overlapping or out-of-window chart buckets',(
 
 test('SIGNATURE report cover preserves original Norte asset and specific editorial subtitle',()=>{
   const html=buildEvolutionReportHtml({report:basic});
-  assert.match(html,/src="\/public\/isotipo-iberfit\.png" srcset="\/m26\/assets\/brand\/norte\/iberfit-isotipo-norte-dorado\.svg 1x"/u);
+  assert.match(html,/src="\/public\/isotipo-iberfit\.png" srcset="\/m26\/assets\/brand\/norte\/iberfit-firma-norte-oscuro\.svg 1x"/u);
   assert.match(html,/Lo que has realizado esta semana y qué conviene ajustar/u);
 });
 

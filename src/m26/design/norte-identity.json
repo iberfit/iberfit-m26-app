@@ -17,17 +17,24 @@
       312
     ],
     "wordmark": "Huella óptica",
-    "wordmarkActivation": "requires exact approved-master correspondence and visual acceptance",
+    "wordmarkActivation": "exact web master correspondence verified; candidate active, visual acceptance required before promotion",
     "runtimeActivation": true,
     "runtimeScope": [
       "web-preauth",
       "web-sidebar",
       "web-compact-topbar",
       "iri-report-cover",
-      "evolution-report-cover"
+      "evolution-report-cover",
+      "iri-report-interior"
     ],
-    "legacyFallback": "img-src retains historical PNG; modern browsers select exact Norte SVG via srcset",
-    "wordmarkRuntimeActivation": false
+    "legacyFallback": "img-src retains historical PNG; modern browsers select exact Norte SVG via srcset; compact topbar and watermark keep isotipo",
+    "wordmarkRuntimeActivation": true,
+    "wordmarkRuntimeScope": [
+      "web-preauth",
+      "web-sidebar",
+      "iri-report-cover",
+      "evolution-report-cover"
+    ]
   },
   "assets": [
     {
@@ -43,12 +50,12 @@
     {
       "path": "public/m26/assets/brand/norte/iberfit-firma-norte-claro.svg",
       "gitBlobSha": "3fd64a8b031c49aef570712af8019c2f2586505f",
-      "status": "candidate-signature-reference"
+      "status": "exact-web-master-candidate"
     },
     {
       "path": "public/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg",
       "gitBlobSha": "7a4177bd1f4ce856be5c0dbcaaf39892c8ff9afa",
-      "status": "candidate-signature-reference"
+      "status": "exact-web-master-candidate"
     }
   ],
   "policy": {

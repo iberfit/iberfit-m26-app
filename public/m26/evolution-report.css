@@ -15,8 +15,8 @@ body{margin:0;padding:25px 10px 40px;background:#142a1e;font-family:'Inter Varia
 .m44-sheet:last-child{break-after:auto;page-break-after:auto}
 .m44-cover{color:var(--m44-cream);background:var(--m44-forest);padding:18mm 20mm 15mm}
 .m44-cover-accent{position:absolute;top:0;left:0;right:0;height:1.4mm;background:var(--m44-gold)}
-.m44-brand{display:flex;align-items:center;gap:5mm;z-index:1}
-.m44-brand img{display:block;width:18mm;height:18mm;object-fit:contain;flex-shrink:0}
+.m44-brand{display:flex;flex-direction:column;align-items:flex-start;gap:1mm;z-index:1}
+.m44-brand img{display:block;width:min(65mm,100%);height:auto;aspect-ratio:33/7;object-fit:contain;flex-shrink:0}
 .m44-brand strong{display:block;font-size:15pt;font-weight:730;letter-spacing:.23em}
 .m44-brand small{display:block;margin-top:2mm;color:#d9caa5;font-size:6.8pt;letter-spacing:.16em}
 .m44-cover-category{margin:30mm 0 5mm;font-size:8pt;letter-spacing:.16em;font-weight:690;color:#D7BA7C}

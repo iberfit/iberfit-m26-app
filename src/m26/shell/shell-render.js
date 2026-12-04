@@ -240,7 +240,7 @@ function renderM26ShellBase(vm, routeMarkup = '') {
 
   return `${shellStyles()}<div class="m26-shell" data-m26-role="${escapeHtml(vm.identity.role)}"><a class="m26-skip-link" href="#m26-main">${escapeHtml(tx('shell.skipToContent','Saltar al contenido'))}</a>
     <aside class="m26-sidebar" aria-label="${escapeHtml(tx('shell.accessibility.navigation','Navegación IBERFIT'))}">
-      <div class="m26-brand"><img src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg 1x" alt="" aria-hidden="true"><div><strong>IBERFIT</strong><span>${escapeHtml(tx('shell.product','Entrenamiento personal con criterio'))}</span></div></div>
+      <div class="m26-brand"><img src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg 1x" class="m26-norte-signature" width="660" height="140" alt="IBERFIT"><span>${escapeHtml(tx('shell.product','Entrenamiento personal con criterio'))}</span></div>
       <div class="m26-sidebar-navigation">${groupedNavigation(vm)}</div>
       ${sidebarAccount(vm)}
     </aside>

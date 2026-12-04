@@ -508,7 +508,8 @@ th{color:var(--iberfit-color-forest-700);font-size:5.4pt;text-transform:uppercas
   padding-top:18mm;
 }
 .cover-isotipo{display:block;width:17mm;height:17mm;object-fit:contain;flex-shrink:0;filter:none!important}
-.cover-lockup div{display:grid;gap:.8mm}
+.cover-lockup .cover-norte-signature{width:min(62mm,60%);height:auto;aspect-ratio:33/7}
+.cover-lockup div{display:grid;gap:.8mm;min-width:0}
 .cover-lockup span{
   color:var(--iberfit-color-cream-100);
   font-size:7.5pt;
