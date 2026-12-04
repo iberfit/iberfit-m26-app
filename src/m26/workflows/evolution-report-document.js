@@ -59,9 +59,9 @@ function activityGraphic(series){
   const columns=series.map((row,index)=>{
     const value=Math.max(0,row.count);
     const height=value/maximum*(baseline-top);
-    const x=left+slot*index+slot*.19;
     const y=baseline-height;
     const width=Math.min(40,slot*.62);
+    const x=left+slot*(index+.5)-width/2;
     const label=row.from===row.to?dateLabel(row.from):dateLabel(row.from)+' — '+dateLabel(row.to);
     // Dates remain legible directly on the graph. The accessible HTML table
     // below supplies full years and both endpoints where labels are compact.
@@ -71,15 +71,20 @@ function activityGraphic(series){
       '<text class="m44-activity-date" x="'+(x+width/2).toFixed(1)+'" y="229" text-anchor="middle">'+esc(tick)+'</text>'+
       '<title>'+esc(label)+': '+value+' sesiones confirmadas</title></g>';
   }).join('');
-  const grid='<text class="m44-activity-axis-label" x="28" y="'+(baseline+4)+'" text-anchor="end">0</text><text class="m44-activity-axis-label" x="28" y="'+(top+4)+'" text-anchor="end">'+maximum+'</text><line x1="'+left+'" y1="'+baseline+'" x2="'+right+'" y2="'+baseline+'" class="m44-activity-baseline"/>'+
-    '<line x1="'+left+'" y1="'+top+'" x2="'+right+'" y2="'+top+'" class="m44-activity-guide"/>';
+  // Counts have an integer scale; do not introduce fractional sessions.
+  const ticks=[...new Set([0,Math.floor(maximum/2),maximum])];
+  const grid=ticks.map(value=>{
+    const y=baseline-value/maximum*(baseline-top);
+    return '<text class="m44-activity-axis-label" x="28" y="'+(y+4).toFixed(1)+'" text-anchor="end">'+value+'</text>'+
+      '<line x1="'+left+'" y1="'+y.toFixed(1)+'" x2="'+right+'" y2="'+y.toFixed(1)+'" class="'+(value===0?'m44-activity-baseline':'m44-activity-guide')+'"/>';
+  }).join('');
   return '<figure class="m44-activity-chart"><figcaption>Sesiones IBERFIT completadas y confirmadas</figcaption>'+
     '<svg viewBox="0 0 682 240" role="img" aria-label="Histograma de '+series.length+' periodos con una escala que empieza en cero. '+series.map(row=>esc(row.from)+' a '+esc(row.to)+': '+row.count).join('; ')+'">'+grid+columns+'</svg>'+
-    '<p>Escala vertical desde 0 hasta '+maximum+' sesiones confirmadas por periodo. Las fechas abreviadas se desarrollan en la tabla. La barra muestra actividad confirmada, no el esfuerzo ni una tasa de adherencia.</p></figure>';
+    '<p>Escala vertical desde 0 hasta '+maximum+' sesiones confirmadas por periodo. Las fechas abreviadas se desarrollan en la tabla. Las barras muestran cantidades por periodo, no tasas; la duración de los periodos puede variar. No representan esfuerzo ni adherencia.</p></figure>';
 }
 function activityTable(series){
-  return '<table class="m44-activity-table"><caption>Detalle accesible del ritmo de entrenamiento</caption><thead><tr><th scope="col">Periodo</th><th scope="col">Sesiones confirmadas</th></tr></thead><tbody>'+
-    series.map(row=>'<tr><td>'+esc(dateLabel(row.from))+' — '+esc(dateLabel(row.to))+'</td><td>'+row.count+'</td></tr>').join('')+'</tbody></table>';
+  return '<table class="m44-activity-table"><caption>Detalle accesible del ritmo de entrenamiento</caption><thead><tr><th scope="col">Periodo</th><th scope="col">Días del periodo</th><th scope="col">Sesiones confirmadas</th></tr></thead><tbody>'+
+    series.map(row=>'<tr><td>'+esc(dateLabel(row.from))+' — '+esc(dateLabel(row.to))+'</td><td>'+(Math.round((Date.parse(row.to+'T00:00:00Z')-Date.parse(row.from+'T00:00:00Z'))/86400000)+1)+'</td><td>'+row.count+'</td></tr>').join('')+'</tbody></table>';
 }
 function chunkEditorial(value,firstLimit,nextLimit=firstLimit){
   const source=clean(value,2500);
@@ -381,6 +386,7 @@ async function verifyA4Layout(doc,popup,scope){
     const link=target.createElement('link');
     link.rel='stylesheet';link.href=doc.querySelector('[data-m44-report-css]')?.href||'';
     target.head.append(link);
+    target.body.className=doc.body.classList.contains('m44-audience-client')?'m44-audience-client':'m44-audience-internal';
     target.body.replaceChildren(...[...doc.querySelectorAll('.m44-sheet')].map((page)=>target.importNode(page,true)));
     await Promise.race([
       new Promise((resolve)=>{if(link.sheet){resolve();return;}link.addEventListener('load',resolve,{once:true});link.addEventListener('error',resolve,{once:true});}),

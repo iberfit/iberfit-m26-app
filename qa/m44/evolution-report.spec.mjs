@@ -42,6 +42,8 @@ test('M44 report is readable without horizontal clipping and contains a table an
   await mount(page);
   await expect(page.locator('.m44-sheet')).toHaveCount(5);
   await expect(page.locator('.m44-activity-table tbody tr')).toHaveCount(5);
+  await expect(page.locator('.m44-activity-table tbody td:nth-child(2)')).toHaveText(['7','7','7','7','3']);
+  await expect(page.locator('.m44-activity-axis-label')).toHaveText(['0','1']);
   await expect(page.locator('.m44-activity-date')).toHaveCount(5);
   await expect(page.locator('.m44-cover')).toContainText('CONSULTA DE INFORME PUBLICADO EN PLATAFORMA');
   const info=await page.evaluate(()=>({

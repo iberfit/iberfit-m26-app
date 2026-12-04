@@ -75,6 +75,7 @@ test('M44 validates the actual print-size layout even from a mobile preview',asy
   assert.match(source,/max-width: 825px/);
   assert.match(source,/frame\.contentDocument/);
   assert.match(source,/target\.importNode\(page,true\)/);
+  assert.match(source,/target\.body\.className=doc\.body\.classList\.contains\('m44-audience-client'\)/);
   assert.match(source,/await verifyA4Layout\(doc,popup,scope\)/);
   assert.match(css,/\.m44-layout-preflight/);
 });
@@ -116,6 +117,11 @@ test('M44 histogram shows actual period dates and numeric scale, not just hover 
   assert.match(html,/11\/10/);
   assert.match(html,/13\/10/);
   assert.match(html,/Escala vertical desde 0 hasta 2 sesiones confirmadas/);
+  assert.match(html,/Días del periodo/);
+  assert.match(html,/<td>2<\/td><td>1<\/td><\/tr>/u);
+  assert.match(html,/<td>3<\/td><td>2<\/td><\/tr>/u);
+  assert.match(html,/la duración de los periodos puede variar/u);
+  assert.equal((html.match(/class="m44-activity-axis-label"/gu)||[]).length,3);
   assert.match(html,/Detalle accesible del ritmo de entrenamiento/);
 });
 
