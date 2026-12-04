@@ -2,7 +2,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2.112.4';
 import {finishIriArtifactDelivery,authorizeIriArtifactDownload} from './finalized-artifact.js';
 import {PDFDocument,StandardFonts,rgb} from 'npm:pdf-lib@1.17.1';
 import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
-import {embedNorteSignature,drawNorteSignature} from './norte-signature.js';
+import {embedNorteSignature,drawNorteSignature,embedNorteMark,drawNorteMark} from './norte-signature.js';
 import {recoveryObservations,bodyMeasurements,recoveryReportView} from './vendor/workflows/iri-report-measurements.js';
 import {confirmedFirstSessionDraft,firstSessionCompletion,validateFirstSessionDraft} from './vendor/workflows/iri-first-session.js';
 import {iriProtocolById} from './vendor/workflows/iri-protocol-catalog.js';
@@ -267,16 +267,13 @@ function pdfFooter(page:any,fonts:any,n:number,audience:string){
   page.drawText('IBERFIT · Diagnóstico, planificación, control y seguimiento',{x:PDF_M,y:19,size:7.2,font:fonts.regular,color:PDF_C.muted});
   page.drawText((audience==='cliente'?'Cliente':'Coach/Admin')+' · '+String(n).padStart(2,'0'),{x:PDF_W-PDF_M-88,y:19,size:7.2,font:fonts.regular,color:PDF_C.muted});
 }
+function pdfNorteWatermark(page:any,fonts:any){
+  drawNorteMark(page,fonts.brandMark,{x:(PDF_W-180)/2,y:(PDF_H-180)/2-24,width:180,opacity:.028});
+}
 function pdfPage(doc:any,fonts:any,n:number,audience:string,index:string,title:string,subtitle=''){
   const page=doc.addPage([PDF_W,PDF_H]);
   page.drawRectangle({x:0,y:0,width:PDF_W,height:PDF_H,color:PDF_C.cream});
-  if(fonts.brandMark){
-    const watermark=pdfFit(fonts.brandMark,180,180);
-    page.drawImage(fonts.brandMark,{
-      x:(PDF_W-watermark.w)/2,y:(PDF_H-watermark.h)/2-24,
-      width:watermark.w,height:watermark.h,opacity:.028,
-    });
-  }
+  pdfNorteWatermark(page,fonts);
   page.drawRectangle({x:0,y:PDF_H-18,width:PDF_W,height:18,color:PDF_C.ink});
   page.drawText('IBERFIT',{x:PDF_W-92,y:PDF_H-15,size:7.5,font:fonts.bold,color:PDF_C.gold2});
   page.drawText(index,{x:PDF_M,y:PDF_H-65,size:10,font:fonts.bold,color:PDF_C.gold});
@@ -534,6 +531,7 @@ function pdfClientFooter(page:any,fonts:any,n:number){
 function pdfClientPage(doc:any,fonts:any,n:number,kicker:string,title:string,subtitle=''){
   const page=doc.addPage([PDF_W,PDF_H]);
   page.drawRectangle({x:0,y:0,width:PDF_W,height:PDF_H,color:PDF_C.cream});
+  pdfNorteWatermark(page,fonts);
   page.drawRectangle({x:0,y:PDF_H-7,width:PDF_W,height:7,color:PDF_C.ink});
   page.drawText(String(Math.max(1,n-1)).padStart(2,'0'),{x:PDF_M,y:PDF_H-67,size:15,font:fonts.serifBold,color:PDF_C.gold});
   page.drawText(pdfSafe(kicker,90).toUpperCase(),{x:PDF_M+62,y:PDF_H-49,size:6.2,font:fonts.bold,color:PDF_C.muted});
@@ -582,10 +580,9 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
   const coach=pdfSafe(coachName,140)||'IBERFIT';
   const scoring=scoreIriPerformance(draft);
   const ratings=clientIriAreaRatings(draft,scoring);
-  const logo=await pdfImage(doc,appOrigin+'/public/isotipo-iberfit.png');
   const norte=await embedNorteSignature(doc);
   const signaturePath=signatureEligible?await pdfSvgPath(appOrigin+'/m26/assets/iberfit-signature-carlos.svg'):'';
-  if(logo)fonts.brandMark=logo;
+  fonts.brandMark=await embedNorteMark(doc);
 
   let n=1;
   {
@@ -896,10 +893,9 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
   const ratings=clientIriAreaRatings(draft,scoring);
   const global=scoring?.global||{};
   const completion=firstSessionCompletion(draft);
-  const logo=await pdfImage(doc,appOrigin+'/public/isotipo-iberfit.png');
   const norte=await embedNorteSignature(doc);
   const signaturePath=signatureEligible?await pdfSvgPath(appOrigin+'/m26/assets/iberfit-signature-carlos.svg'):'';
-  if(logo)fonts.brandMark=logo;
+  fonts.brandMark=await embedNorteMark(doc);
 
   let n=1;
   const sectionIndex=()=>String(n-1).padStart(2,'0');

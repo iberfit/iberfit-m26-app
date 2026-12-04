@@ -129,3 +129,16 @@ test('Access watermark and principal identity share the same original Norte vect
     assert.match(rule,/pointer-events\s*:\s*none/u);
   }
 });
+
+test('Official PDF vector assets remain byte-identical across issuers and pinned to exact web masters',async()=>{
+  const iriPath='supabase/functions/iberfit-iri-report-emission-v1/norte-signature.js';
+  const evolutionPath='supabase/functions/iberfit-evolution-report-emission-v1/norte-signature.js';
+  assert.deepEqual(read(iriPath),read(evolutionPath));
+  const brand=await import('../'+iriPath);
+  assert.equal(brand.NORTE_SOURCE_BLOB,expected['iberfit-firma-norte-oscuro.svg']);
+  assert.equal(brand.NORTE_MARK_SOURCE_BLOB,expected['iberfit-isotipo-norte-verde.svg']);
+  assert.equal(createHash('sha256').update(brand.norteSignatureBytes()).digest('hex'),manifest.identity.pdfVector.sha256);
+  assert.equal(createHash('sha256').update(brand.norteMarkBytes()).digest('hex'),manifest.identity.pdfMarkVector.sha256);
+  assert.equal(manifest.identity.pdfMarkVector.sourceBlob,brand.NORTE_MARK_SOURCE_BLOB);
+  assert.deepEqual(manifest.identity.pdfMarkVector.viewBoxPt,[390,390]);
+});

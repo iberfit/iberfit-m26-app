@@ -1,6 +1,6 @@
 // Branded, server-owned M44 evolution PDF renderer. pdf-lib injected by Edge.
 // Rendering is based on the canonical, redacted, published server snapshot.
-import {embedNorteSignature,drawNorteSignature} from './norte-signature.js';
+import {embedNorteSignature,drawNorteSignature,embedNorteMark,drawNorteMark} from './norte-signature.js';
 import {readDatedTrends,trendGeometry,readTrainingCalendar,calendarDescription,WELLBEING_BUNDLE_LABEL,wellbeingBundleDescription} from './report-trend-contract.js';
 export const M44_PDF_TEMPLATE='iberfit-evolution-a4-brand-v3';
 export const M44_ACCEPTED_REPLAY_TEMPLATES=Object.freeze(['iberfit-evolution-a4-brand-v2',M44_PDF_TEMPLATE]);
@@ -113,6 +113,7 @@ export async function renderEvolutionReportPdf({source,sourceFingerprint,pdfLib,
  // Production pdf-lib provides embedPdf; the optional legacy image argument
  // is retained for historical callers and synthetic renderer harnesses.
  const norte=typeof doc.embedPdf==='function'?await embedNorteSignature(doc):null;
+ const mark=norte?await embedNorteMark(doc):null;
  let logo=null;
  if(!norte&&brandImageBytes){try{logo=await doc.embedPng(brandImageBytes);}catch{/* wordmark remains */}}
  let current,y,section='Tu seguimiento';
@@ -136,6 +137,7 @@ export async function renderEvolutionReportPdf({source,sourceFingerprint,pdfLib,
    text(interval,M+WIDTH*.60,H-174,10,sans,'cream');
    y=H-239;
   }else{
+   if(mark)drawNorteMark(current,mark,{x:R-20,y:H-41,width:20});
    text('IBERFIT',M,H-36,13,bold,'forest');text(reportName,M+102,H-36,9,sans,'muted');line(M,H-46,R,'gold');
    let ty=H-79;
    for(const t of wrap(serifBold,25,title,WIDTH)){text(t,M,ty,25,serifBold,'forest');ty-=28;}

@@ -6,7 +6,7 @@ import {join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 const ROOT=fileURLToPath(new URL('../../',import.meta.url));
 const SLUG='iberfit-evolution-report-emission-v1';
-const FILES=Object.freeze(['artifact-authorization.js','deno.json','index.ts','pdf-renderer.js','report-trend-contract.js','storage-recovery.js']);
+const FILES=Object.freeze(['artifact-authorization.js','deno.json','index.ts','norte-signature.js','pdf-renderer.js','report-trend-contract.js','storage-recovery.js']);
 const ADAPTER="// Repository adapter. The deployment stage materializes the canonical source here.\nexport * from '../../../src/m26/workflows/report-trend-contract.js';\n";
 export function stageEvolutionEdge(root=ROOT){
  const source=join(root,'supabase','functions',SLUG);

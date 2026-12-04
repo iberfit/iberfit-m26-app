@@ -45,6 +45,20 @@
         105
       ],
       "conversion": "CairoSVG 15 original filled paths, transparent vector PDF, inspected locally; candidate, Edge emission QA required"
+    },
+    "pdfMarkVector": {
+      "sourceBlob": "fd0905482979eea88b41da130b1324a1081d46be",
+      "sha256": "4f442632949f36632ff36b32aa2db3680ac354eed7d0ca676d14138e2d570912",
+      "viewBoxPt": [
+        390,
+        390
+      ],
+      "conversion": "CairoSVG transparent PDF, exact source hash, eight original filled paths; candidate QA required",
+      "scope": [
+        "iri-official-pdf-client-interior",
+        "iri-official-pdf-technical-interior",
+        "evolution-official-pdf-interior"
+      ]
     }
   },
   "assets": [

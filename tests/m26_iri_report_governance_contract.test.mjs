@@ -380,6 +380,10 @@ test('final IRI issued template uses the premium v3 editorial identity',()=>{
   const renderer=fs.readFileSync(new URL('../supabase/functions/iberfit-iri-report-emission-v1/index.ts',import.meta.url),'utf8');
   assert.match(renderer,/const TEMPLATE_VERSION='m26-iri-report-premium-v4'/u);
   assert.match(renderer,/Lámina fotogramétrica/u);
-  assert.match(renderer,/watermark=pdfFit\(logo,300,300\)/u);
+  assert.match(renderer,/drawNorteSignature\(page,norte,/u);
+  assert.match(renderer,/drawNorteSignature\(cover,norte,/u);
+  assert.match(renderer,/fonts\.brandMark=await embedNorteMark\(doc\)/u);
+  assert.match(renderer,/function pdfNorteWatermark[\s\S]*?drawNorteMark\(page,fonts\.brandMark,[^}]*opacity:\.028/u);
+  assert.equal((renderer.match(/pdfNorteWatermark\(page,fonts\);/gu)||[]).length,2);
   assert.doesNotMatch(renderer,/page\.drawRectangle\(\{x,y:y-54,width:w,height:54/u);
 });

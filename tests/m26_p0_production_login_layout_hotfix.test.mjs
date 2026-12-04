@@ -63,7 +63,8 @@ test('login surface is premium, responsive, branded and safe on short viewports'
   assert.equal([...html.matchAll(/<style\b/giu)].length,0);
   assert.match(html,/<link\b[^>]*rel="stylesheet"[^>]*href="\/m26\/preauth-critical\.css"[^>]*data-iberfit-preauth-critical[^>]*>/u);
   assert.match(html,/class="m26-auth-logo" src="\/public\/isotipo-iberfit\.png"/u);
-  assert.match(html,/<p class="m26-eyebrow">IBERFIT<\/p>/u);
+  assert.match(html,/<img class="m26-auth-logo" src="\/public\/isotipo-iberfit\.png" srcset="\/m26\/assets\/brand\/norte\/iberfit-firma-norte-oscuro\.svg 1x" width="660" height="140" alt="IBERFIT">/u);
+  assert.doesNotMatch(html,/<p class="m26-eyebrow">IBERFIT<\/p>/u);
   assert.match(html,/class="m26-auth-stage"/u);
   assert.match(html,/class="m26-auth-intro"/u);
   assert.match(html,/class="m26-auth-kicker">Acceso privado/u);
