@@ -184,8 +184,19 @@ test('M41 Admin visual certification validates the actual matte UI instead of re
   const qa=read('qa/admin-interaction/admin-visual-evidence.spec.mjs');
   assert.match(qa,/expect\(vision\.workspaceBackground\)\.toBe\('none'\)/);
   assert.match(qa,/expect\(vision\.surfaceBackgroundImage\)\.toBe\('none'\)/);
-  // B12 stays matte, with exact approved warmer forest canvas in Admin.
-  assert.match(qa,/expect\(vision\.workspaceBackgroundColor\)\.toBe\('rgb\(5, 30, 21\)'\)/);
+  // Norte stays matte: the exact approved canvas, panel and ivory are required.
+  assert.match(qa,/expect\(vision\.workspaceBackgroundColor\)\.toBe\('rgb\(11, 19, 16\)'\)/);
+  assert.match(qa,/expect\(vision\.surfaceBackground\)\.toBe\('rgb\(25, 46, 36\)'\)/);
+  assert.match(qa,/expect\(vision\.workspaceInk\.toLowerCase\(\)\)\.toBe\('#f5f5f0'\)/);
+  const tokens=JSON.parse(read('src/m26/design/tokens.json')).color.primitive;
+  assert.equal(tokens.forest950,'#0B1310');
+  assert.equal(tokens.cream100,'#F5F5F0');
+  const device=read('qa/device-experience/m41-premium-visual.spec.mjs');
+  for(const [role,panel] of [['client','#192e24'],['coach','#142820'],['admin','#162820']]){
+    assert.match(device,new RegExp("role:'"+role+"',path:'[^']+',material:'"+panel+"'"));
+    assert.ok(css.v3.includes('--iberfit-v3-panel:'+panel.toUpperCase()+';'));
+  }
+  assert.match(device,/expect\(snapshot\.sourceAccent\)\.toBe\('#c5a059'\)/);
   assert.match(qa,/expect\(vision\.navBackgroundColor\)\.toMatch/);
   assert.match(qa,/not\.toMatch\(\/rgb\\\(255/);
 });

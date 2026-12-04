@@ -27,6 +27,8 @@ test('Elite data transport has one canonical implementation and an exact self-co
  try{
   const target=join(stage,'supabase/functions/iberfit-evolution-report-emission-v1/report-trend-contract.js');
   assert.deepEqual(await readFile(target),await readFile(new URL('../src/m26/workflows/report-trend-contract.js',import.meta.url)));
+  const brand=join(stage,'supabase/functions/iberfit-evolution-report-emission-v1/norte-signature.js');
+  assert.deepEqual(await readFile(brand),await readFile(new URL('../supabase/functions/iberfit-evolution-report-emission-v1/norte-signature.js',import.meta.url)));
   const staged=await import(pathToFileURL(target).href);
   assert.deepEqual(Object.keys(staged),Object.keys(browser));
   const readings=[{date:start,value:0},{date:'2026-01-03',value:4},{date:'2026-02-01',value:5}];

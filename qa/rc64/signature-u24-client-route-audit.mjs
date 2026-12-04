@@ -78,6 +78,33 @@ export async function certifyClientSignatureRoute(page,requested){
   expect(state.clientBottomMoreOpen,requested+': Más must close after navigating').toBe(false);
   expect(state.visibleRoleDialog,requested+': no unexpected role dialog').toBe(false);
 
+  if(state.viewport<=680&&['planificacion','progreso'].includes(requested)){
+    // Real rendered navigation: individual words must not be split across lines
+    // or clipped inside the button at compact mobile widths.
+    const journey=page.locator('.m26-main .m26-journey-steps');
+    if(await journey.count()){
+      const labels=await journey.locator('button.m26-journey-step').evaluateAll(buttons=>buttons.map(button=>{
+        const rect=button.getBoundingClientRect();
+        const label=button.querySelector('span');
+        const node=label?.firstChild;
+        const text=node?.textContent||'';
+        const words=[...text.matchAll(/\S+/gu)].map(match=>{
+          const range=document.createRange();
+          range.setStart(node,match.index);range.setEnd(node,match.index+match[0].length);
+          const parts=[...range.getClientRects()];
+          return parts.length===1&&parts[0].left>=rect.left-1&&parts[0].right<=rect.right+1;
+        });
+        return {width:rect.width,height:rect.height,readable:words.length>0&&words.every(Boolean)};
+      }));
+      expect(labels.length,requested+': real journey destinations').toBeGreaterThan(1);
+      for(const label of labels){
+        expect(label.width,requested+': touch width').toBeGreaterThanOrEqual(44);
+        expect(label.height,requested+': touch height').toBeGreaterThanOrEqual(44);
+        expect(label.readable,requested+': no split or clipped navigation words').toBe(true);
+      }
+    }
+  }
+
   if(requested==='planificacion'){
     await expect(body.locator('#m26-client-next-appointment'),
       'Planning must distinguish confirmed appointments from empty state').toBeVisible();

@@ -106,3 +106,16 @@ test('reevaluation PDF uses public vocabulary and does not print internal public
  for(const label of ['Informe de reevaluación','Comparaciones revisadas','Comparación profesional contrastada','-8 cm','-3 cm'])assert.ok(text.includes(label),label);
  assert.doesNotMatch(text,/22222222|gx-professional:|PRIVATE-DO-NOT-EMIT/u);
 });
+
+
+test('SIGNATURE server vector identity is exact, transparent and identical in both issuers',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const {createHash}=await import('node:crypto');
+ const paths=['../supabase/functions/iberfit-iri-report-emission-v1/norte-signature.js','../supabase/functions/iberfit-evolution-report-emission-v1/norte-signature.js'];
+ const [a,b]=await Promise.all(paths.map(p=>readFile(new URL(p,import.meta.url),'utf8')));assert.equal(a,b);
+ const {norteSignatureBytes,NORTE_PDF_SHA256,NORTE_SOURCE_BLOB}=await import(paths[1]);
+ assert.equal(createHash('sha256').update(norteSignatureBytes()).digest('hex'),NORTE_PDF_SHA256);
+ const svg=await readFile(new URL('../public/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg',import.meta.url));
+ assert.equal(createHash('sha1').update('blob '+svg.length+'\\0'.replace('\\0','\0')).update(svg).digest('hex'),NORTE_SOURCE_BLOB);
+ const source=await readFile(new URL('../supabase/functions/iberfit-evolution-report-emission-v1/pdf-renderer.js',import.meta.url),'utf8');assert.match(source,/drawNorteSignature\(current,norte/u);
+});

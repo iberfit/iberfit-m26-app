@@ -156,3 +156,11 @@ test('RC61.2 preserves durable Motion closeout and cross-cutting rails',()=>{
   assert.match(roadmap,/PREMIUM_REPORT_PARITY=REQUIRED_ALL_FORMAL_REPORTS_IRI_LEVEL/u);
   assert.match(roadmap,/RC59_2_HEALTH_CONNECT_PHYSICAL_E2E=PENDING_ANDROID_DEVICE/u);
 });
+
+test('SIGNATURE status motion remains distinct from speculative session tap feedback',()=>{
+  const source=read('src/m26/motion/motion-controller.js');
+  assert.match(source,/if\(intent==='feedback'\|\|intent==='set'\)return/u);
+  assert.match(source,/cancelRunning\(\)/u);
+  assert.match(source,/generation!==epoch\|\|!mounted/u);
+  assert.match(source,/Promise\.resolve\(animation\.finished\)\.then\(clear,clear\)/u);
+});

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createDataTrust,
+  longitudinalMetricTrust,
+  wearableSummaryTrust,
   renderDataTrustStrip,
 } from '../src/m26/data-experience/data-trust.js';
 
@@ -73,4 +75,14 @@ test('missing state stays explicit for professional roles without changing prove
   assert.match(html,/Limitación:/);
   assert.match(html,/data-data-trust-missing="true"/);
   assert.match(html,/no se convierten en cero/);
+});
+
+test('SIGNATURE absence of coverage and measurement date remains unknown, not zero or window end',()=>{
+ assert.equal(createDataTrust({coverage:null}).coverage,null);
+ assert.equal(createDataTrust({coverage:null}).coverageLabel,'No aplica');
+ const empty=longitudinalMetricTrust({daysWithData:0,average:null,endDate:'2026-12-04',points:[],coverage:0});
+ assert.equal(empty.observedAt,null);assert.equal(empty.missing,true);assert.equal(empty.coverage,0);
+ const zero=longitudinalMetricTrust({daysWithData:1,average:0,latestDate:'2026-12-03',points:[{value:0,quality:'alta'}],coverage:1});
+ assert.equal(zero.observedAt,'2026-12-03');assert.equal(zero.missing,false);
+ assert.equal(wearableSummaryTrust({days:7,daysWithData:0,endDate:'2026-12-04'}).observedAt,null);
 });

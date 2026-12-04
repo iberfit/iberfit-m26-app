@@ -14,7 +14,7 @@ import {setPendingSessionEntry,peekPendingSessionEntry,consumePendingSessionEntr
 import {buildAdaptiveSessionContext} from '../intelligence/adaptive-context.js';
 import {buildSessionEntryDecision} from '../intelligence/session-entry-policy.js';
 import {createM26Id} from '../platform/id.js';
-import {executionElapsedMs,formatDuration,restRemainingSeconds,coachRestTransitionEligible} from './session-timer.js';
+import {executionElapsedMs,formatDuration,restRemainingSeconds,restCountdownProgress,coachRestTransitionEligible} from './session-timer.js';
 import {enhanceSessionSyncRecoveryBanner,openSessionRecoveryReview,sessionExitTarget,sessionCommandFailureOutcome,sessionRejectedSyncOutcome} from './session-sync-recovery-ui.js';
 import {fillEmptyControls} from '../ui/guided-input.js';
 import {renderSessionLibraryResults} from './session-ui.js';
@@ -590,6 +590,14 @@ export function classifySessionOperationOutcome({outcome,dispatchKind,execution}
   return 'not_confirmed';
 }
 
+// A new authoritative receipt is required; a duplicate or late reconciliation
+// must not replay sensory completion feedback.
+export function confirmedSetHapticEligible({action,outcome,dispatchKind,execution}={}){
+  return ['complete-set','repeat-previous-set'].includes(action)
+    &&classifySessionOperationOutcome({outcome,dispatchKind,execution})==='ack'
+    &&outcome?.value?.kind==='ack';
+}
+
 export function createSessionController({root,getContext,render,onError=()=>{},autosaveDelayMs=180,progressActionTimeoutMs=4000,liveAddTimeoutMs=20000,finishTimeoutMs=20000,liveTelemetryController=null,telemetryOutbox=null,telemetryRemoteSync=null,lifecycleTarget=globalThis,visibilityTarget=globalThis.document,clockTarget=globalThis,getSessionEntryState=null,onOperationResult=()=>{}}){if(!root?.addEventListener)throw new Error('M26_SESSION_ROOT_REQUIRED');
   if(telemetryRemoteSync!==null&&typeof telemetryRemoteSync?.notifyStaged!=='function')throw new Error('M26_TELEMETRY_REMOTE_SYNC_INVALID');
   // Telemetry is a bounded, privacy-safe acknowledgment only; it must never affect execution.
@@ -744,9 +752,18 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   // Serialize shell auto-start and the explicit start action across renders.
   let startPending=false;
   let exitPending=false;
-  let sessionClockTimer=null;
+  let sessionClockTimer=null,previousRestSample=null;
   let coachRestTimer=null,coachRestTimerSignature=null,coachRestSuppressedSignature=null,coachRestAdvancePending=false;
+  function emitSessionHaptic(kind){
+    if(!mounted||visibilityTarget?.visibilityState==='hidden')return;
+    if(!root.querySelector?.('[data-session-live-state]'))return;
+    try{
+      const EventType=root.ownerDocument?.defaultView?.CustomEvent||globalThis.CustomEvent;
+      if(typeof EventType==='function')root.dispatchEvent?.(new EventType('m26:session-haptic',{detail:{kind}}));
+    }catch{}
+  }
   function stopSessionClockTicker(){
+    previousRestSample=null;
     if(sessionClockTimer===null)return;
     clockTarget?.clearInterval?.(sessionClockTimer);
     sessionClockTimer=null;
@@ -783,16 +800,45 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   }
   function syncSessionClock(context=getContext()){
     const execution=context?.execution;
-    if(!execution)return false;
+    if(!execution){previousRestSample=null;return false;}
     const elapsedNode=root.querySelector?.('[data-session-elapsed]');
     const restNode=root.querySelector?.('[data-session-rest]');
     const restCountdownNode=root.querySelector?.('[data-session-rest-countdown-value]');
     const hasLive=syncLiveReading(context);
-    if(!elapsedNode&&!restNode&&!restCountdownNode)return hasLive;
+    if(!elapsedNode&&!restNode&&!restCountdownNode){previousRestSample=null;return hasLive;}
     const rest=restRemainingSeconds(execution);
+    const eligible=execution.status==='active'&&execution.syncStatus==='clean'&&!execution.pendingOperationIds?.length
+      &&visibilityTarget?.visibilityState!=='hidden'&&Boolean(execution.restUntil);
+    const owner=String(context?.actor?.userId||'')+':'+String(context?.actor?.role||'');
+    const deadline=execution.restUntil;
+    const previous=previousRestSample;
+    previousRestSample=eligible?{execution,owner,deadline,rest}:null;
+    if(eligible&&previous?.execution===execution&&previous.owner===owner&&previous.deadline===deadline
+      &&previous.rest>0&&rest===0)emitSessionHaptic('restComplete');
     if(elapsedNode)elapsedNode.textContent=formatDuration(executionElapsedMs(execution));
     if(restNode)restNode.textContent=rest>0?`${rest} s`:'—';
-    if(restCountdownNode)restCountdownNode.textContent=`${rest} s`;
+    if(restCountdownNode){
+      const text=rest>0?`${rest} s`:'0 s';
+      if(restCountdownNode.textContent!==text)restCountdownNode.textContent=text;
+      // Presentation only: do not re-render, steal focus, or advance the
+      // execution. Coach auto-advance has its own guarded canonical path.
+      const phase=root.querySelector?.('[data-session-rest-phase-label]');
+      const label=root.querySelector?.('[data-session-rest-timer-label]');
+      const notice=root.querySelector?.('[data-session-rest-expired]');
+      const expired=rest===0;
+      if(phase&&phase.textContent!==(expired?'Serie registrada':'Descanso activo'))phase.textContent=expired?'Serie registrada':'Descanso activo';
+      if(label&&label.textContent!==(expired?'Listo':'Descanso'))label.textContent=expired?'Listo':'Descanso';
+      if(notice&&notice.hidden===expired)notice.hidden=!expired;
+    }
+    const ring=root.querySelector?.('[data-session-rest-ring]');
+    if(ring){
+      const progress=restCountdownProgress(execution);
+      if(progress===null)ring.setAttribute?.('hidden','');
+      else{
+        ring.removeAttribute?.('hidden');
+        ring.querySelector?.('[data-session-rest-ring-value]')?.setAttribute?.('stroke-dasharray',`${progress} 100`);
+      }
+    }
     return true;
   }
   function ensureSessionClockTicker(context=getContext()){
@@ -1716,7 +1762,7 @@ async function click(event){
       payload.position='next';
     }
     if(action==='restore-block'){payload.snapshot=context.builderUndo;if(!payload.snapshot)throw new Error('M26_SESSION_BLOCK_UNDO_UNAVAILABLE');}
-    if(action==='cancel'){payload.reason=root.querySelector?.('[data-session-cancel-reason]')?.value;}if(action==='finish'){payload.sessionRpe=root.querySelector?.('[data-session-feedback-rpe]')?.value;payload.comment=root.querySelector?.('[data-session-feedback-comment]')?.value;payload.pain=root.querySelector?.('[data-session-feedback-pain]')?.checked;payload.painNotes=root.querySelector?.('[data-session-feedback-pain-notes]')?.value;}const result=dispatchSessionAction({...context,action,payload});if(['start','finish','publish'].includes(action))operationalDispatchKind=result.kind;if(['add-exercise','remove-block','restore-block','duplicate-block','move-up','move-down','reuse-exercise-memory','add-group','close-group','apply-client-duration'].includes(action))context.clearTemplateUndo?.();if(builderInsertContext){if(action==='add-exercise')builderFocusBlockId=builderInsertContext.activeGroupId||(context.draft?.blocks||[]).find((item)=>item?.id&&!builderInsertContext.blockIds.has(item.id))?.id||null;else builderFocusBlockId=(context.draft?.blocks||[]).find((item)=>item?.id&&!builderInsertContext.blockIds.has(item.id))?.id||null;if(builderFocusBlockId)builderFocusScroll=true;}if(['move-up','move-down'].includes(action)&&payload.blockId){builderFocusBlockId=payload.blockId;builderFocusAction=action;}if(action==='restore-block'&&payload.snapshot?.block?.id){builderFocusBlockId=payload.snapshot.block.id;builderFocusScroll=true;}if(action==='edit-preview'&&payload.blockId){builderFocusBlockId=payload.blockId;builderFocusAlways=true;}if(action==='remove-block'&&result.undo)context.setBuilderUndo?.(result.undo);if(action==='restore-block')context.setBuilderUndo?.(null);if(action==='add-live-exercise')liveAddDispatched=true;if(action==='finish')finishDispatched=true;
+    if(action==='cancel'){payload.reason=root.querySelector?.('[data-session-cancel-reason]')?.value;}if(action==='finish'){payload.sessionRpe=root.querySelector?.('[data-session-feedback-rpe]')?.value;payload.comment=root.querySelector?.('[data-session-feedback-comment]')?.value;payload.pain=root.querySelector?.('[data-session-feedback-pain]')?.checked;payload.painNotes=root.querySelector?.('[data-session-feedback-pain-notes]')?.value;}const result=dispatchSessionAction({...context,action,payload});if(['start','finish','publish','complete-set','repeat-previous-set'].includes(action))operationalDispatchKind=result.kind;if(['add-exercise','remove-block','restore-block','duplicate-block','move-up','move-down','reuse-exercise-memory','add-group','close-group','apply-client-duration'].includes(action))context.clearTemplateUndo?.();if(builderInsertContext){if(action==='add-exercise')builderFocusBlockId=builderInsertContext.activeGroupId||(context.draft?.blocks||[]).find((item)=>item?.id&&!builderInsertContext.blockIds.has(item.id))?.id||null;else builderFocusBlockId=(context.draft?.blocks||[]).find((item)=>item?.id&&!builderInsertContext.blockIds.has(item.id))?.id||null;if(builderFocusBlockId)builderFocusScroll=true;}if(['move-up','move-down'].includes(action)&&payload.blockId){builderFocusBlockId=payload.blockId;builderFocusAction=action;}if(action==='restore-block'&&payload.snapshot?.block?.id){builderFocusBlockId=payload.snapshot.block.id;builderFocusScroll=true;}if(action==='edit-preview'&&payload.blockId){builderFocusBlockId=payload.blockId;builderFocusAlways=true;}if(action==='remove-block'&&result.undo)context.setBuilderUndo?.(result.undo);if(action==='restore-block')context.setBuilderUndo?.(null);if(action==='add-live-exercise')liveAddDispatched=true;if(action==='finish')finishDispatched=true;
     if(['complete-set','repeat-previous-set','correct-set','add-set','add-group-round','extra-set-now','extra-group-round-now','skip-set','skip-exercise','previous','next','rest-minus','rest-plus','substitute'].includes(action))return await settleProgressMutation(result,context);
     return await result.value;};
     function observeLateFinish(promise){
@@ -1740,6 +1786,8 @@ async function click(event){
     else if(action==='finish')runTask=()=>settleWithin(invokeTask(),safeFinishTimeout,()=>{finishTimedOut=true;if(finishDispatched&&finishOperationId){finishBlockedOperationId=finishOperationId;markExecutionSync(context.execution,'pending',{operationId:finishOperationId,errorCode:'M26_SESSION_ACTION_TIMEOUT'});}});
     try{const outcome=actionState?await runAction(actionState,runTask):{ok:true,value:await runTask()};
     if(context.execution&&(!mounted||!sameLiveExecutionOwner(context,getContext())))return;
+    if(confirmedSetHapticEligible({action,outcome,dispatchKind:operationalDispatchKind,execution:context.execution}))
+      emitSessionHaptic('setComplete');
     if(['start','publish','finish'].includes(action)){
       const sameOwner=action==='publish'?context?.draft&&context.draft===getContext()?.draft:
         sameLiveExecutionOwner(context,getContext());

@@ -86,29 +86,49 @@ export function motionIntentForSessionAction(action){
   return SESSION_ACTION_INTENTS[text(action,80)]||null;
 }
 
+// Motion is optional and must never throw into an operational handler.
+const activeNodeAnimations=new WeakMap();
+export function cancelM26NodeAnimation(node){
+  const animation=node&&activeNodeAnimations.get(node);
+  if(!animation)return false;
+  activeNodeAnimations.delete(node);
+  try{animation.cancel?.();}catch{}
+  return true;
+}
 export function animateM26Node(node,presetName='feedback',{
   reduced=prefersReducedMotion(),
 }={}){
-  const preset=M26_MOTION_PRESETS[presetName]||M26_MOTION_PRESETS.feedback;
+  const preset=Object.hasOwn(M26_MOTION_PRESETS,presetName)?M26_MOTION_PRESETS[presetName]:M26_MOTION_PRESETS.feedback;
   if(!node){
     return Object.freeze({animated:false,reason:'target_missing',preset:presetName});
   }
   if(reduced){
+    cancelM26NodeAnimation(node);
     try{node.dataset.motionState='reduced';}catch{}
     return Object.freeze({animated:false,reason:'reduced_motion',preset:presetName});
+  }
+  if(node.isConnected===false||node.hidden||node.closest?.('[hidden],[aria-hidden="true"],[inert]')){
+    cancelM26NodeAnimation(node);
+    return Object.freeze({animated:false,reason:'target_hidden',preset:presetName});
   }
   if(typeof node.animate!=='function'){
     return Object.freeze({animated:false,reason:'waapi_unavailable',preset:presetName});
   }
-  const animation=node.animate(
-    preset.keyframes.map((frame)=>({...frame})),
-    {
-      duration:preset.duration,
-      easing:preset.easing,
-      fill:'none',
-    },
-  );
-  return Object.freeze({animated:true,reason:'waapi',preset:presetName,animation});
+  cancelM26NodeAnimation(node);
+  try{
+    const animation=node.animate(
+      preset.keyframes.map((frame)=>({...frame})),
+      {duration:preset.duration,easing:preset.easing,fill:'none'},
+    );
+    if(!animation)return Object.freeze({animated:false,reason:'waapi_unavailable',preset:presetName});
+    activeNodeAnimations.set(node,animation);
+    const clear=()=>{if(activeNodeAnimations.get(node)===animation)activeNodeAnimations.delete(node);};
+    // Cancelling WAAPI rejects finished; that is not a product failure.
+    Promise.resolve(animation.finished).then(clear,clear);
+    return Object.freeze({animated:true,reason:'waapi',preset:presetName,animation});
+  }catch{
+    return Object.freeze({animated:false,reason:'waapi_failed',preset:presetName});
+  }
 }
 
 function candidate(root,selector){
@@ -229,6 +249,27 @@ export function createM26MotionController({
   let observer=null;
   let mediaQuery=null;
   const stateSignatures=new WeakMap();
+  const running=new Map();
+  const pending=new Map();
+  let epoch=0,frameQueued=false;
+  function cancelRunning(){
+    for(const node of running.keys())cancelM26NodeAnimation(node);
+    running.clear();
+  }
+  function enqueue(key,callback){
+    if(!mounted||reduced)return;
+    pending.set(key,callback);
+    if(frameQueued)return;
+    frameQueued=true;
+    const generation=epoch;
+    queueAfterEvent(scope,()=>{
+      if(generation!==epoch||!mounted)return;
+      frameQueued=false;
+      const work=[...pending.values()];
+      pending.clear();
+      if(!reduced)for(const task of work)task();
+    });
+  }
 
   function markRoot(){
     try{
@@ -238,8 +279,13 @@ export function createM26MotionController({
   }
 
   function animate(node,preset){
-    if(!node)return;
-    animateM26Node(node,preset,{reduced});
+    if(!mounted||!node||node.isConnected===false||root.contains?.(node)===false)return;
+    const result=animateM26Node(node,preset,{reduced});
+    if(!result.animated)return;
+    const animation=result.animation;
+    running.set(node,animation);
+    const clear=()=>{if(running.get(node)===animation)running.delete(node);};
+    Promise.resolve(animation.finished).then(clear,clear);
   }
 
   function primeMotionStates(){
@@ -266,31 +312,30 @@ export function createM26MotionController({
     if(!button)return;
     const action=text(button.getAttribute?.('data-session-action'),80);
     const intent=motionIntentForSessionAction(action);
-    if(!intent)return;
-    queueAfterEvent(scope,()=>animate(actionTarget(root,action,button),intent));
+    if(!intent||button.disabled||button.getAttribute?.('aria-disabled')==='true'||button.getAttribute?.('aria-busy')==='true')return;
+    // Writes and set completion are acknowledged by their actual state
+    // transitions, not by a speculative pulse immediately after a tap.
+    if(intent==='feedback'||intent==='set')return;
+    enqueue('session-action',()=>animate(actionTarget(root,action,button),intent));
   }
 
   function onFilter(event){
     if(!isFilterControl(event.target))return;
-    queueAfterEvent(
-      scope,
-      ()=>animate(
-        candidate(root,'[data-client-grid]')||
-        candidate(root,'.m26-session-builder'),
-        'filter',
-      ),
-    );
+    enqueue('filter',()=>animate(
+      candidate(root,'[data-client-grid]')||candidate(root,'.m26-session-builder'),'filter',
+    ));
   }
 
   function onExternalFeedback(event){
     const preset=text(event?.detail?.preset,40)||'feedback';
     const selector=text(event?.detail?.selector,160);
     const node=selector?candidate(root,selector):candidate(root,'.m26-action-state');
-    queueAfterEvent(scope,()=>animate(node,preset));
+    if(node)enqueue(node,()=>animate(node,preset));
   }
 
   function onPreferenceChange(event){
     reduced=Boolean(event?.matches);
+    if(reduced){pending.clear();cancelRunning();}
     markRoot();
   }
 
@@ -298,6 +343,8 @@ export function createM26MotionController({
     mount(){
       if(mounted)return;
       reduced=prefersReducedMotion(scope);
+      epoch++;
+      mounted=true;
       markRoot();
       primeMotionStates();
       root.addEventListener('click',onClick,true);
@@ -323,10 +370,14 @@ export function createM26MotionController({
       }catch{
         mediaQuery=null;
       }
-      mounted=true;
     },
     destroy(){
       if(!mounted)return;
+      mounted=false;
+      epoch++;
+      frameQueued=false;
+      pending.clear();
+      cancelRunning();
       root.removeEventListener('click',onClick,true);
       root.removeEventListener('input',onFilter,true);
       root.removeEventListener('change',onFilter,true);

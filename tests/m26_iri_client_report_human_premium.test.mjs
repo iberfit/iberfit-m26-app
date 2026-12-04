@@ -89,3 +89,40 @@ test('photogrammetry markers are visually precise while keeping a generous hit t
   assert.match(css,/stroke-width:2\.4/);
   assert.match(css,/stroke-width:4\.5/);
 });
+
+
+test('SIGNATURE initial IRI cover selects exact Norte mark without overriding custom logo',()=>{
+ const html=buildIriReportHtml({draft:patriciaLikeDraft(),variant:'client'});
+ assert.match(html,/class="cover-isotipo cover-norte-signature" src="\/public\/isotipo-iberfit\.png" srcset="\/m26\/assets\/brand\/norte\/iberfit-firma-norte-oscuro\.svg 1x"/u);
+ assert.match(html,/class="cover-watermark" src="\/public\/isotipo-iberfit\.png" srcset="\/m26\/assets\/brand\/norte\/iberfit-isotipo-norte-dorado\.svg 1x"/u);
+ assert.match(html,/Conocer cómo te mueves, qué capacidades tienes/u);
+ const custom=buildIriReportHtml({draft:patriciaLikeDraft(),variant:'client',logoUrl:'/public/custom-logo.png'});
+ assert.match(custom,/class="cover-isotipo" src="\/public\/custom-logo\.png" alt=/u);
+});
+
+
+test('IRI report does not treat missing symptoms or skipped mobility results as a favourable finding',()=>{
+ const draft=patriciaLikeDraft();
+ draft.mobility.ankle={leftBest:8,rightBest:8};
+ draft.diagnosis={};
+ const html=buildIriReportHtml({draft,variant:'client',iriOnly:true});
+ assert.match(html,/Síntomas: sin información registrada/u);
+ assert.doesNotMatch(html,/La movilidad se utiliza como una fortaleza/u);
+ draft.mobility.ankle={skipped:true,leftBest:91,rightBest:92};
+ const skipped=buildIriReportHtml({draft,variant:'client',iriOnly:true});
+ assert.doesNotMatch(skipped,/91,0 cm|92,0 cm/u);
+});
+
+
+test('IRI field score cards explicitly retain their orientative basis alongside the explanation',()=>{
+ const html=buildIriReportHtml({draft:patriciaLikeDraft(),variant:'client',iriOnly:true});
+ assert.match(html,/data-iri-rating-basis="orientative"/u);
+ assert.match(html,/class="iri-rating-basis">Orientativa IBERFIT<\/b> · Equilibrio, rango y control observados/u);
+});
+
+
+test('SIGNATURE client report surfaces conflicting recovery evidence',()=>{
+ const draft=patriciaLikeDraft();draft.cardio.deltaOneMinute=99;
+ const html=buildIriReportHtml({draft,variant:'client'});
+ assert.match(html,/Diferencia de frecuencia cardiaca discordante/u);assert.doesNotMatch(html,/99 lpm/u);
+});

@@ -1390,6 +1390,11 @@ function normalizeGovernanceHistory(payload={}){
     })),
   });
 }
+// Supabase retires exhausted isolates. Only this explicit transient resource
+// error is retried automatically; no retry for authorization or invalid data.
+export function isIriWorkerResourceLimit(status,body){
+  return status===546&&['WORKER_RESOURCE_LIMIT','WORKER_LIMIT'].includes(String(body?.code||''));
+}
 export function createIriReportGovernanceService({runtime,fetchImpl=globalThis.fetch,uuidFactory=()=>globalThis.crypto?.randomUUID?.(),storage=globalThis.sessionStorage}={}){
   const config=validateGovernanceRuntime(runtime);
   if(typeof fetchImpl!=='function')throw new Error('M26_IRI_REPORT_GOVERNANCE_FETCH_UNAVAILABLE');
@@ -1443,15 +1448,29 @@ export function createIriReportGovernanceService({runtime,fetchImpl=globalThis.f
     const assessment=governanceUuid(assessmentId,'M26_IRI_REPORT_ASSESSMENT_INVALID');
     const audience=governanceAudience(target);
     const requestRecord=issueRequestRecord(assessment,audience);
-    const body=await request(token,{action:'issue',assessmentId:assessment,audience,issueRequestId:requestRecord.id},{timeoutMs:180_000});
+    const payload={action:'issue',assessmentId:assessment,audience,issueRequestId:requestRecord.id};
+    const started=Date.now();
+    let body;
+    try{
+      body=await request(token,payload,{timeoutMs:180_000});
+    }catch(error){
+      if(!isIriWorkerResourceLimit(error?.status,error?.body))throw error;
+      // Keep one logical request and its total original deadline.
+      const remaining=180_000-(Date.now()-started);
+      if(remaining<=500)throw error;
+      body=await request(token,payload,{timeoutMs:remaining});
+    }
     const issuanceId=governanceUuid(body.issuanceId,'M26_IRI_REPORT_ISSUANCE_INVALID_RESPONSE');
     const issueRequestId=governanceUuid(body.issueRequestId||requestRecord.id,'M26_IRI_REPORT_ISSUE_REQUEST_INVALID_RESPONSE');
+    if(issueRequestId!==requestRecord.id)throw new Error('M26_IRI_REPORT_ISSUE_REQUEST_INVALID_RESPONSE');
+    const signedUrl=governanceSafeSignedUrl(body.signedUrl,config.origin);
+    if(!signedUrl)throw new Error('M26_IRI_REPORT_SIGNED_URL_INVALID');
     clearIssueRequestRecord(requestRecord.key,requestRecord.id);
     return Object.freeze({
       issuanceId,issueRequestId,reused:body.reused===true,documentId:govClean(body.documentId,80),assessmentId:assessment,
       audience:govClean(body.audience,20),version:Number(body.version||0),
       artifactSha256:govClean(body.artifactSha256,64),sourceSha256:govClean(body.sourceSha256,64),
-      signedUrl:governanceSafeSignedUrl(body.signedUrl,config.origin),expiresIn:Number(body.expiresIn||0),
+      signedUrl,expiresIn:Number(body.expiresIn||0),
     });
   }
   async function history(token,{assessmentId}={}){

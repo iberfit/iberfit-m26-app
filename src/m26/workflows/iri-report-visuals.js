@@ -20,25 +20,27 @@ export function renderFunctionalProfile(scoring={}){
   return `<figure class="iri-functional-profile is-partial"><figcaption>Perfil funcional disponible</figcaption><div class="iri-profile-list">${domains.map((item)=>`<div><span>${esc(item.label)}</span><strong>${item.score===null?'No puntuable':esc(fmt(item.score/10,1)+'/10')}</strong><i aria-hidden="true"><b class="w-pct-${item.score===null?0:Math.round(item.score)}"></b></i></div>`).join('')}</div><p>La cobertura actual no permite construir un perfil completo sin fingir comparabilidad. Los dominios ausentes permanecen como no puntuables. La composición corporal y la fotogrametría no alteran esta puntuación.</p></figure>`;
 }
 
+export function mobilitySideValues(test={},min=-Infinity){
+  return {
+    left:test?.skipped===true?null:measuredNumber(test?.leftBest,min),
+    right:test?.skipped===true?null:measuredNumber(test?.rightBest,min),
+    skipped:test?.skipped===true,
+  };
+}
 function bilateralValue(value){
-  return finite(value)?fmt(value,1)+' cm':'—';
+  return value===null?'Sin medición':fmt(value,1)+' cm';
 }
-function bilateralPercent(value,max){
-  const n=Number(value);
-  return Number.isFinite(n)&&max>0?Math.max(0,Math.min(100,Math.round(n/max*100))):0;
-}
-function bilateralRow(label,left,right,note=''){
-  const l=Number(left),r=Number(right);
-  const max=Math.max(Number.isFinite(l)?l:0,Number.isFinite(r)?r:0,10);
-  return `<article class="iri-bilateral-row"><span>${esc(label)}</span><div class="iri-bilateral-values"><strong>Izquierda ${esc(bilateralValue(left))}</strong><strong>Derecha ${esc(bilateralValue(right))}</strong></div><div class="iri-bilateral-axis" aria-hidden="true"><i class="iri-bilateral-left w-pct-${bilateralPercent(left,max)}"></i><b></b><i class="iri-bilateral-right w-pct-${bilateralPercent(right,max)}"></i></div>${note?`<small>${esc(note)}</small>`:''}</article>`;
+function bilateralRow(label,{left,right,skipped}){
+  const comparable=left!==null&&right!==null;
+  const showBars=comparable&&left>=0&&right>=0;
+  const max=Math.max(left??0,right??0,10);
+  const note=skipped?'Prueba no realizada':!comparable?'Sin comparación bilateral':left===right?'Mismo valor registrado en ambos lados':`Diferencia observada: ${fmt(Math.abs(left-right),1)} cm`;
+  const axis=showBars?`<div class="iri-bilateral-axis" aria-hidden="true"><i class="iri-bilateral-left w-pct-${Math.round(left/max*100)}"></i><b></b><i class="iri-bilateral-right w-pct-${Math.round(right/max*100)}"></i></div>`:'';
+  return `<article class="iri-bilateral-row" data-bilateral-state="${skipped?'skipped':!comparable?'partial':showBars?'nonnegative':'signed'}"><span>${esc(label)}</span><div class="iri-bilateral-values"><strong>Izquierda ${esc(bilateralValue(left))}</strong><strong>Derecha ${esc(bilateralValue(right))}</strong></div>${axis}<small>${esc(note)}</small></article>`;
 }
 export function renderMobilityMap(mobility={}){
-  const ankle=mobility?.ankle||{},posterior=mobility?.posteriorChain||{};
-  const ankleDiff=finite(ankle.leftBest)&&finite(ankle.rightBest)?Math.abs(Number(ankle.leftBest)-Number(ankle.rightBest)):null;
-  const posteriorDiff=finite(posterior.leftBest)&&finite(posterior.rightBest)?Math.abs(Number(posterior.leftBest)-Number(posterior.rightBest)):null;
-  const ankleNote=ankleDiff===null?'Sin comparación bilateral':ankleDiff===0?'Equilibrio idéntico entre lados':ankleDiff<=1?'Diferencia muy pequeña entre lados':`Diferencia de ${fmt(ankleDiff,1)} cm entre lados`;
-  const posteriorNote=posteriorDiff===null?'Sin comparación bilateral':posteriorDiff===0?'Equilibrio idéntico entre lados':posteriorDiff<=1?`Diferencia pequeña: ${fmt(posteriorDiff,1)} cm`:`Diferencia de ${fmt(posteriorDiff,1)} cm entre lados`;
-  return `<figure class="iri-mobility-comparison" role="img" aria-label="Mapa funcional de movilidad: comparación bilateral entre lado izquierdo y derecho"><figcaption>Mapa funcional · comparación bilateral</figcaption><div>${bilateralRow('Tobillo · rodilla a pared',ankle.leftBest,ankle.rightBest,ankleNote)}${bilateralRow('Cadena posterior',posterior.leftBest,posterior.rightBest,posteriorNote)}</div><p>La comparación muestra diferencias entre lados sin convertirlas automáticamente en un problema.</p></figure>`;
+  const ankle=mobilitySideValues(mobility?.ankle,0),posterior=mobilitySideValues(mobility?.posteriorChain);
+  return `<figure class="iri-mobility-comparison"><figcaption>Mapa funcional · comparación bilateral</figcaption><div>${bilateralRow('Tobillo · rodilla a pared',ankle)}${bilateralRow('Cadena posterior',posterior)}</div><p>Las barras comparan distancias no negativas dentro de cada prueba. Los valores con signo se leen directamente. Una diferencia entre lados no demuestra por sí sola un problema.</p></figure>`;
 }
 function strengthVariantLabel(value){
   const raw=String(value??'').trim().toLowerCase();
@@ -53,16 +55,33 @@ function strengthQualityLabel(value){
   if(raw==='fair'||raw.includes('aceptable'))return 'Calidad técnica aceptable';
   return String(value??'').trim();
 }
-function strengthItem(index,label,value,unit,note){
-  const shown=finite(value)?fmt(value,Number(value)%1?1:0)+unit:'No realizado / sin dato';
-  return `<article class="iri-strength-pattern"><span class="iri-strength-index">${String(index).padStart(2,'0')}</span><div><span>${esc(label)}</span><strong>${esc(shown)}</strong>${note?`<small>${esc(note)}</small>`:''}</div></article>`;
+function strengthObservation(label,test,value,unit,note='',{skipped=false,validity=true,max=200}={}){
+  const omitted=skipped||test?.skipped===true;
+  const measured=omitted?null:measuredNumber(value,0,max);
+  const state=omitted?'skipped':measured===null?'missing':validity&&test?.valid===false?'invalid':validity&&test?.valid!==true?'unreviewed':'observed';
+  const shown=measured===null?(omitted?'No realizado':'Sin medición'):fmt(measured,measured%1?1:0)+unit;
+  const detail=omitted?test?.skipReason||'':note;
+  const status=state==='invalid'?'Prueba no válida':state==='unreviewed'?'Validez no registrada':'';
+  return `<div class="iri-strength-observation" data-strength-state="${state}"><span>${esc(omitted?label+' · no realizado':label)}</span><strong>${esc(shown)}</strong>${status?`<small class="iri-strength-status">${esc(status)}</small>`:''}${detail?`<small>${esc(detail)}</small>`:''}</div>`;
 }
-
+function strengthItem(index,label,observations){
+  return `<article class="iri-strength-pattern"><span class="iri-strength-index">${String(index).padStart(2,'0')}</span><div><span class="iri-strength-domain">${esc(label)}</span>${observations.join('')}</div></article>`;
+}
 export function renderStrengthPatterns(strength={}){
-  const lower=strength?.lowerBody?.skipped?null:(strength?.chairStand?.repetitions??strength?.squat60?.repetitions);
-  const lowerLabel=finite(strength?.chairStand?.repetitions)?'Silla · 30 s':'Sentadilla libre · 60 s';
-  const push=strength?.push||{},trx=strength?.trxRow||{},core=strength?.core||{};
-  return `<section class="iri-strength-patterns" aria-label="Resultados de fuerza por patrones">${strengthItem(1,strength?.lowerBody?.skipped?'Tren inferior · no realizado':lowerLabel,lower,' rep',strength?.lowerBody?.skipped?strength?.lowerBody?.skipReason:'Capacidad de trabajo del tren inferior')}${strengthItem(2,push?.skipped?'Empuje · no realizado':'Empuje',push?.skipped?null:push.repetitions,' rep',push?.skipped?push.skipReason:strengthVariantLabel(push.variant))}${strengthItem(3,trx?.skipped?'Tracción · TRX · no realizada':'Tracción · TRX',trx?.skipped?null:trx.repetitions,' rep',trx?.skipped?trx.skipReason:(finite(trx.handleHeightCm)?'Asas a '+fmt(trx.handleHeightCm)+' cm del suelo':''))}${strengthItem(4,core?.skipped?'Estabilidad de tronco · no realizada':'Estabilidad de tronco',core?.skipped?null:core.frontPlankSeconds,' s',core?.skipped?core.skipReason:strengthQualityLabel(core.quality))}</section>`;
+  const allSkipped=strength?.skipped===true;
+  const lowerSkipped=allSkipped||strength?.lowerBody?.skipped===true;
+  const chair=strength?.chairStand||{},squat=strength?.squat60||{},push=strength?.push||{},trx=strength?.trxRow||{},core=strength?.core||{};
+  const lower=[];
+  if(lowerSkipped)lower.push(strengthObservation('Tren inferior',{skipReason:strength?.lowerBody?.skipReason||strength?.skipReason},null,' rep','',{skipped:true}));
+  else{
+    if(measuredNumber(chair.repetitions,0,100)!==null)lower.push(strengthObservation('Silla · 30 s',chair,chair.repetitions,' rep',finite(chair.chairHeightCm)?'Silla de '+fmt(chair.chairHeightCm)+' cm':'',{max:100}));
+    if(measuredNumber(squat.repetitions,0,200)!==null)lower.push(strengthObservation('Sentadilla libre · 60 s',squat,squat.repetitions,' rep',squat.depthCriterion?'Profundidad: '+squat.depthCriterion:''));
+    if(!lower.length)lower.push(strengthObservation('Pruebas de tren inferior',{},null,' rep'));
+  }
+  const options={skipped:allSkipped};
+  const omittedReason=allSkipped?strength?.skipReason:'';
+  const withReason=test=>allSkipped?{...test,skipReason:omittedReason||test.skipReason}:test;
+  return `<section class="iri-strength-patterns" aria-label="Resultados de fuerza por patrones">${strengthItem(1,'Tren inferior',lower)}${strengthItem(2,'Empuje',[strengthObservation('Empuje',withReason(push),push.repetitions,' rep',strengthVariantLabel(push.variant),options)])}${strengthItem(3,'Tracción',[strengthObservation('Tracción · TRX',withReason(trx),trx.repetitions,' rep',finite(trx.handleHeightCm)?'Asas a '+fmt(trx.handleHeightCm)+' cm del suelo':'',options)])}${strengthItem(4,'Control del tronco',[strengthObservation('Estabilidad de tronco',withReason(core),core.frontPlankSeconds,' s',strengthQualityLabel(core.quality),{...options,validity:false,max:1800})])}</section>`;
 }
 export function renderEffortCurve(cardio={}){
  const g=recoveryObservations(cardio);
@@ -79,7 +98,7 @@ const PHOTO_VIEW_LABELS=Object.freeze({front:'Frontal',back:'Posterior',left:'La
 
 function iriMetricValue(item={}){
   if(!finite(item?.value))return '—';
-  const value=Number(item.value);
+  const value=measuredNumber(item.value);
   return `${fmt(value,1)}${item?.unit==='cm'?' cm':'°'}`;
 }
 function iriPhotoSvg(photo,landmarks={},measurements={},calibration={}){
@@ -88,8 +107,9 @@ function iriPhotoSvg(photo,landmarks={},measurements={},calibration={}){
   const view=photo?.view;
   const points=landmarks?.[view]||{};
   const point=(key)=>{
-    const p=points?.[key];if(!p||!finite(p.x)||!finite(p.y))return null;
-    return {x:Math.max(0,Math.min(1,Number(p.x)))*width,y:Math.max(0,Math.min(1,Number(p.y)))*height};
+    const p=points?.[key],x=measuredNumber(p?.x,0,1),y=measuredNumber(p?.y,0,1);
+    if(x===null||y===null)return null;
+    return {x:x*width,y:y*height};
   };
   const pairs=view==='front'||view==='back'
     ?[['shoulderLeft','shoulderRight'],['pelvisLeft','pelvisRight']]
@@ -97,7 +117,7 @@ function iriPhotoSvg(photo,landmarks={},measurements={},calibration={}){
   const lines=pairs.map(([a,b])=>{const p1=point(a),p2=point(b);return p1&&p2?`<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}"/>`:'';}).join('');
   const dots=Object.keys(points).map((key)=>{const p=point(key);return p?`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${Math.max(3,Math.min(width,height)*.0045).toFixed(1)}"/>`:'';}).join('');
   const scale=calibration?.[view];
-  const scaleLine=scale?.pointA&&scale?.pointB&&[scale.pointA.x,scale.pointA.y,scale.pointB.x,scale.pointB.y,scale.knownLengthCm].every(finite)
+  const scaleLine=scale?.pointA&&scale?.pointB&&[scale.pointA.x,scale.pointA.y,scale.pointB.x,scale.pointB.y].every(value=>measuredNumber(value,0,1)!==null)&&measuredNumber(scale.knownLengthCm,0.01)!==null
     ?`<g class="iri-photo-scale"><line x1="${Number(scale.pointA.x)*width}" y1="${Number(scale.pointA.y)*height}" x2="${Number(scale.pointB.x)*width}" y2="${Number(scale.pointB.y)*height}"/><text x="${((Number(scale.pointA.x)+Number(scale.pointB.x))/2)*width}" y="${((Number(scale.pointA.y)+Number(scale.pointB.y))/2)*height}" text-anchor="middle">${esc(fmt(scale.knownLengthCm,1))} cm</text></g>`
     :'';
   const rows=Array.isArray(measurements?.metrics)?measurements.metrics.filter((item)=>item?.view===view):[];
@@ -106,7 +126,7 @@ function iriPhotoSvg(photo,landmarks={},measurements={},calibration={}){
 }
 
 export function renderPhotogrammetryReport(report={}){
-  const photos=Array.isArray(report?.photos)?report.photos.filter((item)=>item?.url&&PHOTO_VIEW_LABELS[item?.view]):[];
+  const photos=report?.photosAllowed===false||report?.reason==='consent'||report?.reason==='report-permission'?[]:Array.isArray(report?.photos)?report.photos.filter((item)=>item?.url&&PHOTO_VIEW_LABELS[item?.view]):[];
   const quality=report?.quality||{};
   const measurementRows=Array.isArray(report?.measurements?.metrics)?report.measurements.metrics:[];
   const support=report?.decisionSupport||{};
@@ -118,7 +138,7 @@ export function renderPhotogrammetryReport(report={}){
     ...signals.slice(0,2).map((item)=>`${item.label}: ${item.direction} · frontal ${fmt(item.frontDeg,1)}° · posterior ${fmt(item.backDeg,1)}°`),
     ...differences.slice(0,2).map((item)=>`${item.label}: diferencia ${fmt(item.differenceDeg,1)}°`),
   ];
-  const meta=`<div class="iri-photo-report-reading"><div><span>Calidad del registro</span><strong>${esc(quality.level==='completa'?'Completa y validada':quality.level==='parcial'?'Parcial':quality.level==='capturas_sin_analisis'?'Capturas sin análisis validado':'Registro disponible')}</strong><small>${esc(`${Number(quality.capturedViews||photos.length)} vistas capturadas · ${Number(quality.analyzedViews||0)} analizadas · ${Number(quality.calibratedViews||0)} calibradas`)}</small></div><div><span>Trazabilidad</span><strong>Revisión ${esc(String(report?.analysisRevision||'—'))}</strong><small>${esc(report?.protocolVersion||'Protocolo histórico')}</small></div>${findings.length?`<ul>${findings.map((item)=>`<li>${esc(item)}</li>`).join('')}</ul>`:'<p>No aparece un patrón postural claro que se repita entre las distintas vistas.</p>'}</div>`;
+  const meta=`<div class="iri-photo-report-reading"><div><span>Calidad del registro</span><strong>${esc(quality.level==='completa'?'Completa y validada':quality.level==='parcial'?'Parcial':quality.level==='capturas_sin_analisis'?'Capturas sin análisis validado':'Registro disponible')}</strong><small>${esc(`${Number(quality.capturedViews||photos.length)} vistas capturadas · ${Number(quality.analyzedViews||0)} analizadas · ${Number(quality.calibratedViews||0)} calibradas`)}</small></div><div><span>Trazabilidad</span><strong>Revisión ${esc(String(report?.analysisRevision||'—'))}</strong><small>${esc(report?.protocolVersion||'Protocolo histórico')}</small></div>${findings.length?`<ul>${findings.map((item)=>`<li>${esc(item)}</li>`).join('')}</ul>`:'<p>No hay hallazgos reproducibles documentados en esta lectura.</p>'}</div>`;
   if(!photos.length){
     const permissionBlocked=report?.reason==='report-permission'||report?.photosAllowed===false;
     const detail=report?.reason==='consent'
@@ -128,7 +148,7 @@ export function renderPhotogrammetryReport(report={}){
         :'No hay capturas disponibles para incorporar a este documento.';
     return `<section class="iri-photo-report iri-photo-report-without-images"><div class="iri-photo-report-empty"><span>Fotogrametría</span><h3>Análisis sin imágenes publicadas</h3><p>${esc(detail)}</p><small>${measurementRows.length?'Las medidas y la lectura validada se conservan sin exponer el original.':'La ausencia de fotografías no se transforma en un hallazgo.'}</small></div>${meta}<p class="iri-photo-safety"><strong>Una foto es una referencia, no un diagnóstico.</strong> La interpretación cobra valor cuando también se relaciona con movilidad, fuerza y movimiento.</p></section>`;
   }
-  return `<div class="iri-photo-report"><div class="iri-photo-report-grid">${photos.map((photo)=>iriPhotoSvg(photo,report?.landmarks||{},report?.measurements||{},report?.calibration||{})).join('')}</div>${meta}<p class="iri-photo-safety"><strong>Una foto es una referencia, no un diagnóstico.</strong> La interpretamos junto con movilidad, fuerza, técnica, síntomas y evolución.</p></div>`;
+  return `<div class="iri-photo-report"><div class="iri-photo-report-grid">${photos.map((photo)=>iriPhotoSvg(photo,report?.landmarks||{},report?.measurements||{},report?.calibration||{})).join('')}</div>${meta}<p class="iri-photo-safety"><strong>Una foto es una referencia, no un diagnóstico.</strong> La interpretamos junto con movilidad, fuerza, técnica y síntomas del diagnóstico inicial.</p></div>`;
 }
 
 export function renderSignatureSlot(coachName='Entrenador IBERFIT',signatureUrl=''){

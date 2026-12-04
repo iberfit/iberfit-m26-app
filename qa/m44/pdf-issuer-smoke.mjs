@@ -1,4 +1,6 @@
-import {PDFDocument,StandardFonts,rgb} from 'npm:pdf-lib@1.17.1';
+import {PDFDocument,PDFName,PDFRawStream,StandardFonts,rgb,pushGraphicsState,translate,scale,drawObject,popGraphicsState} from 'npm:pdf-lib@1.17.1';
+import {embedLosslessPng,validatedPngScanlines,drawIriPhoto} from '../../supabase/functions/iberfit-iri-report-emission-v1/lossless-png.js';
+import {documentFontkit,wrapReportWords} from '../../supabase/functions/iberfit-iri-report-emission-v1/layout-budget.js';
 import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 import {renderEvolutionReportPdf,M44_PDF_TEMPLATE} from '../../supabase/functions/iberfit-evolution-report-emission-v1/pdf-renderer.js';
 
@@ -32,6 +34,21 @@ const render=(input,fingerprint=sourceFingerprint)=>renderEvolutionReportPdf({
  source:input,sourceFingerprint:fingerprint,pdfLib:{PDFDocument,StandardFonts,rgb},
  fontkit,brandFonts,generatedAt:'2026-10-15T12:00:00.000Z',
 });
+const {norteSignatureBytes,embedNorteSignature,norteMarkBytes,embedNorteMark,drawNorteMark}=await import('../../supabase/functions/iberfit-evolution-report-emission-v1/norte-signature.js');
+const sourceBrand=await PDFDocument.load(norteSignatureBytes(),{updateMetadata:false});
+if(sourceBrand.getPageCount()!==1||sourceBrand.getPage(0).getWidth()!==495||sourceBrand.getPage(0).getHeight()!==105)throw Error('NORTE_VECTOR_SOURCE_INVALID');
+const brandDoc=await PDFDocument.create();await embedNorteSignature(brandDoc);
+const markSource=await PDFDocument.load(norteMarkBytes(),{updateMetadata:false});
+if(markSource.getPageCount()!==1||markSource.getPage(0).getWidth()!==390||markSource.getPage(0).getHeight()!==390)throw Error('NORTE_MARK_SOURCE_INVALID');
+const mark=await embedNorteMark(brandDoc);
+const markPage=brandDoc.addPage([400,400]);
+markPage.drawRectangle({x:0,y:0,width:400,height:400,color:rgb(245/255,245/255,240/255)});
+drawNorteMark(markPage,mark,{x:110,y:110,width:180,opacity:.028});
+const brandBytes=await brandDoc.save();
+const reloadedBrand=await PDFDocument.load(brandBytes,{updateMetadata:false});
+const group=reloadedBrand.context.lookup(mark.ref,PDFRawStream).dict.lookup(PDFName.of('Group'));
+if(group.get(PDFName.of('S'))?.toString()!=='/Transparency'||group.get(PDFName.of('I'))?.toString()!=='true')throw Error('NORTE_MARK_TRANSPARENCY_GROUP_INVALID');
+if(Deno.args[0])await Deno.writeFile(Deno.args[0]+'.watermark.pdf',brandBytes);
 const result=await render(source);
 if(!(result.bytes instanceof Uint8Array)||result.bytes.length<1024||
  !new TextDecoder().decode(result.bytes.slice(0,8)).startsWith('%PDF-'))throw Error('M44_RENDERED_BYTES_NOT_A_PDF');
@@ -95,3 +112,87 @@ if(Deno.args.length===1)await Deno.writeFile(Deno.args[0],re.bytes);
 else if(Deno.args.length!==0)throw Error('M44_PDF_SMOKE_ARGUMENTS_INVALID');
 console.log(JSON.stringify({ok:true,report:'reassessment synthetic only',pages:rePages.length,
  evidenceRows:reassessment.evidence.length,negativeCases:mutations.length,bytes:re.bytes.length}));
+
+// Actual PDF-lib XObject round trip. Independent PNG with known RGB pixels.
+const pngBytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAGElEQVR4nGP4z8DAAMHMPKr///9nYGAAAD1WBi9PX6t+AAAAAElFTkSuQmCC'),c=>c.charCodeAt(0));
+const pngInfo=await validatedPngScanlines(pngBytes);
+const photoDoc=await PDFDocument.create();
+const photo=await embedLosslessPng(photoDoc,pngBytes);
+const photoOps={pushGraphicsState,translate,scale,drawObject,popGraphicsState};
+if(!photo||photo.width!==3||photo.height!==2||!pngInfo)throw Error('IRI_PNG_FAST_PATH_INVALID');
+const photoPage=photoDoc.addPage([200,200]);
+drawIriPhoto(photoPage,photo,{x:10,y:10,width:150,height:100},photoOps);
+const photoPdf=await photoDoc.save();
+const photoReload=await PDFDocument.load(photoPdf,{updateMetadata:false});
+const resources=photoReload.getPage(0).node.Resources();
+const xobjects=resources.lookup(PDFName.of('XObject'));
+if(!xobjects.entries().some(([,ref])=>ref.toString()===photo.ref.toString()))throw Error('IRI_PNG_XOBJECT_NOT_PAINTED');
+const image=photoReload.context.lookup(photo.ref,PDFRawStream);
+if(image.dict.get(PDFName.of('Filter'))?.toString()!=='/FlateDecode'||image.dict.get(PDFName.of('ColorSpace'))?.toString()!=='/DeviceRGB')throw Error('IRI_PNG_FILTER_INVALID');
+const params=image.dict.lookup(PDFName.of('DecodeParms'));
+if(params.get(PDFName.of('Predictor'))?.toString()!=='15'||params.get(PDFName.of('Columns'))?.toString()!=='3')throw Error('IRI_PNG_PREDICTOR_INVALID');
+const content=image.getContents();
+if(content.length!==pngInfo.compressed.length||!content.every((v,i)=>v===pngInfo.compressed[i]))throw Error('IRI_PNG_IDAT_CHANGED');
+const alphaBytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAIUlEQVR4nAXBsREAEAAAsXBKM+isYv+NXiKOROba9yWMPmQJB5aDXm1LAAAAAElFTkSuQmCC'),c=>c.charCodeAt(0));
+if(await embedLosslessPng(photoDoc,alphaBytes)!==null)throw Error('IRI_PNG_ALPHA_FALLBACK_INVALID');
+const alpha=await photoDoc.embedPng(alphaBytes);
+drawIriPhoto(photoPage,alpha,{x:10,y:120,width:30,height:20},photoOps);
+await PDFDocument.load(await photoDoc.save(),{updateMetadata:false});
+const other=await PDFDocument.create();
+let crossDocRejected=false;
+try{drawIriPhoto(other.addPage(),photo,{x:0,y:0,width:1,height:1},photoOps);}catch(e){crossDocRejected=e.message==='IRI_PNG_DOCUMENT_MISMATCH';}
+if(!crossDocRejected)throw Error('IRI_PNG_CROSS_DOCUMENT_NOT_REJECTED');
+console.log('IRI_LOSSLESS_PNG_PDF_ROUNDTRIP=GREEN');
+
+// Real compact brand fonts: compare the previous greedy line breaking and
+// exact glyph encoding, at the actual document widths and sizes.
+function greedy(words,measure,width,limit){
+ const lines=[];let line='';
+ for(const word of words){
+  const next=line?line+' '+word:word;
+  if(measure(next)<=width){line=next;continue;}
+  if(line){lines.push(line);if(lines.length>=limit)return lines;}
+  line=word;
+ }
+ if(line)lines.push(line);
+ return lines;
+}
+const samples=[
+ 'La evaluación inicial registra la movilidad general y el control del tronco. Se recomienda progresar de forma individual, con fuerza y estabilidad.',
+ 'Fotogrametría: lateral izquierda, derecha, frontal y posterior. No constituye diagnóstico médico. Ángulos: 12,5°; fuerza 25 kg; recuperación 60 s.',
+ 'fi fl ffi oficina dificultad afinidad eficaz flujo fútbol fluctuación. AV VA To Wa Yo Ñandú acción pingüino ¡sí! ¿Qué tal? Café.',
+ 'Una referencia individual solo es comparable si repetimos condiciones, variantes y protocolos equivalentes. '.repeat(8),
+ 'Supercalifragilisticoespialidoso 0123456789 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx corto',
+ 'A B C D E F G H I J K L M N O P Q R S T U V W X Y Z',
+ 'ÁÉÍÓÚ áéíóú Üü Ññ 1 2 3 4 5 6 7 8 9 0 - / + = ( ) [ ] : ; . ,',
+];
+let oldProbes=0,newProbes=0,comparisons=0;
+for(const bytes of Object.values(brandFonts)){
+ const legacy=await PDFDocument.create();legacy.registerFontkit(fontkit);
+ const optimized=await PDFDocument.create();optimized.registerFontkit(documentFontkit(fontkit));
+ const oldFont=await legacy.embedFont(bytes,{subset:false});
+ const newFont=await optimized.embedFont(bytes,{subset:false});
+ for(const sample of samples){
+  const words=sample.trim().split(/\s+/u);
+  for(const [size,width] of [[8.1,213],[8.45,185],[9.2,499],[10.5,430],[19,430],[21,90],[6.6,30],[9,1]]){
+   const oldMeasure=s=>{oldProbes++;return oldFont.widthOfTextAtSize(s,size);};
+   const newMeasure=s=>{newProbes++;return newFont.widthOfTextAtSize(s,size);};
+   for(const limit of [2,5,9]){
+    const expected=greedy(words,oldMeasure,width,limit);
+    const actual=wrapReportWords(words,newMeasure,width,limit);
+    if(JSON.stringify(expected)!==JSON.stringify(actual))throw Error('IRI_WRAP_PARITY_FAILED');
+    for(const line of actual){
+     if(oldFont.widthOfTextAtSize(line,size)!==newFont.widthOfTextAtSize(line,size)||
+       oldFont.encodeText(line).toString()!==newFont.encodeText(line).toString())
+       throw Error('IRI_FONT_LAYOUT_PARITY_FAILED');
+    }
+    comparisons++;
+   }
+  }
+ }
+ // Reopen a real PDF written with the cached font object.
+ optimized.addPage().drawText('ÁÉÍÓÚ IBERFIT oficina flujo 12,5°',{font:newFont,size:10});
+ await PDFDocument.load(await optimized.save(),{updateMetadata:false});
+}
+if(newProbes>=oldProbes)throw Error('IRI_WRAP_PROBE_BUDGET_NOT_REDUCED');
+console.log(JSON.stringify({ok:true,contract:'IRI_FONT_LAYOUT_PARITY',comparisons,oldProbes,newProbes}));

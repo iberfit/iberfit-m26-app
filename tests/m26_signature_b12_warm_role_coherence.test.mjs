@@ -6,16 +6,25 @@ const b12=css.slice(css.indexOf('/* SIGNATURE B12 |'),css.indexOf('/* SIGNATURE 
 test('SIGNATURE B12 warm layer exists in existing last-loaded canonical premium stylesheet',()=>{
   assert.ok(b12.length>1800);
   assert.match(b12,/--iberfit-signature-caramel:#DDC091/u);
-  assert.match(b12,/--iberfit-signature-ivory:#F7F0E3/u);
-  assert.match(b12,/--iberfit-signature-muted:#C9C6B9/u);
+  // Approved Norte palette replaces the previous warm role-specific colors.
+  assert.match(b12,/--iberfit-signature-ivory:#F5F5F0/u);
+  assert.match(b12,/--iberfit-signature-muted:#BAC8C0/u);
+  assert.match(b12,/--iberfit-v3-gold:#C5A059/u);
+  assert.match(b12,/--iberfit-v3-focus:#D7BA7C/u);
   assert.doesNotMatch(b12,/position:\s*(fixed|sticky)|z-index\s*:/u);
 });
 test('warm vocabulary is shared but density and treatments remain role specific',()=>{
   for(const role of ['client','coach','admin'])
     assert.ok(b12.includes('.m26-shell[data-m26-role="'+role+'"]'));
-  assert.match(b12,/--iberfit-v3-panel:#1D3629/u);
-  assert.match(b12,/--iberfit-v3-panel:#192F24/u);
-  assert.match(b12,/--iberfit-v3-panel:#1C3026/u);
+  for(const [role,panel,raised] of [
+    ['client','#192E24','#20342A'],
+    ['coach','#142820','#192E24'],
+    ['admin','#162820','#192E24'],
+  ]){
+    const block=b12.split('.m26-shell[data-m26-role="'+role+'"]{')[1]?.split('}')[0]||'';
+    assert.ok(block.includes('--iberfit-v3-panel:'+panel+';'),role+' panel');
+    assert.ok(block.includes('--iberfit-v3-panel-raised:'+raised+';'),role+' raised panel');
+  }
   assert.match(b12,/m26-rc39-session-card/u);
   assert.match(b12,/m26-admin-table/u);
 });
@@ -39,7 +48,10 @@ const contrast=(a,b)=>{
  return (high+.05)/(low+.05);
 };
 test('SIGNATURE warm text, muted labels and caramel retain high contrast on raised forest',()=>{
-  for(const ink of ['#F7F0E3','#C9C6B9','#DDC091'])
-    assert.ok(contrast(ink,'#22382C')>=7,ink+' lacks AA/AAA normal text contrast');
+  for(const surface of ['#0B1310','#13221C','#192E24','#20342A','#142820','#162820']){
+    for(const ink of ['#F5F5F0','#BAC8C0','#D7BA7C'])
+      assert.ok(contrast(ink,surface)>=7,ink+' lacks AAA normal text contrast on '+surface);
+    assert.ok(contrast('#C5A059',surface)>=4.5,'gold text must meet AA on '+surface);
+  }
   assert.ok(contrast('#173629','#DDC091')>=7,'Client caramel journey must preserve dark ink');
 });

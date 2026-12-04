@@ -1,7 +1,11 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.112.4';
 import {finishIriArtifactDelivery,authorizeIriArtifactDownload} from './finalized-artifact.js';
-import {PDFDocument,StandardFonts,rgb} from 'npm:pdf-lib@1.17.1';
-import {recoveryObservations,bodyMeasurements} from './vendor/workflows/iri-report-measurements.js';
+import {PDFDocument,StandardFonts,rgb,pushGraphicsState,translate,scale,drawObject,popGraphicsState} from 'npm:pdf-lib@1.17.1';
+import {embedLosslessPng,drawIriPhoto} from './lossless-png.js';
+import {documentFontkit,wrapReportWords} from './layout-budget.js';
+import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
+import {embedNorteSignature,drawNorteSignature,embedNorteMark,drawNorteMark} from './norte-signature.js';
+import {recoveryObservations,bodyMeasurements,recoveryReportView} from './vendor/workflows/iri-report-measurements.js';
 import {confirmedFirstSessionDraft,firstSessionCompletion,validateFirstSessionDraft} from './vendor/workflows/iri-first-session.js';
 import {iriProtocolById} from './vendor/workflows/iri-protocol-catalog.js';
 import {scoreIriPerformance} from './vendor/norms/iri-scoring.js';
@@ -162,7 +166,7 @@ async function fetchPhotogrammetry(service:any,assessmentId:string,audience:stri
       const signed=await service.storage.from(capture.bucket_id).createSignedUrl(capture.object_path,300);
       if(signed.error)throw signed.error;
       if(signed.data?.signedUrl)photos.push({
-        view,url:signed.data.signedUrl,capturedAt:capture.captured_at,
+        view,url:signed.data.signedUrl,capturedAt:capture.captured_at,sha256:capture.sha256,
         widthPx:Number(capture.width_px)||null,heightPx:Number(capture.height_px)||null,
       });
     }
@@ -243,20 +247,27 @@ function pdfDate(value:unknown){
   const raw=pdfSafe(value,64),m=raw.match(/^(\d{4})-(\d{2})-(\d{2})/u);
   return m?m[3]+'/'+m[2]+'/'+m[1]:(raw||'Sin fecha');
 }
-function pdfWrap(font:any,size:number,value:unknown,maxWidth:number){
-  const words=pdfSafe(value).split(/\s+/u).filter(Boolean),lines:string[]=[];
-  let line='';
-  for(const word of words){
-    const next=line?line+' '+word:word;
-    if(font.widthOfTextAtSize(next,size)<=maxWidth){line=next;continue;}
-    if(line)lines.push(line);
-    line=word;
-  }
-  if(line)lines.push(line);
+// Font instances are document-scoped. Cache exact widths, never approximate
+// shaping/kerning or retain report strings in a global shared string cache.
+const iriPdfWidths=new WeakMap<object,Map<string,number>>();
+function iriPdfWidth(font:any,size:number,value:string){
+  let cache=iriPdfWidths.get(font);
+  if(!cache){cache=new Map();iriPdfWidths.set(font,cache);}
+  const key=size+'|'+value;
+  const hit=cache.get(key);
+  if(hit!==undefined)return hit;
+  const width=font.widthOfTextAtSize(value,size);
+  if(cache.size<1024)cache.set(key,width);
+  return width;
+}
+function pdfWrap(font:any,size:number,value:unknown,maxWidth:number,maxLines:number){
+  if(maxLines<=0)return [];
+  const words=pdfSafe(value).split(/\s+/u).filter(Boolean);
+  const lines=wrapReportWords(words,(line:string)=>iriPdfWidth(font,size,line),maxWidth,maxLines);
   return lines.length?lines:['—'];
 }
 function pdfText(page:any,font:any,value:unknown,x:number,y:number,width:number,size=9.2,lineHeight=12.5,color=PDF_C.ink,maxLines=8){
-  const lines=pdfWrap(font,size,value,width).slice(0,maxLines);
+  const lines=pdfWrap(font,size,value,width,maxLines);
   lines.forEach((line,index)=>page.drawText(line,{x,y:y-index*lineHeight,size,font,color}));
   return y-lines.length*lineHeight;
 }
@@ -265,16 +276,13 @@ function pdfFooter(page:any,fonts:any,n:number,audience:string){
   page.drawText('IBERFIT · Diagnóstico, planificación, control y seguimiento',{x:PDF_M,y:19,size:7.2,font:fonts.regular,color:PDF_C.muted});
   page.drawText((audience==='cliente'?'Cliente':'Coach/Admin')+' · '+String(n).padStart(2,'0'),{x:PDF_W-PDF_M-88,y:19,size:7.2,font:fonts.regular,color:PDF_C.muted});
 }
+function pdfNorteWatermark(page:any,fonts:any){
+  drawNorteMark(page,fonts.brandMark,{x:(PDF_W-180)/2,y:(PDF_H-180)/2-24,width:180,opacity:.028});
+}
 function pdfPage(doc:any,fonts:any,n:number,audience:string,index:string,title:string,subtitle=''){
   const page=doc.addPage([PDF_W,PDF_H]);
   page.drawRectangle({x:0,y:0,width:PDF_W,height:PDF_H,color:PDF_C.cream});
-  if(fonts.brandMark){
-    const watermark=pdfFit(fonts.brandMark,180,180);
-    page.drawImage(fonts.brandMark,{
-      x:(PDF_W-watermark.w)/2,y:(PDF_H-watermark.h)/2-24,
-      width:watermark.w,height:watermark.h,opacity:.028,
-    });
-  }
+  pdfNorteWatermark(page,fonts);
   page.drawRectangle({x:0,y:PDF_H-18,width:PDF_W,height:18,color:PDF_C.ink});
   page.drawText('IBERFIT',{x:PDF_W-92,y:PDF_H-15,size:7.5,font:fonts.bold,color:PDF_C.gold2});
   page.drawText(index,{x:PDF_M,y:PDF_H-65,size:10,font:fonts.bold,color:PDF_C.gold});
@@ -307,7 +315,7 @@ function pdfBullets(page:any,fonts:any,title:string,items:unknown[],x:number,y:n
 function pdfEditorialPanel(page:any,fonts:any,title:string,items:unknown[],x:number,topY:number,w:number){
   const rows=(Array.isArray(items)?items:[]).map((item)=>pdfSafe(item,420)).filter(Boolean).slice(0,4);
   if(!rows.length)return topY;
-  const wrapped=rows.map((item)=>pdfWrap(fonts.regular,8.45,item,w-40).slice(0,3));
+  const wrapped=rows.map((item)=>pdfWrap(fonts.regular,8.45,item,w-40,3));
   const height=34+wrapped.reduce((sum,lines)=>sum+lines.length*11.1+7,0);
   const bottom=topY-height;
   page.drawRectangle({x,y:bottom,width:w,height,color:PDF_C.cream2,opacity:.13,borderColor:PDF_C.gold,borderWidth:.55,borderOpacity:.32});
@@ -321,16 +329,57 @@ function pdfEditorialPanel(page:any,fonts:any,title:string,items:unknown[],x:num
   }
   return bottom-8;
 }
-async function pdfImage(doc:any,url:string){
-  try{
-    const response=await fetch(url,{signal:AbortSignal.timeout(12_000)});
-    if(!response.ok)return null;
-    const bytes=new Uint8Array(await response.arrayBuffer());
-    const type=String(response.headers.get('content-type')||'').toLowerCase();
-    if(type.includes('png'))return await doc.embedPng(bytes);
-    if(type.includes('jpeg')||type.includes('jpg'))return await doc.embedJpg(bytes);
-  }catch{}
-  return null;
+// Reuse the same bounded, first-party report fonts as the official M44 issuer.
+async function iriReportFontBytes(appOrigin:string,name:string){
+  const response=await fetch(appOrigin+'/m26/fonts/'+name,{signal:AbortSignal.timeout(5000)});
+  if(!response.ok||Number(response.headers.get('content-length')||0)>2_000_000)throw Error('IRI_PDF_BRAND_FONT_FETCH_FAILED');
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  if(bytes.length<1000||bytes.length>2_000_000||bytes[0]!==0||bytes[1]!==1||bytes[2]!==0||bytes[3]!==0)throw Error('IRI_PDF_BRAND_FONT_INVALID');
+  return bytes;
+}
+async function iriReportFonts(doc:any,appOrigin:string,clientEditorial:boolean){
+  const [regular,bold,serifBold,serif]=await Promise.all([
+    iriReportFontBytes(appOrigin,'report-inter-regular.ttf'),
+    iriReportFontBytes(appOrigin,'report-inter-bold.ttf'),
+    iriReportFontBytes(appOrigin,'report-serif-bold.ttf'),
+    clientEditorial?iriReportFontBytes(appOrigin,'report-serif-regular.ttf'):Promise.resolve(null),
+  ]);
+  doc.registerFontkit(documentFontkit(fontkit));
+  // Technical reports use the same compact first-party TTFs without costly
+  // per-document glyph-subset reconstruction. Client keeps its proven mode.
+  const subset=clientEditorial;
+  return {
+    regular:await doc.embedFont(regular,{subset}),
+    bold:await doc.embedFont(bold,{subset}),
+    ...(serif?{serif:await doc.embedFont(serif,{subset})}:{}),
+    serifBold:await doc.embedFont(serifBold,{subset}),
+    // The italic style is kept for existing personal signature captions only.
+    serifItalic:await doc.embedFont(StandardFonts.TimesRomanItalic),
+  };
+}
+// Each authorized image is fetched and verified independently; identical
+// bytes may share a PDF XObject only within this one document.
+const IRI_PHOTO_OPERATORS={pushGraphicsState,translate,scale,drawObject,popGraphicsState};
+const iriPdfImages=new WeakMap<object,Map<string,any>>();
+async function pdfImage(doc:any,url:string,expectedHash:unknown){
+  const response=await fetch(url,{signal:AbortSignal.timeout(12_000)});
+  if(!response.ok)throw Error('IRI_REPORT_PHOTO_UNAVAILABLE');
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  if(!bytes.length||bytes.length>15_000_000)throw Error('IRI_REPORT_PHOTO_SIZE_INVALID');
+  const digest=await sha256(bytes);
+  if(expectedHash&&String(expectedHash).toLowerCase()!==digest)throw Error('IRI_REPORT_PHOTO_HASH_MISMATCH');
+  let images=iriPdfImages.get(doc);
+  if(!images){images=new Map();iriPdfImages.set(doc,images);}
+  const existing=images.get(digest);
+  if(existing)return existing;
+  const type=String(response.headers.get('content-type')||'').toLowerCase();
+  let image;
+  if(type.includes('png'))image=await embedLosslessPng(doc,bytes)||await doc.embedPng(bytes);
+  else if(type.includes('jpeg')||type.includes('jpg'))image=await doc.embedJpg(bytes);
+  else throw Error('IRI_REPORT_PHOTO_MIME_UNSUPPORTED');
+  if(!image)throw Error('IRI_REPORT_PHOTO_UNAVAILABLE');
+  if(images.size<4)images.set(digest,image);
+  return image;
 }
 async function pdfSvgPath(url:string){
   try{
@@ -501,7 +550,7 @@ function pdfPhotoDecisionRows(report:any){
 
 function pdfClientFinite(value:unknown){return pdfMeasured(value);}
 function pdfClientBasisLabel(rating:any){
-  return rating?.basis==='baremo-compatible'?'Baremo compatible':'Valoración IBERFIT';
+  return !rating?'Sin valoración':rating.basis==='baremo-compatible'?'Baremo compatible':'Orientativa IBERFIT';
 }
 function pdfClientFooter(page:any,fonts:any,n:number){
   page.drawLine({start:{x:PDF_M,y:38},end:{x:PDF_W-PDF_M,y:38},thickness:.45,color:PDF_C.ink,opacity:.18});
@@ -512,6 +561,7 @@ function pdfClientFooter(page:any,fonts:any,n:number){
 function pdfClientPage(doc:any,fonts:any,n:number,kicker:string,title:string,subtitle=''){
   const page=doc.addPage([PDF_W,PDF_H]);
   page.drawRectangle({x:0,y:0,width:PDF_W,height:PDF_H,color:PDF_C.cream});
+  pdfNorteWatermark(page,fonts);
   page.drawRectangle({x:0,y:PDF_H-7,width:PDF_W,height:7,color:PDF_C.ink});
   page.drawText(String(Math.max(1,n-1)).padStart(2,'0'),{x:PDF_M,y:PDF_H-67,size:15,font:fonts.serifBold,color:PDF_C.gold});
   page.drawText(pdfSafe(kicker,90).toUpperCase(),{x:PDF_M+62,y:PDF_H-49,size:6.2,font:fonts.bold,color:PDF_C.muted});
@@ -555,34 +605,21 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
   doc.setSubject('Diagnóstico inicial IRI');
   doc.setCreator('IBERFIT '+ENGINE_VERSION);
   doc.setProducer('pdf-lib');
-  const fonts:any={
-    regular:await doc.embedFont(StandardFonts.Helvetica),
-    bold:await doc.embedFont(StandardFonts.HelveticaBold),
-    serif:await doc.embedFont(StandardFonts.TimesRoman),
-    serifBold:await doc.embedFont(StandardFonts.TimesRomanBold),
-    serifItalic:await doc.embedFont(StandardFonts.TimesRomanItalic),
-  };
+  const fonts:any=await iriReportFonts(doc,appOrigin,true);
   const client=pdfSafe(clientName,140)||'Cliente IBERFIT';
   const coach=pdfSafe(coachName,140)||'IBERFIT';
   const scoring=scoreIriPerformance(draft);
   const ratings=clientIriAreaRatings(draft,scoring);
-  const logo=await pdfImage(doc,appOrigin+'/public/isotipo-iberfit.png');
+  const norte=await embedNorteSignature(doc);
   const signaturePath=signatureEligible?await pdfSvgPath(appOrigin+'/m26/assets/iberfit-signature-carlos.svg'):'';
-  if(logo)fonts.brandMark=logo;
+  fonts.brandMark=await embedNorteMark(doc);
 
   let n=1;
   {
     const page=doc.addPage([PDF_W,PDF_H]);
     page.drawRectangle({x:0,y:0,width:PDF_W,height:PDF_H,color:PDF_C.dark});
     page.drawRectangle({x:0,y:0,width:5,height:PDF_H,color:PDF_C.gold});
-    if(logo){
-      const logoFit=pdfFit(logo,72,72);
-      page.drawImage(logo,{x:PDF_M,y:PDF_H-92,width:logoFit.w,height:logoFit.h});
-      const watermark=pdfFit(logo,330,330);
-      page.drawImage(logo,{x:PDF_W-watermark.w+48,y:280,width:watermark.w,height:watermark.h,opacity:.045});
-    }else{
-      page.drawText('IBERFIT',{x:PDF_M,y:PDF_H-74,size:9,font:fonts.bold,color:PDF_C.gold2});
-    }
+    drawNorteSignature(page,norte,{x:PDF_M,y:PDF_H-88,width:200});
     page.drawText(iriOnly?'EVALUACIÓN INDEPENDIENTE · SOLO IRI':'DIAGNÓSTICO INICIAL IRI',{x:PDF_M,y:PDF_H-158,size:6.5,font:fonts.bold,color:PDF_C.gold2});
     page.drawText('Tu punto',{x:PDF_M,y:PDF_H-214,size:31,font:fonts.serifBold,color:PDF_C.cream});
     page.drawText('de partida.',{x:PDF_M,y:PDF_H-249,size:31,font:fonts.serifBold,color:PDF_C.cream});
@@ -721,15 +758,14 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
       rightY=pdfText(page,fonts.serif,item,315,rightY,220,9.4,12.6,PDF_C.ink,5)-10;
       if(rightY<320)break;
     }
-    const photos=Array.isArray(photoReport?.photos)?photoReport.photos.slice(0,4):[];
+    const photos=photoReport?.photosAllowed===false||photoReport?.reason==='consent'||photoReport?.reason==='report-permission'?[]:Array.isArray(photoReport?.photos)?photoReport.photos.slice(0,4):[];
     if(photos.length){
       page.drawText('LÁMINA AUTORIZADA',{x:PDF_M,y:274,size:6.1,font:fonts.bold,color:PDF_C.gold});
       const slots=[{x:PDF_M,y:104},{x:171,y:104},{x:294,y:104},{x:417,y:104}];
       for(let i=0;i<photos.length;i+=1){
-        const image=await pdfImage(doc,String(photos[i]?.url||''));
-        if(!image)continue;
+        const image=await pdfImage(doc,String(photos[i]?.url||''),photos[i]?.sha256);
         const fit=pdfFit(image,105,145),slot=slots[i];
-        page.drawImage(image,{x:slot.x+(105-fit.w)/2,y:slot.y+(145-fit.h)/2,width:fit.w,height:fit.h});
+        drawIriPhoto(page,image,{x:slot.x+(105-fit.w)/2,y:slot.y+(145-fit.h)/2,width:fit.w,height:fit.h},IRI_PHOTO_OPERATORS);
         page.drawText(pdfPhotoView(photos[i]?.view),{x:slot.x,y:88,size:5.8,font:fonts.bold,color:PDF_C.darkMuted});
       }
     }else{
@@ -760,12 +796,17 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
       page.drawText(String(label).toUpperCase(),{x:Number(x),y:Number(y),size:6.1,font:fonts.bold,color:PDF_C.gold});
       page.drawText(String(value),{x:Number(x),y:Number(y)-33,size:20,font:fonts.serifBold,color:PDF_C.ink});
     }
+    if(chair!==null&&squat!==null)pdfText(page,fonts.regular,'Sentadilla libre · 60 s: '+pdfNum(squat)+' rep'+(strength?.squat60?.valid===false?' · prueba no válida':''),PDF_M,493,220,8,10,PDF_C.muted,2);
     page.drawText('CÓMO SE HIZO',{x:PDF_M,y:278,size:6.1,font:fonts.bold,color:PDF_C.gold});
     const method=[
-      strength?.push?.variant&&'Empuje: '+pdfStrengthVariant(strength.push.variant),
+      !strength?.skipped&&!strength?.push?.skipped&&strength?.push?.variant&&'Empuje: '+pdfStrengthVariant(strength.push.variant),
       strength?.trxRow?.handleHeightCm&&'TRX: asas '+pdfNum(strength.trxRow.handleHeightCm)+' cm',
       strength?.trxRow?.bodyAngleDeg&&'ángulo '+pdfNum(strength.trxRow.bodyAngleDeg)+'°',
-      strength?.core?.quality&&'Plancha: '+pdfSafe(strength.core.quality,120),
+      !strength?.skipped&&!strength?.core?.skipped&&strength?.core?.quality&&'Plancha: '+pdfSafe(strength.core.quality,120),
+      chair!==null&&strength?.chairStand?.valid===false&&'Silla: prueba no válida',
+      squat!==null&&strength?.squat60?.valid===false&&'Sentadilla: prueba no válida',
+      push!==null&&strength?.push?.valid===false&&'Empuje: prueba no válida',
+      trx!==null&&strength?.trxRow?.valid===false&&'TRX: prueba no válida',
     ].filter(Boolean).join(' · ');
     pdfText(page,fonts.serif,method||'La variante y configuración quedan registradas para poder repetir una referencia equivalente.',PDF_M,255,487,9.5,13,PDF_C.ink,6);
     page.drawText('DECISIÓN QUE APOYA',{x:PDF_M,y:165,size:6.1,font:fonts.bold,color:PDF_C.gold});
@@ -776,7 +817,7 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
   {
     const page=pdfClientPage(doc,fonts,n,'Capacidad de esfuerzo','Capacidad de esfuerzo','La recuperación se lee dentro del protocolo realizado. En una prueba de campo se utiliza como referencia individual y no hereda baremos de otros protocolos.');
     const originalCardio=draft?.cardio||{};
-    const cardio=originalCardio.skipped?{skipped:true,skipReason:originalCardio.skipReason}:originalCardio;
+    const cardio=recoveryReportView(originalCardio.skipped?{skipped:true,skipReason:originalCardio.skipReason}:originalCardio);
     page.drawText(cardio.skipped?'Prueba no realizada':pdfProtocolName(cardio),{x:PDF_M,y:636,size:13,font:fonts.serifBold,color:PDF_C.ink});
     pdfClientRecoveryGraph(page,fonts,cardio,PDF_M+15,510,230,90);
     const metrics=cardio.skipped?[]:cardio.protocol==='1msts-standard'?[
@@ -805,6 +846,7 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
     let y=610;
     if(cardio.skipped)y=pdfText(page,fonts.serif,cardio.skipReason||'Motivo no registrado.',315,y,220,9,12.2,PDF_C.ink,4)-7;
     for(const item of how)y=pdfText(page,fonts.serif,item,315,y,220,9,12.2,PDF_C.ink,3)-7;
+    if(cardio.recoveryEvidenceNote)pdfText(page,fonts.regular,cardio.recoveryEvidenceNote==='conflict'?'Diferencia de frecuencia cardiaca discordante; requiere revisión profesional.':'Diferencia histórica sin ambas mediciones de frecuencia cardiaca.',315,Math.min(y,483),220,7.2,9.5,PDF_C.muted,3);
     page.drawText('VALORACIÓN IBERFIT',{x:315,y:440,size:6.1,font:fonts.bold,color:PDF_C.gold});
     page.drawText(pdfAreaRating(ratings.recovery),{x:315,y:409,size:20,font:fonts.serifBold,color:PDF_C.ink});
     page.drawText(pdfClientBasisLabel(ratings.recovery),{x:315,y:392,size:6.1,font:fonts.regular,color:PDF_C.muted});
@@ -862,7 +904,7 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
     if(assessmentMeta?.completedAt)page.drawText('Evaluación confirmada · '+pdfTraceDateTime(assessmentMeta.completedAt),{x:PDF_M,y:52,size:5.9,font:fonts.regular,color:PDF_C.muted});
   }
 
-  return new Uint8Array(await doc.save({useObjectStreams:true,addDefaultPage:false}));
+  return doc;
 }
 
 async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoReport,annex,appOrigin,assessmentMeta,signatureEligible}:any){
@@ -873,33 +915,23 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
   doc.setSubject(audience==='cliente'?'Diagnóstico inicial IRI':'Dossier técnico IRI');
   doc.setCreator('IBERFIT '+ENGINE_VERSION);
   doc.setProducer('pdf-lib');
-  const fonts:any={
-    regular:await doc.embedFont(StandardFonts.Helvetica),
-    bold:await doc.embedFont(StandardFonts.HelveticaBold),
-    serifBold:await doc.embedFont(StandardFonts.TimesRomanBold),
-    serifItalic:await doc.embedFont(StandardFonts.TimesRomanItalic),
-  };
+  const fonts:any=await iriReportFonts(doc,appOrigin,false);
   const client=pdfSafe(clientName,140)||'Cliente IBERFIT';
   const coach=pdfSafe(coachName,140)||'Coach IBERFIT';
   const scoring=scoreIriPerformance(draft);
   const ratings=clientIriAreaRatings(draft,scoring);
   const global=scoring?.global||{};
   const completion=firstSessionCompletion(draft);
-  const logo=await pdfImage(doc,appOrigin+'/public/isotipo-iberfit.png');
+  const norte=await embedNorteSignature(doc);
   const signaturePath=signatureEligible?await pdfSvgPath(appOrigin+'/m26/assets/iberfit-signature-carlos.svg'):'';
-  if(logo)fonts.brandMark=logo;
+  fonts.brandMark=await embedNorteMark(doc);
 
   let n=1;
   const sectionIndex=()=>String(n-1).padStart(2,'0');
   const cover=doc.addPage([PDF_W,PDF_H]);
   cover.drawRectangle({x:0,y:0,width:PDF_W,height:PDF_H,color:PDF_C.dark});
   cover.drawRectangle({x:0,y:0,width:14,height:PDF_H,color:PDF_C.gold});
-  if(logo){
-    const watermark=pdfFit(logo,300,300);
-    cover.drawImage(logo,{x:PDF_W-watermark.w-12,y:230,width:watermark.w,height:watermark.h,opacity:.034});
-    const fit=pdfFit(logo,74,74);
-    cover.drawImage(logo,{x:PDF_W-PDF_M-fit.w,y:PDF_H-112,width:fit.w,height:fit.h,opacity:.96});
-  }
+  drawNorteSignature(cover,norte,{x:48,y:PDF_H-104,width:200});
   cover.drawText('INFORME IRI',{x:48,y:671,size:11,font:fonts.bold,color:PDF_C.gold2});
   cover.drawText(audience==='cliente'?'CLIENTE':'COACH / ADMIN',{x:48,y:651,size:7.2,font:fonts.bold,color:PDF_C.muted});
   cover.drawText(audience==='cliente'?'Diagnóstico inicial':'Dossier técnico del diagnóstico inicial',{x:48,y:618,size:25,font:fonts.serifBold,color:PDF_C.cream});
@@ -998,7 +1030,7 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
   {
     const page=pdfPage(doc,fonts,n,audience,sectionIndex(),audience==='cliente'?'Fuerza y recuperación':'Fuerza y capacidad funcional',audience==='cliente'?'Tu base de fuerza y cómo recuperaste tras el esfuerzo':'Comparar siempre con la misma variante y configuración');
     const strength=draft?.strengthAssessment||draft?.strength||{};
-    const cardio=draft?.cardio||{};
+    const cardio=recoveryReportView(draft?.cardio||{});
     pdfMetric(page,fonts,'Silla 30 s',strength?.lowerBody?.skipped?'No evaluado':pdfNum(strength?.chairStand?.repetitions)+' rep',PDF_M,674);
     pdfMetric(page,fonts,'Empuje',strength?.push?.skipped?'No evaluado':pdfNum(strength?.push?.repetitions)+' rep',PDF_M+160,674,147,pdfStrengthVariant(strength?.push?.variant));
     pdfMetric(page,fonts,'Remo TRX',strength?.trxRow?.skipped?'No evaluado':pdfNum(strength?.trxRow?.repetitions)+' rep',PDF_M+320,674);
@@ -1078,7 +1110,7 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
     let y=650;
     for(const line of lines)y=pdfText(page,fonts.regular,line,PDF_M,y,225,8.4,11,PDF_C.ink2,2)-3;
     const decisions=pdfPhotoDecisionRows(photoReport);
-    const photos=Array.isArray(photoReport?.photos)?photoReport.photos.slice(0,4):[];
+    const photos=photoReport?.photosAllowed===false||photoReport?.reason==='consent'||photoReport?.reason==='report-permission'?[]:Array.isArray(photoReport?.photos)?photoReport.photos.slice(0,4):[];
     const hasPhotos=photos.length>0;
     if(decisions.length&&(hasPhotos||audience!=='cliente')){
       y=Math.min(y-6,455);
@@ -1104,11 +1136,10 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
     if(hasPhotos)page.drawText('Lámina fotogramétrica',{x:315,y:674,size:9.5,font:fonts.bold,color:PDF_C.ink});
     const slots=[{x:315,y:510},{x:425,y:510},{x:315,y:340},{x:425,y:340}];
     for(let i=0;i<photos.length;i+=1){
-      const image=await pdfImage(doc,String(photos[i]?.url||''));
-      if(!image)continue;
+      const image=await pdfImage(doc,String(photos[i]?.url||''),photos[i]?.sha256);
       const slot=slots[i],fit=pdfFit(image,100,145);
       page.drawRectangle({x:slot.x-3,y:slot.y-3,width:106,height:151,borderColor:PDF_C.gold,borderWidth:.5,borderOpacity:.35});
-      page.drawImage(image,{x:slot.x+(100-fit.w)/2,y:slot.y+(145-fit.h)/2,width:fit.w,height:fit.h});
+      drawIriPhoto(page,image,{x:slot.x+(100-fit.w)/2,y:slot.y+(145-fit.h)/2,width:fit.w,height:fit.h},IRI_PHOTO_OPERATORS);
       page.drawText(pdfPhotoView(photos[i]?.view||'Vista '+String(i+1)),{x:slot.x,y:slot.y-14,size:6.7,font:fonts.bold,color:PDF_C.muted});
     }
     pdfText(page,fonts.regular,audience==='cliente'?'Las fotos describen cómo estabas colocada en ese momento. Nos sirven como referencia inicial y ganan valor cuando se relacionan con movimiento, fuerza y futuras evaluaciones.':'La fotogrametría describe alineación y asimetrías visibles bajo las condiciones de captura. No constituye por sí sola un diagnóstico médico.',PDF_M,165,PDF_W-PDF_M*2,8.8,12,PDF_C.ink2,5);
@@ -1120,7 +1151,7 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
     const body=draft?.bodyComposition||{};
     const mobility=draft?.mobility||{};
     const strength=draft?.strengthAssessment||draft?.strength||{};
-    const cardio=draft?.cardio||{};
+    const cardio=recoveryReportView(draft?.cardio||{});
     const diagnosis=draft?.diagnosis||{};
 
     n+=1;
@@ -1299,12 +1330,12 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
     if(annex.truncated)pdfText(page,fonts.bold,'Por seguridad de tamaño, el anexo visible se limita a '+String(annex.displayPages)+' páginas. El original se conserva vinculado al IRI.',PDF_M,205,PDF_W-PDF_M*2,9.2,13,PDF_C.gold,4);
   }
 
-  return new Uint8Array(await doc.save({useObjectStreams:true,addDefaultPage:false}));
+  return doc;
 }
 
-async function appendExternal(mainBytes:Uint8Array,externalBytes:any,info:any){
-  if(!externalBytes||!info)return mainBytes;
-  const output=await PDFDocument.load(mainBytes);
+// Assemble the original annex in the live PDF document before serializing once.
+async function appendExternal(output:PDFDocument,externalBytes:any,info:any){
+  if(!externalBytes||!info)return;
   try{
     await output.attach(externalBytes.bytes,externalBytes.fileName,{
       mimeType:externalBytes.mimeType,
@@ -1326,7 +1357,6 @@ async function appendExternal(mainBytes:Uint8Array,externalBytes:any,info:any){
     const width=image.width*scale,height=image.height*scale;
     page.drawImage(image,{x:(595.28-width)/2,y:(841.89-height)/2,width,height});
   }
-  return new Uint8Array(await output.save({useObjectStreams:true}));
 }
 function reportDraft(assessment:any){
   const record={id:assessment.id,clientId:assessment.client_id,...(assessment.sections||{})};
@@ -1366,8 +1396,6 @@ async function issueReport({userClient,service,actorUserId,actorEmail,assessment
     };
   }
 
-  const externalBytes=await loadExternalBytes(service,external);
-  const annex=await annexInfo(externalBytes);
   const coachName=text(profileResult.data?.display_name,160)||'Coach IBERFIT';
   const logoUrl=`${appOrigin}/public/isotipo-iberfit.png`;
   const signatureUrl=/carlos|iberfit\.cl@gmail\.com/u.test(coachName.toLowerCase())
@@ -1394,8 +1422,41 @@ async function issueReport({userClient,service,actorUserId,actorEmail,assessment
   const sourceHash=await sha256(sourceJson);
   if(!SHA256.test(sourceHash))throw new Error('IRI_REPORT_SOURCE_HASH_INVALID');
 
-  let pdf=await renderPdf({draft,audience,clientName:clientResult.data.name||'Cliente IBERFIT',coachName,iriOnly:authz.data?.iriOnly===true,photoReport,annex,appOrigin,assessmentMeta:{protocolVersion:assessment.protocol_version,completedAt:assessment.completed_at},signatureEligible:/carlos/iu.test(coachName)||String(actorEmail||'').toLowerCase()==='iberfit.cl@gmail.com'});
-  pdf=new Uint8Array(await appendExternal(pdf,externalBytes,annex));
+  // A retired worker can lose its HTTP response after committing. Resolve
+  // the same immutable request using the existing unique index before rendering.
+  const existing=await service.from('iri_report_issuances_v1')
+    .select('id,client_id,assessment_id,audience,document_id,version,source_revision,source_sha256,artifact_path,artifact_sha256,issued_by,issue_request_id')
+    .eq('assessment_id',assessmentId).eq('audience',audience).eq('issue_request_id',issueRequestId).maybeSingle();
+  if(existing.error)throw existing.error;
+  if(existing.data){
+    const row=existing.data;
+    if(row.client_id!==assessment.client_id||row.assessment_id!==assessment.id||row.audience!==audience
+      ||row.issue_request_id!==issueRequestId||row.issued_by!==actorUserId
+      ||Number(row.source_revision)!==Number(assessment.revision||0)||row.source_sha256!==sourceHash)
+      throw new Error('IRI_REPORT_IDEMPOTENCY_SOURCE_MISMATCH');
+    const receipt={ok:true,reused:true,issueRequestId,issuanceId:row.id,documentId:row.document_id,
+      version:row.version,clientId:row.client_id,assessmentId:row.assessment_id,audience:row.audience,
+      artifactPath:row.artifact_path,artifactSha256:row.artifact_sha256};
+    return finishIriArtifactDelivery({
+      final:{data:receipt},storage:service.storage.from(ISSUED_BUCKET),
+      authorizeArtifact:(issuanceId:string)=>userClient.rpc('iberfit_authorize_iri_report_artifact_v1',{p_issuance_id:issuanceId}),
+      expected:{issueRequestId,issuanceId:row.id,clientId:assessment.client_id,assessmentId:assessment.id,
+        audience,artifactPath:row.artifact_path,artifactHash:row.artifact_sha256,sourceHash},
+    });
+  }
+  const externalBytes=await loadExternalBytes(service,external);
+  const annex=await annexInfo(externalBytes);
+  // QA-only stage markers: no client IDs, data, paths, tokens or user text.
+  const started=performance.now();
+  const mark=(phase:string)=>{if(deploymentRef(String(Deno.env.get('SUPABASE_URL')||''))===QA_REF)
+    console.log('[iri-render-budget]',phase,Math.round(performance.now()-started));};
+  mark('render-start');
+  const document=await renderPdf({draft,audience,clientName:clientResult.data.name||'Cliente IBERFIT',coachName,iriOnly:authz.data?.iriOnly===true,photoReport,annex,appOrigin,assessmentMeta:{protocolVersion:assessment.protocol_version,completedAt:assessment.completed_at},signatureEligible:/carlos/iu.test(coachName)||String(actorEmail||'').toLowerCase()==='iberfit.cl@gmail.com'});
+  mark('render-complete');
+  await appendExternal(document,externalBytes,annex);
+  mark('annex-complete');
+  const pdf=new Uint8Array(await document.save({useObjectStreams:true,addDefaultPage:false}));
+  mark('serialization-complete');
   if(pdf.byteLength<=1000||pdf.byteLength>MAX_ARTIFACT_BYTES)throw new Error('IRI_REPORT_ARTIFACT_SIZE_INVALID');
   const artifactHash=await sha256(pdf);
   const issuanceId=crypto.randomUUID();

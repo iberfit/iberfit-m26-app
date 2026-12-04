@@ -14,6 +14,7 @@ export default defineConfig({
     'signature-u25-real-route-bodies.spec.mjs',
     'stitch-client-composition.spec.mjs',
     'signature-u96-retina4k.spec.mjs',
+    'signature-norte-identity.spec.mjs',
   ],
   fullyParallel:false,
   forbidOnly:true,

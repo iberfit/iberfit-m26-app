@@ -51,3 +51,13 @@ test('documentación no convierte presupuesto de tiempo en bypass de seguridad',
   assert.match(docs,/RLS, ABAC, WebAuthn, fail-closed/u);
   assert.match(docs,/CI, auditoría continua y Fast Lane son paralelos/u);
 });
+
+test('Fast Lane usa la base inmutable del evento sin recuperar credenciales ni hacer fetch',()=>{
+  const resolver=workflow.split('      - name: Resolver base exacta')[1]?.split('      - name: Fast Lane')[0]||'';
+  assert.match(resolver,/PR_BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/u);
+  assert.match(resolver,/git cat-file -e "\$\{PR_BASE_SHA\}\^\{commit\}"/u);
+  assert.match(resolver,/git merge-base --is-ancestor "\$PR_BASE_SHA" HEAD/u);
+  assert.match(resolver,/ref=\$PR_BASE_SHA/u);
+  assert.match(resolver,/ref=HEAD\^/u);
+  assert.doesNotMatch(resolver,/git fetch|github\.base_ref/u);
+});

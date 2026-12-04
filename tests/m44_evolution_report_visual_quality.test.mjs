@@ -75,6 +75,7 @@ test('M44 validates the actual print-size layout even from a mobile preview',asy
   assert.match(source,/max-width: 825px/);
   assert.match(source,/frame\.contentDocument/);
   assert.match(source,/target\.importNode\(page,true\)/);
+  assert.match(source,/target\.body\.className=doc\.body\.classList\.contains\('m44-audience-client'\)/);
   assert.match(source,/await verifyA4Layout\(doc,popup,scope\)/);
   assert.match(css,/\.m44-layout-preflight/);
 });
@@ -116,6 +117,11 @@ test('M44 histogram shows actual period dates and numeric scale, not just hover 
   assert.match(html,/11\/10/);
   assert.match(html,/13\/10/);
   assert.match(html,/Escala vertical desde 0 hasta 2 sesiones confirmadas/);
+  assert.match(html,/Días del periodo/);
+  assert.match(html,/<td>2<\/td><td>1<\/td><\/tr>/u);
+  assert.match(html,/<td>3<\/td><td>2<\/td><\/tr>/u);
+  assert.match(html,/la duración de los periodos puede variar/u);
+  assert.equal((html.match(/class="m44-activity-axis-label"/gu)||[]).length,3);
   assert.match(html,/Detalle accesible del ritmo de entrenamiento/);
 });
 
@@ -181,4 +187,31 @@ test('M44 editorial variants preserve custom titles, local dates and private not
 test('M44 fails closed on invalid, overlapping or out-of-window chart buckets',()=>{
   const bad=[[{from:'2026-10-08',to:'2026-10-10',count:1}],[{from:'2026-10-09',to:'2026-10-11',count:1},{from:'2026-10-11',to:'2026-10-15',count:2}],[{from:'2026-10-09',to:'2026-10-15',count:null}],[{from:'2026-10-09',to:'2026-10-32',count:2}]];
   for(const activitySeries of bad)assert.throws(()=>buildEvolutionReportHtml({report:{...basic,activitySeries}}),/ACTIVITY_INVALID/);
+});
+
+
+test('SIGNATURE report cover preserves original Norte asset and specific editorial subtitle',()=>{
+  const html=buildEvolutionReportHtml({report:basic});
+  assert.match(html,/src="\/public\/isotipo-iberfit\.png" srcset="\/m26\/assets\/brand\/norte\/iberfit-firma-norte-oscuro\.svg 1x"/u);
+  assert.match(html,/Lo que has realizado esta semana y qué conviene ajustar/u);
+});
+
+
+test('SIGNATURE summary exposes appointment percentage denominator without equating appointments to adherence',()=>{
+ const evidence=[...basic.evidence,{label:'Constancia',text:'2 de 3 citas programadas cumplidas',source:'appointments+sessionExecutions'}];
+ const html=buildEvolutionReportHtml({report:{...basic,evidence}});
+ assert.match(html,/<span>Citas cumplidas<\/span><small>2 de 3 citas programadas<\/small>/u);
+});
+
+
+test('SIGNATURE confirmed session summary accepts equivalent labels only with canonical consistent counts',()=>{
+ const make=evidence=>buildEvolutionReportHtml({report:{...basic,evidence}});
+ const canonical={label:'Sesiones confirmadas',text:'3',source:'sessionExecutions'};
+ const alias={...canonical,label:'Sesiones IBERFIT confirmadas'};
+ const metric=/<strong>3<\/strong><span>Sesiones confirmadas<\/span>/u;
+ assert.match(make([alias]),metric);
+ assert.match(make([canonical,alias]),metric);
+ assert.doesNotMatch(make([canonical,{...alias,text:'4'}]),metric);
+ assert.doesNotMatch(make([{...alias,source:'wearableDailySummaries'}]),metric);
+ assert.doesNotMatch(make([{...alias,text:'9007199254740992'}]),/<span>Sesiones confirmadas<\/span>/u);
 });

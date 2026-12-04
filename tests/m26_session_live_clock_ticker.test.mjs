@@ -58,10 +58,13 @@ test('Session Live clock ticker updates elapsed and rest text without rerenderin
   const elapsed=makeNode();
   const rest=makeNode();
   const countdown=makeNode();
+  const ringValue={dash:null,setAttribute(name,value){if(name==='stroke-dasharray')this.dash=value;}};
+  const ring={hidden:false,setAttribute(name){if(name==='hidden')this.hidden=true;},removeAttribute(name){if(name==='hidden')this.hidden=false;},querySelector(){return ringValue;}};
   const root=makeRoot({
     '[data-session-elapsed]':elapsed,
     '[data-session-rest]':rest,
     '[data-session-rest-countdown-value]':countdown,
+    '[data-session-rest-ring]':ring,
   });
   const visibility=new FakeTarget();
   const lifecycle=new FakeTarget();
@@ -76,6 +79,7 @@ test('Session Live clock ticker updates elapsed and rest text without rerenderin
       accumulatedActiveMs:0,
       activeSince:new Date(now-5000).toISOString(),
       restUntil:new Date(now+5000).toISOString(),
+      events:[{type:'REST_STARTED',at:new Date(now-5000).toISOString(),payload:{seconds:10}}],
       syncStatus:'clean',
     },
   };
@@ -94,6 +98,8 @@ test('Session Live clock ticker updates elapsed and rest text without rerenderin
   assert.match(elapsed.textContent,/^00:0[45]$/);
   assert.match(rest.textContent,/^[45] s$/);
   assert.match(countdown.textContent,/^[45] s$/);
+  assert.match(ringValue.dash,/^(?:4[0-9]|50) 100$/);
+  assert.equal(ring.hidden,false);
   assert.equal(clock.intervals.size,1);
   assert.equal([...clock.intervals.values()][0].ms,1000);
   assert.equal(renders,0);
@@ -106,6 +112,9 @@ test('Session Live clock ticker updates elapsed and rest text without rerenderin
   assert.notEqual(elapsed.textContent,'stale');
   assert.notEqual(rest.textContent,'stale');
   assert.notEqual(countdown.textContent,'stale');
+  context.execution.events=[];
+  [...clock.intervals.values()][0].fn();
+  assert.equal(ring.hidden,true);
   assert.equal(renders,0);
 
   controller.destroy();
@@ -153,4 +162,49 @@ test('Session Live clock ticker stops while document is hidden and resumes when 
 
   controller.destroy();
   assert.equal(clock.intervals.size,0);
+});
+
+
+test('SIGNATURE rest feedback requires same confirmed foreground deadline and is not replayed after background',()=>{
+  const root=makeRoot({'[data-session-elapsed]':makeNode(),'[data-session-rest]':makeNode(),'[data-session-live-state]':makeNode()});
+  const events=[];
+  root.ownerDocument.defaultView={CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail;}}};
+  root.dispatchEvent=event=>events.push(event.detail.kind);
+  const visibility=new FakeTarget(),lifecycle=new FakeTarget(),clock=makeClock();
+  const originalNow=Date.now;
+  let now=Date.parse('2026-12-03T12:00:00Z');
+  Date.now=()=>now;
+  const context={actor:{role:'client',userId:'client-clock'},execution:{id:'e',status:'active',syncStatus:'clean',activeSince:new Date(now).toISOString(),restUntil:new Date(now+3000).toISOString()}};
+  const controller=createSessionController({root,getContext:()=>context,render:()=>{},liveTelemetryController:telemetryStub,lifecycleTarget:lifecycle,visibilityTarget:visibility,clockTarget:clock});
+  try{
+    controller.mount();
+    now+=3000;[...clock.intervals.values()][0].fn();
+    assert.deepEqual(events,['restComplete']);
+    [...clock.intervals.values()][0].fn();
+    assert.deepEqual(events,['restComplete']);
+    context.execution.restUntil=new Date(now+3000).toISOString();
+    [...clock.intervals.values()][0].fn();
+    visibility.visibilityState='hidden';visibility.emit('visibilitychange');
+    now+=4000;visibility.visibilityState='visible';visibility.emit('visibilitychange');
+    assert.deepEqual(events,['restComplete']);
+    context.execution.restUntil=new Date(now+4000).toISOString();
+    [...clock.intervals.values()][0].fn();
+    context.execution.restUntil=new Date(now).toISOString();
+    [...clock.intervals.values()][0].fn();
+    assert.deepEqual(events,['restComplete'],'manual correction is not natural expiry');
+  }finally{controller.destroy();Date.now=originalNow;}
+});
+
+test('SIGNATURE expiry changes the rest heading and status without rebuilding the form',()=>{
+  const countdown=makeNode(),phase=makeNode(),label=makeNode(),notice={hidden:true};
+  const root=makeRoot({'[data-session-rest-countdown-value]':countdown,'[data-session-rest-phase-label]':phase,'[data-session-rest-timer-label]':label,'[data-session-rest-expired]':notice});
+  const visibility=new FakeTarget(),lifecycle=new FakeTarget(),clock=makeClock();
+  const originalNow=Date.now;let now=Date.parse('2026-12-04T10:00:00Z');Date.now=()=>now;
+  const context={actor:{role:'client',userId:'clock'},execution:{id:'e',status:'active',syncStatus:'clean',activeSince:new Date(now).toISOString(),restUntil:new Date(now+2000).toISOString()}};
+  let renders=0;const controller=createSessionController({root,getContext:()=>context,render:()=>{renders++;},liveTelemetryController:telemetryStub,lifecycleTarget:lifecycle,visibilityTarget:visibility,clockTarget:clock});
+  try{controller.mount();assert.equal(phase.textContent,'Descanso activo');assert.equal(notice.hidden,true);
+    now+=2000;[...clock.intervals.values()][0].fn();
+    assert.equal(countdown.textContent,'0 s');assert.equal(phase.textContent,'Serie registrada');assert.equal(label.textContent,'Listo');assert.equal(notice.hidden,false);assert.equal(renders,0);
+    context.execution.restUntil=new Date(now+1000).toISOString();[...clock.intervals.values()][0].fn();assert.equal(notice.hidden,true);assert.equal(phase.textContent,'Descanso activo');
+  }finally{controller.destroy();Date.now=originalNow;}
 });

@@ -11,16 +11,16 @@ const SESSION_PUBLISHED_REQUIRED_MESSAGE='No hay ninguna sesión publicada lista
 const EXPLICIT_SESSION_START_SELECTOR='[data-workflow-action="start-published-session"][data-entity-id]';
 const COACH_PUBLISHED_SESSION_SELECTOR='[data-workflow-action="manage-publication"][data-publication-entity="session"][data-publication-action="withdraw"][data-entity-id]';
 
-function safeStorage(storage=globalThis.localStorage){
-  try{return storage||null;}catch{return null;}
+function safeStorage(storage){
+  try{return (storage===undefined?globalThis.localStorage:storage)||null;}catch{return null;}
 }
 
-export function sessionHapticsEnabled(storage=globalThis.localStorage){
+export function sessionHapticsEnabled(storage){
   try{return safeStorage(storage)?.getItem?.(SESSION_HAPTICS_STORAGE_KEY)==='true';}
   catch{return false;}
 }
 
-export function setSessionHapticsEnabled(enabled,storage=globalThis.localStorage){
+export function setSessionHapticsEnabled(enabled,storage){
   const next=Boolean(enabled);
   try{safeStorage(storage)?.setItem?.(SESSION_HAPTICS_STORAGE_KEY,next?'true':'false');}catch{}
   return next;
@@ -30,7 +30,7 @@ export function sessionHapticPattern(kind){
   return PATTERNS[kind]||PATTERNS.test;
 }
 
-export function triggerSessionHaptic(kind,{navigatorLike=globalThis.navigator,storage=globalThis.localStorage,force=false}={}){
+export function triggerSessionHaptic(kind,{navigatorLike=globalThis.navigator,storage,force=false}={}){
   if(!force&&!sessionHapticsEnabled(storage))return false;
   if(typeof navigatorLike?.vibrate!=='function')return false;
   try{return navigatorLike.vibrate([...sessionHapticPattern(kind)])!==false;}
@@ -122,16 +122,6 @@ function announceSessionStartGuard(root,button,message){
   return true;
 }
 
-function restSeconds(root){
-  const raw=String(root?.querySelector?.('[data-session-rest]')?.textContent||'').trim();
-  const match=raw.match(/^(\d+)\s*s$/u);
-  return match?Number(match[1]):0;
-}
-
-function liveState(root){
-  return String(root?.querySelector?.('[data-session-live-state]')?.getAttribute?.('data-session-live-state')||'').trim();
-}
-
 function ensureControl(root){
   const session=root?.querySelector?.('[data-session-live-state]');
   if(!session)return false;
@@ -168,28 +158,27 @@ export function createSessionHapticsController({root=globalThis.document?.queryS
   let mounted=false;
   let observer=null;
   let scheduled=false;
-  let previousState='';
-  let previousRest=0;
 
   function inspect(){
     scheduled=false;
     if(!mounted)return;
     ensureCoachPublishedSessionStartActions(root);
     ensureControl(root);
-    const state=liveState(root);
-    const rest=restSeconds(root);
-    if(previousState){
-      if(previousState==='active'&&state==='rest')triggerSessionHaptic('setComplete');
-      if(previousRest>0&&rest===0&&(previousState==='rest'||state==='active'))triggerSessionHaptic('restComplete');
-    }
-    previousState=state;
-    previousRest=rest;
+    // DOM mutations install controls only. A visual transition is not a
+    // receipt, nor evidence that a rest timer has naturally expired.
   }
 
   function schedule(){
     if(!mounted||scheduled)return;
     scheduled=true;
     queueMicrotask(inspect);
+  }
+
+  function onSessionHaptic(event){
+    if(!mounted||scope?.document?.visibilityState==='hidden')return;
+    const kind=event?.detail?.kind;
+    if(kind!=='setComplete'&&kind!=='restComplete')return;
+    triggerSessionHaptic(kind,{navigatorLike:scope?.navigator});
   }
 
   function onChange(event){
@@ -223,6 +212,7 @@ export function createSessionHapticsController({root=globalThis.document?.queryS
       mounted=true;
       root.addEventListener('click',onClick,true);
       root.addEventListener('change',onChange);
+      root.addEventListener('m26:session-haptic',onSessionHaptic);
       if(typeof scope?.MutationObserver==='function'){
         observer=new scope.MutationObserver(schedule);
         observer.observe(root,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['data-session-live-state']});
@@ -235,10 +225,9 @@ export function createSessionHapticsController({root=globalThis.document?.queryS
       scheduled=false;
       root.removeEventListener('click',onClick,true);
       root.removeEventListener('change',onChange);
+      root.removeEventListener('m26:session-haptic',onSessionHaptic);
       observer?.disconnect?.();
       observer=null;
-      previousState='';
-      previousRest=0;
     },
     refresh:schedule,
   });

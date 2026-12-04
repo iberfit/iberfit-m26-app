@@ -76,3 +76,152 @@ test('Client Progress decision evidence mounts above collapsed longitudinal deta
     caret:'hide',
   });
 });
+
+
+test('SIGNATURE longitudinal period changes preserve ready SVG chart and open accessible table',async({page})=>{
+  await page.goto('/qa/rc13_visual_cases/client_progreso_tablet.html',{waitUntil:'domcontentloaded'});
+  await page.evaluate(async()=>{
+    const {applyEvolutionPeriodSelection}=await import('/src/m26/data-experience/longitudinal-ui.js');
+    const card=document.createElement('article');
+    card.id='signature-period-fixture';
+    card.dataset.currentPeriod='28';
+    const initial=[{date:'2026-11-10',value:4000,quality:'alta'},{date:'2026-11-30',value:5000,quality:'alta'}];
+    const next=[{date:'2026-11-30',value:5000,quality:'alta'}];
+    card.setAttribute('data-m26-period-series',JSON.stringify({7:{points:next,daysWithData:1,coverage:1/7,startDate:'2026-11-24',endDate:'2026-11-30'},28:{points:initial,daysWithData:2,coverage:2/28,startDate:'2026-11-03',endDate:'2026-11-30'},365:{points:[],daysWithData:0,coverage:0,startDate:'2025-12-01',endDate:'2026-11-30'}}));
+    card.innerHTML='<span data-m26-visible-period-chip>28 días</span><m26-echart role="group" class="m26-echart" data-label="Pasos" data-unit="pasos" aria-label="Pasos, 28 días"></m26-echart><p data-m26-visible-period-label role="status"></p><details class="m26-data-fallback" open><summary>Ver datos del gráfico</summary><div class="m26-data-table-wrap"><table><tbody><tr><td>2026-11-10</td></tr></tbody></table></div></details>';
+    const chart=card.querySelector('m26-echart');
+    chart.setAttribute('data-points',JSON.stringify(initial));
+    chart.setAttribute('data-calendar-start','2026-11-03');
+    chart.setAttribute('data-calendar-end','2026-11-30');
+    document.body.prepend(card);
+    globalThis.__signaturePeriodFixture={card,chart,select:days=>applyEvolutionPeriodSelection([card],days)};
+  });
+  const card=page.locator('#signature-period-fixture');
+  await expect(card.locator('m26-echart')).toHaveAttribute('data-chart-state','ready');
+  await page.evaluate(()=>globalThis.__signaturePeriodFixture.select(7));
+  await expect(card.locator('[data-m26-visible-period-chip]')).toHaveText('7 días');
+  await expect(card.locator('m26-echart')).toHaveAttribute('data-calendar-start','2026-11-24');
+  await expect(card.locator('m26-echart')).toHaveAttribute('data-calendar-end','2026-11-30');
+  await expect(card.locator('details')).toHaveAttribute('open','');
+  await expect(card.locator('tbody')).toContainText('2026-11-30');
+  await expect(card.locator('tbody')).not.toContainText('2026-11-10');
+  expect(await page.evaluate(()=>globalThis.__signaturePeriodFixture.chart===globalThis.__signaturePeriodFixture.card.querySelector('m26-echart'))).toBe(true);
+  await page.evaluate(()=>globalThis.__signaturePeriodFixture.select(365));
+  await expect(card.locator('m26-echart')).toHaveAttribute('data-chart-state','empty');
+  await expect(card.locator('.m26-empty-copy')).toHaveText('Sin días con datos en este periodo.');
+  await page.evaluate(()=>globalThis.__signaturePeriodFixture.select(28));
+  await expect(card.locator('m26-echart')).toHaveAttribute('data-chart-state','ready');
+  await expect(card.locator('tbody')).toContainText('2026-11-10');
+  await expect(card.locator('details')).toHaveAttribute('open','');
+});
+
+
+test('SIGNATURE Connected360 real day renderer keeps source, metrics and long labels readable',async({page},testInfo)=>{
+  await page.goto('/qa/visual/signature-norte-identity.fixture.html',{waitUntil:'domcontentloaded'});
+  await page.addStyleTag({url:'/src/m26/design/role-surfaces.css'});
+  await page.evaluate(async()=>{
+    const {renderProductionWorkoutDays}=await import('/src/m26/wearables/controller.js');
+    const main=document.querySelector('main');
+    const heading=document.createElement('h1');heading.textContent='Tu actividad por días';
+    const rows=[
+      {source:'iberfit',label:'Entrenamiento de fuerza y control del tronco',dayKey:'2026-12-03',dayLabel:'jueves, 3 de diciembre',dayDetail:'Finalizado 18:00'},
+      {source:'imported',provider:'apple_health',label:'Carrera',dayKey:'2026-12-03',dayLabel:'jueves, 3 de diciembre',dayDetail:'09:00 · Duración activa 32 min · Duración total 45 min · 5 km · Ritmo activo estimado 6:24 min/km',authorizationState:'retained'},
+      {source:'imported',label:'Natación',dayKey:'2026-12-02',dayLabel:'miércoles, 2 de diciembre',dayDetail:'08:00 · 30 min · 1000 m · Ritmo total estimado 3:00 min/100 m'},
+    ];
+    main.replaceChildren(heading,...renderProductionWorkoutDays(document,rows));
+  });
+  await expect(page.locator('[data-prod-connected360-day]')).toHaveCount(2);
+  await expect(page.locator('.m26-activity-entry')).toHaveCount(3);
+  await expect(page.locator('time[datetime="2026-12-03"]')).toBeVisible();
+  await expect(page.locator('[data-activity-origin="confirmed"]')).toContainText('Entrenamiento IBERFIT confirmado');
+  await expect(page.locator('.m26-activity-entry-retained')).toBeVisible();
+  await expect(page.locator('[data-activity-origin="imported"]').last()).toContainText('min/100 m');
+  await expect(page.locator('.m26-activity-metrics')).toHaveCount(2);
+  await expect(page.locator('.m26-activity-entry-heading')).toHaveCount(3);
+  await expect(page.locator('[data-activity-clock="observed"] .m26-activity-entry-detail')).toHaveText(['09:00','08:00']);
+  await expect(page.locator('[data-activity-origin="confirmed"] .m26-activity-entry-detail')).toHaveText('Finalizado 18:00');
+  await expect(page.locator('.m26-activity-metrics').first().locator('dt')).toHaveText(['Duración activa','Duración total','Distancia','Ritmo activo estimado']);
+  await expect(page.locator('.m26-activity-metrics').last().locator('dt')).toHaveText(['Duración total','Distancia','Ritmo total estimado']);
+  await expect(page.locator('.m26-activity-metrics').last().locator('dd').last()).toHaveText('3:00 min/100 m');
+  const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth-innerWidth,clipped:[...document.querySelectorAll('.m26-activity-entry,.m26-activity-metrics dd')].some(el=>el.scrollWidth>el.clientWidth+1)}));
+  expect(layout.overflow).toBeLessThanOrEqual(1);
+  expect(layout.clipped).toBe(false);
+  await captureEvidenceScreenshot(page,{path:OUT+'/'+safeSlug(testInfo.project.name)+'-signature-connected360-chronology.png',fullPage:true,animations:'disabled',caret:'hide'});
+  await page.emulateMedia({forcedColors:'active'});
+  await expect(page.locator('.m26-activity-entry-source').first()).toBeVisible();
+});
+
+test('SIGNATURE library muscle atlas is lazy, keyboard-operable and respects role metadata',async({page},testInfo)=>{
+  await page.goto('/qa/visual/signature-norte-identity.fixture.html',{waitUntil:'domcontentloaded'});
+  await page.addStyleTag({url:'/src/m26/design/role-surfaces.css'});
+  await page.evaluate(async()=>{
+    const {renderLibraryExerciseCard}=await import('/src/m26/library/exercise-media-ui.js');
+    const item={id:'qa-anatomy',name_es:'Sentadilla',primary_muscles:['cuádriceps'],secondary_muscles:['glúteos'],instructions_es:['Controla el movimiento.']};
+    document.querySelector('main').innerHTML=renderLibraryExerciseCard(item,null,{role:'coach'});
+  });
+  await expect(page.locator('.m26-anatomy-svg')).toHaveCount(0);
+  await page.locator('.m26-library-details>summary').click();
+  const summary=page.locator('.m26-anatomy-disclosure>summary');
+  await summary.focus();
+  await summary.press('Enter');
+  await expect(page.locator('[data-anatomy-region="quad"]')).toHaveAttribute('data-anatomy-state','primary');
+  const legend=page.locator('.m26-anatomy-legend');
+  await expect(legend).toHaveText('Principal');
+  await page.locator('[data-anatomy-view="back"]').click();
+  await expect(legend).toHaveText('Secundario');
+  await expect(page.locator('[data-anatomy-view="back"]')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('[data-anatomy-region="glute"]')).toHaveAttribute('data-anatomy-state','secondary');
+  await expect(page.locator('[data-anatomy-view="front"]')).toHaveAttribute('aria-pressed','false');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  await captureEvidenceScreenshot(page,{path:OUT+'/'+safeSlug(testInfo.project.name)+'-signature-library-anatomy.png',fullPage:true,animations:'disabled',caret:'hide'});
+  await page.emulateMedia({forcedColors:'active'});
+  await expect(page.locator('.m26-anatomy-legend')).toBeVisible();
+  await page.evaluate(async()=>{
+    const {renderLibraryExerciseCard}=await import('/src/m26/library/exercise-media-ui.js');
+    const item={id:'qa-anatomy',name_es:'Sentadilla',primary_muscles:['cuádriceps'],secondary_muscles:['glúteos']};
+    document.querySelector('main').innerHTML=renderLibraryExerciseCard(item,null,{role:'client'});
+  });
+  await page.locator('.m26-library-details>summary').click();
+  await page.locator('.m26-anatomy-disclosure>summary').click();
+  await expect(legend).toHaveText('Principal');
+  await page.locator('[data-anatomy-view="back"]').click();
+  await expect(legend).toHaveText('No hay grupos musculares destacados en esta vista.');
+  await expect(page.locator('[data-anatomy-state="secondary"]')).toHaveCount(0);
+  await expect(page.locator('[data-anatomy-region="glute"]')).toHaveAttribute('data-anatomy-state','neutral');
+});
+
+test('SIGNATURE actual evolution reading and trust stay synchronized across period changes',async({page},testInfo)=>{
+  await page.goto('/qa/visual/signature-norte-identity.fixture.html',{waitUntil:'domcontentloaded'});
+  await page.addStyleTag({url:'/src/m26/design/role-surfaces.css'});
+  await page.evaluate(async()=>{
+    const {buildLongitudinalAggregation}=await import('/src/m26/intelligence/longitudinal-aggregation.js');
+    const {renderLongitudinalDataExperience}=await import('/src/m26/data-experience/longitudinal-ui.js');
+    const now=new Date('2026-12-03T12:00:00Z');
+    const rows=[['2026-12-02',8000],['2026-11-20',4000],['2026-09-01',0]].map(([date,steps])=>({clientId:'qa-period',provider:'health_connect',date,steps,quality:'alta',sourceUpdatedAt:date+'T10:00:00Z'}));
+    const state={collections:{wearableDailySummaries:rows,appointments:[],sessionExecutions:[],checkins:[],iriAssessments:[]}};
+    const aggregate=buildLongitudinalAggregation(state,'qa-period',{now});
+    document.querySelector('main').innerHTML=renderLongitudinalDataExperience(aggregate,{role:'client'});
+  });
+  const card=page.locator('[data-metric="steps"]');
+  const period=page.locator('[data-m26-evolution-period]');
+  await period.selectOption('7');
+  await expect(card.locator('[data-period-reading="daysWithData"]')).toHaveText('1 / 7');
+  const story=page.locator('[data-m26-evolution-story]');
+  await expect(story.locator('.m26-evolution-story-window')).toHaveText('7 días');
+  await expect(card.locator('[data-period-reading="coverage"]')).toHaveText('14 %');
+  const coverage=card.locator('[data-period-coverage]');
+  expect(await coverage.evaluate(el=>el.value)).toBeCloseTo(1/7);
+  await expect(card.locator('.m26-period-coverage-note')).toHaveText('Cobertura de registros, no adherencia al entrenamiento.');
+  await expect(card.locator('[data-period-reading="average"]')).toContainText('8');
+  await period.selectOption('365');
+  await expect(card.locator('[data-period-reading="daysWithData"]')).toHaveText('3 / 365');
+  expect(await coverage.evaluate(el=>el.value)).toBeCloseTo(3/365,6);
+  await expect(coverage).toBeVisible();
+  await expect(story.locator('.m26-evolution-story-window')).toHaveText('365 días');
+  await expect(story).toContainText('No hay un resumen de entrenamiento disponible para este periodo.');
+  await expect(card.locator('[data-m26-visible-period-chip]')).toHaveText('365 días');
+  await expect(card.locator('[data-m26-period-trust]')).toContainText('1 %');
+  await expect(card.locator('m26-echart')).toHaveAttribute('data-calendar-end','2026-12-03');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  await captureEvidenceScreenshot(page,{path:OUT+'/'+safeSlug(testInfo.project.name)+'-signature-period-reading.png',fullPage:true,animations:'disabled',caret:'hide'});
+});

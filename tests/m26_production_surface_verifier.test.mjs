@@ -45,7 +45,7 @@ function fixtures(overrides={}){
   return {
     versionSource:JSON.stringify(version),
     runtimeSource:`window.__IBERFIT_M26_RUNTIME__ = Object.freeze(${JSON.stringify(runtime)});`,
-    indexSource:'<img src="/public/isotipo-iberfit.png"><link href="/src/m26/design/auth-native.css">',
+    indexSource:'<img src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg 1x"><link href="/src/m26/design/auth-native.css">',
     swSource:overrides.swSource||swSource,
     wrapperSource:overrides.wrapperSource||wrapperSource,
     sourceSha:SOURCE_SHA,
@@ -138,4 +138,11 @@ test('production preflight retries transient propagation and validates one coher
   assert.equal(result.attempt,2);
   assert.equal(retries.length,1);
   assert.equal(retries[0].code,'PROD_SURFACE_VERSION_SHA_MISMATCH');
+});
+
+test('production surface rejects a stale pre-Norte index even with coherent release metadata',()=>{
+  const valid=fixtures();
+  const stale=valid.indexSource.replace(' srcset="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg 1x"','');
+  assert.notEqual(stale,valid.indexSource);
+  assert.throws(()=>validateProductionSurface({...valid,indexSource:stale}),/PROD_SURFACE_INDEX_MARKER_MISSING/u);
 });

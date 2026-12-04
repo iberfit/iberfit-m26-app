@@ -57,6 +57,8 @@ test('SIGNATURE U21: Cliente pausa, reanuda y mantiene el borrador en 320 px',as
   await expect(page.locator('[data-set-field="rpe"]')).toHaveValue('8');
   const completeAction=page.locator('[data-session-action="complete-set"]');
   await expect(completeAction).toBeVisible();
+  const journey=page.locator('[data-session-set-journey]');
+  await expect(journey.locator('[aria-current="step"]')).toHaveAttribute('data-set-journey-state','pending');
   const formLayout=await page.evaluate(()=>{
     const fields=document.querySelector('.m26-session-set-fields');
     const action=document.querySelector('[data-session-action="complete-set"]');
@@ -67,6 +69,7 @@ test('SIGNATURE U21: Cliente pausa, reanuda y mantiene el borrador en 320 px',as
   expect(formLayout.scroll).toBeLessThanOrEqual(formLayout.width+1);
   await completeAction.click();
   await expect(page.locator('[data-session-live-state="rest"]')).toBeVisible();
+  await expect(journey.locator('[aria-current="step"]')).toHaveAttribute('data-set-journey-state','recorded');
   await expect(page.locator('[data-session-client-quick-controls] [data-session-action="pause"]')).toBeVisible();
   await page.locator('[data-session-client-quick-controls] [data-session-action="pause"]').click();
   await expect(page.locator('[data-session-live-state="paused"]')).toBeVisible();
@@ -405,6 +408,8 @@ test('M43: Cliente ejecuta running y natación con metas proyectadas, datos real
   await running.locator('[data-set-field="rpe"]').fill('6');
   await page.locator('[data-session-action="complete-set"]').click();
   await expect.poll(async()=>Object.values((await state(page)).results).length).toBe(1);
+  await expect(page.locator('[data-session-recorded-summary]')).toContainText('5 km');
+  await expect(page.locator('[data-session-recorded-summary]')).toContainText('06:00 min/km');
   await page.locator('[data-session-action="next"]').click();
   await expect(page.locator('[data-session-live-state="active"]')).toBeVisible();
 
@@ -418,6 +423,8 @@ test('M43: Cliente ejecuta running y natación con metas proyectadas, datos real
   await swimming.locator('[data-set-field="rpe"]').fill('7');
   await page.locator('[data-session-action="complete-set"]').click();
   await expect.poll(async()=>Object.values((await state(page)).results).length).toBe(2);
+  await expect(page.locator('[data-session-recorded-summary]')).toContainText('400 m');
+  await expect(page.locator('[data-session-recorded-summary]')).toContainText('02:25 min/100 m (medido)');
   await page.locator('[data-session-action="next"]').click();
   await expect(page.locator('[data-session-live-state="feedback"]')).toBeVisible();
   await page.locator('[data-session-feedback-rpe]').fill('7');
@@ -974,6 +981,33 @@ for(const role of ['client','coach','admin']){
           placeholder:Boolean(main?.querySelector('.m26-route-placeholder')),
           // U113 uses the actual live computed backdrop in the same 43-route
           // browser sweep; CSS source alone cannot prove the final cascade.
+          // Check effective CSS, not merely the presence of a late palette declaration.
+          nortePalette:(()=>{
+            const css=getComputedStyle(main);
+            const names=['--iberfit-v3-canvas','--iberfit-v3-surface','--iberfit-v3-surface-raised','--iberfit-v3-gold','--iberfit-v3-focus','--iberfit-color-text-primary','--iberfit-v3-panel'];
+            return names.map(name=>css.getPropertyValue(name).trim().toUpperCase());
+          })(),
+          workspaceBackdrop:getComputedStyle(root.querySelector('.m26-workspace')).backgroundColor,
+          signatureSource:root.querySelector('.m26-brand img')?.getAttribute('srcset'),
+          signatureName:root.querySelector('.m26-brand img')?.getAttribute('alt'),
+          clientHomePalette:(()=>{
+            const home=main?.querySelector('.m26-client-home-stitch-v23');
+            if(!home)return null;
+            const css=getComputedStyle(home);
+            return ['--stitch-canvas','--stitch-surface','--stitch-text','--stitch-muted','--stitch-action'].map(name=>css.getPropertyValue(name).trim().toUpperCase());
+          })(),
+          coachHomeTypography:(()=>{
+            const heading=main?.querySelector('.m26-coach-home-v1 .m26-coach-home-command-copy h2');
+            if(!heading)return null;
+            const css=getComputedStyle(heading);
+            return {family:css.fontFamily,ui:css.getPropertyValue('--iberfit-font-family-ui').trim()};
+          })(),
+          adminHeroMark:(()=>{
+            const mark=main?.querySelector('.m26-admin-hero>.m26-signature-mark');
+            if(!mark)return null;
+            const css=getComputedStyle(mark);
+            return {opacity:Number(css.opacity),width:mark.getBoundingClientRect().width};
+          })(),
           adminKpiRgb:(()=>{
             const panel=main?.querySelector('[data-admin-surface="command-center"] .m30-admin-kpis');
             return panel?(getComputedStyle(panel).backgroundColor.match(/\d+(?:\.\d+)?/g)||[]).slice(0,3).map(Number):null;
@@ -983,6 +1017,24 @@ for(const role of ['client','coach','admin']){
       });
       expect(errors.slice(previousErrorCount),role+' '+area+' runtime errors').toEqual([]);
       expect(metrics.role,role+' '+area+' never cross a role boundary').toBe(role);
+      expect(metrics.signatureSource,role+' '+area+' exact Norte signature').toBe('/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg 1x');
+      expect(metrics.signatureName).toBe('IBERFIT');
+      expect(metrics.nortePalette,role+' '+area+' effective inherited Norte palette').toEqual(
+        ['#0B1310','#13221C','#192E24','#C5A059','#D7BA7C','#F5F5F0',
+          ({client:'#192E24',coach:'#142820',admin:'#162820'})[role]]
+      );
+      expect(metrics.workspaceBackdrop,role+' '+area+' actual workspace backdrop').toBe('rgb(11, 19, 16)');
+      if(role==='client'&&metrics.clientHomePalette){
+        expect(metrics.clientHomePalette,'Client local home Norte tokens').toEqual(['#0B1310','#192E24','#F5F5F0','#BAC8C0','#D7BA7C']);
+      }
+      if(role==='coach'&&metrics.coachHomeTypography){
+        const firstFamily=value=>value.split(',')[0].replace(/["']/g,'').trim();
+        expect(firstFamily(metrics.coachHomeTypography.family),'Coach operational heading uses UI family').toBe(firstFamily(metrics.coachHomeTypography.ui));
+      }
+      if(role==='admin'&&metrics.adminHeroMark){
+        expect(metrics.adminHeroMark.opacity,area+' subordinate official watermark').toBeLessThanOrEqual(.06);
+        expect(metrics.adminHeroMark.width,area+' restrained official watermark scale').toBeLessThanOrEqual(metrics.viewport<=680?145:241);
+      }
       expect(metrics.body,role+' '+area+' genuine route must be visible').toBe(true);
       expect(metrics.placeholder,role+' '+area+' must not substitute fake route markup').toBe(false);
       if(role==='admin')expect(metrics.permissionDenied,role+' '+area+' must expose actual permitted synthetic Admin body').toBe(false);

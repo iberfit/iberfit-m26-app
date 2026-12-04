@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {createExerciseCatalog} from '../src/m26/exercises/catalog.js';
 import {createSessionDraft,addCatalogExercise} from '../src/m26/workflows/session-builder.js';
 import {advanceExecution,createExecution,startExecution,recordSet} from '../src/m26/workflows/session-execution.js';
-import {renderGuidedExecution} from '../src/m26/workflows/session-ui.js';
+import {renderGuidedExecution,currentExerciseSetJourney} from '../src/m26/workflows/session-ui.js';
 import {dispatchSessionAction} from '../src/m26/workflows/session-controller.js';
 
 const data=JSON.parse(
@@ -380,4 +380,36 @@ test('SIGNATURE U57 places the single real Client save/exit next to sticky Pause
   assert.match(block,/min-height:48px/);
   assert.match(block,/forced-colors:active/);
   assert.doesNotMatch(block,/display\s*:\s*none|visibility\s*:\s*hidden|pointer-events\s*:\s*none/i);
+});
+
+test('SIGNATURE current set journey is occurrence-scoped, bounded and separates omissions',()=>{
+  const step={blockId:'b2',exerciseId:'e',setNumber:2,totalSets:3};
+  const execution={queue:[{blockId:'b1',exerciseId:'e',sets:3},{blockId:'b2',exerciseId:'e',sets:3}],results:{'e:1':{reps:8},'b2:e:2':{reps:9}},skippedSets:{'b2:e:3':{reason:'omitted'}}};
+  const journey=currentExerciseSetJourney(execution,step);
+  assert.deepEqual(journey.entries.map(x=>x.state),['pending','recorded','skipped']);
+  assert.equal(journey.recorded,1);assert.equal(journey.skipped,1);
+  assert.equal(journey.entries[1].current,true);
+  const long=currentExerciseSetJourney({}, {exerciseId:'e',setNumber:98,totalSets:100});
+  assert.equal(long.entries.length,12);assert.equal(long.entries.at(-1).number,100);
+  assert.equal(currentExerciseSetJourney({}, {exerciseId:'e',setNumber:1,totalSets:101}),null);
+});
+test('SIGNATURE recorded series never claims confirmed save while sync is pending',()=>{
+  const s=session();const x=createExecution({session:s,clientId:s.clientId});startExecution(x);
+  recordSet(x,s,{reps:10,rpe:7});x.restUntil=new Date(Date.now()+75000).toISOString();
+  x.syncStatus='pending';x.pendingOperationIds=['op'];
+  const html=renderGuidedExecution({execution:x,session:s,catalog,role:'client'});
+  assert.match(html,/Serie registrada en este dispositivo/u);
+  assert.doesNotMatch(html,/Tu serie ya está guardada/u);
+  assert.match(html,/data-session-set-journey/u);
+  assert.match(html,/data-set-journey-state="recorded" aria-current="step"/u);
+  assert.match(html,/data-session-rest-expired role="status" hidden/u);
+});
+
+test('SIGNATURE journey does not mention omissions when all existing work is recorded',()=>{
+  const s=session();const x=createExecution({session:s,clientId:s.clientId});startExecution(x);
+  recordSet(x,s,{reps:10,rpe:7});
+  const html=renderGuidedExecution({execution:x,session:s,catalog,role:'client'});
+  const journey=html.slice(html.indexOf('data-session-set-journey'),html.indexOf('data-session-next-queue-cue'));
+  assert.match(journey,/1 \/ 2/);
+  assert.doesNotMatch(journey,/omitida/iu);
 });

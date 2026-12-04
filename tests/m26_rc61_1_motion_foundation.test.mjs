@@ -8,6 +8,8 @@ import {
   prefersReducedMotion,
   motionIntentForSessionAction,
   animateM26Node,
+  cancelM26NodeAnimation,
+  createM26MotionController,
 } from '../src/m26/motion/motion-controller.js';
 
 const read=(path)=>fs.readFileSync(path,'utf8').replace(/\r\n/g,'\n');
@@ -108,4 +110,44 @@ test('RC61.1 preserves durable Motion Foundation closeout and cross-cutting rail
   assert.match(roadmap,/RC61_1=CLOSED_MOTION_FOUNDATION_REDUCED_MOTION/u);
   assert.match(roadmap,/PREMIUM_REPORT_PARITY=REQUIRED_ALL_FORMAL_REPORTS_IRI_LEVEL/u);
   assert.match(roadmap,/RC59_2_HEALTH_CONNECT_PHYSICAL_E2E=PENDING_ANDROID_DEVICE/u);
+});
+
+test('SIGNATURE motion safely replaces an animation, handles cancellation rejection and fails soft',async()=>{
+  let cancelled=0,resolve;
+  const node={dataset:{},animate(){
+    let reject;
+    const finished=new Promise((ok,no)=>{resolve=ok;reject=no;});
+    return {finished,cancel(){cancelled++;reject(new Error('cancelled'));}};
+  }};
+  assert.equal(animateM26Node(node,'feedback',{reduced:false}).animated,true);
+  assert.equal(animateM26Node(node,'set',{reduced:false}).animated,true);
+  assert.equal(cancelled,1);
+  assert.equal(cancelM26NodeAnimation(node),true);
+  assert.equal(cancelled,2);
+  await Promise.resolve();
+  resolve();
+  assert.equal(animateM26Node({animate(){throw Error('runtime');}},'feedback',{reduced:false}).reason,'waapi_failed');
+  assert.equal(animateM26Node({hidden:true,animate(){throw Error('hidden');}},'feedback',{reduced:false}).reason,'target_hidden');
+  assert.equal(animateM26Node({animate(){throw Error('invalid preset');}},'constructor',{reduced:false}).reason,'waapi_failed');
+});
+
+test('SIGNATURE motion never pulses unconfirmed writes, coalesces filters and fences destroyed controllers',async()=>{
+  const listeners=new Map(),frames=[];
+  let calls=0;
+  const node={dataset:{},animate(){calls++;return {finished:Promise.resolve()};}};
+  const root={dataset:{},addEventListener(k,fn){listeners.set(k,fn);},removeEventListener(k){listeners.delete(k);},querySelector(){return node;},querySelectorAll(){return [];}};
+  const scope={matchMedia:()=>({matches:false}),requestAnimationFrame(fn){frames.push(fn);}};
+  const controller=createM26MotionController({root,scope});
+  controller.mount();
+  const button={getAttribute:k=>k==='data-session-action'?'complete-set':null};
+  listeners.get('click')({target:{closest:()=>button}});
+  await Promise.resolve();assert.equal(frames.length,0);
+  const filter={closest:()=>true};
+  listeners.get('input')({target:filter});listeners.get('change')({target:filter});
+  await Promise.resolve();assert.equal(frames.length,1);
+  frames.shift()();assert.equal(calls,1);
+  listeners.get('input')({target:filter});await Promise.resolve();
+  controller.destroy();controller.mount();
+  frames.shift()();assert.equal(calls,1);
+  controller.destroy();
 });

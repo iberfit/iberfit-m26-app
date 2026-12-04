@@ -23,6 +23,44 @@ export function restRemainingSeconds(execution,at=Date.now()){
   const until=asMs(execution?.restUntil);if(until===null)return 0;
   return Math.max(0,Math.ceil((until-finiteAt(at))/1000));
 }
+
+// Presentation-only fraction from the same canonical rest deadline as the timer.
+// Old/recovered executions without verifiable start evidence keep numeric seconds.
+export function restCountdownProgress(execution,at=Date.now()){
+  if(execution?.status!=='active'||!Array.isArray(execution.events))return null;
+  const deadline=asMs(execution.restUntil);
+  if(deadline===null)return null;
+  const current=finiteAt(at);
+  const adjustments=[];
+  let start=null,expected=null;
+  // Bound work even if long historical sessions carry many events.
+  for(let i=execution.events.length-1;i>=Math.max(0,execution.events.length-128);i--){
+    const event=execution.events[i];
+    if(event?.type==='REST_ADJUSTED'){
+      const stamp=asMs(event.at),delta=event.payload?.deltaSeconds;
+      if(stamp===null||typeof delta!=='number'||!Number.isFinite(delta))return null;
+      adjustments.push({stamp,delta});
+    }else if(event?.type==='REST_STARTED'){
+      const stamp=asMs(event.at),seconds=event.payload?.seconds;
+      if(stamp===null||typeof seconds!=='number'||!Number.isFinite(seconds)||seconds<=0||seconds>3600)return null;
+      start=stamp;
+      expected=start+seconds*1000;
+      break;
+    }
+  }
+  if(start===null||start>current||deadline<=start)return null;
+  let previous=start;
+  for(const {stamp,delta} of adjustments.reverse()){
+    if(stamp<previous||stamp>current)return null;
+    expected=Math.max(stamp,Math.min(stamp+3600000,expected+delta*1000));
+    previous=stamp;
+  }
+  // Event timestamps can be recorded a few milliseconds after the deadline
+  // mutation. Reject non-matching evidence rather than guessing a duration.
+  if(Math.abs(expected-deadline)>1000)return null;
+  return Math.round(Math.max(0,Math.min(1,(deadline-current)/(deadline-start)))*100);
+}
+
 export function recoverExecutionTimers(execution,at=Date.now()){
   if(!execution||typeof execution!=='object')throw new Error('M26_EXECUTION_REQUIRED');
   const current=finiteAt(at);execution.accumulatedActiveMs=accumulated(execution.accumulatedActiveMs);

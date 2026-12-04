@@ -45,10 +45,6 @@ body{
   min-height:4.25rem;
 }
 
-.m26-shell .m26-brand img{
-  filter:drop-shadow(0 8px 16px rgba(0,0,0,.24));
-}
-
 .m26-shell .m26-nav-group>div{
   gap:.28rem;
 }
@@ -283,12 +279,6 @@ body{
   inset:0 0 auto;
   height:1px;
   background:linear-gradient(90deg,transparent,rgba(240,217,162,.55),transparent);
-}
-
-.m26-auth-logo{
-  border-color:rgba(228,205,152,.28);
-  background:rgba(3,15,10,.44);
-  box-shadow:0 12px 28px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.04);
 }
 
 .m26-auth-card h1{

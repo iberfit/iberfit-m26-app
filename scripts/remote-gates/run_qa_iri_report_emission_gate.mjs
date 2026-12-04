@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {createHash,randomUUID} from 'node:crypto';
+import {isIriWorkerResourceLimit} from '../../src/m26/workflows/iri-external-report-controller.js';
 import {createQaAuthLease,runQaStageWithCleanup} from './release_qa_auth_sessions.mjs';
 
 const REQUIRED=[
@@ -53,11 +55,21 @@ function authHeaders(token){
   return {apikey:key,authorization:`Bearer ${token}`,'content-type':'application/json',origin};
 }
 async function action(token,actionName,payload={}){
-  const response=await request(endpoint,{
-    method:'POST',headers:authHeaders(token),body:JSON.stringify({action:actionName,...payload}),
-  });
-  const body=await response.json().catch(()=>({}));
-  return {status:response.status,body};
+  const isIssue=actionName==='issue';
+  const issueRequestId=isIssue?(payload.issueRequestId||randomUUID()):null;
+  const init={method:'POST',headers:authHeaders(token),
+    body:JSON.stringify({action:actionName,...payload,...(isIssue?{issueRequestId}:{})})};
+  let response=await request(endpoint,init,isIssue?1:2);
+  let body=await response.json().catch(()=>({}));
+  const firstStatus=response.status;
+  let attempts=1;
+  if(isIssue&&isIriWorkerResourceLimit(response.status,body)){
+    console.log('IRI_REPORT_QA_WORKER_LIMIT_RECOVERY='+String(payload.audience||'unknown'));
+    attempts=2;
+    response=await request(endpoint,init,1);
+    body=await response.json().catch(()=>({}));
+  }
+  return {status:response.status,body,issueRequestId,attempts,firstStatus};
 }
 function assert(condition,code){if(!condition)throw new Error(code);}
 
@@ -87,6 +99,13 @@ assert(Number(coachIssued.body?.version||0)>=1,'IRI_REPORT_QA_COACH_VERSION_INVA
 assert(hash.test(String(coachIssued.body?.artifactSha256||'')),'IRI_REPORT_QA_COACH_ARTIFACT_HASH_INVALID');
 assert(hash.test(String(coachIssued.body?.sourceSha256||'')),'IRI_REPORT_QA_COACH_SOURCE_HASH_INVALID');
 assert(coachIssued.body.artifactSha256!==issued.body.artifactSha256,'IRI_REPORT_QA_AUDIENCE_ARTIFACTS_NOT_DISTINCT');
+for(const [audience,result] of [['client',issued],['coach',coachIssued]]){
+  assert(result.body.issueRequestId===result.issueRequestId,'IRI_REPORT_QA_REQUEST_ID_MISMATCH');
+  const replay=await action(coach.token,'issue',{assessmentId,audience,issueRequestId:result.issueRequestId});
+  assert(replay.status===200&&replay.body?.ok===true&&replay.body.reused===true,'IRI_REPORT_QA_REPLAY_FAILED');
+  for(const field of ['issuanceId','documentId','version','artifactSha256','sourceSha256','issueRequestId'])
+    assert(replay.body[field]===result.body[field],'IRI_REPORT_QA_REPLAY_CHANGED:'+field);
+}
 
 const bioFixture=JSON.parse(fs.readFileSync(bioFixtureEvidencePath,'utf8'));
 assert(bioFixture?.ok===true&&bioFixture?.synthetic===true&&bioFixture?.realPersonData===false,'IRI_REPORT_QA_BIOIMPEDANCE_FIXTURE_INVALID');
@@ -153,6 +172,8 @@ assert(coachPdfResponse.ok,'IRI_REPORT_QA_COACH_PDF_DOWNLOAD_FAILED');
 const coachPdfBytes=new Uint8Array(await coachPdfResponse.arrayBuffer());
 assert(coachPdfBytes.byteLength>1_000,'IRI_REPORT_QA_COACH_PDF_TOO_SMALL');
 assert(new TextDecoder().decode(coachPdfBytes.slice(0,5))==='%PDF-','IRI_REPORT_QA_COACH_PDF_MAGIC_INVALID');
+assert(createHash('sha256').update(pdfBytes).digest('hex')===issued.body.artifactSha256,'IRI_REPORT_QA_CLIENT_DOWNLOAD_HASH_MISMATCH');
+assert(createHash('sha256').update(coachPdfBytes).digest('hex')===coachIssued.body.artifactSha256,'IRI_REPORT_QA_COACH_DOWNLOAD_HASH_MISMATCH');
 fs.mkdirSync(path.dirname(pdfEvidencePath),{recursive:true});
 fs.writeFileSync(pdfEvidencePath,pdfBytes);
 
@@ -177,6 +198,9 @@ const evidence={
   coachArtifactSha256:coachIssued.body.artifactSha256,
   coachSourceSha256:coachIssued.body.sourceSha256,
   coachArtifactBytes:coachPdfBytes.byteLength,
+  issuanceRecovery:{client:{attempts:issued.attempts,firstStatus:issued.firstStatus},coach:{attempts:coachIssued.attempts,firstStatus:coachIssued.firstStatus}},
+  immutableReplayVerified:true,
+  downloadedHashesVerified:true,
   clientIssueDenied:true,
   clientHistoryPrivateMetadataHidden:true,
   clientOpenVerified:true,

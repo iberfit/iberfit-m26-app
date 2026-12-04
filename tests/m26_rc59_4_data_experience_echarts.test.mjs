@@ -11,6 +11,9 @@ import {
 import {
   renderLongitudinalDataExperience,
   applyEvolutionMetricSelection,
+  applyEvolutionPeriodSelection,
+  evolutionPeriodReading,
+  evolutionStorySnapshot,
 } from '../src/m26/data-experience/longitudinal-ui.js';
 import {
   buildLongitudinalAggregation,
@@ -456,4 +459,133 @@ test('Functional360 strict CSP: CSS autorizado oculta tarjetas sin estilos inlin
   assert.doesNotMatch(ui,/card\.style\.|<m26-evolution-explorer[^>]*style=/u);
   assert.match(css,/m26-evolution-explorer \.m26-data-metric-card\[hidden\]/u);
   assert.match(css,/m26-evolution-explorer \{/u);
+});
+
+
+test('SIGNATURE period selection reuses ready charts, synchronizes badge and keeps fixed references explicit',()=>{
+  const points=[{date:'2026-08-16',value:7000,quality:'alta'}];
+  const attrs={'data-label':'Pasos','data-unit':'pasos','data-reference-value':'6500','data-reference-label':'Media 28 días'};
+  let calls=0,clones=0;
+  const chart={
+    getAttribute(name){return attrs[name]??null;},
+    cloneNode(){clones++;throw Error('ready chart must not be replaced');},
+    updateSeries(next,description){
+      calls++;
+      assert.deepEqual(next,points);
+      assert.match(description,/7 días.*Media 28 días/u);
+      return true;
+    },
+  };
+  const status={},chip={},meter={hidden:true,value:0};
+  const card={dataset:{currentPeriod:'28'},getAttribute(){return JSON.stringify({7:{points,daysWithData:1,coverage:1/7}});},
+    querySelector(selector){return {'m26-echart':chart,'[data-m26-visible-period-label]':status,'[data-m26-visible-period-chip]':chip,'[data-period-coverage]':meter}[selector]||null;}};
+  assert.equal(applyEvolutionPeriodSelection([card],7),7);
+  assert.equal(card.dataset.currentPeriod,'7');
+  assert.equal(chip.textContent,'7 días');
+  assert.equal(meter.hidden,false);
+  assert.equal(meter.value,1/7);
+  assert.match(status.textContent,/7 días · 1 día con dato, 14 % de cobertura/u);
+  assert.equal(calls,1);
+  assert.equal(clones,0);
+  applyEvolutionPeriodSelection([card],7);
+  assert.equal(calls,1,'same period is a no-op');
+});
+
+test('SIGNATURE period selection retains lifecycle replacement fallback for non-ready charts',()=>{
+  const attrs={},replacement={setAttribute(name,value){attrs[name]=value;}};
+  let replaced=0;
+  const chart={getAttribute(name){return name==='data-label'?'Pasos':null;},
+    updateSeries(){return false;},cloneNode(){return replacement;},
+    replaceWith(node){assert.equal(node,replacement);replaced++;}};
+  const card={dataset:{currentPeriod:'28'},getAttribute(){return JSON.stringify({7:{points:[],daysWithData:0}});},
+    querySelector(selector){return selector==='m26-echart'?chart:null;}};
+  applyEvolutionPeriodSelection([card],7);
+  assert.equal(replaced,1);
+  assert.equal(attrs['data-points'],'[]');
+  assert.match(attrs['aria-label'],/7 días/u);
+  assert.equal(card.dataset.currentPeriod,'7');
+});
+
+
+test('SIGNATURE daily chart preserves real calendar gaps and genuine zero values',()=>{
+  const option=buildLongitudinalLineOption({
+    points:[{date:'2026-08-14',value:0},{date:'2026-08-16',value:7000}],
+    calendarStart:'2026-08-13',calendarEnd:'2026-08-17',
+  });
+  assert.deepEqual(option.xAxis.data,['2026-08-13','2026-08-14','2026-08-15','2026-08-16','2026-08-17']);
+  assert.deepEqual(option.series[0].data,[null,0,null,7000,null]);
+  assert.equal(option.series[0].connectNulls,false);
+  assert.equal(option.series[0].smooth,false);
+  assert.equal(option.series[0].showSymbol,true);
+  assert.deepEqual(option.series[0].markPoint.data[0].coord,['2026-08-16',7000]);
+});
+
+test('SIGNATURE calendar windows are bounded, civil-date correct and reject contradictory daily points',()=>{
+  const leap=buildLongitudinalLineOption({points:[{date:'2024-02-29',value:2}],calendarStart:'2024-02-28',calendarEnd:'2024-03-01'});
+  assert.deepEqual(leap.xAxis.data,['2024-02-28','2024-02-29','2024-03-01']);
+  assert.deepEqual(leap.series[0].data,[null,2,null]);
+  for(const [start,end] of [['2026-02-30','2026-03-01'],['2026-08-17','2026-08-16'],['2025-01-01','2026-01-01']]){
+    assert.throws(()=>buildLongitudinalLineOption({calendarStart:start,calendarEnd:end}),/M26_ECHART_CALENDAR_RANGE_INVALID/u);
+  }
+  const day={date:'2026-08-16',value:2};
+  for(const points of [[day,day],[{date:'2026-08-14',value:1}],[{label:'invalid',value:1}]]){
+    assert.throws(()=>buildLongitudinalLineOption({points,calendarStart:'2026-08-15',calendarEnd:'2026-08-17'}),/M26_ECHART_CALENDAR_POINT_INVALID/u);
+  }
+  const annual=buildLongitudinalLineOption({points:[day],calendarStart:'2026-01-01',calendarEnd:'2026-12-31'});
+  assert.equal(annual.series[0].data.length,365);
+  assert.equal(annual.series[0].data.filter(v=>v!==null).length,1);
+});
+
+test('SIGNATURE daily windows are wired to the authorized aggregate and explain gaps',()=>{
+  const aggregate=buildLongitudinalAggregation(stateFixture(),CLIENT,{now:NOW});
+  const html=renderLongitudinalDataExperience(aggregate,{role:'client'});
+  assert.match(html,/data-calendar-start="2026-07-20" data-calendar-end="2026-08-16"/u);
+  assert.match(html,/Los huecos del gráfico representan días sin registro, no valores cero/u);
+});
+
+test('SIGNATURE selected period reading never extrapolates annual or mixed-method evidence',()=>{
+  const aggregate=buildLongitudinalAggregation(stateFixture(),CLIENT,{now:NOW});
+  const week=evolutionPeriodReading(aggregate.windows.d7.metrics.steps,7,'pasos');
+  const year=evolutionPeriodReading(aggregate.windows.d365.metrics.steps,365,'pasos');
+  assert.equal(week.daysWithData,'7 / 7');
+  assert.equal(week.coverage,'100 %');
+  assert.equal(week.coverageRatio,1);
+  assert.equal(year.coverageRatio,90/365);
+  assert.equal(evolutionPeriodReading({daysWithData:null},7).coverageRatio,null);
+  assert.equal(evolutionPeriodReading({daysWithData:8},7).coverageRatio,null);
+  assert.equal(year.daysWithData,'90 / 365');
+  assert.equal(year.coverage,'25 %');
+  assert.notEqual(week.average,year.average);
+  const empty=evolutionPeriodReading({daysWithData:0,average:0,latest:0,min:0,max:0},7,'pasos');
+  assert.equal(empty.average,'—');assert.equal(empty.latest,'—');assert.equal(empty.coverage,'0 %');
+  assert.equal(empty.coverageRatio,0);
+  assert.match(renderLongitudinalDataExperience(aggregate,{role:'client'}),/data-period-coverage min="0" max="1"/u);
+  const zero=evolutionPeriodReading({daysWithData:1,average:0,latest:0,min:0,max:0,comparable:true},7,'pasos');
+  assert.equal(zero.average,'0 pasos');assert.equal(zero.latest,'0 pasos');
+  const mixed=evolutionPeriodReading({daysWithData:2,average:45,latest:42,min:42,max:48,comparable:false},7,'ms');
+  assert.equal(mixed.average,'—');assert.equal(mixed.range,'—');assert.equal(mixed.latest,'42 ms');
+  assert.match(renderLongitudinalDataExperience(aggregate,{role:'client'}),/data-m26-period-reading/u);
+});
+
+test('SIGNATURE story uses confirmed workout count rather than attendance or external activity and never invents annual totals',()=>{
+  const aggregate={clientId:'qa-story',progress:{d7:{clientId:'qa-story',days:7,confirmedWorkoutExecutions:3,completedSessions:9,checkins:2,pendingConfirmationWorkouts:1},d28:{clientId:'other',days:28,confirmedWorkoutExecutions:99}},windows:{d7:{days:7,daysWithAnyData:5},d365:{days:365,daysWithAnyData:80}}};
+  const week=evolutionStorySnapshot(aggregate,7);
+  assert.equal(week.workouts,3);assert.equal(week.checkins,2);assert.equal(week.pending,1);assert.equal(week.deviceDays,5);
+  assert.equal(evolutionStorySnapshot(aggregate,28).workouts,null);
+  const year=evolutionStorySnapshot(aggregate,365);
+  assert.equal(year.workouts,null);assert.equal(year.checkins,null);assert.equal(year.deviceDays,80);
+  assert.equal(evolutionStorySnapshot(aggregate,30),null);
+  const real=buildLongitudinalAggregation(stateFixture(),CLIENT,{now:NOW});
+  const actual=evolutionStorySnapshot(real,7);
+  assert.equal(actual.workouts,0);
+  assert.equal(actual.checkins,0);
+  assert.equal(actual.deviceDays,7);
+  assert.equal(actual.trainingStartAt,real.progress.d7.startAt);
+  const client=renderLongitudinalDataExperience(real,{role:'client'});
+  assert.match(client,/<strong>0<\/strong><p>Entrenamientos confirmados disponibles/u);
+  assert.match(client,/Entrenamiento y bienestar · periodo móvil/u);
+  assert.match(client,/data-m26-evolution-story/u);
+  assert.match(client,/Rango 28 días/u);
+  assert.doesNotMatch(client,/CLIENT-RC594/u);
+  assert.doesNotMatch(renderLongitudinalDataExperience(real,{role:'coach'}),/data-m26-evolution-story/u);
 });

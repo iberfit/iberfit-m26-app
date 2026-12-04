@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360ActivityPage,connected360ActivityPageParams,connected360WorkoutDays,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from '../src/m26/wearables/v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360ActivityPage,connected360ActivityPageParams,connected360WorkoutDays,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from '../src/m26/wearables/v46-production-summary.js';
 
 const empty=()=>({ok:true,provider:'health_connect',heartRateDaily:[],exerciseEvidence:[]});
 
@@ -555,4 +555,44 @@ test('summary retirement: queued load is not dispatched after revocation',async(
  const reader=createConnected360SummaryReader();let calls=0;
  const old=reader.read('owner-a',()=>{calls++;return 'old';});reader.clear();
  await assert.rejects(old,/SUMMARY_READ_RETIRED/u);assert.equal(calls,0);
+});
+
+
+test('SIGNATURE activity chronology renders semantic dates, distinct origins and retained notices as text',()=>{
+  const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+  const renderer=controller.slice(controller.indexOf('export function renderProductionWorkoutDays('),controller.indexOf('export function createWearableController('));
+  assert.match(renderer,/date\.setAttribute\('datetime',day\.dayKey\)/u);
+  assert.match(renderer,/list\.setAttribute\('role','list'\)/u);
+  assert.match(renderer,/item\.dataset\.activityOrigin=row\.source==='iberfit'\?'confirmed':'imported'/u);
+  assert.match(renderer,/detail\.textContent=row\.dayDetail/u);
+  assert.match(renderer,/titleRow\.append\(label,detail\)/u);
+  assert.match(renderer,/titleRow\.dataset\.activityClock='observed'/u);
+  assert.match(renderer,/Registro conservado de una autorización anterior/u);
+  assert.doesNotMatch(renderer,/innerHTML|insertAdjacentHTML|\bfetch\(|\.rpc\(|localStorage/u);
+  const css=readFileSync(new URL('../src/m26/design/role-surfaces.css',import.meta.url),'utf8').split('/* SIGNATURE · Connected360 chronology:')[1];
+  assert.ok(css);
+  assert.match(css,/overflow-wrap:anywhere/u);
+  assert.match(css,/forced-colors:active/u);
+  assert.doesNotMatch(css,/display\s*:\s*none|visibility\s*:\s*hidden/u);
+});
+
+test('SIGNATURE activity metrics preserve source values, zero distance and estimated pace semantics',()=>{
+  const rows=connected360WorkoutHistory({...empty(),exerciseEvidence:[
+    {sport:'swimming',startedAt:'2026-10-12T10:00:00Z',endedAt:'2026-10-12T10:30:00Z',distanceMeters:1000},
+    {sport:'cycling',startedAt:'2026-10-11T10:00:00Z',endedAt:'2026-10-11T11:05:00Z',distanceMeters:0}
+  ]},{now:new Date('2026-10-13T12:00:00Z')});
+  assert.deepEqual(connected360ActivityDisplayParts(rows[0]).metrics,[
+    {label:'Duración total',value:'30 min'},
+    {label:'Distancia',value:'1 km'},
+    {label:'Ritmo total estimado',value:'3:00 min/100 m'}
+  ]);
+  assert.deepEqual(connected360ActivityDisplayParts(rows[1]).metrics,[
+    {label:'Duración total',value:'1 h 5 min'},
+    {label:'Distancia',value:'0 m'}
+  ]);
+  const apple=connected360ActivityDisplayParts({source:'imported',dayDetail:'09:00 · Duración activa 32 min · Duración total 45 min · 5 km · Ritmo activo estimado 6:24 min/km'});
+  assert.deepEqual(apple.metrics.map(m=>m.label),['Duración activa','Duración total','Distancia','Ritmo activo estimado']);
+  assert.equal(connected360ActivityDisplayParts({source:'iberfit',dayDetail:'Finalizado 18:00'}),null);
+  assert.equal(connected360ActivityDisplayParts({source:'imported',dayDetail:'09:00 · formato futuro'}),null);
+  assert.equal(connected360ActivityDisplayParts({source:'imported',dayDetail:'99:00 · 5 km'}),null);
 });

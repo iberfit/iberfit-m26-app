@@ -1,5 +1,6 @@
 // Branded, server-owned M44 evolution PDF renderer. pdf-lib injected by Edge.
 // Rendering is based on the canonical, redacted, published server snapshot.
+import {embedNorteSignature,drawNorteSignature,embedNorteMark,drawNorteMark} from './norte-signature.js';
 import {readDatedTrends,trendGeometry,readTrainingCalendar,calendarDescription,WELLBEING_BUNDLE_LABEL,wellbeingBundleDescription} from './report-trend-contract.js';
 export const M44_PDF_TEMPLATE='iberfit-evolution-a4-brand-v3';
 export const M44_ACCEPTED_REPLAY_TEMPLATES=Object.freeze(['iberfit-evolution-a4-brand-v2',M44_PDF_TEMPLATE]);
@@ -9,8 +10,8 @@ const REPORT_LABELS=Object.freeze({'post-session':'Informe post-sesión',weekly:
 const SOURCE_LABELS=Object.freeze({sessionExecutions:'Sesiones IBERFIT confirmadas','session_execution':'Sesión IBERFIT confirmada','session_execution_period':'Historial de sesiones confirmadas',appointments:'Citas verificadas','appointments+sessionExecutions':'Citas verificadas y sesiones IBERFIT confirmadas',checkins:'Registros de bienestar',trainingCycles:'Planificación publicada IBERFIT','canonical-store':'Historial canónico IBERFIT',wearableDailySummaries:'Datos de dispositivo, solo contexto',professional_followup:'Comparaciones profesionales revisadas'});
 const publicLabel=(dictionary,key,fallback)=>Object.hasOwn(dictionary,key)?dictionary[key]:fallback;
 const shortDate=value=>value.slice(8,10)+'/'+value.slice(5,7);
-const C={forest:[.064,.145,.117],forest2:[.15,.27,.21],gold:[.73,.58,.30],
- cream:[.975,.965,.94],ink:[.075,.133,.11],muted:[.30,.37,.33],rule:[.80,.83,.79],paper:[.993,.985,.963],soft:[.933,.936,.907],darkGold:[.45,.34,.16]};
+const C={forest:[11/255,19/255,16/255],forest2:[19/255,34/255,28/255],gold:[197/255,160/255,89/255],
+ cream:[245/255,245/255,240/255],ink:[.075,.133,.11],muted:[.30,.37,.33],rule:[.80,.83,.79],paper:[.993,.985,.963],soft:[.933,.936,.907],darkGold:[.45,.34,.16]};
 function safe(v,n=2500){
  return String(v??'').replace(/[–—]/gu,'-').replace(/[“”]/gu,'"').replace(/[‘’]/gu,"'").replace(/[\u{10000}-\u{10ffff}]/gu,'')
  .replace(/[^\x20-\xff\n]/gu,' ').replace(/[ \t]+/gu,' ').trim().slice(0,n);
@@ -109,8 +110,12 @@ export async function renderEvolutionReportPdf({source,sourceFingerprint,pdfLib,
  const series=source.activitySeries??[];
  const trends=readDatedTrends(source.evidence,source.periodStart,source.periodEnd);
  const calendar=source.reportType==='year-in-iberfit'?readTrainingCalendar(source.evidence,source.periodStart,source.periodEnd,series):null;
+ // Production pdf-lib provides embedPdf; the optional legacy image argument
+ // is retained for historical callers and synthetic renderer harnesses.
+ const norte=typeof doc.embedPdf==='function'?await embedNorteSignature(doc):null;
+ const mark=norte?await embedNorteMark(doc):null;
  let logo=null;
- if(brandImageBytes){try{logo=await doc.embedPng(brandImageBytes);}catch{/* wordmark remains */}}
+ if(!norte&&brandImageBytes){try{logo=await doc.embedPng(brandImageBytes);}catch{/* wordmark remains */}}
  let current,y,section='Tu seguimiento';
  const text=(v,x,at,size=10,font=sans,c='ink')=>current.drawText(safe(v),{x,y:at,size,font,color:color(c)});
  const line=(x,at,x2,c='rule')=>current.drawLine({start:{x,y:at},end:{x:x2,y:at},thickness:.65,color:color(c)});
@@ -120,8 +125,9 @@ export async function renderEvolutionReportPdf({source,sourceFingerprint,pdfLib,
   rect(0,0,W,H,'paper');rect(0,H-7,W,7,'forest');
   if(first){
    rect(0,H-216,W,209,'forest');
-   text('IBERFIT',M,H-42,17,bold,'cream');
-   text('ENTRENAMIENTO PERSONAL CON CRITERIO',M,H-57,7.3,bold,'gold');
+   if(norte)drawNorteSignature(current,norte,{x:M,y:H-49,width:176});
+   else text('IBERFIT',M,H-42,17,bold,'cream');
+   text('ENTRENAMIENTO PERSONAL CON CRITERIO',M,H-64,7.3,bold,'gold');
    if(logo){const scale=Math.min(49/logo.width,49/logo.height);current.drawImage(logo,{x:R-logo.width*scale,y:H-64,width:logo.width*scale,height:logo.height*scale});}
    let ty=H-103;
    for(const t of wrap(serifBold,33,reportName,WIDTH-4)){text(t,M,ty,33,serifBold,'cream');ty-=36;}
@@ -131,6 +137,7 @@ export async function renderEvolutionReportPdf({source,sourceFingerprint,pdfLib,
    text(interval,M+WIDTH*.60,H-174,10,sans,'cream');
    y=H-239;
   }else{
+   if(mark)drawNorteMark(current,mark,{x:R-20,y:H-41,width:20});
    text('IBERFIT',M,H-36,13,bold,'forest');text(reportName,M+102,H-36,9,sans,'muted');line(M,H-46,R,'gold');
    let ty=H-79;
    for(const t of wrap(serifBold,25,title,WIDTH)){text(t,M,ty,25,serifBold,'forest');ty-=28;}

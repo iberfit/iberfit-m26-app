@@ -28,6 +28,10 @@ const EXCLUDED_REPO_PATHS=new Set([
 
 const REQUIRED_STATIC_PATHS=Object.freeze([
   'public/isotipo-iberfit.png',
+  'public/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg',
+  'public/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg',
+  'public/m26/assets/brand/norte/iberfit-firma-norte-claro.svg',
+  'public/m26/assets/brand/norte/iberfit-isotipo-norte-verde.svg',
   'baseline_m25_2/exercise-catalog-m25.json',
   'public/iberfit/exercises/iberfit-exercise-media-v1.json',
   'public/iberfit/exercises/iberfit-exercise-media-v2.json',

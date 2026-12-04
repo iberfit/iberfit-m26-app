@@ -95,3 +95,33 @@ test('SIGNATURE 360 never overrides the certified U96 Client 1640px/Coach 1920px
    'The later generic CSS must not overwrite Client 1640px / Coach Admin 1920px 4K caps');
  assert.match(source,/max-inline-size:min\(1920px,100%\)/u);
 });
+
+test('Norte editorial finish uses the approved forest palette in place, with role-specific typography and without green illumination',()=>{
+ const marker='/* Norte editorial composition:';
+ const finish=css.slice(css.indexOf(marker),css.indexOf('/* IBERFIT Guided Session 360'));
+ assert.ok(finish.startsWith(marker));
+ for(const [token,value] of [['base','#0B1310'],['raised','#192E24'],['deep','#13221C']])
+  assert.ok(css.includes('--s360-emerald-'+token+':'+value+';'));
+ assert.doesNotMatch(finish,/rgba\(131,178,109|rgba\(44,111,78|rgba\(135,172,114/);
+ assert.match(finish,/data-m26-role="coach"[^{}]*\{font-family:var\(--iberfit-font-family-ui\)/);
+ assert.match(finish,/forced-colors:active/);
+});
+
+test('Norte inherited role palette agrees with the final visual finish, not an earlier saturated override',()=>{
+ const active=css.slice(css.indexOf('/* M41 · One visual grammar'),css.indexOf('/* Norte editorial composition:'));
+ for(const [name,value] of [['canvas','#0B1310'],['surface','#13221C'],['surface-raised','#192E24'],['gold','#C5A059'],['focus','#D7BA7C']]){
+   assert.ok(active.includes('--iberfit-v3-'+name+':'+value+';'),name);
+ }
+ assert.doesNotMatch(active,/--iberfit-v3-canvas:#051e15|--iberfit-v3-surface:#17291F|--iberfit-v3-gold:var\(--iberfit-signature-caramel\)/);
+ const browser=read('qa/live-workout/live-workout-browser.spec.mjs');
+ assert.match(browser,/effective inherited Norte palette/);
+ assert.match(browser,/actual workspace backdrop/);
+});
+
+
+test('Norte local home composition preserves distinct role typography and narrow Coach summary',()=>{
+ const stitch=css.slice(css.indexOf('/* Stitch V2.3 composition'),css.indexOf('/* U63 · Stitch technical depth'));
+ for(const token of ['--stitch-canvas:#0B1310','--stitch-surface:#192E24','--stitch-text:#F5F5F0','--stitch-muted:#BAC8C0','--stitch-action:#D7BA7C'])assert.ok(stitch.includes(token),token);
+ assert.match(css,/\.m26-coach-home-glance>\.m26-coach-home-sync\{grid-column:1\/-1;min-height:44px/);
+ assert.match(css,/@media\(max-width:350px\)\{\s*\.m26-shell\[data-m26-role="coach"\][^{}]+\.m26-coach-home-glance\{grid-template-columns:minmax\(0,1fr\)\}/);
+});

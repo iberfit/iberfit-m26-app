@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IBERFIT · Norte — prueba de identidad SIGNATURE</title>
+<link rel="stylesheet" href="/src/m26/design/tokens.css">
+<link rel="stylesheet" href="/src/m26/design/typography.css">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--iberfit-color-canvas);color:var(--iberfit-color-text-primary);line-height:1.5}
+  main{max-width:76rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
+  h1,h2,p{margin:0}
+  h1{font-family:var(--iberfit-font-family-editorial);font-weight:600;font-size:clamp(1.8rem,4vw,3.5rem);line-height:1.12}
+  h2{font-size:1rem;font-weight:650}
+  .intro{display:grid;gap:.65rem;margin-bottom:2rem}
+  .intro p,.meta{font-size:.875rem;color:var(--iberfit-color-text-secondary)}
+  .surfaces{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--iberfit-color-border)}
+  .surface{display:grid;align-content:start;gap:1.25rem;padding:clamp(1rem,4vw,2rem);min-width:0}
+  .surface.dark{background:var(--iberfit-color-surface-base);color:var(--iberfit-color-text-primary)}
+  .surface.light{color-scheme:light;background:var(--iberfit-color-cream-100);color:var(--iberfit-color-forest-900)}
+  .surface.light .meta{color:#42574B}
+  .signature{width:min(100%,22rem);height:auto;display:block}
+  .scale{display:flex;align-items:center;gap:1.25rem;flex-wrap:wrap}
+  .scale figure{display:grid;justify-items:center;gap:.4rem;margin:0}
+  .scale img{display:block;object-fit:contain;flex:none}
+  .scale figcaption{font-size:.75rem}
+  .context{display:flex;gap:.65rem;align-items:center;min-width:0;padding-block:1rem;border-block:1px solid currentColor}
+  .context img{width:34px;height:38px;object-fit:contain;flex:none}
+  .context strong{font-size:1.05rem;min-width:0;overflow-wrap:anywhere}
+  .legacy{margin-top:2rem;padding-top:1rem;border-top:1px solid var(--iberfit-color-border);display:flex;align-items:center;gap:1rem}
+  .legacy img{width:48px;height:48px;object-fit:contain;flex:none}
+  @media(max-width:720px){.surfaces{grid-template-columns:minmax(0,1fr)}}
+  @media(forced-colors:active){.surfaces{background:CanvasText}.surface{background:Canvas!important;color:CanvasText!important}.surface .meta,.intro p{color:CanvasText}}
+</style>
+</head>
+<body><main>
+<header class="intro"><p>IBERFIT · SIGNATURE / S01</p><h1>Identidad Norte</h1><p>Prueba visual aislada. Isotipo con geometría aprobada; firmas candidatas a verificación. No modifica la identidad activa.</p></header>
+<section class="surfaces" aria-label="Prueba de fondos y escalas">
+  <section class="surface dark" aria-labelledby="dark-heading">
+    <h2 id="dark-heading">Fondo oscuro</h2>
+    <img class="signature" width="660" height="140" src="/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg" alt="IBERFIT, firma Norte candidata sobre oscuro">
+    <div class="scale" aria-label="Isotipo dorado a escala real">
+      <figure><img width="24" height="24" src="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg" alt=""><figcaption>24 px</figcaption></figure>
+      <figure><img width="34" height="34" src="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg" alt=""><figcaption>34 px</figcaption></figure>
+      <figure><img width="48" height="48" src="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg" alt=""><figcaption>48 px</figcaption></figure>
+      <figure><img width="80" height="80" src="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg" alt=""><figcaption>80 px</figcaption></figure>
+    </div>
+    <div class="context"><img width="34" height="38" src="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg" alt=""><strong>Hoy · Entrenamiento</strong></div>
+    <p class="meta">Geometría original, sin filtros ni recoloración.</p>
+  </section>
+  <section class="surface light" aria-labelledby="light-heading">
+    <h2 id="light-heading">Fondo claro</h2>
+    <img class="signature" width="660" height="140" src="/m26/assets/brand/norte/iberfit-firma-norte-claro.svg" alt="IBERFIT, firma Norte candidata sobre claro">
+    <div class="scale" aria-label="Isotipo verde a escala real">
+      <figure><img width="24" height="24" src="/m26/assets/brand/norte/iberfit-isotipo-norte-verde.svg" alt=""><figcaption>24 px</figcaption></figure>
+      <figure><img width="34" height="34" src="/m26/assets/brand/norte/iberfit-isotipo-norte-verde.svg" alt=""><figcaption>34 px</figcaption></figure>
+      <figure><img width="48" height="48" src="/m26/assets/brand/norte/iberfit-isotipo-norte-verde.svg" alt=""><figcaption>48 px</figcaption></figure>
+      <figure><img width="80" height="80" src="/m26/assets/brand/norte/iberfit-isotipo-norte-verde.svg" alt=""><figcaption>80 px</figcaption></figure>
+    </div>
+    <div class="context"><img width="34" height="38" src="/m26/assets/brand/norte/iberfit-isotipo-norte-verde.svg" alt=""><strong>Diagnóstico IRI</strong></div>
+    <p class="meta">Referencia para documentos y superficies claras.</p>
+  </section>
+</section>
+<section class="legacy" aria-label="Referencia histórica"><img src="/public/isotipo-iberfit.png" width="48" height="48" alt="Isotipo histórico"><p>Referencia histórica RC45.5I · se conserva íntegra.</p></section>
+</main></body></html>

@@ -416,6 +416,8 @@ test('reportes: cada evidencia pertenece a su propia ventana y comparación ante
   state.collections.checkins.push({id:'recent',clientId:'c1',createdAt:'2026-09-02T10:00:00Z',energy:8});
   monthly=buildPremiumReportPortfolio(state,'c1',{now:NOW}).find(x=>x.id==='monthly');
   assert.match(monthly.evidence.find(x=>x.label==='Periodo anterior equivalente').text,/1 sesión confirmada; periodo actual: 1/);
+  assert.match(monthly.conclusions,/1 sesión confirmada; periodo actual: 1/);
+  assert.match(monthly.conclusions,/Diferencia de registros, no de rendimiento ni de adherencia/);
 });
 
 

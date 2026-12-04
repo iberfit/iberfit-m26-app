@@ -42,6 +42,8 @@ test('M44 report is readable without horizontal clipping and contains a table an
   await mount(page);
   await expect(page.locator('.m44-sheet')).toHaveCount(5);
   await expect(page.locator('.m44-activity-table tbody tr')).toHaveCount(5);
+  await expect(page.locator('.m44-activity-table tbody td:nth-child(2)')).toHaveText(['7','7','7','7','3']);
+  await expect(page.locator('.m44-activity-axis-label')).toHaveText(['0','1']);
   await expect(page.locator('.m44-activity-date')).toHaveCount(5);
   await expect(page.locator('.m44-cover')).toContainText('CONSULTA DE INFORME PUBLICADO EN PLATAFORMA');
   const info=await page.evaluate(()=>({
@@ -89,6 +91,8 @@ test('M44 official brand font assets and logo are loaded in the real DOM',async(
     '/m26/fonts/inter-latin-wght-normal.woff2',
     '/m26/fonts/source-serif-4-latin-wght-normal.woff2',
     '/public/isotipo-iberfit.png',
+    '/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg',
+    '/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg',
   ]){
     const response=await request.get(path);
     expect(response.status(),path).toBe(200);
@@ -98,12 +102,16 @@ test('M44 official brand font assets and logo are loaded in the real DOM',async(
     titleFont:getComputedStyle(document.querySelector('.m44-cover h1')).fontFamily,
     bodyFont:getComputedStyle(document.body).fontFamily,
     logoReady:document.querySelector('.m44-brand img')?.naturalWidth>0,
+    logoSource:document.querySelector('.m44-brand img')?.currentSrc,
+    coverBackground:getComputedStyle(document.querySelector('.m44-cover')).backgroundColor,
     serifLoaded:document.fonts.check('16px "Source Serif 4 Variable"'),
     interLoaded:document.fonts.check('16px "Inter Variable"'),
   }));
   expect(proof.titleFont).toContain('Source Serif 4 Variable');
   expect(proof.bodyFont).toContain('Inter Variable');
   expect(proof.logoReady).toBe(true);
+  expect(proof.logoSource).toContain('/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg');
+  expect(proof.coverBackground).toBe('rgb(11, 19, 16)');
   expect(proof.serifLoaded).toBe(true);
   expect(proof.interLoaded).toBe(true);
 });
@@ -177,4 +185,14 @@ test('M44 long summary, Coach interpretation and next steps remain complete in r
   expect(proof.clipped).toBe(false);
   const pdf=await page.pdf({format:'A4',printBackground:true,preferCSSPageSize:true});
   expect((pdf.toString('latin1').match(/\/Type\s*\/Page\b/gu)||[]).length).toBe(proof.count);
+});
+
+
+test('SIGNATURE report summary keeps metric context readable at 320px',async({page})=>{
+ await page.setViewportSize({width:320,height:740});
+ await mount(page,buildEvolutionReportHtml({report:{...synthetic,evidence:[...synthetic.evidence,{label:'Constancia',text:'2 de 3 citas programadas cumplidas',source:'appointments+sessionExecutions'},{label:'Bienestar',text:'4 registros en el periodo',source:'checkins'}]},publicationStatus:'published'}));
+ await expect(page.locator('.m44-summary-metrics small')).toHaveText('2 de 3 citas programadas');
+ await expect(page.locator('.m44-summary-metrics>div')).toHaveCount(3);
+ const fit=await page.locator('.m44-summary-metrics').evaluate(el=>[...el.children].every(child=>child.scrollWidth<=child.clientWidth+1));
+ expect(fit).toBe(true);
 });

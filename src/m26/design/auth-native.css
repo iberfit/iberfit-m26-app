@@ -203,12 +203,11 @@
   width: 4.2rem;
   height: 4.2rem;
   margin: 0;
-  padding: .68rem;
+  padding: .24rem;
   object-fit: contain;
-  border: 1px solid rgba(221, 190, 119, .22);
-  border-radius: 1.15rem;
-  background: rgba(3, 14, 9, .38);
-  box-shadow: 0 .9rem 2rem rgba(0, 0, 0, .22);
+  border: 0;
+  background: none;
+  box-shadow: none;
 }
 
 .m26-auth-card .m26-eyebrow {
@@ -715,7 +714,7 @@
   .m26-auth-logo {
     width: 3.45rem;
     height: 3.45rem;
-    padding: .56rem;
+    padding: .18rem;
   }
 
   .m26-auth-card h1 {
@@ -783,7 +782,7 @@
   .m26-auth-logo {
     width: 3.9rem;
     height: 3.9rem;
-    padding: .64rem;
+    padding: .22rem;
   }
 
   .m26-auth-card h1 {

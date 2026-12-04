@@ -170,7 +170,7 @@ export function validateProductionSurface({
   }
 
   const index=String(indexSource);
-  for(const marker of ['/public/isotipo-iberfit.png','/src/m26/design/auth-native.css']){
+  for(const marker of ['/public/isotipo-iberfit.png','/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg','/src/m26/design/auth-native.css']){
     if(!index.includes(marker))fail('PROD_SURFACE_INDEX_MARKER_MISSING');
   }
 

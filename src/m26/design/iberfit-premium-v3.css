@@ -75,8 +75,7 @@
   z-index:0;
   pointer-events:none;
   opacity:.035;
-  background:url('/public/isotipo-iberfit.png') center/contain no-repeat;
-  filter:grayscale(1) brightness(2.2);
+  background:url('/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg') center/contain no-repeat;
 }
 .m26-auth-stage{position:relative;z-index:1}
 .m26-auth-intro::before{display:none!important}
@@ -98,11 +97,6 @@
   width:84%!important;
   opacity:.58!important;
   background:linear-gradient(90deg,transparent,rgba(197,160,89,.42),transparent)!important;
-}
-.m26-auth-logo{
-  border-color:rgba(197,160,89,.22)!important;
-  background:rgba(11,19,16,.72)!important;
-  box-shadow:0 12px 28px rgba(0,0,0,.22)!important;
 }
 .m26-auth-card .m26-eyebrow,
 .m26-auth-kicker,
@@ -1079,35 +1073,36 @@
  * Client's caramel journey keeps its accessible dark-on-light typography.
  */
 .m26-shell[data-m26-role]{
-  --iberfit-signature-ivory:#F7F0E3;
-  --iberfit-signature-muted:#C9C6B9;
+  /* Norte: shared brand primitives; caramel is retained only as a paper accent. */
+  --iberfit-signature-ivory:#F5F5F0;
+  --iberfit-signature-muted:#BAC8C0;
   --iberfit-signature-caramel:#DDC091;
-  --iberfit-signature-line:rgba(221,192,145,.19);
-  --iberfit-v3-canvas:#051e15;
-  --iberfit-v3-surface:#17291F;
-  --iberfit-v3-surface-raised:#22382C;
-  --iberfit-v3-panel:#1B3025;
-  --iberfit-v3-panel-raised:#274233;
+  --iberfit-signature-line:rgba(197,160,89,.16);
+  --iberfit-v3-canvas:#0B1310;
+  --iberfit-v3-surface:#13221C;
+  --iberfit-v3-surface-raised:#192E24;
+  --iberfit-v3-panel:#192E24;
+  --iberfit-v3-panel-raised:#20342A;
   --iberfit-v3-text:var(--iberfit-signature-ivory);
   --iberfit-v3-text-secondary:var(--iberfit-signature-muted);
-  --iberfit-v3-gold:var(--iberfit-signature-caramel);
+  --iberfit-v3-gold:#C5A059;
   --iberfit-v3-line:var(--iberfit-signature-line);
-  --iberfit-v3-edge:rgba(221,192,145,.17);
-  --iberfit-v3-focus:var(--iberfit-signature-caramel);
-  --iberfit-color-accent-strong:var(--iberfit-signature-caramel);
-  --iberfit-color-focus:var(--iberfit-signature-caramel);
+  --iberfit-v3-edge:rgba(197,160,89,.15);
+  --iberfit-v3-focus:#D7BA7C;
+  --iberfit-color-accent-strong:#D7BA7C;
+  --iberfit-color-focus:#D7BA7C;
 }
 .m26-shell[data-m26-role="client"]{
-  --iberfit-v3-panel:#1D3629;
-  --iberfit-v3-panel-raised:#284536;
+  --iberfit-v3-panel:#192E24;
+  --iberfit-v3-panel-raised:#20342A;
 }
 .m26-shell[data-m26-role="coach"]{
-  --iberfit-v3-panel:#192F24;
-  --iberfit-v3-panel-raised:#243C2E;
+  --iberfit-v3-panel:#142820;
+  --iberfit-v3-panel-raised:#192E24;
 }
 .m26-shell[data-m26-role="admin"]{
-  --iberfit-v3-panel:#1C3026;
-  --iberfit-v3-panel-raised:#263B2E;
+  --iberfit-v3-panel:#162820;
+  --iberfit-v3-panel-raised:#192E24;
 }
 .m26-shell[data-m26-role] .m26-workspace :is(
   .m26-panel,.m26-panel-soft,.m26-client-card,.m26-list-card,
@@ -1123,7 +1118,7 @@
 }
 .m26-shell[data-m26-role] .m26-workspace :is(input,select,textarea):focus-visible,
 .m26-shell[data-m26-role] .m26-workspace :is(button,a,[role="button"],summary):focus-visible{
-  outline:3px solid var(--iberfit-signature-caramel);
+  outline:3px solid var(--iberfit-v3-focus);
   outline-offset:3px;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace :is(
@@ -2655,18 +2650,18 @@
 }
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command{
   position:relative;overflow:hidden;
-  border-color:rgba(238,205,140,.43);
-  background:#1D4030;
-  box-shadow:0 18px 43px rgba(0,13,6,.23),inset 0 1px 0 rgba(253,228,176,.10);
+  border-color:var(--s360-quiet-border-strong);
+  background:var(--s360-emerald-deep);
+  box-shadow:var(--s360-shadow-raised);
 }
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command::before{
   content:'';position:absolute;inset:0 0 0 auto;width:32%;
-  background:url('/public/isotipo-iberfit.png') right center/contain no-repeat;opacity:.12;
+  background:url('/public/isotipo-iberfit.png') right center/contain no-repeat;opacity:.06;
 }
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-copy h2{
-  font-family:var(--iberfit-font-family-editorial,'Source Serif 4 Variable',Georgia,serif);
-  font-weight:600;font-size:clamp(2rem,3.5vw,2.8rem);line-height:1.07;
-  letter-spacing:-.043em;text-wrap:balance;
+  font-family:var(--iberfit-font-family-ui,Inter,system-ui,sans-serif);
+  font-weight:650;font-size:clamp(1.9rem,3vw,2.65rem);line-height:1.15;
+  letter-spacing:-.025em;text-wrap:balance;
 }
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance{
   border-color:rgba(229,208,163,.52);
@@ -2683,8 +2678,8 @@
   transition:transform .2s ease,border-color .2s ease,background-color .2s ease;
 }
 .m26-shell[data-m26-role="admin"] .m26-workspace .m26-admin-user360 .m26-admin-hero h2{
-  font-family:var(--iberfit-font-family-editorial,'Source Serif 4 Variable',Georgia,serif);
-  font-size:clamp(1.8rem,3vw,2.6rem);line-height:1.1;letter-spacing:-.042em;
+  font-family:var(--iberfit-font-family-ui,Inter,system-ui,sans-serif);
+  font-weight:700;font-size:clamp(1.65rem,2.6vw,2.3rem);line-height:1.15;letter-spacing:-.025em;
 }
 .m26-shell[data-m26-role="admin"] .m26-workspace .m26-admin-user360-overview{
   border-color:rgba(224,198,143,.43);
@@ -2779,12 +2774,12 @@
 /* Stitch V2.3 composition, adapted to the existing commands and real state.
  * Greeting -> session decision -> vertical context; no reference demo data. */
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23{
-  --stitch-canvas:#0a1610;
-  --stitch-surface:#13251c;
-  --stitch-text:#FAF7EE;
-  --stitch-muted:#C5CCC6;
-  --stitch-action:#D6B25E;
-  --stitch-line:rgba(250,247,238,.15);
+  --stitch-canvas:#0B1310;
+  --stitch-surface:#192E24;
+  --stitch-text:#F5F5F0;
+  --stitch-muted:#BAC8C0;
+  --stitch-action:#D7BA7C;
+  --stitch-line:rgba(245,245,240,.15);
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-stage{
   display:grid;grid-template-columns:minmax(0,1fr);gap:1.5rem;
@@ -2812,7 +2807,7 @@
   padding:clamp(1.15rem,3.2vw,1.6rem);
   background:var(--stitch-surface);border:1px solid var(--stitch-line);border-top-color:rgba(214,178,94,.42);
   border-radius:1rem;
-  box-shadow:0 12px 36px rgba(0,0,0,.27),inset 0 1px 0 rgba(214,178,94,.22);
+  box-shadow:0 8px 22px rgba(0,0,0,.12);
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-status{
   display:grid;gap:.5rem;min-width:0;padding:0;border:0;
@@ -2992,7 +2987,7 @@
  * appointments are marked. The empty days do not imply rest or adherence. */
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-rail{
   min-width:0;display:grid;gap:.9rem;padding:clamp(.85rem,2.3vw,1.25rem);
-  border:1px solid rgba(250,247,238,.12);border-radius:1.05rem;background:#13251c;color:#FAF7EE;
+  border:1px solid var(--stitch-line);border-radius:1.05rem;background:var(--stitch-surface);color:var(--stitch-text);
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-head{
   display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.55rem 1rem;
@@ -4477,7 +4472,7 @@
 
 /* Hero composition shares the original brand asset, never a generated mark. */
 .m26-shell[data-m26-role] .m26-main .m26-admin-hero{position:relative;isolation:isolate;overflow:hidden}
-.m26-shell[data-m26-role] .m26-main .m26-admin-hero>.m26-signature-mark{position:absolute;right:-1rem;top:-2rem;width:15rem;height:15rem;object-fit:contain;opacity:.12;z-index:-1}
+.m26-shell[data-m26-role] .m26-main .m26-admin-hero>.m26-signature-mark{position:absolute;right:-1rem;top:-2rem;width:15rem;height:15rem;object-fit:contain;opacity:.06;z-index:-1}
 .m26-shell[data-m26-role="admin"] .m26-main .m26-journey{display:flex;align-items:center;flex-wrap:wrap;gap:.7rem;padding:.65rem 0;margin:0;border:0}
 .m26-shell[data-m26-role="admin"] .m26-main .m26-journey-heading{flex:0 1 auto;min-width:0;flex-wrap:wrap}
 .m26-shell[data-m26-role="admin"] .m26-main .m26-journey-steps{display:flex;gap:.4rem;flex-wrap:wrap;min-width:0}
@@ -4518,7 +4513,14 @@
 .m26-coach-launch-evidence>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--iberfit-color-cream-300);font-size:.8rem}
 .m26-shell[data-m26-role="coach"] .m26-main .m26-coach-home-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command{grid-template-columns:minmax(0,1.5fr) minmax(15rem,1fr)}
-.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:1rem;gap:.8rem}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:.75rem;gap:.4rem}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance>.m26-coach-home-sync{grid-column:1/-1;min-height:44px;border-block-start:1px solid rgba(27,53,39,.16);padding-block:.5rem}
+@media(max-width:350px){
+ .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance{grid-template-columns:minmax(0,1fr)}
+}
+@media(forced-colors:active){
+ .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance>.m26-coach-home-sync{border-block-start-color:CanvasText}
+}
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-copy h2{font-size:clamp(1.9rem,2.7vw,2.8rem);line-height:1.12}
 .m26-shell[data-m26-role="coach"] .m26-main .m26-coach-home-quick{grid-template-columns:repeat(3,minmax(0,1fr))}
 .m26-shell[data-m26-role="coach"] .m26-main .m26-coach-home-quick button{display:flex;align-items:center;justify-content:flex-start;gap:.8rem;min-height:60px;text-align:left}
@@ -4558,9 +4560,9 @@
  --s360-quiet-border:rgba(197,160,89,.16);
  --s360-quiet-border-strong:rgba(197,160,89,.32);
  --s360-quiet-separator:rgba(245,245,240,.095);
- --s360-emerald-base:#061c14;
- --s360-emerald-raised:#0c3023;
- --s360-emerald-deep:#06291c;
+ --s360-emerald-base:#0B1310;
+ --s360-emerald-raised:#192E24;
+ --s360-emerald-deep:#13221C;
  --s360-shadow:0 12px 30px rgba(0,0,0,.14);
  --s360-shadow-raised:0 16px 35px rgba(0,0,0,.16);
  --s360-readable-cream:var(--iberfit-color-cream-100);
@@ -4662,7 +4664,7 @@
  input,select,textarea
 ){
  border-color:var(--s360-quiet-border);
- background-color:rgba(6,24,17,.82);
+ background-color:var(--s360-emerald-base);
  color:var(--s360-readable-cream);
 }
 .m26-shell[data-m26-role] .m26-main :is(input,select,textarea):focus-visible{
@@ -4738,15 +4740,15 @@
  min-inline-size:0;
 }
 .m26-shell[data-m26-role="coach"] .m26-main .m26-coach-home-glance{
- background-color:#eae6d9;
- color:#173026;
+ background-color:var(--iberfit-color-cream-100);
+ color:var(--iberfit-color-forest-900);
  border-color:rgba(197,160,89,.22);
  box-shadow:0 7px 18px rgba(0,0,0,.12);
 }
 .m26-shell[data-m26-role="coach"] .m26-main .m26-coach-home-glance :is(
  strong,span,small
 ){
- color:#173026;
+ color:var(--iberfit-color-forest-900);
 }
 .m26-shell[data-m26-role="coach"] .m26-main :is(
  .m26-session-builder-v2,.m26-planning-workbench-v2,
@@ -4816,30 +4818,31 @@
   font-size:clamp(1.5rem,6.2vw,2rem);
  }
 }
-/* Reference composition: emerald depth, readable metrics and restrained metal edges. */
+/* Norte editorial composition: forest depth, natural ivory and restrained gold.
+ * Existing mark geometry, navigation, state and controls stay unchanged. */
 .m26-shell[data-m26-role] .m26-workspace .m26-main{
- box-shadow:inset 0 160px 200px -150px rgba(44,111,78,.22);
+ box-shadow:none;
 }
 .m26-shell[data-m26-role] .m26-workspace .m26-main :is(.m26-admin-hero,.m26-coach-home-command,.m26-client-home-hero){
- border-color:rgba(158,176,124,.38);
- box-shadow:inset 0 1px 0 rgba(217,201,146,.3),inset 0 65px 100px -70px rgba(131,178,109,.65),0 16px 36px -28px rgba(0,0,0,.65);
+ border-color:var(--s360-quiet-border-strong);
+ box-shadow:inset 0 1px 0 rgba(245,245,240,.045),var(--s360-shadow-raised);
 }
-.m26-shell[data-m26-role] .m26-main .m26-admin-hero>.m26-signature-mark{width:21rem;height:21rem;top:-3rem;right:-1rem;opacity:.12}
+.m26-shell[data-m26-role] .m26-main .m26-admin-hero>.m26-signature-mark{width:clamp(10rem,16vw,15rem);height:clamp(10rem,16vw,15rem);top:-1.5rem;right:-1rem;opacity:.06}
 .m26-shell[data-m26-role="admin"] .m26-main .m26-admin-stat{
- min-height:112px;align-items:flex-start;border-color:rgba(115,149,109,.38);
- box-shadow:inset 0 1px 0 rgba(205,208,159,.2),inset 0 50px 70px -60px rgba(135,172,114,.55),0 12px 28px -24px rgba(0,0,0,.75);
+ min-height:112px;align-items:flex-start;border-color:var(--s360-quiet-separator);
+ box-shadow:none;
 }
 .m26-shell[data-m26-role="admin"] .m26-main .m26-admin-stat>div>span{font-size:.94rem;font-weight:450;line-height:1.3;letter-spacing:0}
 .m26-shell[data-m26-role="admin"] .m26-main .m26-admin-stat strong{font-size:clamp(1.35rem,1.65vw,1.75rem);line-height:1.2;letter-spacing:-.03em}
-.m26-shell[data-m26-role="admin"] .m26-main .m26-stat-icon{width:2.45rem;height:2.45rem;color:#d1b677;background:rgba(138,157,91,.13);border-color:rgba(190,171,113,.25)}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-stat-icon{width:2.45rem;height:2.45rem;color:var(--iberfit-color-accent-strong);background:rgba(197,160,89,.075);border-color:var(--s360-quiet-border)}
 .m26-shell[data-m26-role="admin"] .m26-main .m26-stat-icon svg{width:1.4rem;height:1.4rem}
 .m26-shell[data-m26-role="coach"] .m26-main :is(.m26-coach-home-section,.m26-coach-launch-panel,.m26-coach-home-quick>button){
- border-color:rgba(115,149,109,.38);box-shadow:inset 0 1px 0 rgba(205,208,159,.18),inset 0 55px 75px -65px rgba(135,172,114,.45),0 12px 28px -24px rgba(0,0,0,.75);
+ border-color:var(--s360-quiet-separator);box-shadow:none;
 }
-.m26-shell[data-m26-role="coach"] :is(.m26-topbar h1,.m26-coach-home-section h2,.m26-coach-home-section h3){font-family:var(--iberfit-font-family-editorial);font-weight:540;letter-spacing:-.025em}
+.m26-shell[data-m26-role="coach"] :is(.m26-topbar h1,.m26-coach-home-section h2,.m26-coach-home-section h3){font-family:var(--iberfit-font-family-ui);font-weight:650;letter-spacing:-.02em}
 @media(max-width:680px){
  .m26-shell[data-m26-role="admin"] .m26-main .m26-admin-stat{min-height:96px}
- .m26-shell[data-m26-role] .m26-main .m26-admin-hero>.m26-signature-mark{width:15rem;height:15rem;right:-4rem;top:-2rem}
+ .m26-shell[data-m26-role] .m26-main .m26-admin-hero>.m26-signature-mark{width:9rem;height:9rem;right:-2rem;top:-1rem}
 }
 @media(prefers-reduced-motion:reduce){
  .m26-shell[data-m26-role] .m26-workspace .m26-main :is(
@@ -4905,4 +4908,91 @@
   .m26-shell [data-u60-workout] .m26-session-coach-rpe-quick{
     grid-template-columns:repeat(auto-fit,minmax(44px,1fr));
   }
+}
+
+/* SIGNATURE FINAL VISUAL ACCEPTANCE · hierarchy, not additional decoration.
+ * Existing role surfaces, controls, data, brand masters and route caps stay intact. */
+.m26-shell[data-m26-role="client"] .m26-main .m26-client-home-primary-zone{
+  border-color:var(--s360-quiet-border-strong);
+}
+.m26-shell[data-m26-role="client"] .m26-main .m26-planning-publication-grid>.m26-panel>.m26-stack{
+  gap:0;
+}
+.m26-shell[data-m26-role="client"] .m26-main .m26-planning-publication-grid .m26-client-content-card{
+  min-inline-size:0;
+  padding:clamp(.8rem,1.8vw,1.2rem) .25rem;
+  gap:.65rem;
+  border:0;
+  border-bottom:1px solid var(--s360-quiet-separator);
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+.m26-shell[data-m26-role="client"] .m26-main .m26-planning-publication-grid .m26-client-content-card:last-child{
+  border-bottom:0;
+}
+.m26-shell[data-m26-role="client"] .m26-main .m26-planning-publication-grid .m26-client-content-card h3{
+  margin:.2rem 0 .35rem;
+  font-family:var(--iberfit-font-family-editorial);
+  font-size:clamp(1.18rem,2vw,1.45rem);
+  font-weight:600;line-height:1.22;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="client"] .m26-main .m26-planning-publication-grid .m26-client-content-summary{
+  margin:.25rem 0;line-height:1.5;max-width:65ch;
+}
+.m26-shell[data-m26-role="client"] .m26-main .m26-planning-publication-grid .m26-client-content-details>summary{
+  min-block-size:44px;display:flex;align-items:center;gap:.4rem;
+  font-weight:650;cursor:pointer;touch-action:manipulation;
+}
+.m26-shell[data-m26-role="client"] .m26-main .m26-planning-publication-grid .m26-client-content-details>summary::before{
+  content:"+";font-size:1.15em;color:var(--iberfit-color-gold-300);
+}
+.m26-shell[data-m26-role="client"] .m26-main .m26-planning-publication-grid .m26-client-content-details[open]>summary::before{content:"−"}
+.m26-shell[data-m26-role="coach"] .m26-main .m26-planning-publication-grid .m26-publication-card{
+  box-shadow:none;gap:.65rem;
+}
+.m26-shell[data-m26-role="coach"] .m26-main .m26-planning-publication-grid .m26-publication-card-main h3{
+  font-family:var(--iberfit-font-family-ui);font-weight:650;line-height:1.25;
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-panel-header{
+  border-bottom-color:var(--s360-quiet-separator);
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-table tbody tr:nth-child(even){
+  background-color:color-mix(in srgb,var(--s360-emerald-raised) 70%,var(--s360-emerald-base));
+}
+@media(max-width:680px){
+  .m26-shell[data-m26-role="client"] .m26-main .m26-journey{
+    grid-template-columns:minmax(0,1fr);gap:.2rem;
+    padding:.45rem .65rem;margin:0 0 .65rem;
+    background:transparent;border-top:0;
+  }
+  .m26-shell[data-m26-role="client"] .m26-main .m26-journey-steps{
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));gap:.25rem;
+    overflow:visible;
+  }
+  .m26-shell[data-m26-role="client"] .m26-main .m26-journey-steps>button.m26-journey-step{
+    min-width:0;min-height:44px;padding:.35rem .45rem;
+    white-space:normal;overflow-wrap:normal;word-break:normal;hyphens:manual;font-size:.82rem;
+  }
+  .m26-shell[data-m26-role="client"] .m26-main .m26-journey-step>span{
+    min-width:0;white-space:normal;overflow-wrap:normal;word-break:normal;hyphens:manual;
+  }
+  .m26-shell[data-m26-role="client"] .m26-main .m26-journey-help{
+    padding-top:0;border-top:0;
+  }
+  .m26-shell[data-m26-role="coach"] .m26-main .m26-journey{
+    padding:.6rem .7rem;gap:.35rem;margin-bottom:.7rem;
+  }
+  .m26-shell[data-m26-role="coach"] .m26-main .m26-journey-steps{
+    gap:.1rem;
+  }
+  .m26-shell[data-m26-role="coach"] .m26-main .m26-journey-step{
+    padding:.35rem .55rem;
+  }
+}
+@media(forced-colors:active){
+  .m26-shell[data-m26-role="client"] .m26-main .m26-planning-publication-grid .m26-client-content-card{
+    background:Canvas;color:CanvasText;border-bottom-color:CanvasText;
+  }
+  .m26-shell[data-m26-role="admin"] .m26-main .m26-admin-table tbody tr:nth-child(even){background:Canvas}
 }

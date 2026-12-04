@@ -205,6 +205,43 @@ function fallbackTable(metric,meta){
 }
 
 const EVOLUTION_PERIOD_DAYS=Object.freeze([7,28,90,365]);
+// The selected reading is a presentation of one authorized window, not a
+// forecast, a clinical score, or an extrapolation of incomplete records.
+export function evolutionPeriodReading(metric,days,unit=''){
+  const observed=Number.isInteger(metric?.daysWithData)&&metric.daysWithData>=0&&metric.daysWithData<=days
+    ?metric.daysWithData:null;
+  const hasData=observed!==null&&observed>0;
+  const coverageRatio=observed===null||!Number.isInteger(days)||days<=0?null:observed/days;
+  const coverage=coverageRatio===null?'—':percent(coverageRatio);
+  const comparable=hasData&&metric?.comparable!==false;
+  return {
+    coverage,coverageRatio,daysWithData:observed===null?'—':String(observed)+' / '+days,
+    average:comparable?valueText(metric.average,unit,1):'—',
+    range:comparable?rangeText(metric,unit):'—',
+    latest:hasData?valueText(metric.latest,unit,1):'—',
+    latestDate:hasData&&metric.latestDate?metric.latestDate:'—',
+    dates:metric?.startDate&&metric?.endDate?metric.startDate+' – '+metric.endDate:'—',
+    context:!hasData?'Sin días con datos en este periodo.':!comparable?'Método no comparable en este periodo.':'La media corresponde solo a los días con datos.'
+  };
+}
+function renderPeriodReading(metric,days,unit){
+  const reading=evolutionPeriodReading(metric,days,unit);
+  const val=key=>escapeHtml(reading[key]);
+  return `<section class="m26-period-story" data-m26-period-reading><p class="m26-eyebrow">Lectura del periodo</p><p class="m26-period-story-dates" data-period-reading="dates">${val('dates')}</p><div class="m26-period-story-lead"><strong data-period-reading="daysWithData">${val('daysWithData')}</strong><div><span>Días con datos</span><small data-period-reading="coverage">${val('coverage')}</small></div></div><meter class="m26-period-coverage" data-period-coverage min="0" max="1" value="${reading.coverageRatio??0}" aria-hidden="true"${reading.coverageRatio===null?' hidden':''}></meter><p class="m26-period-coverage-note">Cobertura de registros, no adherencia al entrenamiento.</p><dl class="m26-period-story-metrics"><div><dt>Último dato</dt><dd><span data-period-reading="latest">${val('latest')}</span><small data-period-reading="latestDate">${val('latestDate')}</small></dd></div><div><dt>Media del periodo</dt><dd data-period-reading="average">${val('average')}</dd></div><div><dt>Rango del periodo</dt><dd data-period-reading="range">${val('range')}</dd></div></dl><p class="m26-data-footnote" data-period-reading="context">${val('context')}</p></section>`;
+}
+function refreshPeriodReading(card,snapshot,days,unit){
+  const reading=evolutionPeriodReading(snapshot,days,unit);
+  const meter=card.querySelector?.('[data-period-coverage]');
+  if(meter){
+    meter.hidden=reading.coverageRatio===null;
+    meter.value=reading.coverageRatio??0;
+  }
+  for(const [key,value] of Object.entries(reading)){
+    if(key==='coverageRatio')continue;
+    const node=card.querySelector?.('[data-period-reading="'+key+'"]');
+    if(node&&node.textContent!==value)node.textContent=value;
+  }
+}
 function periodSeriesForMetric(aggregate,key){
   const values=Object.fromEntries(EVOLUTION_PERIOD_DAYS.map((days)=>{
     const metric=aggregate?.windows?.[`d${days}`]?.metrics?.[key];
@@ -213,6 +250,15 @@ function periodSeriesForMetric(aggregate,key){
       daysWithData:metric?.daysWithData??0,
       coverage:metric?.coverage??null,
       average:metric?.average??null,
+      min:metric?.min??null,
+      max:metric?.max??null,
+      latest:metric?.latest??null,
+      latestDate:metric?.latestDate??null,
+      comparable:metric?.comparable??false,
+      key,
+      providers:metric?.providers??[],
+      vfcMethod:metric?.vfcMethod??null,
+      comparabilityReason:metric?.comparabilityReason??null,
       startDate:metric?.startDate??null,
       endDate:metric?.endDate??null,
     }];
@@ -244,15 +290,9 @@ function metricCard(aggregate,key,role){
   });
 
   const clientSummary=`
-    <div class="m26-data-kpis">
-      <div><span>Último dato</span><strong>${escapeHtml(valueText(metric?.latest,meta.unit,1))}</strong><small>${escapeHtml(latestDate||'Sin fecha')}</small></div>
-      <div><span>Media 28 días</span><strong>${escapeHtml(valueText(d28?.average,meta.unit,1))}</strong></div>
-      <div><span>Rango 28 días</span><strong>${escapeHtml(rangeText(d28,meta.unit))}</strong></div>
-      <div><span>Cobertura</span><strong>${escapeHtml(percent(d28?.coverage))}</strong><small>${escapeHtml(dataDaysText(d28))} días con dato</small></div>
-    </div>
+    <details class="m26-period-reference"><summary>Comparativa de referencia · 28 días</summary><p><strong>Rango 28 días:</strong> ${escapeHtml(d28?.comparable===false?'—':rangeText(d28,meta.unit))}</p></details>
     <p>${escapeHtml(changeCopy(comparison,meta.unit))}</p>
     <p class="m26-data-next-step"><small>${escapeHtml(metricNextStepCopy(comparison,key))}</small></p>
-    ${trustStrip}
   `;
 
   const coachSummary=`
@@ -261,6 +301,7 @@ function metricCard(aggregate,key,role){
       <div><span>28 días</span><strong>${escapeHtml(valueText(d28?.average,meta.unit,1))}</strong><small>${escapeHtml(percent(d28?.coverage))} cobertura</small></div>
       <div><span>90 días</span><strong>${escapeHtml(valueText(d90?.average,meta.unit,1))}</strong><small>${escapeHtml(percent(d90?.coverage))} cobertura</small></div>
     </div>
+    <p class="m26-eyebrow">Referencia profesional · 90 días</p>
     <div class="m26-data-snapshot" aria-label="Resumen del periodo">
       <span><small>Último</small><strong>${escapeHtml(valueText(metric?.latest,meta.unit,1))}</strong><small>${escapeHtml(latestDate||'Sin fecha')}</small></span>
       <span><small>Rango 90 días</small><strong>${escapeHtml(rangeText(d90,meta.unit))}</strong></span>
@@ -269,11 +310,10 @@ function metricCard(aggregate,key,role){
     <p>${escapeHtml(changeCopy(comparison,meta.unit))}</p>
     <p>${escapeHtml(trendCopy(trend,meta.unit))}</p>
     <p>${escapeHtml(providerCopy(metric))} ${escapeHtml(vfcMethodCopy(metric))}</p>
-    ${trustStrip}
   `;
 
   const defaultPeriod=professional?90:28;
-  return `<article class="m26-panel m26-data-metric-card" data-metric="${escapeHtml(key)}" data-m26-period-series="${periodSeriesForMetric(aggregate,key)}" data-m26-current-period="${defaultPeriod}"><div class="m26-panel-heading"><div><p class="m26-eyebrow">${professional?'Comparativa longitudinal':'Evolución'}</p><div class="m26-guidance-inline"><h3>${escapeHtml(meta.label)}</h3>${metricGuidance}</div></div><span class="m26-chip">${professional?'90 días':'28 días'}</span></div>${professional?coachSummary:clientSummary}<m26-echart role="group" class="m26-echart" data-label="${escapeHtml(meta.label)}" data-unit="${escapeHtml(meta.unit)}" data-points="${chartPayload(metric.points)}"${references} aria-label="${escapeHtml(`${meta.label}, evolución de ${professional?'90':'28'} días con media de 28 días${professional&&comparison?.comparable?' y baseline previo':''}`)}"></m26-echart><p class="m26-data-next-step" data-m26-visible-period-label role="status">Ventana del gráfico: ${defaultPeriod} días · ${escapeHtml(dataDaysText(metric))} días con dato.</p>${fallbackTable(metric,meta)}</article>`;
+  return `<article class="m26-panel m26-data-metric-card" data-metric="${escapeHtml(key)}" data-m26-period-series="${periodSeriesForMetric(aggregate,key)}" data-m26-current-period="${defaultPeriod}"><div class="m26-panel-heading"><div><p class="m26-eyebrow">${professional?'Comparativa longitudinal':'Evolución'}</p><div class="m26-guidance-inline"><h3>${escapeHtml(meta.label)}</h3>${metricGuidance}</div></div><span class="m26-chip" data-m26-visible-period-chip>${professional?'90 días':'28 días'}</span></div>${renderPeriodReading(metric,defaultPeriod,meta.unit)}<div data-m26-period-trust data-trust-role="${escapeHtml(role)}" data-trust-source="${escapeHtml(aggregate?.dataTrust?.wearableSourceCollection||'longitudinal')}">${trustStrip}</div>${professional?coachSummary:clientSummary}<m26-echart role="group" class="m26-echart" data-label="${escapeHtml(meta.label)}" data-unit="${escapeHtml(meta.unit)}" data-points="${chartPayload(metric.points)}" data-calendar-start="${escapeHtml(metric.startDate)}" data-calendar-end="${escapeHtml(metric.endDate)}"${references} aria-label="${escapeHtml(`${meta.label}, evolución de ${professional?'90':'28'} días con media de 28 días${professional&&comparison?.comparable?' y baseline previo':''}`)}"></m26-echart><p class="m26-data-next-step"><small>Los huecos del gráfico representan días sin registro, no valores cero.</small></p><p class="m26-data-next-step" data-m26-visible-period-label role="status">Ventana del gráfico: ${defaultPeriod} días · ${escapeHtml(dataDaysText(metric))} días con dato.</p>${fallbackTable(metric,meta)}</article>`;
 }
 
 function adherencePanel(aggregate,role){
@@ -324,6 +364,7 @@ function renderSelectedPeriodTable(card,points,label,unit){
   if(typeof doc?.createElement!=='function')return;
   const old=card.querySelector?.('.m26-data-fallback,.m26-empty-copy');
   if(!old)return;
+  if(old.tagName==='DETAILS'&&card.dataset)card.dataset.periodTableWasOpen=String(old.open===true);
   if(!points.length){
     const empty=doc.createElement('p');
     empty.className='m26-empty-copy';
@@ -331,11 +372,15 @@ function renderSelectedPeriodTable(card,points,label,unit){
     old.replaceWith(empty);
     return;
   }
-  const details=doc.createElement('details');
+  const existing=old.tagName==='DETAILS'?old:null;
+  const details=existing||doc.createElement('details');
   details.className='m26-data-fallback';
-  const summary=doc.createElement('summary');
-  summary.textContent='Ver datos del gráfico';
-  details.appendChild(summary);
+  if(!existing){
+    details.open=card.dataset?.periodTableWasOpen==='true';
+    const summary=doc.createElement('summary');
+    summary.textContent='Ver datos del gráfico';
+    details.appendChild(summary);
+  }
   const wrap=doc.createElement('div');
   wrap.className='m26-data-table-wrap';
   const table=doc.createElement('table');
@@ -360,14 +405,16 @@ function renderSelectedPeriodTable(card,points,label,unit){
   }
   table.appendChild(tbody);
   wrap.appendChild(table);
-  details.appendChild(wrap);
-  old.replaceWith(details);
+  const previousWrap=existing?.querySelector('.m26-data-table-wrap');
+  if(previousWrap)previousWrap.replaceWith(wrap);
+  else details.appendChild(wrap);
+  if(!existing)old.replaceWith(details);
 }
 export function applyEvolutionPeriodSelection(cards,requested){
   const days=Number(requested);
   const chosen=EVOLUTION_PERIOD_DAYS.includes(days)?days:28;
   for(const card of Array.from(cards||[])){
-    if(card?.dataset?.currentPeriod===String(chosen))continue;
+    if((card?.dataset?.currentPeriod??card?.dataset?.m26CurrentPeriod)===String(chosen))continue;
     let snapshot=null;
     try{
       const payload=JSON.parse(card?.getAttribute?.('data-m26-period-series')||'{}');
@@ -376,12 +423,26 @@ export function applyEvolutionPeriodSelection(cards,requested){
     if(!snapshot||!Array.isArray(snapshot.points))continue;
     const chart=card.querySelector?.('m26-echart');
     if(!chart||typeof chart.cloneNode!=='function')continue;
-    const replacement=chart.cloneNode(false);
-    replacement.setAttribute('data-points',JSON.stringify(snapshot.points));
-    replacement.setAttribute('aria-label',
-      String(chart.getAttribute('data-label')||'Métrica')+
-      ', evolución de '+chosen+' días con datos realmente registrados');
-    chart.replaceWith(replacement);
+    const label=String(chart.getAttribute('data-label')||'Métrica');
+    const description=label+', evolución de '+chosen+' días con datos realmente registrados'+
+      (finite(chart.getAttribute('data-reference-value'))===null?'':' · referencia: '+String(chart.getAttribute('data-reference-label')||'Media 28 días'))+
+      (finite(chart.getAttribute('data-comparison-value'))===null?'':' · comparación: '+String(chart.getAttribute('data-comparison-label')||'28 días previos'));
+    // Both the ready instance and its lifecycle fallback use the new window.
+    if(typeof snapshot.startDate==='string'&&typeof snapshot.endDate==='string'){
+      chart.setAttribute('data-calendar-start',snapshot.startDate);
+      chart.setAttribute('data-calendar-end',snapshot.endDate);
+    }else{
+      chart.removeAttribute?.('data-calendar-start');
+      chart.removeAttribute?.('data-calendar-end');
+    }
+    if(chart.updateSeries?.(snapshot.points,description)!==true){
+      const replacement=chart.cloneNode(false);
+      replacement.setAttribute('data-points',JSON.stringify(snapshot.points));
+      replacement.setAttribute('aria-label',description);
+      chart.replaceWith(replacement);
+    }
+    const chip=card.querySelector?.('[data-m26-visible-period-chip]');
+    if(chip)chip.textContent=chosen+' días';
     renderSelectedPeriodTable(card,snapshot.points,
       String(chart.getAttribute('data-label')||'Métrica'),
       String(chart.getAttribute('data-unit')||''));
@@ -390,13 +451,61 @@ export function applyEvolutionPeriodSelection(cards,requested){
       const total=Number.isInteger(snapshot.daysWithData)?snapshot.daysWithData:0;
       const coverage=finite(snapshot.coverage);
       status.textContent='Ventana del gráfico: '+chosen+' días · '+total+
-        ' días con dato'+(coverage===null?'':', '+percent(coverage)+' de cobertura')+'.';
+        (total===1?' día con dato':' días con dato')+(coverage===null?'':', '+percent(coverage)+' de cobertura')+'.';
+    }
+    refreshPeriodReading(card,snapshot,chosen,String(chart.getAttribute('data-unit')||''));
+    const trustHost=card.querySelector?.('[data-m26-period-trust]');
+    if(trustHost&&typeof snapshot.key==='string'){
+      const role=roleKey(trustHost.dataset?.trustRole);
+      const trust=longitudinalMetricTrust(snapshot,{wearableSourceCollection:trustHost.dataset?.trustSource});
+      trustHost.innerHTML=renderDataTrustStrip(trust,{role,compact:role==='client'});
     }
     card.dataset.currentPeriod=String(chosen);
+    if(card.dataset.m26CurrentPeriod!==undefined)card.dataset.m26CurrentPeriod=String(chosen);
   }
   return chosen;
 }
 
+// Story uses only the already authorized canonical summaries. A rolling
+// workout window and calendar device window are separate evidence sources.
+export function evolutionStorySnapshot(aggregate,days){
+  if(!EVOLUTION_PERIOD_DAYS.includes(days))return null;
+  const summary=aggregate?.progress?.['d'+days];
+  const device=aggregate?.windows?.['d'+days];
+  const count=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+  const scoped=summary?.days===days&&typeof aggregate?.clientId==='string'&&summary.clientId===aggregate.clientId;
+  const observed=device?.days===days?count(device.daysWithAnyData):null;
+  const workouts=scoped?count(summary.confirmedWorkoutExecutions):null;
+  const checkins=scoped?count(summary.checkins):null;
+  const pending=scoped?count(summary.pendingConfirmationWorkouts):null;
+  return Object.freeze({
+    days,workouts,checkins,pending,
+    deviceDays:observed!==null&&observed<=days?observed:null,
+    trainingStartAt:scoped&&typeof summary.startAt==='string'?summary.startAt:null,
+    trainingEndAt:scoped&&typeof summary.endAt==='string'?summary.endAt:null,
+    startDate:typeof device?.startDate==='string'?device.startDate:null,
+    endDate:typeof device?.endDate==='string'?device.endDate:null,
+  });
+}
+function storyCount(value){return Number.isSafeInteger(value)&&value>=0?String(value):'—';}
+function renderEvolutionStoryPanel(snapshot){
+  if(!snapshot)return '';
+  const hasTraining=snapshot.workouts>0||snapshot.checkins>0||snapshot.pending>0;
+  const hasDevice=snapshot.deviceDays>0;
+  const title=hasTraining||hasDevice?'Cada registro cuenta':'Tus registros en este periodo';
+  return `<div class="m26-evolution-story-content"><p class="m26-eyebrow">Tu historia en IBERFIT</p><h3>${title}</h3><p class="m26-evolution-story-window">${snapshot.days} días</p>${snapshot.trainingStartAt&&snapshot.trainingEndAt?`<p class="m26-evolution-training-window"><span>Entrenamiento y bienestar · periodo móvil</span><small>${escapeHtml(snapshot.trainingStartAt.slice(0,10))} – ${escapeHtml(snapshot.trainingEndAt.slice(0,10))} (UTC)</small></p>`:''}<div class="m26-evolution-story-chapters"><section><h4>Entrenamiento IBERFIT</h4><strong>${storyCount(snapshot.workouts)}</strong><p>Entrenamientos confirmados disponibles</p>${snapshot.pending>0?`<p class="m26-data-footnote">${escapeHtml(snapshot.pending)} · Pendientes de confirmación</p>`:''}</section><section><h4>Bienestar</h4><strong>${storyCount(snapshot.checkins)}</strong><p>Registros de bienestar confirmados</p></section><section><h4>Actividad de dispositivos</h4><strong>${snapshot.deviceDays===null?'—':escapeHtml(snapshot.deviceDays+' / '+snapshot.days)}</strong><p>Días con datos de dispositivos</p><small>${escapeHtml(snapshot.startDate||'—')} – ${escapeHtml(snapshot.endDate||'—')}</small></section></div><p class="m26-data-footnote">${snapshot.workouts===null&&snapshot.checkins===null?'No hay un resumen de entrenamiento disponible para este periodo.':'Se muestran los registros confirmados disponibles, no un historial necesariamente completo.'}</p><p class="m26-data-footnote">Los registros de dispositivos no se suman a los entrenamientos confirmados.</p></div>`;
+}
+function renderEvolutionStory(aggregate,days){
+  const snapshots=Object.fromEntries(EVOLUTION_PERIOD_DAYS.map(period=>[period,evolutionStorySnapshot(aggregate,period)]));
+  return '<section class="m26-panel m26-evolution-story" data-m26-evolution-story data-story-snapshots="'+escapeHtml(JSON.stringify(snapshots))+'">'+renderEvolutionStoryPanel(snapshots[days])+'</section>';
+}
+function refreshEvolutionStory(host,days){
+  if(!host)return;
+  let snapshot;
+  try{snapshot=JSON.parse(host.getAttribute('data-story-snapshots')||'{}')[days];}catch{return;}
+  if(snapshot?.days!==days)return;
+  host.innerHTML=renderEvolutionStoryPanel(snapshot);
+}
 function registerEvolutionMetricExplorer(){
   const registry=globalThis.customElements;
   const Base=globalThis.HTMLElement;
@@ -423,6 +532,7 @@ function registerEvolutionMetricExplorer(){
       this.#periodSelect=this.querySelector?.('[data-m26-evolution-period]')||null;
       this.#periodChange=()=>{
         const period=applyEvolutionPeriodSelection(cards,this.#periodSelect?.value);
+        refreshEvolutionStory(this.querySelector?.('[data-m26-evolution-story]'),period);
         if(this.#periodSelect&&String(period)!==this.#periodSelect.value)
           this.#periodSelect.value=String(period);
       };
@@ -469,7 +579,7 @@ function renderEvolutionMetricExplorer(aggregate,metrics,role){
     available.map((key)=>metricCard(aggregate,key,role)).join('')+'</div>';
   // If custom elements are unavailable, native HTML retains every card and table.
   return '<m26-evolution-explorer data-m26-evolution-explorer>'+
-    select+grid+'</m26-evolution-explorer>';
+    select+(professional?'':renderEvolutionStory(aggregate,28))+grid+'</m26-evolution-explorer>';
 }
 
 export function renderLongitudinalDataExperience(

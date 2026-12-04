@@ -10,12 +10,12 @@ const TYPES=Object.freeze({
   reassessment:'Informe de reevaluación',
 });
 const EDITORIAL=Object.freeze({
-  'post-session':['Tu sesión en perspectiva','Resultados registrados y contexto para preparar el siguiente entrenamiento.'],
-  weekly:['Tu semana de entrenamiento','La actividad confirmada, lo que conviene revisar y cómo dar continuidad al proceso.'],
-  monthly:['Un mes de seguimiento','Los registros del periodo, sus comparaciones y las decisiones que merecen una revisión profesional.'],
-  quarterly:['El ciclo en perspectiva','Continuidad, evidencia comparable y prioridades para la siguiente etapa.'],
-  'year-in-iberfit':['Tu recorrido, tus resultados','El entrenamiento realizado, los cambios observados y las prioridades de la siguiente etapa.'],
-  reassessment:['Cambios observados, con criterio','Mediciones comparables y revisadas para orientar el seguimiento profesional.'],
+  'post-session':['Lo que has trabajado hoy','El trabajo registrado y las claves para preparar tu próxima sesión.'],
+  weekly:['Tu semana de entrenamiento','Lo que has realizado esta semana y qué conviene ajustar para dar continuidad a tu entrenamiento.'],
+  monthly:['Un mes para valorar tu evolución','Tus registros, los cambios que pueden compararse y las prioridades del próximo mes.'],
+  quarterly:['Perspectiva de tu ciclo de entrenamiento','Una lectura del trabajo realizado para orientar las decisiones de la siguiente etapa.'],
+  'year-in-iberfit':['Un año de esfuerzo, en perspectiva','Tu recorrido a través de los entrenamientos confirmados y los cambios que podemos valorar.'],
+  reassessment:['Volver a medir para decidir mejor','Qué ha cambiado desde la evaluación de referencia, qué se mantiene y qué merece atención.'],
 });
 const TRUSTED_SOURCES=Object.freeze({
   sessionExecutions:'Sesiones IBERFIT confirmadas',
@@ -59,9 +59,9 @@ function activityGraphic(series){
   const columns=series.map((row,index)=>{
     const value=Math.max(0,row.count);
     const height=value/maximum*(baseline-top);
-    const x=left+slot*index+slot*.19;
     const y=baseline-height;
     const width=Math.min(40,slot*.62);
+    const x=left+slot*(index+.5)-width/2;
     const label=row.from===row.to?dateLabel(row.from):dateLabel(row.from)+' — '+dateLabel(row.to);
     // Dates remain legible directly on the graph. The accessible HTML table
     // below supplies full years and both endpoints where labels are compact.
@@ -71,15 +71,20 @@ function activityGraphic(series){
       '<text class="m44-activity-date" x="'+(x+width/2).toFixed(1)+'" y="229" text-anchor="middle">'+esc(tick)+'</text>'+
       '<title>'+esc(label)+': '+value+' sesiones confirmadas</title></g>';
   }).join('');
-  const grid='<text class="m44-activity-axis-label" x="28" y="'+(baseline+4)+'" text-anchor="end">0</text><text class="m44-activity-axis-label" x="28" y="'+(top+4)+'" text-anchor="end">'+maximum+'</text><line x1="'+left+'" y1="'+baseline+'" x2="'+right+'" y2="'+baseline+'" class="m44-activity-baseline"/>'+
-    '<line x1="'+left+'" y1="'+top+'" x2="'+right+'" y2="'+top+'" class="m44-activity-guide"/>';
+  // Counts have an integer scale; do not introduce fractional sessions.
+  const ticks=[...new Set([0,Math.floor(maximum/2),maximum])];
+  const grid=ticks.map(value=>{
+    const y=baseline-value/maximum*(baseline-top);
+    return '<text class="m44-activity-axis-label" x="28" y="'+(y+4).toFixed(1)+'" text-anchor="end">'+value+'</text>'+
+      '<line x1="'+left+'" y1="'+y.toFixed(1)+'" x2="'+right+'" y2="'+y.toFixed(1)+'" class="'+(value===0?'m44-activity-baseline':'m44-activity-guide')+'"/>';
+  }).join('');
   return '<figure class="m44-activity-chart"><figcaption>Sesiones IBERFIT completadas y confirmadas</figcaption>'+
     '<svg viewBox="0 0 682 240" role="img" aria-label="Histograma de '+series.length+' periodos con una escala que empieza en cero. '+series.map(row=>esc(row.from)+' a '+esc(row.to)+': '+row.count).join('; ')+'">'+grid+columns+'</svg>'+
-    '<p>Escala vertical desde 0 hasta '+maximum+' sesiones confirmadas por periodo. Las fechas abreviadas se desarrollan en la tabla. La barra muestra actividad confirmada, no el esfuerzo ni una tasa de adherencia.</p></figure>';
+    '<p>Escala vertical desde 0 hasta '+maximum+' sesiones confirmadas por periodo. Las fechas abreviadas se desarrollan en la tabla. Las barras muestran cantidades por periodo, no tasas; la duración de los periodos puede variar. No representan esfuerzo ni adherencia.</p></figure>';
 }
 function activityTable(series){
-  return '<table class="m44-activity-table"><caption>Detalle accesible del ritmo de entrenamiento</caption><thead><tr><th scope="col">Periodo</th><th scope="col">Sesiones confirmadas</th></tr></thead><tbody>'+
-    series.map(row=>'<tr><td>'+esc(dateLabel(row.from))+' — '+esc(dateLabel(row.to))+'</td><td>'+row.count+'</td></tr>').join('')+'</tbody></table>';
+  return '<table class="m44-activity-table"><caption>Detalle accesible del ritmo de entrenamiento</caption><thead><tr><th scope="col">Periodo</th><th scope="col">Días del periodo</th><th scope="col">Sesiones confirmadas</th></tr></thead><tbody>'+
+    series.map(row=>'<tr><td>'+esc(dateLabel(row.from))+' — '+esc(dateLabel(row.to))+'</td><td>'+(Math.round((Date.parse(row.to+'T00:00:00Z')-Date.parse(row.from+'T00:00:00Z'))/86400000)+1)+'</td><td>'+row.count+'</td></tr>').join('')+'</tbody></table>';
 }
 function chunkEditorial(value,firstLimit,nextLimit=firstLimit){
   const source=clean(value,2500);
@@ -260,14 +265,18 @@ export function buildEvolutionReportHtml({report,clientName='Cliente IBERFIT',co
   const decisionEnd=total-technicalPages.length;
   const summaryMetrics=[];
   if(reassessment)summaryMetrics.push([String(lines.length),'Comparaciones seleccionadas']);
-  const countEvidence=(labels,source)=>lines.find(item=>labels.includes(item.label)&&item.source===source&&/^\d+$/u.test(item.text));
-  const sessionCount=countEvidence(['Sesiones confirmadas','Sesiones ejecutadas','Sesiones del último año'],'sessionExecutions');
+  const countEvidence=(labels,source)=>{
+    const candidates=lines.filter(item=>labels.includes(item.label)&&item.source===source);
+    if(!candidates.length||candidates.some(item=>!/^\d+$/u.test(item.text)||!Number.isSafeInteger(Number(item.text))))return null;
+    return candidates.every(item=>Number(item.text)===Number(candidates[0].text))?candidates[0]:null;
+  };
+  const sessionCount=countEvidence(['Sesiones confirmadas','Sesiones IBERFIT confirmadas','Sesiones ejecutadas','Sesiones del último año'],'sessionExecutions');
   const trainingDays=countEvidence(['Días con entrenamiento confirmado'],'sessionExecutions');
   const booked=lines.find(item=>item.label==='Constancia'&&item.source==='appointments+sessionExecutions')?.text.match(/^(\d+) de (\d+) citas programadas cumplidas/u);
   const checkins=lines.find(item=>item.label==='Bienestar'&&item.source==='checkins')?.text.match(/^(\d+) registros? en el periodo/u);
   const fmt=n=>new Intl.NumberFormat('es-CL',{maximumFractionDigits:1}).format(n);
   if(sessionCount)summaryMetrics.push([fmt(Number(sessionCount.text)),'Sesiones confirmadas']);
-  if(booked&&Number(booked[2])>0&&Number(booked[1])<=Number(booked[2]))summaryMetrics.push([fmt(100*Number(booked[1])/Number(booked[2]))+'%','Citas cumplidas']);
+  if(booked&&Number(booked[2])>0&&Number(booked[1])<=Number(booked[2]))summaryMetrics.push([fmt(100*Number(booked[1])/Number(booked[2]))+'%','Citas cumplidas',fmt(Number(booked[1]))+' de '+fmt(Number(booked[2]))+' citas programadas']);
   else if(trainingDays)summaryMetrics.push([fmt(Number(trainingDays.text)),'Días con entrenamiento']);
   if(checkins)summaryMetrics.push([fmt(Number(checkins[1])),'Registros de bienestar']);
   if(summaryMetrics.length<3&&trainingDays&&!summaryMetrics.some(m=>m[1]==='Días con entrenamiento'))summaryMetrics.push([fmt(Number(trainingDays.text)),'Días con entrenamiento']);
@@ -277,10 +286,10 @@ export function buildEvolutionReportHtml({report,clientName='Cliente IBERFIT',co
     '<figure class="m44-volume-compare"><figcaption>Trabajo de fuerza comparable</figcaption>'+[0,1].map(i=>'<div class="m44-volume-row"><span>'+ (i?'Grupo reciente':'Grupo anterior')+'<small>'+comparable[i]+' sesiones</small></span><svg class="m44-volume-track" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="10" class="m44-volume-bg"/><rect width="'+(100*comparable[i+2]/Math.max(comparable[2],comparable[3])).toFixed(2)+'" height="10" class="m44-volume-fill"/></svg><b>'+esc(fmt(comparable[i+2]))+' kg·rep</b></div>').join('')+'<p>Media de carga × repeticiones; más trabajo no equivale a mejor rendimiento.</p></figure>':'';
   const goalRow=lines.find(r=>r.label==='Objetivo del ciclo vigente'&&r.source==='trainingCycles');
   const goalGraphic=goalRow?'<section class="m44-cycle-objective"><span>TU OBJETIVO ACORDADO</span><p>'+esc(goalRow.text)+'</p></section>':'';
-  const summaryBand=summaryMetrics.length?'<div class="m44-summary-metrics">'+summaryMetrics.map(([v,label])=>'<div><strong>'+esc(v)+'</strong><span>'+esc(label)+'</span></div>').join('')+'</div>':'';
+  const summaryBand=summaryMetrics.length?'<div class="m44-summary-metrics">'+summaryMetrics.map(([v,label,detail])=>'<div><strong>'+esc(v)+'</strong><span>'+esc(label)+'</span>'+(detail?'<small>'+esc(detail)+'</small>':'')+'</div>').join('')+'</div>':'';
   pages.push('<section class="m44-sheet m44-cover" aria-label="Portada del informe">'+
     '<div class="m44-cover-accent" aria-hidden="true"></div>'+
-    '<div class="m44-brand"><img src="/public/isotipo-iberfit.png" alt="" width="66" height="66"><div><strong>IBERFIT</strong><small>ENTRENAMIENTO PERSONAL CON CRITERIO</small></div></div>'+
+    '<div class="m44-brand"><img src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg 1x" alt="IBERFIT" width="660" height="140"><div><small>ENTRENAMIENTO PERSONAL CON CRITERIO</small></div></div>'+
     '<p class="m44-cover-category">'+(clientView?'EVOLUCIÓN · TU SEGUIMIENTO':'EVOLUCIÓN · DOCUMENTO DE TRABAJO INTERNO')+'</p>'+
     '<h1>'+esc(TYPES[report.id])+'<span>'+esc(EDITORIAL[report.id][0])+'</span></h1>'+
     '<p class="m44-cover-description">'+esc(EDITORIAL[report.id][1])+'</p>'+
@@ -334,7 +343,7 @@ export function buildEvolutionReportHtml({report,clientName='Cliente IBERFIT',co
     '<div class="m44-decision"><span>INTERPRETACIÓN PROFESIONAL</span><div class="m44-prose">'+paragraphs(report.conclusions,2500)+'</div></div>'+
     (clientView?'':'<div class="m44-coach-voice"><span>NOTA PRIVADA DEL COACH</span><div class="m44-prose">'+paragraphs(report.coachComment,2500)+'</div><strong>'+esc(coach)+'</strong></div>')+
     '<div class="m44-next"><span>PRÓXIMO PASO PROPUESTO</span><div class="m44-prose">'+paragraphs(report.recommendations,2500)+'</div></div>'+
-    '<div class="m44-method"><h3>Transparencia del informe</h3><p>Fuente principal: '+esc(TRUSTED_SOURCES[report.sourceType]||'Evidencia canónica IBERFIT')+'. Ventana: '+esc(dateLabel(report.periodStart))+' a '+esc(dateLabel(report.periodEnd))+'. '+(published?'Esta copia de lectura procede del informe visible en la plataforma. No constituye por sí sola un artefacto PDF firmado o archivado.':'Este documento es una previsualización; no confirma aprobación, publicación ni entrega.')+' La evidencia de diagnóstico IRI inicial se mantiene separada de la evolución.</p><p>Los datos de dispositivos, si se utilizan, deben mostrar procedencia, frescura y calidad y nunca sustituir una sesión confirmada.</p></div>'));
+    method));
   }else{
     let documentPage=firstEvidencePage+evidenceChunks.length;
     for(let i=0;i<decisionSections.length;i++){
@@ -381,6 +390,7 @@ async function verifyA4Layout(doc,popup,scope){
     const link=target.createElement('link');
     link.rel='stylesheet';link.href=doc.querySelector('[data-m44-report-css]')?.href||'';
     target.head.append(link);
+    target.body.className=doc.body.classList.contains('m44-audience-client')?'m44-audience-client':'m44-audience-internal';
     target.body.replaceChildren(...[...doc.querySelectorAll('.m44-sheet')].map((page)=>target.importNode(page,true)));
     await Promise.race([
       new Promise((resolve)=>{if(link.sheet){resolve();return;}link.addEventListener('load',resolve,{once:true});link.addEventListener('error',resolve,{once:true});}),

@@ -51,7 +51,7 @@ test('preauth first paint is dark and continuous with the authenticated product'
   const manifest=JSON.parse(fs.readFileSync('public/m26/manifest.webmanifest','utf8'));
 
   assert.match(css,/PREAUTH PREMIUM DIGITAL V3/u);
-  assert.match(css,/background:url\("\/public\/isotipo-iberfit\.png"\)/u);
+  assert.match(css,/background:url\("\/m26\/assets\/brand\/norte\/iberfit-isotipo-norte-dorado\.svg"\)/u);
   assert.match(css,/color-scheme:dark/u);
   assert.doesNotMatch(css,/color-scheme:light/u);
   assert.doesNotMatch(css,/#fffdf8|#f8f4eb/iu);

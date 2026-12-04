@@ -1,4 +1,11 @@
 export const SESSION_SURFACE_ROWS=Object.freeze([
+["Series de este ejercicio","Sets in this exercise","Séries de cet exercice","Séries deste exercício"],
+["Registrada","Recorded","Enregistrée","Registada"],
+["Omitida","Skipped","Ignorée","Omitida"],
+["Pendiente","Pending","En attente","Pendente"],
+["Serie registrada en este dispositivo. Comprueba el estado de sincronización.","Set recorded on this device. Check the sync status.","Série enregistrée sur cet appareil. Vérifiez la synchronisation.","Série registada neste dispositivo. Verifica o estado da sincronização."],
+["Descanso finalizado. Continúa cuando estés preparado.","Rest finished. Continue when ready.","Repos terminé. Continuez quand vous êtes prêt.","Descanso terminado. Continua quando estiveres preparado."],
+["Series visibles:","Visible sets:","Séries visibles :","Séries visíveis:"],
   ['Alternativa actual · revisar prescripción','Current alternative · review prescription','Alternative actuelle · revoir la prescription','Alternativa atual · rever prescrição'],
   ['La alternativa prevista necesita una prescripción diferente. Añade el ejercicio con su propio objetivo.','The planned alternative needs a different prescription. Add the exercise with its own target.','L’alternative prévue nécessite une prescription différente. Ajoutez l’exercice avec son propre objectif.','A alternativa prevista necessita de outra prescrição. Adicione o exercício com o seu próprio objetivo.'],
   ['La alternativa prevista requiere otro objetivo. Consulta con tu Coach.','The planned alternative needs another target. Consult your coach.','L’alternative prévue nécessite un autre objectif. Consultez votre coach.','A alternativa prevista necessita de outro objetivo. Consulte o seu treinador.'],

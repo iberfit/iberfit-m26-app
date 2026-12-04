@@ -27,7 +27,7 @@ import {createConnected360V46QaNativeChannel} from './v46-qa-native-channel.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable} from './v46-prod-native-channel.js';
 import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
@@ -719,6 +719,69 @@ export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,get
  return Object.freeze({panel,provider:'apple_health',active,retire,refreshAfterSync});
 }
 
+// Presentation-only view of the existing authorized activity rows.
+// No cross-source totals, inferred workout completion or new data reads.
+export function renderProductionWorkoutDays(document,rows,beforeStartedAt=null){
+  return connected360WorkoutDays(rows,{beforeStartedAt}).map(day=>{
+    const group=document.createElement('section');
+    group.dataset.prodConnected360Day=day.dayKey;
+    group.className='m26-activity-day';
+    const heading=document.createElement('h5');
+    const date=document.createElement('time');
+    date.setAttribute('datetime',day.dayKey);
+    date.textContent=day.label;
+    heading.append(date);
+    if(day.continued)heading.append(document.createTextNode(' · continuación'));
+    const list=document.createElement('ul');
+    list.className='m26-activity-day-list';
+    list.setAttribute('role','list');
+    for(const row of day.rows){
+      const item=document.createElement('li');
+      item.className='m26-activity-entry';
+      item.dataset.activityOrigin=row.source==='iberfit'?'confirmed':'imported';
+      const label=document.createElement('strong');
+      label.textContent=row.label;
+      const detail=document.createElement('p');
+      detail.className='m26-activity-entry-detail';
+      detail.textContent=row.dayDetail;
+      const source=document.createElement('small');
+      source.className='m26-activity-entry-source';
+      source.textContent=row.source==='iberfit'?'Entrenamiento IBERFIT confirmado':row.provider==='apple_health'?'Actividad importada · Apple Salud':'Actividad importada · Health Connect';
+      const titleRow=document.createElement('div');
+      titleRow.className='m26-activity-entry-heading';
+      titleRow.append(label,detail);
+      item.append(titleRow);
+      const display=connected360ActivityDisplayParts(row);
+      if(display){
+        detail.textContent=display.time;
+        titleRow.dataset.activityClock='observed';
+        const metrics=document.createElement('dl');
+        metrics.className='m26-activity-metrics';
+        for(const metric of display.metrics){
+          const pair=document.createElement('div');
+          const name=document.createElement('dt');
+          name.textContent=metric.label;
+          const value=document.createElement('dd');
+          value.textContent=metric.value;
+          pair.append(name,value);
+          metrics.append(pair);
+        }
+        item.append(metrics);
+      }
+      item.append(source);
+      if(row.authorizationState==='retained'){
+        const historical=document.createElement('small');
+        historical.className='m26-activity-entry-retained';
+        historical.textContent='Registro conservado de una autorización anterior';
+        item.append(historical);
+      }
+      list.append(item);
+    }
+    group.append(heading,list);
+    return group;
+  });
+}
+
 export function createWearableController({
   root,
   store,
@@ -1294,31 +1357,6 @@ export function createWearableController({
           title:item?.title||item?.sessionTitle||item?.session_title};
       });
     return connected360RecentTrainingRows(confirmed,{now});
-  }
-  function renderProductionWorkoutDays(document,rows,beforeStartedAt=null){
-    return connected360WorkoutDays(rows,{beforeStartedAt}).map(day=>{
-      const group=document.createElement('section');
-      group.dataset.prodConnected360Day=day.dayKey;
-      const heading=document.createElement('h5');
-      heading.textContent=day.label+(day.continued?' · continuación':'');
-      const list=document.createElement('ul');
-      for(const row of day.rows){
-        const item=document.createElement('li');
-        const label=document.createElement('strong');
-        label.textContent=row.label;
-        const source=document.createElement('small');
-        source.textContent=row.source==='iberfit'?'Entrenamiento IBERFIT confirmado':row.provider==='apple_health'?'Actividad importada · Apple Salud':'Actividad importada · Health Connect';
-        item.append(label,document.createTextNode(' · '+row.dayDetail+' · '),source);
-        if(row.authorizationState==='retained'){
-          const historical=document.createElement('small');
-          historical.textContent='Registro conservado de una autorización anterior';
-          item.append(document.createTextNode(' · '),historical);
-        }
-        list.append(item);
-      }
-      group.append(heading,list);
-      return group;
-    });
   }
   // Separate owner-only candidate feed. Reuse the route's existing activity
   // slot and date grouping. It never changes session/adherence/IRI records.
