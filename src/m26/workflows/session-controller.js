@@ -1164,7 +1164,12 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   }
   async function flushExecutionDraft(context=scheduledExecutionContext){
     if(executionDraftTimer){clearTimeout(executionDraftTimer);executionDraftTimer=null;const target=scheduledExecutionContext||context;scheduledExecutionContext=null;executionDraftChain=executionDraftChain.then(()=>persistExecutionDraft(target)).catch((error)=>{onError(error);throw error;});}
-    await executionDraftChain;
+    const checkpoint=executionDraftChain;
+    try{await checkpoint;}
+    catch(error){
+      if(executionDraftChain===checkpoint)executionDraftChain=Promise.resolve();
+      throw error;
+    }
   }
   async function flushAutosave(context=scheduledContext,{force=false}={}){
     let pendingSaved=false;
@@ -1173,8 +1178,21 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
       const target=scheduledContext||context;scheduledContext=null;pendingSaved=Boolean(target?.draft&&target?.autosaveDraft&&target.draft===context?.draft);
       autosaveChain=autosaveChain.then(()=>target?.draft?target.autosaveDraft?.(target.draft):undefined).catch((error)=>{onError(error);throw error;});
     }
-    await autosaveChain;
-    if(force&&context?.draft&&context?.autosaveDraft&&!pendingSaved)await context.autosaveDraft(context.draft);
+    const checkpoint=autosaveChain;
+    try{await checkpoint;}
+    catch(error){
+      if(autosaveChain===checkpoint)autosaveChain=Promise.resolve();
+      throw error;
+    }
+    if(force&&context?.draft&&context?.autosaveDraft&&!pendingSaved){
+      const save=autosaveChain.then(()=>context.autosaveDraft(context.draft));
+      autosaveChain=save;
+      try{await save;}
+      catch(error){
+        if(autosaveChain===save)autosaveChain=Promise.resolve();
+        throw error;
+      }
+    }
   }
   async function persistContext(context,{recoveryCheckpoint=null}={}){
     if(context?.draft)await flushAutosave(context,{force:true});
