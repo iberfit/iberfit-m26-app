@@ -98,7 +98,7 @@ const PHOTO_VIEW_LABELS=Object.freeze({front:'Frontal',back:'Posterior',left:'La
 
 function iriMetricValue(item={}){
   if(!finite(item?.value))return '—';
-  const value=Number(item.value);
+  const value=measuredNumber(item.value);
   return `${fmt(value,1)}${item?.unit==='cm'?' cm':'°'}`;
 }
 function iriPhotoSvg(photo,landmarks={},measurements={},calibration={}){
@@ -107,8 +107,9 @@ function iriPhotoSvg(photo,landmarks={},measurements={},calibration={}){
   const view=photo?.view;
   const points=landmarks?.[view]||{};
   const point=(key)=>{
-    const p=points?.[key];if(!p||!finite(p.x)||!finite(p.y))return null;
-    return {x:Math.max(0,Math.min(1,Number(p.x)))*width,y:Math.max(0,Math.min(1,Number(p.y)))*height};
+    const p=points?.[key],x=measuredNumber(p?.x,0,1),y=measuredNumber(p?.y,0,1);
+    if(x===null||y===null)return null;
+    return {x:x*width,y:y*height};
   };
   const pairs=view==='front'||view==='back'
     ?[['shoulderLeft','shoulderRight'],['pelvisLeft','pelvisRight']]
@@ -116,7 +117,7 @@ function iriPhotoSvg(photo,landmarks={},measurements={},calibration={}){
   const lines=pairs.map(([a,b])=>{const p1=point(a),p2=point(b);return p1&&p2?`<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}"/>`:'';}).join('');
   const dots=Object.keys(points).map((key)=>{const p=point(key);return p?`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${Math.max(3,Math.min(width,height)*.0045).toFixed(1)}"/>`:'';}).join('');
   const scale=calibration?.[view];
-  const scaleLine=scale?.pointA&&scale?.pointB&&[scale.pointA.x,scale.pointA.y,scale.pointB.x,scale.pointB.y,scale.knownLengthCm].every(finite)
+  const scaleLine=scale?.pointA&&scale?.pointB&&[scale.pointA.x,scale.pointA.y,scale.pointB.x,scale.pointB.y].every(value=>measuredNumber(value,0,1)!==null)&&measuredNumber(scale.knownLengthCm,0.01)!==null
     ?`<g class="iri-photo-scale"><line x1="${Number(scale.pointA.x)*width}" y1="${Number(scale.pointA.y)*height}" x2="${Number(scale.pointB.x)*width}" y2="${Number(scale.pointB.y)*height}"/><text x="${((Number(scale.pointA.x)+Number(scale.pointB.x))/2)*width}" y="${((Number(scale.pointA.y)+Number(scale.pointB.y))/2)*height}" text-anchor="middle">${esc(fmt(scale.knownLengthCm,1))} cm</text></g>`
     :'';
   const rows=Array.isArray(measurements?.metrics)?measurements.metrics.filter((item)=>item?.view===view):[];
@@ -125,7 +126,7 @@ function iriPhotoSvg(photo,landmarks={},measurements={},calibration={}){
 }
 
 export function renderPhotogrammetryReport(report={}){
-  const photos=Array.isArray(report?.photos)?report.photos.filter((item)=>item?.url&&PHOTO_VIEW_LABELS[item?.view]):[];
+  const photos=report?.photosAllowed===false||report?.reason==='consent'||report?.reason==='report-permission'?[]:Array.isArray(report?.photos)?report.photos.filter((item)=>item?.url&&PHOTO_VIEW_LABELS[item?.view]):[];
   const quality=report?.quality||{};
   const measurementRows=Array.isArray(report?.measurements?.metrics)?report.measurements.metrics:[];
   const support=report?.decisionSupport||{};
@@ -137,7 +138,7 @@ export function renderPhotogrammetryReport(report={}){
     ...signals.slice(0,2).map((item)=>`${item.label}: ${item.direction} · frontal ${fmt(item.frontDeg,1)}° · posterior ${fmt(item.backDeg,1)}°`),
     ...differences.slice(0,2).map((item)=>`${item.label}: diferencia ${fmt(item.differenceDeg,1)}°`),
   ];
-  const meta=`<div class="iri-photo-report-reading"><div><span>Calidad del registro</span><strong>${esc(quality.level==='completa'?'Completa y validada':quality.level==='parcial'?'Parcial':quality.level==='capturas_sin_analisis'?'Capturas sin análisis validado':'Registro disponible')}</strong><small>${esc(`${Number(quality.capturedViews||photos.length)} vistas capturadas · ${Number(quality.analyzedViews||0)} analizadas · ${Number(quality.calibratedViews||0)} calibradas`)}</small></div><div><span>Trazabilidad</span><strong>Revisión ${esc(String(report?.analysisRevision||'—'))}</strong><small>${esc(report?.protocolVersion||'Protocolo histórico')}</small></div>${findings.length?`<ul>${findings.map((item)=>`<li>${esc(item)}</li>`).join('')}</ul>`:'<p>No aparece un patrón postural claro que se repita entre las distintas vistas.</p>'}</div>`;
+  const meta=`<div class="iri-photo-report-reading"><div><span>Calidad del registro</span><strong>${esc(quality.level==='completa'?'Completa y validada':quality.level==='parcial'?'Parcial':quality.level==='capturas_sin_analisis'?'Capturas sin análisis validado':'Registro disponible')}</strong><small>${esc(`${Number(quality.capturedViews||photos.length)} vistas capturadas · ${Number(quality.analyzedViews||0)} analizadas · ${Number(quality.calibratedViews||0)} calibradas`)}</small></div><div><span>Trazabilidad</span><strong>Revisión ${esc(String(report?.analysisRevision||'—'))}</strong><small>${esc(report?.protocolVersion||'Protocolo histórico')}</small></div>${findings.length?`<ul>${findings.map((item)=>`<li>${esc(item)}</li>`).join('')}</ul>`:'<p>No hay hallazgos reproducibles documentados en esta lectura.</p>'}</div>`;
   if(!photos.length){
     const permissionBlocked=report?.reason==='report-permission'||report?.photosAllowed===false;
     const detail=report?.reason==='consent'
@@ -147,7 +148,7 @@ export function renderPhotogrammetryReport(report={}){
         :'No hay capturas disponibles para incorporar a este documento.';
     return `<section class="iri-photo-report iri-photo-report-without-images"><div class="iri-photo-report-empty"><span>Fotogrametría</span><h3>Análisis sin imágenes publicadas</h3><p>${esc(detail)}</p><small>${measurementRows.length?'Las medidas y la lectura validada se conservan sin exponer el original.':'La ausencia de fotografías no se transforma en un hallazgo.'}</small></div>${meta}<p class="iri-photo-safety"><strong>Una foto es una referencia, no un diagnóstico.</strong> La interpretación cobra valor cuando también se relaciona con movilidad, fuerza y movimiento.</p></section>`;
   }
-  return `<div class="iri-photo-report"><div class="iri-photo-report-grid">${photos.map((photo)=>iriPhotoSvg(photo,report?.landmarks||{},report?.measurements||{},report?.calibration||{})).join('')}</div>${meta}<p class="iri-photo-safety"><strong>Una foto es una referencia, no un diagnóstico.</strong> La interpretamos junto con movilidad, fuerza, técnica, síntomas y evolución.</p></div>`;
+  return `<div class="iri-photo-report"><div class="iri-photo-report-grid">${photos.map((photo)=>iriPhotoSvg(photo,report?.landmarks||{},report?.measurements||{},report?.calibration||{})).join('')}</div>${meta}<p class="iri-photo-safety"><strong>Una foto es una referencia, no un diagnóstico.</strong> La interpretamos junto con movilidad, fuerza, técnica y síntomas del diagnóstico inicial.</p></div>`;
 }
 
 export function renderSignatureSlot(coachName='Entrenador IBERFIT',signatureUrl=''){

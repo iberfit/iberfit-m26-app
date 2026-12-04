@@ -79,3 +79,21 @@ Commit 41: CI, Fast Lane, Session QA, auditoría, M44 y ambos Android aprobados.
 
 ### Checkpoint 43 — recuperación cardiaca / elegibilidad y evidencia
 Commit 42: CI, Fast Lane, Session QA, auditoría, M44 y Android aprobados. Revisión bibliográfica: AHA/ACCF/HRS (doi:10.1016/j.jacc.2008.05.003), submáximos y recuperación (doi:10.1007/s40279-022-01712-0), revisión sistemática PMC9940993. La recuperación depende del protocolo; no se acredita validez científica de la rúbrica IBERFIT /10. Se conservan umbrales orientativos existentes únicamente para cinta de 3 min configurada, con lecturas FC corroboradas; otros protocolos conservan mediciones descriptivas y, cuando procede, puntuación normativa ya existente. Delta discrepante bloquea la valoración orientativa; delta histórico sin pareja no basta. No se alteran documentos históricos. Paridad local/vendor preservada, tests de elegibilidad y evidencia añadidos. Pendiente certificar SHA, revisar representación de discrepancias en ambos renderizadores y validar científicamente la rúbrica antes de atribuirle significado clínico.
+
+### Checkpoint 44 — cierre consolidado SIGNATURE
+Commit 43 CI, Fast Lane, Session QA, M44, auditoría y Android aprobados. Integración conjunta: lectura de discrepancias cardiacas compartida navegador/Edge; defensa adicional de privacidad fotográfica; coordenadas inválidas no se recolocan; ausencia de hallazgo no equivale a normalidad; isotipo Norte en interiores con fallback; prioridades sin duplicar objetivo y composición editorial; PDF oficial conserva segundo protocolo inferior y distingue pruebas inválidas. No modifica evidencia firmada, autorizaciones, umbrales o dependencias. Pendiente CI y validación real de emisión.
+
+## Matriz final de aceptación — un solo macrobloque
+| Frente | Implementación acumulada | Aceptación pendiente |
+|---|---|---|
+| S01 Norte | Isotipo original en shell e informes, paleta y tipografía | Máster exacto lettering y logo PDF oficial; no activar candidato sin aprobación |
+| S02 Sesión | Descanso, cronómetro, ACK, guía y resultados por rol | Recorrido autenticado final, error/reanudación/touch |
+| S03 Evolución/calendario | Ventanas, cobertura, gráficas y cronología | Validación autenticada y capturas finales |
+| S04 Connected360 | Cronología, procedencia, métricas disponibles | Dispositivos físicos, historial y acceso real Coach |
+| S05 Anatomía | Esquema y leyenda por vista | Revisión anatómica y accesibilidad |
+| S06 Historias | Lecturas temporales y evidencia | Validación de ventanas y datos autorizados |
+| S07 Sensorial | Controles existentes reutilizados | Dispositivo físico, reduced motion |
+| S08 Roles | 43 rutas sintéticas y estilos diferenciados | Matrices reales, teclado, touch, safe area, overlay, LCP/CLS/TBT |
+| S09 Informes | Familia editorial, IRI separado, calidad de datos, privacidad y paridad de cálculo | A4 real, PDF oficial autenticado, revisión artística, rúbrica orientativa no validada clínicamente |
+| S10 Publicación | PR única protegida | Backup restaurable M44, QA exacto, promoción protegida y smoke PROD |
+No considerar omitidos como aprobados. No retirar borrador ni desplegar por solo CI. No afirmar certificación de hardware, máster no aprobado ni validación clínica mediante pruebas sintéticas.

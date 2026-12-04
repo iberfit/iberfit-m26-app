@@ -118,3 +118,10 @@ test('IRI field score cards explicitly retain their orientative basis alongside 
  assert.match(html,/data-iri-rating-basis="orientative"/u);
  assert.match(html,/class="iri-rating-basis">Orientativa IBERFIT<\/b> · Equilibrio, rango y control observados/u);
 });
+
+
+test('SIGNATURE client report surfaces conflicting recovery evidence',()=>{
+ const draft=patriciaLikeDraft();draft.cardio.deltaOneMinute=99;
+ const html=buildIriReportHtml({draft,variant:'client'});
+ assert.match(html,/Diferencia de frecuencia cardiaca discordante/u);assert.doesNotMatch(html,/99 lpm/u);
+});

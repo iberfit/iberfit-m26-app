@@ -47,3 +47,8 @@ test('Coach/Admin renderer remains on the deterministic technical path',()=>{
   assert.match(source,/Protocolos registrados/u);
   assert.match(source,/pdf-lib\/deterministic-v1/u);
 });
+
+
+test('SIGNATURE official PDF uses shared recovery view and honors explicitly blocked photos',()=>{
+ const source=renderer();assert.match(source,/const cardio=recoveryReportView\(originalCardio/u);assert.match(source,/cardio\.recoveryEvidenceNote/u);assert.match(source,/photoReport\?\.photosAllowed===false/u);assert.match(source,/Sentadilla libre · 60 s: /u);assert.match(source,/'Orientativa IBERFIT'/u);
+});

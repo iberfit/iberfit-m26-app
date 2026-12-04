@@ -1,7 +1,7 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.112.4';
 import {finishIriArtifactDelivery,authorizeIriArtifactDownload} from './finalized-artifact.js';
 import {PDFDocument,StandardFonts,rgb} from 'npm:pdf-lib@1.17.1';
-import {recoveryObservations,bodyMeasurements} from './vendor/workflows/iri-report-measurements.js';
+import {recoveryObservations,bodyMeasurements,recoveryReportView} from './vendor/workflows/iri-report-measurements.js';
 import {confirmedFirstSessionDraft,firstSessionCompletion,validateFirstSessionDraft} from './vendor/workflows/iri-first-session.js';
 import {iriProtocolById} from './vendor/workflows/iri-protocol-catalog.js';
 import {scoreIriPerformance} from './vendor/norms/iri-scoring.js';
@@ -501,7 +501,7 @@ function pdfPhotoDecisionRows(report:any){
 
 function pdfClientFinite(value:unknown){return pdfMeasured(value);}
 function pdfClientBasisLabel(rating:any){
-  return rating?.basis==='baremo-compatible'?'Baremo compatible':'Valoración IBERFIT';
+  return !rating?'Sin valoración':rating.basis==='baremo-compatible'?'Baremo compatible':'Orientativa IBERFIT';
 }
 function pdfClientFooter(page:any,fonts:any,n:number){
   page.drawLine({start:{x:PDF_M,y:38},end:{x:PDF_W-PDF_M,y:38},thickness:.45,color:PDF_C.ink,opacity:.18});
@@ -721,7 +721,7 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
       rightY=pdfText(page,fonts.serif,item,315,rightY,220,9.4,12.6,PDF_C.ink,5)-10;
       if(rightY<320)break;
     }
-    const photos=Array.isArray(photoReport?.photos)?photoReport.photos.slice(0,4):[];
+    const photos=photoReport?.photosAllowed===false||photoReport?.reason==='consent'||photoReport?.reason==='report-permission'?[]:Array.isArray(photoReport?.photos)?photoReport.photos.slice(0,4):[];
     if(photos.length){
       page.drawText('LÁMINA AUTORIZADA',{x:PDF_M,y:274,size:6.1,font:fonts.bold,color:PDF_C.gold});
       const slots=[{x:PDF_M,y:104},{x:171,y:104},{x:294,y:104},{x:417,y:104}];
@@ -760,12 +760,17 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
       page.drawText(String(label).toUpperCase(),{x:Number(x),y:Number(y),size:6.1,font:fonts.bold,color:PDF_C.gold});
       page.drawText(String(value),{x:Number(x),y:Number(y)-33,size:20,font:fonts.serifBold,color:PDF_C.ink});
     }
+    if(chair!==null&&squat!==null)pdfText(page,fonts.regular,'Sentadilla libre · 60 s: '+pdfNum(squat)+' rep'+(strength?.squat60?.valid===false?' · prueba no válida':''),PDF_M,493,220,8,10,PDF_C.muted,2);
     page.drawText('CÓMO SE HIZO',{x:PDF_M,y:278,size:6.1,font:fonts.bold,color:PDF_C.gold});
     const method=[
-      strength?.push?.variant&&'Empuje: '+pdfStrengthVariant(strength.push.variant),
+      !strength?.skipped&&!strength?.push?.skipped&&strength?.push?.variant&&'Empuje: '+pdfStrengthVariant(strength.push.variant),
       strength?.trxRow?.handleHeightCm&&'TRX: asas '+pdfNum(strength.trxRow.handleHeightCm)+' cm',
       strength?.trxRow?.bodyAngleDeg&&'ángulo '+pdfNum(strength.trxRow.bodyAngleDeg)+'°',
-      strength?.core?.quality&&'Plancha: '+pdfSafe(strength.core.quality,120),
+      !strength?.skipped&&!strength?.core?.skipped&&strength?.core?.quality&&'Plancha: '+pdfSafe(strength.core.quality,120),
+      chair!==null&&strength?.chairStand?.valid===false&&'Silla: prueba no válida',
+      squat!==null&&strength?.squat60?.valid===false&&'Sentadilla: prueba no válida',
+      push!==null&&strength?.push?.valid===false&&'Empuje: prueba no válida',
+      trx!==null&&strength?.trxRow?.valid===false&&'TRX: prueba no válida',
     ].filter(Boolean).join(' · ');
     pdfText(page,fonts.serif,method||'La variante y configuración quedan registradas para poder repetir una referencia equivalente.',PDF_M,255,487,9.5,13,PDF_C.ink,6);
     page.drawText('DECISIÓN QUE APOYA',{x:PDF_M,y:165,size:6.1,font:fonts.bold,color:PDF_C.gold});
@@ -776,7 +781,7 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
   {
     const page=pdfClientPage(doc,fonts,n,'Capacidad de esfuerzo','Capacidad de esfuerzo','La recuperación se lee dentro del protocolo realizado. En una prueba de campo se utiliza como referencia individual y no hereda baremos de otros protocolos.');
     const originalCardio=draft?.cardio||{};
-    const cardio=originalCardio.skipped?{skipped:true,skipReason:originalCardio.skipReason}:originalCardio;
+    const cardio=recoveryReportView(originalCardio.skipped?{skipped:true,skipReason:originalCardio.skipReason}:originalCardio);
     page.drawText(cardio.skipped?'Prueba no realizada':pdfProtocolName(cardio),{x:PDF_M,y:636,size:13,font:fonts.serifBold,color:PDF_C.ink});
     pdfClientRecoveryGraph(page,fonts,cardio,PDF_M+15,510,230,90);
     const metrics=cardio.skipped?[]:cardio.protocol==='1msts-standard'?[
@@ -805,6 +810,7 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
     let y=610;
     if(cardio.skipped)y=pdfText(page,fonts.serif,cardio.skipReason||'Motivo no registrado.',315,y,220,9,12.2,PDF_C.ink,4)-7;
     for(const item of how)y=pdfText(page,fonts.serif,item,315,y,220,9,12.2,PDF_C.ink,3)-7;
+    if(cardio.recoveryEvidenceNote)pdfText(page,fonts.regular,cardio.recoveryEvidenceNote,315,Math.min(y,483),220,7.2,9.5,PDF_C.muted,3);
     page.drawText('VALORACIÓN IBERFIT',{x:315,y:440,size:6.1,font:fonts.bold,color:PDF_C.gold});
     page.drawText(pdfAreaRating(ratings.recovery),{x:315,y:409,size:20,font:fonts.serifBold,color:PDF_C.ink});
     page.drawText(pdfClientBasisLabel(ratings.recovery),{x:315,y:392,size:6.1,font:fonts.regular,color:PDF_C.muted});
@@ -998,7 +1004,7 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
   {
     const page=pdfPage(doc,fonts,n,audience,sectionIndex(),audience==='cliente'?'Fuerza y recuperación':'Fuerza y capacidad funcional',audience==='cliente'?'Tu base de fuerza y cómo recuperaste tras el esfuerzo':'Comparar siempre con la misma variante y configuración');
     const strength=draft?.strengthAssessment||draft?.strength||{};
-    const cardio=draft?.cardio||{};
+    const cardio=recoveryReportView(draft?.cardio||{});
     pdfMetric(page,fonts,'Silla 30 s',strength?.lowerBody?.skipped?'No evaluado':pdfNum(strength?.chairStand?.repetitions)+' rep',PDF_M,674);
     pdfMetric(page,fonts,'Empuje',strength?.push?.skipped?'No evaluado':pdfNum(strength?.push?.repetitions)+' rep',PDF_M+160,674,147,pdfStrengthVariant(strength?.push?.variant));
     pdfMetric(page,fonts,'Remo TRX',strength?.trxRow?.skipped?'No evaluado':pdfNum(strength?.trxRow?.repetitions)+' rep',PDF_M+320,674);
@@ -1078,7 +1084,7 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
     let y=650;
     for(const line of lines)y=pdfText(page,fonts.regular,line,PDF_M,y,225,8.4,11,PDF_C.ink2,2)-3;
     const decisions=pdfPhotoDecisionRows(photoReport);
-    const photos=Array.isArray(photoReport?.photos)?photoReport.photos.slice(0,4):[];
+    const photos=photoReport?.photosAllowed===false||photoReport?.reason==='consent'||photoReport?.reason==='report-permission'?[]:Array.isArray(photoReport?.photos)?photoReport.photos.slice(0,4):[];
     const hasPhotos=photos.length>0;
     if(decisions.length&&(hasPhotos||audience!=='cliente')){
       y=Math.min(y-6,455);
@@ -1120,7 +1126,7 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
     const body=draft?.bodyComposition||{};
     const mobility=draft?.mobility||{};
     const strength=draft?.strengthAssessment||draft?.strength||{};
-    const cardio=draft?.cardio||{};
+    const cardio=recoveryReportView(draft?.cardio||{});
     const diagnosis=draft?.diagnosis||{};
 
     n+=1;

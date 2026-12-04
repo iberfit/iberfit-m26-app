@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
-import {recoveryObservations,bodyMeasurements,measuredNumber,recoveryDeltaEvidence} from '../src/m26/workflows/iri-report-measurements.js';
-import {renderEffortCurve,renderMobilityMap,mobilitySideValues,renderStrengthPatterns} from '../src/m26/workflows/iri-report-visuals.js';
+import {recoveryObservations,bodyMeasurements,measuredNumber,recoveryDeltaEvidence,recoveryReportView} from '../src/m26/workflows/iri-report-measurements.js';
+import {renderEffortCurve,renderMobilityMap,mobilitySideValues,renderStrengthPatterns,renderPhotogrammetryReport} from '../src/m26/workflows/iri-report-visuals.js';
 import {__iriReportInternals} from '../src/m26/workflows/iri-report-document.js';
 test('shared IRI measurement contract parity',()=>assert.equal(readFileSync('src/m26/workflows/iri-report-measurements.js','utf8'),readFileSync('supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-report-measurements.js','utf8')));
 test('recovery phases and missing minutes are never connected',()=>{
@@ -76,4 +76,17 @@ test('recovery delta evidence distinguishes legacy, observed zero and discordanc
  assert.deepEqual(recoveryDeltaEvidence({finalHr:140,oneMinuteHr:145}),{value:-5,verified:true,conflict:false});
  assert.deepEqual(recoveryDeltaEvidence({finalHr:140,oneMinuteHr:110,deltaOneMinute:31}),{value:null,verified:false,conflict:true});
  assert.equal(recoveryDeltaEvidence({skipped:true,finalHr:140,oneMinuteHr:110}).value,null);
+});
+
+
+test('SIGNATURE recovery view suppresses contradictory deltas without mutating evidence',()=>{
+ const raw={finalHr:150,oneMinuteHr:110,deltaOneMinute:99,twoMinuteHr:100};const view=recoveryReportView(raw);
+ assert.equal(view.deltaOneMinute,null);assert.equal(view.deltaTwoMinute,50);assert.match(view.recoveryEvidenceNote,/discordante/u);assert.equal(raw.deltaOneMinute,99);
+ assert.match(recoveryReportView({deltaOneMinute:20}).recoveryEvidenceNote,/histórica/u);
+});
+test('SIGNATURE photo renderer respects blocked permission and rejects out-of-frame landmarks',()=>{
+ const report={photos:[{view:'front',url:'https://example.invalid/private.jpg',widthPx:100,heightPx:100}],landmarks:{front:{shoulderLeft:{x:-1,y:.5},shoulderRight:{x:.5,y:.5}}}};
+ assert.doesNotMatch(renderPhotogrammetryReport({...report,photosAllowed:false}),/private\.jpg/u);
+ assert.doesNotMatch(renderPhotogrammetryReport({...report,reason:'consent'}),/private\.jpg/u);
+ const html=renderPhotogrammetryReport(report);assert.equal((html.match(/<circle /gu)||[]).length,1);assert.doesNotMatch(html,/<line /u);
 });

@@ -404,8 +404,10 @@ p,li{
 .iri-photo-report-grid figure{margin:0;min-width:0}
 .iri-photo-figure-svg{display:block;width:100%;height:70mm;background:color-mix(in srgb,var(--iberfit-color-forest-700) 6%,transparent)}
 .iri-photo-figure-svg image{width:100%;height:100%}
-.iri-photo-overlay{fill:none;stroke:var(--iberfit-color-gold-500);stroke-width:3;vector-effect:non-scaling-stroke}
-.iri-photo-overlay circle{fill:var(--iberfit-color-cream-100);stroke:var(--iberfit-color-gold-500);stroke-width:3;vector-effect:non-scaling-stroke}
+.iri-photo-overlay{fill:none;stroke:var(--iberfit-color-gold-500);stroke-width:1.5}
+.iri-photo-overlay line{vector-effect:non-scaling-stroke}
+.iri-photo-scale text{fill:var(--iberfit-color-cream-100);stroke:var(--iberfit-color-forest-950);stroke-width:1;paint-order:stroke fill;vector-effect:non-scaling-stroke}
+.iri-photo-overlay circle{fill:var(--iberfit-color-cream-100);stroke:var(--iberfit-color-gold-500);stroke-width:1.5;vector-effect:non-scaling-stroke}
 .iri-photo-report-grid figcaption{display:grid;gap:1mm;margin-top:1.5mm;color:var(--iberfit-color-forest-700);font-size:6pt}
 .iri-photo-report-grid figcaption>div{display:flex;justify-content:space-between;gap:4mm}
 .iri-photo-report-grid figcaption small{font-size:5.7pt;line-height:1.35;color:var(--iberfit-color-forest-700)}
@@ -818,8 +820,8 @@ th{color:var(--iberfit-color-forest-700);font-size:5.4pt;text-transform:uppercas
 
 /* IRI premium decision architecture */
 .decision-matrix{display:grid;gap:10px;margin-top:14px}
-.decision-matrix article{display:grid;grid-template-columns:42px minmax(0,1fr);gap:12px;padding:13px 14px;border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:12px;break-inside:avoid}
-.decision-matrix article>span{display:grid;place-items:center;width:34px;height:34px;border:1px solid color-mix(in srgb,currentColor 28%,transparent);border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.08em}
+.decision-matrix article{display:grid;grid-template-columns:36px minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid color-mix(in srgb,currentColor 16%,transparent);break-inside:avoid;overflow-wrap:anywhere}
+.decision-matrix article>span{display:block;width:34px;font-family:var(--iberfit-font-family-editorial);color:var(--iberfit-color-forest-700);font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
 .decision-matrix small{display:block;margin-bottom:3px;text-transform:uppercase;letter-spacing:.08em;opacity:.62}
 .decision-matrix h3{margin:0 0 6px;font-size:17px;line-height:1.15}
 .decision-matrix p{margin:4px 0;font-size:11.5px;line-height:1.45}

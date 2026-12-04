@@ -21,6 +21,13 @@ export function recoveryDeltaEvidence(cardio={},minute=1){
  if(raw!==null&&raw!==undefined&&raw!==''&&(recorded===null||Math.abs(recorded-value)>1e-9))return {...unavailable,conflict:true};
  return {value,verified:true,conflict:false};
 }
+// Report-only projection. Never replace signed source measurements.
+export function recoveryReportView(cardio={}){
+ if(cardio.skipped===true)return {...cardio,restingHr:null,finalHr:null,oneMinuteHr:null,twoMinuteHr:null,deltaOneMinute:null,deltaTwoMinute:null,recoveryEvidenceNote:''};
+ const first=recoveryDeltaEvidence(cardio,1),second=recoveryDeltaEvidence(cardio,2);
+ const note=first.conflict||second.conflict?'Diferencia de frecuencia cardiaca discordante; requiere revisión profesional.':([first,second].some(item=>item.value!==null&&!item.verified)?'Diferencia histórica sin ambas mediciones de frecuencia cardiaca.':'');
+ return {...cardio,deltaOneMinute:first.value,deltaTwoMinute:second.value,recoveryEvidenceNote:note};
+}
 export function recoveryObservations(cardio={}){
  const slots=[['Reposo','restingHr'],['Final','finalHr'],['1 min','oneMinuteHr'],['2 min','twoMinuteHr']];
  const points=cardio.skipped===true?[]:slots.flatMap(([label,key],index)=>{

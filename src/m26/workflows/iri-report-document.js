@@ -1,4 +1,4 @@
-import {bodyMeasurements,measuredNumber} from './iri-report-measurements.js';
+import {bodyMeasurements,measuredNumber,recoveryReportView} from './iri-report-measurements.js';
 import {firstSessionCompletion} from './iri-first-session.js';
 import {scoreIriPerformance} from '../norms/iri-scoring.js';
 import {clientIriAreaRatings} from './iri-client-area-ratings.js';
@@ -46,7 +46,8 @@ function page({number,title,eyebrow='INFORME IRI',content,logoUrl,cover=false,in
   const sectionMatch=String(eyebrow||'').match(/^(\d{2})\s*·\s*(.+)$/u);
   const sectionNumber=sectionMatch?.[1]||String(number).padStart(2,'0');
   const sectionLabel=sectionMatch?.[2]||String(eyebrow||'INFORME IRI');
-  const watermark=!cover?`<img class="watermark premium-watermark" src="${escapeHtml(logoUrl)}" alt="" aria-hidden="true">`:'';
+  const norte=logoUrl==='/public/isotipo-iberfit.png'?' srcset="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg 1x"':'';
+  const watermark=!cover?`<img class="watermark premium-watermark" src="${escapeHtml(logoUrl)}"${norte} alt="" aria-hidden="true">`:'';
   const header=cover?'':`<header class="premium-header"><span class="section-index">${escapeHtml(sectionNumber)}</span><div class="section-copy"><p>${escapeHtml(sectionLabel)}</p><h1>${escapeHtml(title)}</h1></div></header>`;
   const pageCount=internal?`Página ${number}`:`${String(number).padStart(2,'0')}`;
   return `<section class="pdf-page m26-premium-report-v3 report-page-${number}${cover?' cover':''}${internal?' internal':''}${annex?' annex':''}">${watermark}${header}<main><div class="report-page-content">${content}</div></main><footer><span><b>IBERFIT</b> · Diagnóstico, planificación, control y seguimiento</span><span>${pageCount}</span></footer></section>`;
@@ -232,7 +233,7 @@ function clientPriorityRecords(diagnosis={}){
 function renderClientDecisionMatrix(diagnosis={},iriOnly=false){
   const rows=clientPriorityRecords(diagnosis);
   if(!rows.length)return '<div class="decision-empty"><strong>Sin prioridades confirmadas</strong><p>El informe conserva los resultados sin inventar una decisión que todavía no ha sido validada.</p></div>';
-  return `<div class="decision-matrix">${rows.map((item,index)=>`<article><span>${String(index+1).padStart(2,'0')}</span><div><small>${escapeHtml(item.domain==='general'?'Prioridad':item.domain)}</small><h3>${escapeHtml(item.title)}</h3>${item.target?`<p><b>Objetivo:</b> ${escapeHtml(item.target)}</p>`:''}${item.strategy?`<p><b>${iriOnly?'Orientación':'Aplicación'}:</b> ${escapeHtml(item.strategy)}</p>`:''}${item.reviewDate?`<p><b>Revisión:</b> ${escapeHtml(dateLabel(item.reviewDate,'Por definir'))}</p>`:''}</div></article>`).join('')}</div>`;
+  return `<div class="decision-matrix">${rows.map((item,index)=>`<article><span>${String(index+1).padStart(2,'0')}</span><div><small>${escapeHtml(item.domain==='general'?'Prioridad':item.domain)}</small><h3>${escapeHtml(item.title)}</h3>${item.target&&distinctText(item.title,item.target)?`<p><b>Objetivo:</b> ${escapeHtml(item.target)}</p>`:''}${item.strategy?`<p><b>${iriOnly?'Orientación':'Aplicación'}:</b> ${escapeHtml(item.strategy)}</p>`:''}${item.reviewDate?`<p><b>Revisión:</b> ${escapeHtml(dateLabel(item.reviewDate,'Por definir'))}</p>`:''}</div></article>`).join('')}</div>`;
 }
 function comparableFollowUpItems(draft={},photogrammetryReport=null){
   const items=[];
@@ -347,7 +348,7 @@ function hasPhotogrammetryReport(report={}){
 function reportCover({clientName,date,coachName,logoUrl,internal,clientId='',iriOnly=false}){const norte=logoUrl==='/public/isotipo-iberfit.png'?' srcset="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg 1x"':'';return page({number:1,cover:true,internal,logoUrl,title:'',content:`<img class="cover-watermark" src="${escapeHtml(logoUrl)}"${norte} alt="" aria-hidden="true"><div class="cover-accent" aria-hidden="true"></div><div class="cover-lockup"><img class="cover-isotipo" src="${escapeHtml(logoUrl)}"${norte} alt="Isotipo oficial IBERFIT"><div><span>IBERFIT</span><small>${internal?'DOSSIER TÉCNICO':'INFORME<br>IRI'}</small></div></div><div class="cover-copy"><p>${iriOnly?'EVALUACIÓN INDEPENDIENTE · SOLO IRI':internal?'EVIDENCIA · INTERPRETACIÓN · TRAZABILIDAD':'DIAGNÓSTICO · CRITERIO · DIRECCIÓN'}</p><h1>${internal?'Expediente IRI':'Tu punto<br>de partida.'}</h1><div class="gold-line"></div><span class="cover-claim">${internal?'Las mediciones de partida y su interpretación profesional, como referencia para decidir.':'Conocer cómo te mueves, qué capacidades tienes y qué necesita atención para empezar a entrenar con criterio.'}</span></div><div class="cover-person"><span>PERSONA EVALUADA</span><strong>${escapeHtml(clientName)}</strong><p>${escapeHtml(dateLabel(date,'Fecha no disponible'))} · ${escapeHtml(coachName)}</p></div><div class="cover-data"><div><span>Documento</span><strong>${iriOnly?'IRI independiente':internal?'Uso interno Coach / Admin':'Diagnóstico IRI'}</strong></div>${internal?`<div><span>Expediente</span><strong>${escapeHtml(label(clientId,'Sin identificador'))}</strong></div>`:''}<div class="cover-service"><span>IBERFIT</span><strong>Entrenamiento personal con criterio · diagnóstico · planificación · control · seguimiento</strong></div></div>`});}
 function clientPages(draft,context){
   const {clientName,coachName,logoUrl,signatureUrl='',externalReport,appOrigin,photogrammetryReport=null,iriOnly=false}=context;
-  const p=draft.personProfile||{},i=draft.interview||{},b=draft.bodyComposition||{},m=draft.mobility||{},s=draft.strength||{},c=draft.cardio||{},d=draft.diagnosis||{};
+  const p=draft.personProfile||{},i=draft.interview||{},b=draft.bodyComposition||{},m=draft.mobility||{},s=draft.strength||{},c=recoveryReportView(draft.cardio||{}),d=draft.diagnosis||{};
   const scoring=scoreIriPerformance(draft);const ratings=clientIriAreaRatings(draft,scoring);const pages=[];
   const ankleValues=mobilitySideValues(m.ankle,0),posteriorValues=mobilitySideValues(m.posteriorChain);
   const sideLabel=value=>value===null?'no medido':number(value,1)+' cm';
@@ -377,7 +378,7 @@ function clientPages(draft,context){
     result:cardioResultDetail(c),
     decision:excerpt(d.trainingImplications,420,'Ajustar la progresión a la respuesta funcional observada.'),
   });
-  pages.push(page({number:nextPage++,title:'Capacidad de esfuerzo',eyebrow:'07 · CAPACIDAD DE ESFUERZO',logoUrl,content:`<div class="domain-rating-line">${clientAreaRatingCard('Valoración IBERFIT',ratings.recovery,'Respuesta observada tras el esfuerzo realizado')}</div><p class="lead compact-lead">Esta prueba deja una referencia sencilla y repetible de cómo respondes y cómo recuperas tras el esfuerzo realizado.</p>${clientCardioContent}${clientCardioExplanation}<p class="method-note">La interpretación respeta el protocolo realizado. Las pruebas de campo se usan como referencia individual y no heredan puntos de corte de protocolos distintos. Una prueba de cinta no hereda baremos YMCA.</p>`}));
+  pages.push(page({number:nextPage++,title:'Capacidad de esfuerzo',eyebrow:'07 · CAPACIDAD DE ESFUERZO',logoUrl,content:`<div class="domain-rating-line">${clientAreaRatingCard('Valoración IBERFIT',ratings.recovery,'Respuesta observada tras el esfuerzo realizado')}</div><p class="lead compact-lead">Esta prueba deja una referencia sencilla y repetible de cómo respondes y cómo recuperas tras el esfuerzo realizado.</p>${clientCardioContent}${c.recoveryEvidenceNote?'<p class="method-note">'+escapeHtml(c.recoveryEvidenceNote)+'</p>':''}${clientCardioExplanation}<p class="method-note">La interpretación respeta el protocolo realizado. Las pruebas de campo se usan como referencia individual y no heredan puntos de corte de protocolos distintos. Una prueba de cinta no hereda baremos YMCA.</p>`}));
   const preservedStrength=safeList(d.strengths)[0]||'Fortaleza pendiente de revisión';
   pages.push(page({number:nextPage++,title:iriOnly?'Qué merece atención':'Qué cambia en tu entrenamiento',eyebrow:'08 · DECISIÓN',logoUrl,content:`<div class="priority-page human-priority"><span>UNA PRIORIDAD CLARA</span><h2>${escapeHtml(safeList(d.priorities)[0]||'Prioridades pendientes de revisión')}</h2><p>${escapeHtml(excerpt(d.trainingImplications,440,iriOnly?'Las prioridades quedan documentadas para orientar decisiones posteriores.':'La aplicación práctica se define a partir de los resultados confirmados.'))}</p><div class="human-priority-grid"><section><b>01</b><span>Mantener</span><strong>${escapeHtml(preservedStrength)}</strong></section><section><b>02</b><span>Mejorar</span><strong>${escapeHtml(safeList(d.priorities)[0]||'Prioridad pendiente')}</strong></section><section><b>03</b><span>Cómo empezar</span><strong>${escapeHtml(excerpt(d.trainingImplications,260,'Progresar poco a poco y priorizar una buena técnica.'))}</strong></section></div></div>${renderClientDecisionMatrix(d,iriOnly)}`}));
   pages.push(page({number:nextPage++,title:'Qué repetiremos para saber si mejoras',eyebrow:'09 · COMPARABILIDAD FUTURA',logoUrl,content:`<p class="lead">El seguimiento sólo tiene valor cuando repetimos pruebas y condiciones suficientemente equivalentes. Este IRI define qué merece convertirse en referencia individual.</p>${renderClientFollowUpPlan(draft,photogrammetryReport)}<div class="method-note"><strong>Importante.</strong> Esta página no muestra evolución: define cómo deberá medirse en el futuro. El seguimiento permanece separado del Diagnóstico IRI inicial.</div>`}));
@@ -425,7 +426,7 @@ function rawDataPages(draft,context,startNumber){
 
 function coachPages(draft,context){
   const {clientName,coachName,logoUrl,clientId='',externalReport=null,photogrammetryReport=null,appOrigin}=context;
-  const p=draft.personProfile||{},i=draft.interview||{},b=draft.bodyComposition||{},m=draft.mobility||{},s=draft.strength||{},c=draft.cardio||{},d=draft.diagnosis||{};
+  const p=draft.personProfile||{},i=draft.interview||{},b=draft.bodyComposition||{},m=draft.mobility||{},s=draft.strength||{},c=recoveryReportView(draft.cardio||{}),d=draft.diagnosis||{};
   const bodyView=bodyCompositionView(b);
   const completion=firstSessionCompletion(draft);const pages=[];
   pages.push(reportCover({clientName,date:draft.assessmentDate,coachName,logoUrl,internal:true,clientId}));
