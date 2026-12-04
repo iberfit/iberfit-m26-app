@@ -177,17 +177,59 @@ test('an explicit start click cannot duplicate the shell-initiated start in flig
 
 test('app persistence binds each queued save to a captured draft, never mutable sessionUi',async()=>{
   const source=await readFile(new URL('../src/m26/app/application.js',import.meta.url),'utf8');
-  const start=source.indexOf('async function saveSessionDraft(draftOverride=null)');
+  const start=source.indexOf('async function saveSessionDraft(draftOverride=null,scope=captureSessionDraftScope())');
   const end=source.indexOf('async function loadSessionDraft(',start);
   assert.ok(start>=0&&end>start);
   const block=source.slice(start,end);
   assert.match(block,/const selectedDraft=draftOverride\?\?sessionUi\?\.draft/);
   assert.match(block,/const draft=structuredClone\(selectedDraft\)/);
   assert.match(block,/await draftRepository\.save\(clientId,SESSION_DRAFT_SCOPE,draft\)/);
-  assert.match(block,/if\(sessionUi\?\.draft===selectedDraft\)/);
+  assert.match(block,/if\(scope\.isCurrent\(\)&&sessionUi\?\.draft===selectedDraft\)/);
+  assert.match(block,/scope\.assertCurrent\(\)/u);
   assert.doesNotMatch(block,/updatedAt:sessionUi\.draftPersistence\.updatedAt/);
   const controller=await readFile(new URL('../src/m26/workflows/session-controller.js',import.meta.url),'utf8');
   assert.match(controller,/previous\.autosaveDraft\(previous\.draft\)/);
   assert.match(controller,/target\?\.autosaveDraft\?\.\(target\.draft\)/);
   assert.match(controller,/context\.autosaveDraft\(context\.draft\)/);
+});
+
+
+test('failed explicit autosave permits a later retry after storage recovers',async()=>{
+  const root=rootFixture();
+  let calls=0;
+  const context={draft:createSessionDraft({clientId:'client-retry'}),autosaveDraft:async()=>{
+    calls++;
+    if(calls===1)throw new Error('temporary storage failure');
+  }};
+  const c=controller(root,()=>context,{onError:()=>{}});
+  c.mount();
+  try{
+    root.emit('input',inputEvent('[data-session-draft-field]',inputNode('title','data-session-draft-field','Retry')));
+    await assert.rejects(c.flushAutosave(context,{force:true}),/temporary storage failure/);
+    await c.flushAutosave(context,{force:true});
+    assert.equal(calls,2);
+  }finally{c.destroy();}
+});
+
+test('concurrent explicit autosaves serialize without parallel durable writes',async()=>{
+  const root=rootFixture();
+  let calls=0,release,entered;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const started=new Promise(resolve=>{entered=resolve;});
+  const context={draft:createSessionDraft({clientId:'client-serialize'}),autosaveDraft:async()=>{
+    calls++;
+    if(calls===1){entered();await gate;}
+  }};
+  const c=controller(root,()=>context);
+  c.mount();
+  try{
+    const first=c.flushAutosave(context,{force:true});
+    await started;
+    const second=c.flushAutosave(context,{force:true});
+    await nextTick();
+    assert.equal(calls,1);
+    release();
+    await Promise.all([first,second]);
+    assert.equal(calls,2);
+  }finally{release();c.destroy();}
 });

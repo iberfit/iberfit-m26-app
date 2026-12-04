@@ -214,3 +214,32 @@ test('auth: repeated focus after transient outage is bounded; online and session
  assert.equal(calls,3);
  svc.destroy();
 });
+
+test('slow transient refresh failures throttle from settlement, not dispatch',async()=>{
+  let clock=0,calls=0,rejectFirst;
+  const scope=new FakeEventTarget(),doc=new FakeEventTarget();
+  doc.visibilityState='visible';
+  const coordinator=createSessionForegroundRefreshCoordinator({
+    scope,documentLike:doc,getSession:()=>({token:'synthetic-session'}),
+    now:()=>clock,transientRetryMs:15_000,
+    refreshSession:()=>{
+      calls++;
+      if(calls===1)return new Promise((resolve,reject)=>{rejectFirst=reject;});
+      return Promise.resolve(true);
+    },
+  });
+  try{
+    const pending=coordinator.run('focus');
+    await tick();
+    clock=30_000;
+    rejectFirst(new Error('slow network failure'));
+    assert.equal(await pending,false);
+    assert.equal(await coordinator.run('pageshow'),false);
+    clock=44_999;
+    assert.equal(await coordinator.run('focus'),false);
+    assert.equal(calls,1);
+    clock=45_000;
+    assert.equal(await coordinator.run('focus'),true);
+    assert.equal(calls,2);
+  }finally{coordinator.destroy();}
+});

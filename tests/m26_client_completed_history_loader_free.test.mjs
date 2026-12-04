@@ -136,3 +136,36 @@ test('32-record pages complete both 416-record QA sections in 26 reads without l
   assert.deepEqual(matching.map(x=>x.first),Array.from({length:13},(_,i)=>i*32));
  }
 });
+
+test('a cancelled history request does not block a fresh retry',async()=>{
+ const owner={},controller=new AbortController();
+ let release,entered,calls=0;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const started=new Promise(resolve=>{entered=resolve;});
+ const loader=createClientCompletedHistoryLoader({
+  transport:{clientCompletedHistoryPage:async()=>{calls++;if(calls===1){entered();await gate;}return data();}},
+  getToken:async()=> 'token',getOwner:()=>owner,getClientId:()=>id,
+ });
+ const previous=loader.load({owner,clientId:id,signal:controller.signal});
+ const rejected=assert.rejects(previous,/CANCELLED/);
+ await started;
+ controller.abort();
+ try{
+  const next=loader.load({owner,clientId:id});
+  assert.notEqual(next,previous);
+  assert.equal((await next).session.length,1);
+  assert.equal(calls,2);
+ }finally{release();await rejected;}
+});
+test('requested history sections remain stable throughout the read',async()=>{
+ const owner={},requested=['session','session_execution'];
+ const loader=createClientCompletedHistoryLoader({
+  transport:{clientCompletedHistoryPage:async(_token,params)=>data(params.p_section)},
+  getToken:async()=> 'token',getOwner:()=>owner,getClientId:()=>id,
+ });
+ const pending=loader.load({owner,clientId:id,sections:requested});
+ requested.pop();
+ const complete=await pending;
+ assert.equal(complete.session.length,1);
+ assert.equal(complete.session_execution.length,1);
+});

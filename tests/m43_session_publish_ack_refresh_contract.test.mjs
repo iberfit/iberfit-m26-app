@@ -131,3 +131,17 @@ test('M43 failed in-flight publish is retryable and never recorded as confirmed'
   assert.equal((await send()).ok,true);
   assert.equal(calls,2);
 });
+
+
+test('publication cleanup retains the originating editor, revision and session scope',()=>{
+  const source=readFileSync(new URL('../src/m26/app/application.js',import.meta.url),'utf8');
+  const start=source.indexOf('function captureSessionPublication(editor,scope)');
+  const end=source.indexOf('async function clearSessionDraft(clientId)',start);
+  assert.ok(start>=0&&end>start);
+  const body=source.slice(start,end);
+  assert.match(body,/scope\.assertCurrent\(\)/u);
+  assert.match(body,/sessionUi!==editor\|\|editor\.draft!==draft\|\|draft\.revision!==revision/u);
+  assert.match(body,/await hydrate\(\{reason:'session-published-verify'\}\);\s*assertEditor\(\)/u);
+  assert.match(body,/await clearSessionDraft\(clientId\)[^\n]*\n\s*assertEditor\(\);\s*sessionUi=null/u);
+  assert.match(source,/onPublished:captureSessionPublication\(sessionUi,sessionDraftScope\)/u);
+});

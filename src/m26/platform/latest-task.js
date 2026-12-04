@@ -5,7 +5,7 @@ export function createLatestTaskCoordinator(){
   let active=null;
 
   function begin({reason='M26_TASK_SUPERSEDED'}={}){
-    active?.controller?.abort?.(safeReason(reason));
+    const previous=active;
     const controller=new AbortController();
     const id=++sequence;
     const handle=Object.freeze({
@@ -16,7 +16,10 @@ export function createLatestTaskCoordinator(){
       finish:()=>{if(active?.id===id)active=null;},
       cancel:(cancelReason='M26_TASK_CANCELLED')=>controller.abort(safeReason(cancelReason)),
     });
+    // Abort dispatches listeners synchronously. Publish the new handle first
+    // so reentrant begin/cancel calls cannot be overwritten by this call.
     active=handle;
+    previous?.controller?.abort?.(safeReason(reason));
     return handle;
   }
 

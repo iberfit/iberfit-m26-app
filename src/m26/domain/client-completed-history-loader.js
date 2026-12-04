@@ -31,8 +31,9 @@ export function createClientCompletedHistoryLoader({
        ||!Number.isInteger(limit)||limit<1||limit>64)
       fail('ARGUMENTS_INVALID');
     assertCurrent(owner,clientId,signal);
-    const key=sections.join('|')+':'+limit;
-    if(active&&active.owner===owner&&active.clientId===clientId&&active.key===key)
+    const requestedSections=[...sections];
+    const key=requestedSections.join('|')+':'+limit;
+    if(active&&!active.controller.signal.aborted&&active.owner===owner&&active.clientId===clientId&&active.key===key)
       return active.promise;
     cancel();
     const controller=new AbortController();
@@ -42,7 +43,7 @@ export function createClientCompletedHistoryLoader({
     const work=async()=>{
       try{
         const complete={};
-        for(const section of sections){
+        for(const section of requestedSections){
           assertCurrent(owner,clientId,controller.signal);
           const pager=createClientCompletedHistoryPager({owner,clientId,section,limit});
           let pages=0;

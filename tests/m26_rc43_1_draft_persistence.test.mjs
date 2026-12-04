@@ -199,3 +199,18 @@ test('RC43.1 registra pruebas y build reproducible', () => {
     ),
   );
 });
+
+test('session drafts retain the original authenticated repository and transport across awaits',()=>{
+  const start=application.indexOf('  function captureSessionDraftScope()');
+  const end=application.indexOf('  async function discardCurrentSessionDraft()',start);
+  assert.ok(start>=0&&end>start);
+  const block=application.slice(start,end);
+  assert.match(block,/hydrationLeaseFor\(session\)===lease/u);
+  assert.match(block,/draftRepository===repository&&transport===scopedTransport/u);
+  assert.match(block,/current\?\.id===ownerId/u);
+  for(const method of ['upsertSessionDraft','getSessionDraft','deleteSessionDraft']){
+    assert.ok(block.includes('scope.assertCurrent();\n        '+(method==='upsertSessionDraft'?'remoteResult=':method==='getSessionDraft'?'const result=':'')+'await transport.'+method));
+  }
+  assert.match(application,/autosaveDraft:\(draft\)=>saveSessionDraft\(draft,sessionDraftScope\)/u);
+  assert.match(block,/if\(remoteRecord&&selected===remoteRecord\)/u);
+});

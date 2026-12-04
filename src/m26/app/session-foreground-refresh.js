@@ -88,7 +88,8 @@ export function createSessionForegroundRefreshCoordinator({
         }else{
           // Preserve exact lease: a failed request from the previous account
           // must not suppress a fresh Client's own refresh after switching.
-          lastTransientFailure={lease:ownerLease,at:ms};
+          const failedAt=now();
+          lastTransientFailure={lease:ownerLease,at:Number.isFinite(failedAt)?failedAt:ms};
           try{await onTransientFailure?.(error,reason);}catch{}
         }
         return false;

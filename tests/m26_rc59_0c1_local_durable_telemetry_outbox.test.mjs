@@ -392,3 +392,18 @@ test('RC59.0C1 usa DB separada y cache versionada',()=>{
     /"\/src\/m26\/telemetry\/durable-outbox\.js"/u
   );
 });
+
+test('contradictory ACK leaves all local telemetry records pending',async()=>{
+  const outbox=createTelemetryDurableOutbox({
+    ownerId:'USER-A',storage:createMemoryKeyValueStore(),
+  });
+  await outbox.stage(canonical({eventId:'A'}));
+  await outbox.stage(canonical({eventId:'B'}));
+  const [batch]=await outbox.batches();
+  await assert.rejects(outbox.applyBatchAck(batch,{
+    acceptedEventIds:['A','B'],rejectedEventIds:['B'],
+  }),/M26_TELEMETRY_ACK_DUPLICATE_CLASSIFICATION/);
+  assert.equal((await outbox.summary()).pendingCount,2);
+  assert.equal((await outbox.get('CLIENT-1','A')).status,'pending');
+  assert.equal((await outbox.get('CLIENT-1','B')).status,'pending');
+});
