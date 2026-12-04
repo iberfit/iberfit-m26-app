@@ -1,5 +1,5 @@
-import {PDFDocument,PDFImage,PDFName,PDFRawStream,StandardFonts,rgb} from 'npm:pdf-lib@1.17.1';
-import {embedLosslessPng,validatedPngScanlines} from '../../supabase/functions/iberfit-iri-report-emission-v1/lossless-png.js';
+import {PDFDocument,PDFName,PDFRawStream,StandardFonts,rgb,pushGraphicsState,translate,scale,drawObject,popGraphicsState} from 'npm:pdf-lib@1.17.1';
+import {embedLosslessPng,validatedPngScanlines,drawIriPhoto} from '../../supabase/functions/iberfit-iri-report-emission-v1/lossless-png.js';
 import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 import {renderEvolutionReportPdf,M44_PDF_TEMPLATE} from '../../supabase/functions/iberfit-evolution-report-emission-v1/pdf-renderer.js';
 
@@ -110,10 +110,16 @@ console.log(JSON.stringify({ok:true,report:'reassessment synthetic only',pages:r
 const pngBytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAGElEQVR4nGP4z8DAAMHMPKr///9nYGAAAD1WBi9PX6t+AAAAAElFTkSuQmCC'),c=>c.charCodeAt(0));
 const pngInfo=await validatedPngScanlines(pngBytes);
 const photoDoc=await PDFDocument.create();
-const photo=await embedLosslessPng(photoDoc,PDFImage,pngBytes);
+const photo=await embedLosslessPng(photoDoc,pngBytes);
+const photoOps={pushGraphicsState,translate,scale,drawObject,popGraphicsState};
 if(!photo||photo.width!==3||photo.height!==2||!pngInfo)throw Error('IRI_PNG_FAST_PATH_INVALID');
-photoDoc.addPage([200,200]).drawImage(photo,{x:10,y:10,width:150,height:100});
-const photoReload=await PDFDocument.load(await photoDoc.save(),{updateMetadata:false});
+const photoPage=photoDoc.addPage([200,200]);
+drawIriPhoto(photoPage,photo,{x:10,y:10,width:150,height:100},photoOps);
+const photoPdf=await photoDoc.save();
+const photoReload=await PDFDocument.load(photoPdf,{updateMetadata:false});
+const resources=photoReload.getPage(0).node.Resources();
+const xobjects=resources.lookup(PDFName.of('XObject'));
+if(!xobjects.entries().some(([,ref])=>ref.toString()===photo.ref.toString()))throw Error('IRI_PNG_XOBJECT_NOT_PAINTED');
 const image=photoReload.context.lookup(photo.ref,PDFRawStream);
 if(image.dict.get(PDFName.of('Filter'))?.toString()!=='/FlateDecode'||image.dict.get(PDFName.of('ColorSpace'))?.toString()!=='/DeviceRGB')throw Error('IRI_PNG_FILTER_INVALID');
 const params=image.dict.lookup(PDFName.of('DecodeParms'));
@@ -121,6 +127,12 @@ if(params.get(PDFName.of('Predictor'))?.toString()!=='15'||params.get(PDFName.of
 const content=image.getContents();
 if(content.length!==pngInfo.compressed.length||!content.every((v,i)=>v===pngInfo.compressed[i]))throw Error('IRI_PNG_IDAT_CHANGED');
 const alphaBytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAIUlEQVR4nAXBsREAEAAAsXBKM+isYv+NXiKOROba9yWMPmQJB5aDXm1LAAAAAElFTkSuQmCC'),c=>c.charCodeAt(0));
-if(await embedLosslessPng(photoDoc,PDFImage,alphaBytes)!==null)throw Error('IRI_PNG_ALPHA_FALLBACK_INVALID');
-await photoDoc.embedPng(alphaBytes);
+if(await embedLosslessPng(photoDoc,alphaBytes)!==null)throw Error('IRI_PNG_ALPHA_FALLBACK_INVALID');
+const alpha=await photoDoc.embedPng(alphaBytes);
+drawIriPhoto(photoPage,alpha,{x:10,y:120,width:30,height:20},photoOps);
+await PDFDocument.load(await photoDoc.save(),{updateMetadata:false});
+const other=await PDFDocument.create();
+let crossDocRejected=false;
+try{drawIriPhoto(other.addPage(),photo,{x:0,y:0,width:1,height:1},photoOps);}catch(e){crossDocRejected=e.message==='IRI_PNG_DOCUMENT_MISMATCH';}
+if(!crossDocRejected)throw Error('IRI_PNG_CROSS_DOCUMENT_NOT_REJECTED');
 console.log('IRI_LOSSLESS_PNG_PDF_ROUNDTRIP=GREEN');

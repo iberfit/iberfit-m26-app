@@ -1,7 +1,7 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.112.4';
 import {finishIriArtifactDelivery,authorizeIriArtifactDownload} from './finalized-artifact.js';
-import {PDFDocument,PDFImage,StandardFonts,rgb} from 'npm:pdf-lib@1.17.1';
-import {embedLosslessPng} from './lossless-png.js';
+import {PDFDocument,StandardFonts,rgb,pushGraphicsState,translate,scale,drawObject,popGraphicsState} from 'npm:pdf-lib@1.17.1';
+import {embedLosslessPng,drawIriPhoto} from './lossless-png.js';
 import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 import {embedNorteSignature,drawNorteSignature,embedNorteMark,drawNorteMark} from './norte-signature.js';
 import {recoveryObservations,bodyMeasurements,recoveryReportView} from './vendor/workflows/iri-report-measurements.js';
@@ -368,6 +368,7 @@ async function iriReportFonts(doc:any,appOrigin:string,clientEditorial:boolean){
 }
 // Each authorized image is fetched and verified independently; identical
 // bytes may share a PDF XObject only within this one document.
+const IRI_PHOTO_OPERATORS={pushGraphicsState,translate,scale,drawObject,popGraphicsState};
 const iriPdfImages=new WeakMap<object,Map<string,any>>();
 async function pdfImage(doc:any,url:string,expectedHash:unknown){
   const response=await fetch(url,{signal:AbortSignal.timeout(12_000)});
@@ -382,7 +383,7 @@ async function pdfImage(doc:any,url:string,expectedHash:unknown){
   if(existing)return existing;
   const type=String(response.headers.get('content-type')||'').toLowerCase();
   let image;
-  if(type.includes('png'))image=await embedLosslessPng(doc,PDFImage,bytes)||await doc.embedPng(bytes);
+  if(type.includes('png'))image=await embedLosslessPng(doc,bytes)||await doc.embedPng(bytes);
   else if(type.includes('jpeg')||type.includes('jpg'))image=await doc.embedJpg(bytes);
   else throw Error('IRI_REPORT_PHOTO_MIME_UNSUPPORTED');
   if(!image)throw Error('IRI_REPORT_PHOTO_UNAVAILABLE');
@@ -773,7 +774,7 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
       for(let i=0;i<photos.length;i+=1){
         const image=await pdfImage(doc,String(photos[i]?.url||''),photos[i]?.sha256);
         const fit=pdfFit(image,105,145),slot=slots[i];
-        page.drawImage(image,{x:slot.x+(105-fit.w)/2,y:slot.y+(145-fit.h)/2,width:fit.w,height:fit.h});
+        drawIriPhoto(page,image,{x:slot.x+(105-fit.w)/2,y:slot.y+(145-fit.h)/2,width:fit.w,height:fit.h},IRI_PHOTO_OPERATORS);
         page.drawText(pdfPhotoView(photos[i]?.view),{x:slot.x,y:88,size:5.8,font:fonts.bold,color:PDF_C.darkMuted});
       }
     }else{
@@ -1147,7 +1148,7 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
       const image=await pdfImage(doc,String(photos[i]?.url||''),photos[i]?.sha256);
       const slot=slots[i],fit=pdfFit(image,100,145);
       page.drawRectangle({x:slot.x-3,y:slot.y-3,width:106,height:151,borderColor:PDF_C.gold,borderWidth:.5,borderOpacity:.35});
-      page.drawImage(image,{x:slot.x+(100-fit.w)/2,y:slot.y+(145-fit.h)/2,width:fit.w,height:fit.h});
+      drawIriPhoto(page,image,{x:slot.x+(100-fit.w)/2,y:slot.y+(145-fit.h)/2,width:fit.w,height:fit.h},IRI_PHOTO_OPERATORS);
       page.drawText(pdfPhotoView(photos[i]?.view||'Vista '+String(i+1)),{x:slot.x,y:slot.y-14,size:6.7,font:fonts.bold,color:PDF_C.muted});
     }
     pdfText(page,fonts.regular,audience==='cliente'?'Las fotos describen cómo estabas colocada en ese momento. Nos sirven como referencia inicial y ganan valor cuando se relacionan con movimiento, fuerza y futuras evaluaciones.':'La fotogrametría describe alineación y asimetrías visibles bajo las condiciones de captura. No constituye por sí sola un diagnóstico médico.',PDF_M,165,PDF_W-PDF_M*2,8.8,12,PDF_C.ink2,5);

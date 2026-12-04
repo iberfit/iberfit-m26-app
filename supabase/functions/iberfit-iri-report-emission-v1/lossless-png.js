@@ -61,7 +61,8 @@ export async function validatedPngScanlines(bytes){
   if(count!==expected)return null;
   return {width,height,colors,compressed};
 }
-export async function embedLosslessPng(doc,PDFImage,bytes){
+const nativeImages=new WeakMap();
+export async function embedLosslessPng(doc,bytes){
   const png=await validatedPngScanlines(bytes);
   if(!png)return null;
   const {width,height,colors,compressed}=png;
@@ -71,5 +72,19 @@ export async function embedLosslessPng(doc,PDFImage,bytes){
     BitsPerComponent:8,ColorSpace:colors===1?'DeviceGray':'DeviceRGB',
     Filter:'FlateDecode',DecodeParms:{Predictor:15,Colors:colors,BitsPerComponent:8,Columns:width},
   }));
-  return PDFImage.of(ref,doc,{width,height,embedIntoContext:async()=>ref});
+  const image=Object.freeze({ref,width,height});
+  nativeImages.set(image,doc);
+  return image;
+}
+// Registered native XObjects do not need a PDFImage embedder. Use the same
+// resource registration and standard PDF operators as PDFPage.drawImage.
+// Other formats continue through PDF-lib's public PDFImage path.
+export function drawIriPhoto(page,image,options,operators){
+  if(!nativeImages.has(image)){page.drawImage(image,options);return;}
+  if(nativeImages.get(image)!==page.doc)throw Error('IRI_PNG_DOCUMENT_MISMATCH');
+  const {x,y,width,height}=options;
+  if(![x,y,width,height].every(Number.isFinite)||width<=0||height<=0)throw Error('IRI_PNG_GEOMETRY_INVALID');
+  const key=page.node.newXObject('Image',image.ref);
+  const {pushGraphicsState,translate,scale,drawObject,popGraphicsState}=operators;
+  page.pushOperators(pushGraphicsState(),translate(x,y),scale(width,height),drawObject(key),popGraphicsState());
 }

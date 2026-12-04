@@ -171,7 +171,7 @@ test('server report renderer is decoupled from browser-only external-report cont
 
 test('emission broker renders immutable PDFs inside Supabase with IBERFIT tokens',()=>{
   const source=fs.readFileSync(new URL('../supabase/functions/iberfit-iri-report-emission-v1/index.ts',import.meta.url),'utf8');
-  assert.match(source,/PDFDocument,StandardFonts,rgb/u);
+  assert.match(source,/import \{PDFDocument,StandardFonts,rgb,pushGraphicsState,translate,scale,drawObject,popGraphicsState\} from 'npm:pdf-lib@1\.17\.1'/u);
   assert.match(source,/pdf-lib\/deterministic-v1/u);
   assert.match(source,/scoreIriPerformance/u);
   assert.match(source,/firstSessionCompletion/u);

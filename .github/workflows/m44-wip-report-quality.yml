@@ -5,6 +5,7 @@ on:
     branches:
       - feat/m44-integral-progress-reporting-ultramegabloque
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [canary/rc74-4]
     paths:
       - 'src/m26/workflows/**'

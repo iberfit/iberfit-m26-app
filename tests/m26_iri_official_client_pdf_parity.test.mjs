@@ -99,7 +99,13 @@ test('IRI photographic rendering preserves verified original bytes and never sil
  const source=renderer();
  assert.match(source,/sha256:capture\.sha256/u);
  assert.match(source,/expectedHash&&String\(expectedHash\)\.toLowerCase\(\)!==digest/u);
- assert.match(source,/embedLosslessPng\(doc,PDFImage,bytes\)\|\|await doc\.embedPng\(bytes\)/u);
+ assert.match(source,/embedLosslessPng\(doc,bytes\)\|\|await doc\.embedPng\(bytes\)/u);
+ assert.equal((source.match(/drawIriPhoto\(page,image,\{/gu)||[]).length,2);
+ const helper=fs.readFileSync(new URL('../supabase/functions/iberfit-iri-report-emission-v1/lossless-png.js',import.meta.url),'utf8');
+ assert.match(helper,/nativeImages\.get\(image\)!==page\.doc/u);
+ assert.match(helper,/page\.node\.newXObject\('Image',image\.ref\)/u);
+ assert.match(helper,/page\.pushOperators\(pushGraphicsState\(\),translate\(x,y\),scale\(width,height\),drawObject\(key\),popGraphicsState\(\)\)/u);
+ assert.doesNotMatch(helper,/PDFImage\.of\(/u);
  assert.match(source,/const iriPdfImages=new WeakMap<object,Map<string,any>>\(\)/u);
  assert.match(source,/if\(images\.size<4\)images\.set\(digest,image\)/u);
  assert.equal((source.match(/await pdfImage\(doc,String\(photos\[i\]\?\.url\|\|''\),photos\[i\]\?\.sha256\)/gu)||[]).length,2);
