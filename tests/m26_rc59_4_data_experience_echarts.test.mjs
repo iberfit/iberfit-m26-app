@@ -13,6 +13,7 @@ import {
   applyEvolutionMetricSelection,
   applyEvolutionPeriodSelection,
   evolutionPeriodReading,
+  evolutionStorySnapshot,
 } from '../src/m26/data-experience/longitudinal-ui.js';
 import {
   buildLongitudinalAggregation,
@@ -556,4 +557,20 @@ test('SIGNATURE selected period reading never extrapolates annual or mixed-metho
   const mixed=evolutionPeriodReading({daysWithData:2,average:45,latest:42,min:42,max:48,comparable:false},7,'ms');
   assert.equal(mixed.average,'—');assert.equal(mixed.range,'—');assert.equal(mixed.latest,'42 ms');
   assert.match(renderLongitudinalDataExperience(aggregate,{role:'client'}),/data-m26-period-reading/u);
+});
+
+test('SIGNATURE story uses confirmed workout count rather than attendance or external activity and never invents annual totals',()=>{
+  const aggregate={clientId:'qa-story',progress:{d7:{clientId:'qa-story',days:7,confirmedWorkoutExecutions:3,completedSessions:9,checkins:2,pendingConfirmationWorkouts:1},d28:{clientId:'other',days:28,confirmedWorkoutExecutions:99}},windows:{d7:{days:7,daysWithAnyData:5},d365:{days:365,daysWithAnyData:80}}};
+  const week=evolutionStorySnapshot(aggregate,7);
+  assert.equal(week.workouts,3);assert.equal(week.checkins,2);assert.equal(week.pending,1);assert.equal(week.deviceDays,5);
+  assert.equal(evolutionStorySnapshot(aggregate,28).workouts,null);
+  const year=evolutionStorySnapshot(aggregate,365);
+  assert.equal(year.workouts,null);assert.equal(year.checkins,null);assert.equal(year.deviceDays,80);
+  assert.equal(evolutionStorySnapshot(aggregate,30),null);
+  const real=buildLongitudinalAggregation(stateFixture(),CLIENT,{now:NOW});
+  const client=renderLongitudinalDataExperience(real,{role:'client'});
+  assert.match(client,/data-m26-evolution-story/u);
+  assert.match(client,/Rango 28 días/u);
+  assert.doesNotMatch(client,/CLIENT-RC594/u);
+  assert.doesNotMatch(renderLongitudinalDataExperience(real,{role:'coach'}),/data-m26-evolution-story/u);
 });

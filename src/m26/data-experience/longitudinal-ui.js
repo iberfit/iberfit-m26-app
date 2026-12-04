@@ -283,7 +283,7 @@ function metricCard(aggregate,key,role){
   });
 
   const clientSummary=`
-    <p class="m26-eyebrow">Comparativa de referencia · 28 días</p>
+    <details class="m26-period-reference"><summary>Comparativa de referencia · 28 días</summary><p><strong>Rango 28 días:</strong> ${escapeHtml(d28?.comparable===false?'—':rangeText(d28,meta.unit))}</p></details>
     <p>${escapeHtml(changeCopy(comparison,meta.unit))}</p>
     <p class="m26-data-next-step"><small>${escapeHtml(metricNextStepCopy(comparison,key))}</small></p>
   `;
@@ -294,6 +294,7 @@ function metricCard(aggregate,key,role){
       <div><span>28 días</span><strong>${escapeHtml(valueText(d28?.average,meta.unit,1))}</strong><small>${escapeHtml(percent(d28?.coverage))} cobertura</small></div>
       <div><span>90 días</span><strong>${escapeHtml(valueText(d90?.average,meta.unit,1))}</strong><small>${escapeHtml(percent(d90?.coverage))} cobertura</small></div>
     </div>
+    <p class="m26-eyebrow">Referencia profesional · 90 días</p>
     <div class="m26-data-snapshot" aria-label="Resumen del periodo">
       <span><small>Último</small><strong>${escapeHtml(valueText(metric?.latest,meta.unit,1))}</strong><small>${escapeHtml(latestDate||'Sin fecha')}</small></span>
       <span><small>Rango 90 días</small><strong>${escapeHtml(rangeText(d90,meta.unit))}</strong></span>
@@ -458,6 +459,44 @@ export function applyEvolutionPeriodSelection(cards,requested){
   return chosen;
 }
 
+// Story uses only the already authorized canonical summaries. A rolling
+// workout window and calendar device window are separate evidence sources.
+export function evolutionStorySnapshot(aggregate,days){
+  if(!EVOLUTION_PERIOD_DAYS.includes(days))return null;
+  const summary=aggregate?.progress?.['d'+days];
+  const device=aggregate?.windows?.['d'+days];
+  const count=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+  const scoped=summary?.days===days&&typeof aggregate?.clientId==='string'&&summary.clientId===aggregate.clientId;
+  const observed=device?.days===days?count(device.daysWithAnyData):null;
+  const workouts=scoped?count(summary.confirmedWorkoutExecutions):null;
+  const checkins=scoped?count(summary.checkins):null;
+  const pending=scoped?count(summary.pendingConfirmationWorkouts):null;
+  return Object.freeze({
+    days,workouts,checkins,pending,
+    deviceDays:observed!==null&&observed<=days?observed:null,
+    startDate:typeof device?.startDate==='string'?device.startDate:null,
+    endDate:typeof device?.endDate==='string'?device.endDate:null,
+  });
+}
+function storyCount(value){return Number.isSafeInteger(value)&&value>0?String(value):'—';}
+function renderEvolutionStoryPanel(snapshot){
+  if(!snapshot)return '';
+  const hasTraining=snapshot.workouts>0||snapshot.checkins>0||snapshot.pending>0;
+  const hasDevice=snapshot.deviceDays>0;
+  const title=hasTraining||hasDevice?'Cada registro cuenta':'Tu historia empieza aquí';
+  return `<div class="m26-evolution-story-content"><p class="m26-eyebrow">Tu historia en IBERFIT</p><h3>${title}</h3><p class="m26-evolution-story-window">${snapshot.days} días</p><div class="m26-evolution-story-chapters"><section><h4>Entrenamiento IBERFIT</h4><strong>${storyCount(snapshot.workouts)}</strong><p>Entrenamientos confirmados disponibles</p>${snapshot.pending>0?`<p class="m26-data-footnote">${escapeHtml(snapshot.pending)} · Pendientes de confirmación</p>`:''}</section><section><h4>Bienestar</h4><strong>${storyCount(snapshot.checkins)}</strong><p>Registros de bienestar confirmados</p></section><section><h4>Actividad de dispositivos</h4><strong>${snapshot.deviceDays===null?'—':escapeHtml(snapshot.deviceDays+' / '+snapshot.days)}</strong><p>Días con datos de dispositivos</p><small>${escapeHtml(snapshot.startDate||'—')} – ${escapeHtml(snapshot.endDate||'—')}</small></section></div><p class="m26-data-footnote">${snapshot.workouts===null&&snapshot.checkins===null?'No hay un resumen de entrenamiento disponible para este periodo.':'Se muestran los registros confirmados disponibles, no un historial necesariamente completo.'}</p><p class="m26-data-footnote">Los registros de dispositivos no se suman a los entrenamientos confirmados.</p></div>`;
+}
+function renderEvolutionStory(aggregate,days){
+  const snapshots=Object.fromEntries(EVOLUTION_PERIOD_DAYS.map(period=>[period,evolutionStorySnapshot(aggregate,period)]));
+  return '<section class="m26-panel m26-evolution-story" data-m26-evolution-story data-story-snapshots="'+escapeHtml(JSON.stringify(snapshots))+'">'+renderEvolutionStoryPanel(snapshots[days])+'</section>';
+}
+function refreshEvolutionStory(host,days){
+  if(!host)return;
+  let snapshot;
+  try{snapshot=JSON.parse(host.getAttribute('data-story-snapshots')||'{}')[days];}catch{return;}
+  if(snapshot?.days!==days)return;
+  host.innerHTML=renderEvolutionStoryPanel(snapshot);
+}
 function registerEvolutionMetricExplorer(){
   const registry=globalThis.customElements;
   const Base=globalThis.HTMLElement;
@@ -484,6 +523,7 @@ function registerEvolutionMetricExplorer(){
       this.#periodSelect=this.querySelector?.('[data-m26-evolution-period]')||null;
       this.#periodChange=()=>{
         const period=applyEvolutionPeriodSelection(cards,this.#periodSelect?.value);
+        refreshEvolutionStory(this.querySelector?.('[data-m26-evolution-story]'),period);
         if(this.#periodSelect&&String(period)!==this.#periodSelect.value)
           this.#periodSelect.value=String(period);
       };
@@ -530,7 +570,7 @@ function renderEvolutionMetricExplorer(aggregate,metrics,role){
     available.map((key)=>metricCard(aggregate,key,role)).join('')+'</div>';
   // If custom elements are unavailable, native HTML retains every card and table.
   return '<m26-evolution-explorer data-m26-evolution-explorer>'+
-    select+grid+'</m26-evolution-explorer>';
+    select+(professional?'':renderEvolutionStory(aggregate,28))+grid+'</m26-evolution-explorer>';
 }
 
 export function renderLongitudinalDataExperience(
