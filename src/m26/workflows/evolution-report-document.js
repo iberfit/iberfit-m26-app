@@ -265,8 +265,12 @@ export function buildEvolutionReportHtml({report,clientName='Cliente IBERFIT',co
   const decisionEnd=total-technicalPages.length;
   const summaryMetrics=[];
   if(reassessment)summaryMetrics.push([String(lines.length),'Comparaciones seleccionadas']);
-  const countEvidence=(labels,source)=>lines.find(item=>labels.includes(item.label)&&item.source===source&&/^\d+$/u.test(item.text));
-  const sessionCount=countEvidence(['Sesiones confirmadas','Sesiones ejecutadas','Sesiones del último año'],'sessionExecutions');
+  const countEvidence=(labels,source)=>{
+    const candidates=lines.filter(item=>labels.includes(item.label)&&item.source===source);
+    if(!candidates.length||candidates.some(item=>!/^\d+$/u.test(item.text)||!Number.isSafeInteger(Number(item.text))))return null;
+    return candidates.every(item=>Number(item.text)===Number(candidates[0].text))?candidates[0]:null;
+  };
+  const sessionCount=countEvidence(['Sesiones confirmadas','Sesiones IBERFIT confirmadas','Sesiones ejecutadas','Sesiones del último año'],'sessionExecutions');
   const trainingDays=countEvidence(['Días con entrenamiento confirmado'],'sessionExecutions');
   const booked=lines.find(item=>item.label==='Constancia'&&item.source==='appointments+sessionExecutions')?.text.match(/^(\d+) de (\d+) citas programadas cumplidas/u);
   const checkins=lines.find(item=>item.label==='Bienestar'&&item.source==='checkins')?.text.match(/^(\d+) registros? en el periodo/u);

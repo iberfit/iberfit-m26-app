@@ -202,3 +202,16 @@ test('SIGNATURE summary exposes appointment percentage denominator without equat
  const html=buildEvolutionReportHtml({report:{...basic,evidence}});
  assert.match(html,/<span>Citas cumplidas<\/span><small>2 de 3 citas programadas<\/small>/u);
 });
+
+
+test('SIGNATURE confirmed session summary accepts equivalent labels only with canonical consistent counts',()=>{
+ const make=evidence=>buildEvolutionReportHtml({report:{...basic,evidence}});
+ const canonical={label:'Sesiones confirmadas',text:'3',source:'sessionExecutions'};
+ const alias={...canonical,label:'Sesiones IBERFIT confirmadas'};
+ const metric=/<strong>3<\/strong><span>Sesiones confirmadas<\/span>/u;
+ assert.match(make([alias]),metric);
+ assert.match(make([canonical,alias]),metric);
+ assert.doesNotMatch(make([canonical,{...alias,text:'4'}]),metric);
+ assert.doesNotMatch(make([{...alias,source:'wearableDailySummaries'}]),metric);
+ assert.doesNotMatch(make([{...alias,text:'9007199254740992'}]),/<span>Sesiones confirmadas<\/span>/u);
+});
