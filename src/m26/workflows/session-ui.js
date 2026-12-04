@@ -1962,9 +1962,9 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
         data-session-rest-active="${restActive?'true':'false'}"
       >
         <div class="m26-session-live-heading">
-          <div>
+          <div data-session-recorded-summary>
             <p class="m26-eyebrow" data-session-rest-phase-label>${restActive?'Descanso activo':'Serie registrada'}</p>
-            <h3 data-session-recorded-summary>${e(resultSummary||'Resultado guardado')}</h3>
+            <h3>${e(resultSummary||'Resultado guardado')}</h3>
           </div>
           <div class="m26-session-rest-countdown" aria-live="off">
             <span data-session-rest-timer-label>${restActive?'Descanso':'Listo'}</span>

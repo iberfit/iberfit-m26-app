@@ -5979,7 +5979,8 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 .m26-session-rest-expired{font-weight:600;font-size:.86rem;color:var(--iberfit-color-text-primary);border-inline-start:2px solid var(--iberfit-color-accent);padding-inline-start:.65rem}
 /* Rest is a calm working state: real countdown, actual recorded result, next action. */
 .m26-session-live-v3 .m26-session-rest-focus-v3.is-active{background:var(--iberfit-color-surface-raised)}
-.m26-session-live-v3 [data-session-recorded-summary]{min-width:0;overflow-wrap:anywhere;font-size:clamp(1rem,1.8vw,1.35rem);line-height:1.4;font-variant-numeric:tabular-nums}
+.m26-session-live-v3 [data-session-recorded-summary]{min-width:0}
+.m26-session-live-v3 [data-session-recorded-summary]>h3{overflow-wrap:anywhere;font-size:clamp(1rem,1.8vw,1.35rem);line-height:1.4;font-variant-numeric:tabular-nums}
 .m26-session-live-v3 .m26-session-rest-time{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;min-width:0}
 .m26-session-live-v3 .m26-session-rest-countdown strong{font-size:clamp(1.15rem,2.8vw,1.7rem);line-height:1.1;letter-spacing:-.02em}
 .m26-session-live-v3 .m26-session-rest-countdown strong[data-session-rest-countdown-value]{font-size:clamp(2.5rem,8vw,4.5rem);letter-spacing:-.045em}

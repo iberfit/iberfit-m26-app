@@ -49,3 +49,6 @@ Commit 31 CI, Fast Lane, Session QA y Android correctos. Se agrupa título y hor
 
 ### Checkpoint 33 — entrenamiento inmersivo / resultado de serie
 Se reutiliza el resumen de resultados realmente registrados en la cabecera de descanso, incluida distancia, ritmo de carrera y natación y métricas presentes; RPE/RIR respetan el validador de esfuerzo existente, sin inventar valores. Se refina cabecera Norte, tipografía operativa Coach, estado de descanso sobrio y escala del temporizador distinta del texto Continuar, preservando todos los comandos y el reloj. Pruebas browser M43 verifican los resultados running/natación antes de avanzar. SHA pendiente de certificación.
+
+### Checkpoint 34 — compatibilidad del resumen en descanso
+Commit 33: 7.926 aprobadas, 1 fallo y 1 omitida. El único fallo exige el h3 histórico sin atributos. Se conserva el selector QA en su contenedor y el h3 original, sin cambiar contenido ni pruebas existentes; se ajusta CSS al título interno. Se mantienen las aserciones running/natación. Certificación pendiente.
