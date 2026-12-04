@@ -497,6 +497,62 @@ if(canRegister()&&!globalThis.customElements.get('m26-echart')){
       this.#started=false;
     }
 
+    // Reuse a ready chart; pending offscreen charts can take the new attributes
+    // without starting the engine. Empty/unavailable/in-flight charts use the
+    // caller's existing replacement path, retaining lifecycle cancellation.
+    updateSeries(points,description){
+      if(!Array.isArray(points))return false;
+      const ready=this.getAttribute('data-chart-state')==='ready'&&this.#chart;
+      const deferred=!this.#started&&this.getAttribute('data-chart-state')==='pending';
+      if(!deferred&&(!ready||!points.some(chartInputPoint)))return false;
+      this.setAttribute('data-points',JSON.stringify(points));
+      this.setAttribute('aria-label',String(description||'Serie temporal'));
+      if(deferred)return true;
+      try{
+        this.#chart.dispatchAction?.({type:'hideTip'});
+        this.#applySeriesOption(points);
+        return true;
+      }catch{
+        this.#renderUnavailable();
+        return false;
+      }
+    }
+
+    #applySeriesOption(points){
+    this.#chart.setOption(
+      buildLongitudinalLineOption({
+        points,
+        label:this.getAttribute('data-label')||'Métrica',
+        unit:this.getAttribute('data-unit')||'',
+        description:
+          this.getAttribute('aria-label')
+          ||this.getAttribute('data-label')
+          ||'Serie temporal',
+        reducedMotion:reducedMotion(),
+        tone:
+          this.getAttribute('data-tone')
+          ||'default',
+        density:
+          this.getAttribute('data-density')
+          ||'standard',
+        referenceValue:
+          finiteAttribute(this,'data-reference-value'),
+        referenceLabel:
+          this.getAttribute('data-reference-label')
+          ||'Media 28 días',
+        comparisonValue:
+          finiteAttribute(this,'data-comparison-value'),
+        comparisonLabel:
+          this.getAttribute('data-comparison-label')
+          ||'28 días previos',
+      }),
+      {
+        notMerge:true,
+        lazyUpdate:true,
+      }
+    );
+    }
+
     #renderUnavailable(){
       const resizeObserver=this.#resizeObserver;
       this.#resizeObserver=null;
@@ -550,38 +606,7 @@ if(canRegister()&&!globalThis.customElements.get('m26-echart')){
           {renderer:'svg'}
         );
 
-        this.#chart.setOption(
-          buildLongitudinalLineOption({
-            points,
-            label:this.getAttribute('data-label')||'Métrica',
-            unit:this.getAttribute('data-unit')||'',
-            description:
-              this.getAttribute('aria-label')
-              ||this.getAttribute('data-label')
-              ||'Serie temporal',
-            reducedMotion:reducedMotion(),
-            tone:
-              this.getAttribute('data-tone')
-              ||'default',
-            density:
-              this.getAttribute('data-density')
-              ||'standard',
-            referenceValue:
-              finiteAttribute(this,'data-reference-value'),
-            referenceLabel:
-              this.getAttribute('data-reference-label')
-              ||'Media 28 días',
-            comparisonValue:
-              finiteAttribute(this,'data-comparison-value'),
-            comparisonLabel:
-              this.getAttribute('data-comparison-label')
-              ||'28 días previos',
-          }),
-          {
-            notMerge:true,
-            lazyUpdate:true,
-          }
-        );
+        this.#applySeriesOption(points);
 
         if(typeof globalThis.ResizeObserver==='function'){
           try{

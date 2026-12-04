@@ -11,6 +11,7 @@ import {
 import {
   renderLongitudinalDataExperience,
   applyEvolutionMetricSelection,
+  applyEvolutionPeriodSelection,
 } from '../src/m26/data-experience/longitudinal-ui.js';
 import {
   buildLongitudinalAggregation,
@@ -456,4 +457,47 @@ test('Functional360 strict CSP: CSS autorizado oculta tarjetas sin estilos inlin
   assert.doesNotMatch(ui,/card\.style\.|<m26-evolution-explorer[^>]*style=/u);
   assert.match(css,/m26-evolution-explorer \.m26-data-metric-card\[hidden\]/u);
   assert.match(css,/m26-evolution-explorer \{/u);
+});
+
+
+test('SIGNATURE period selection reuses ready charts, synchronizes badge and keeps fixed references explicit',()=>{
+  const points=[{date:'2026-08-16',value:7000,quality:'alta'}];
+  const attrs={'data-label':'Pasos','data-unit':'pasos','data-reference-value':'6500','data-reference-label':'Media 28 días'};
+  let calls=0,clones=0;
+  const chart={
+    getAttribute(name){return attrs[name]??null;},
+    cloneNode(){clones++;throw Error('ready chart must not be replaced');},
+    updateSeries(next,description){
+      calls++;
+      assert.deepEqual(next,points);
+      assert.match(description,/7 días.*Media 28 días/u);
+      return true;
+    },
+  };
+  const status={},chip={};
+  const card={dataset:{currentPeriod:'28'},getAttribute(){return JSON.stringify({7:{points,daysWithData:1,coverage:1/7}});},
+    querySelector(selector){return {'m26-echart':chart,'[data-m26-visible-period-label]':status,'[data-m26-visible-period-chip]':chip}[selector]||null;}};
+  assert.equal(applyEvolutionPeriodSelection([card],7),7);
+  assert.equal(card.dataset.currentPeriod,'7');
+  assert.equal(chip.textContent,'7 días');
+  assert.match(status.textContent,/7 días · 1 días con dato, 14 % de cobertura/u);
+  assert.equal(calls,1);
+  assert.equal(clones,0);
+  applyEvolutionPeriodSelection([card],7);
+  assert.equal(calls,1,'same period is a no-op');
+});
+
+test('SIGNATURE period selection retains lifecycle replacement fallback for non-ready charts',()=>{
+  const attrs={},replacement={setAttribute(name,value){attrs[name]=value;}};
+  let replaced=0;
+  const chart={getAttribute(name){return name==='data-label'?'Pasos':null;},
+    updateSeries(){return false;},cloneNode(){return replacement;},
+    replaceWith(node){assert.equal(node,replacement);replaced++;}};
+  const card={dataset:{currentPeriod:'28'},getAttribute(){return JSON.stringify({7:{points:[],daysWithData:0}});},
+    querySelector(selector){return selector==='m26-echart'?chart:null;}};
+  applyEvolutionPeriodSelection([card],7);
+  assert.equal(replaced,1);
+  assert.equal(attrs['data-points'],'[]');
+  assert.match(attrs['aria-label'],/7 días/u);
+  assert.equal(card.dataset.currentPeriod,'7');
 });

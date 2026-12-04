@@ -273,7 +273,7 @@ function metricCard(aggregate,key,role){
   `;
 
   const defaultPeriod=professional?90:28;
-  return `<article class="m26-panel m26-data-metric-card" data-metric="${escapeHtml(key)}" data-m26-period-series="${periodSeriesForMetric(aggregate,key)}" data-m26-current-period="${defaultPeriod}"><div class="m26-panel-heading"><div><p class="m26-eyebrow">${professional?'Comparativa longitudinal':'Evolución'}</p><div class="m26-guidance-inline"><h3>${escapeHtml(meta.label)}</h3>${metricGuidance}</div></div><span class="m26-chip">${professional?'90 días':'28 días'}</span></div>${professional?coachSummary:clientSummary}<m26-echart role="group" class="m26-echart" data-label="${escapeHtml(meta.label)}" data-unit="${escapeHtml(meta.unit)}" data-points="${chartPayload(metric.points)}"${references} aria-label="${escapeHtml(`${meta.label}, evolución de ${professional?'90':'28'} días con media de 28 días${professional&&comparison?.comparable?' y baseline previo':''}`)}"></m26-echart><p class="m26-data-next-step" data-m26-visible-period-label role="status">Ventana del gráfico: ${defaultPeriod} días · ${escapeHtml(dataDaysText(metric))} días con dato.</p>${fallbackTable(metric,meta)}</article>`;
+  return `<article class="m26-panel m26-data-metric-card" data-metric="${escapeHtml(key)}" data-m26-period-series="${periodSeriesForMetric(aggregate,key)}" data-m26-current-period="${defaultPeriod}"><div class="m26-panel-heading"><div><p class="m26-eyebrow">${professional?'Comparativa longitudinal':'Evolución'}</p><div class="m26-guidance-inline"><h3>${escapeHtml(meta.label)}</h3>${metricGuidance}</div></div><span class="m26-chip" data-m26-visible-period-chip>${professional?'90 días':'28 días'}</span></div>${professional?coachSummary:clientSummary}<m26-echart role="group" class="m26-echart" data-label="${escapeHtml(meta.label)}" data-unit="${escapeHtml(meta.unit)}" data-points="${chartPayload(metric.points)}"${references} aria-label="${escapeHtml(`${meta.label}, evolución de ${professional?'90':'28'} días con media de 28 días${professional&&comparison?.comparable?' y baseline previo':''}`)}"></m26-echart><p class="m26-data-next-step" data-m26-visible-period-label role="status">Ventana del gráfico: ${defaultPeriod} días · ${escapeHtml(dataDaysText(metric))} días con dato.</p>${fallbackTable(metric,meta)}</article>`;
 }
 
 function adherencePanel(aggregate,role){
@@ -331,11 +331,14 @@ function renderSelectedPeriodTable(card,points,label,unit){
     old.replaceWith(empty);
     return;
   }
-  const details=doc.createElement('details');
+  const existing=old.tagName==='DETAILS'?old:null;
+  const details=existing||doc.createElement('details');
   details.className='m26-data-fallback';
-  const summary=doc.createElement('summary');
-  summary.textContent='Ver datos del gráfico';
-  details.appendChild(summary);
+  if(!existing){
+    const summary=doc.createElement('summary');
+    summary.textContent='Ver datos del gráfico';
+    details.appendChild(summary);
+  }
   const wrap=doc.createElement('div');
   wrap.className='m26-data-table-wrap';
   const table=doc.createElement('table');
@@ -360,8 +363,10 @@ function renderSelectedPeriodTable(card,points,label,unit){
   }
   table.appendChild(tbody);
   wrap.appendChild(table);
-  details.appendChild(wrap);
-  old.replaceWith(details);
+  const previousWrap=existing?.querySelector('.m26-data-table-wrap');
+  if(previousWrap)previousWrap.replaceWith(wrap);
+  else details.appendChild(wrap);
+  if(!existing)old.replaceWith(details);
 }
 export function applyEvolutionPeriodSelection(cards,requested){
   const days=Number(requested);
@@ -376,12 +381,18 @@ export function applyEvolutionPeriodSelection(cards,requested){
     if(!snapshot||!Array.isArray(snapshot.points))continue;
     const chart=card.querySelector?.('m26-echart');
     if(!chart||typeof chart.cloneNode!=='function')continue;
-    const replacement=chart.cloneNode(false);
-    replacement.setAttribute('data-points',JSON.stringify(snapshot.points));
-    replacement.setAttribute('aria-label',
-      String(chart.getAttribute('data-label')||'Métrica')+
-      ', evolución de '+chosen+' días con datos realmente registrados');
-    chart.replaceWith(replacement);
+    const label=String(chart.getAttribute('data-label')||'Métrica');
+    const description=label+', evolución de '+chosen+' días con datos realmente registrados'+
+      (finite(chart.getAttribute('data-reference-value'))===null?'':' · referencia: '+String(chart.getAttribute('data-reference-label')||'Media 28 días'))+
+      (finite(chart.getAttribute('data-comparison-value'))===null?'':' · comparación: '+String(chart.getAttribute('data-comparison-label')||'28 días previos'));
+    if(chart.updateSeries?.(snapshot.points,description)!==true){
+      const replacement=chart.cloneNode(false);
+      replacement.setAttribute('data-points',JSON.stringify(snapshot.points));
+      replacement.setAttribute('aria-label',description);
+      chart.replaceWith(replacement);
+    }
+    const chip=card.querySelector?.('[data-m26-visible-period-chip]');
+    if(chip)chip.textContent=chosen+' días';
     renderSelectedPeriodTable(card,snapshot.points,
       String(chart.getAttribute('data-label')||'Métrica'),
       String(chart.getAttribute('data-unit')||''));
