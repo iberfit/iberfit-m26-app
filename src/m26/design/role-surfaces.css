@@ -5937,3 +5937,24 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 .m26-period-reference>summary{min-height:44px;cursor:pointer;align-content:center}
 .m26-period-reference>summary:focus-visible{outline:2px solid var(--iberfit-color-focus);outline-offset:3px}
 @media(forced-colors:active){.m26-evolution-story-chapters>section{border-color:CanvasText}}
+
+/* SIGNATURE · occurrence-scoped set journey, no extra interactive controls. */
+.m26-live-set-journey{min-width:0;border-block-start:1px solid var(--iberfit-color-border);padding-block-start:.65rem}
+.m26-live-set-journey-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.25rem .65rem;margin-block-end:.5rem}
+.m26-live-set-journey-heading strong{font-size:.8rem;font-weight:650;color:var(--iberfit-color-text-primary)}
+.m26-live-set-journey-heading small{font-size:.75rem;color:var(--iberfit-color-text-secondary);font-variant-numeric:tabular-nums}
+.m26-live-set-journey-marks{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,3.8rem),1fr));gap:.3rem;margin:0;padding:0}
+.m26-live-set-journey-marks>li{display:grid;justify-items:center;align-content:center;gap:.16rem;min-width:0;min-height:2.6rem;padding:.25rem .1rem;border:1px solid var(--iberfit-color-border);border-radius:.35rem;color:var(--iberfit-color-text-secondary);font-variant-numeric:tabular-nums}
+.m26-live-set-journey-marks>li>span{font-size:1rem;line-height:1;font-weight:650}
+.m26-live-set-journey-marks>li>small{font-size:.65rem;line-height:1.2;overflow-wrap:anywhere}
+.m26-live-set-journey-marks>[data-set-journey-state="recorded"]{background:color-mix(in srgb,var(--iberfit-color-accent) 12%,transparent);border-color:var(--iberfit-color-accent);color:var(--iberfit-color-text-primary)}
+.m26-live-set-journey-marks>[data-set-journey-state="skipped"]{border-style:dashed}
+.m26-live-set-journey-marks>[aria-current="step"]{outline:2px solid var(--iberfit-color-accent);outline-offset:1px}
+.m26-session-live-v3[data-session-role="coach"] .m26-live-set-journey-marks>li{min-height:2.25rem}
+.m26-session-rest-expired{font-weight:600;font-size:.86rem;color:var(--iberfit-color-text-primary);border-inline-start:2px solid var(--iberfit-color-accent);padding-inline-start:.65rem}
+.m26-session-rest-expired[hidden]{display:none!important}
+@media(forced-colors:active){
+  .m26-live-set-journey-marks>li{border-color:CanvasText;color:CanvasText}
+  .m26-live-set-journey-marks>[aria-current="step"]{outline-color:Highlight}
+  .m26-session-rest-expired{border-color:CanvasText}
+}

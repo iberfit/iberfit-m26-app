@@ -194,3 +194,17 @@ test('SIGNATURE rest feedback requires same confirmed foreground deadline and is
     assert.deepEqual(events,['restComplete'],'manual correction is not natural expiry');
   }finally{controller.destroy();Date.now=originalNow;}
 });
+
+test('SIGNATURE expiry changes the rest heading and status without rebuilding the form',()=>{
+  const countdown=makeNode(),phase=makeNode(),label=makeNode(),notice={hidden:true};
+  const root=makeRoot({'[data-session-rest-countdown-value]':countdown,'[data-session-rest-phase-label]':phase,'[data-session-rest-timer-label]':label,'[data-session-rest-expired]':notice});
+  const visibility=new FakeTarget(),lifecycle=new FakeTarget(),clock=makeClock();
+  const originalNow=Date.now;let now=Date.parse('2026-12-04T10:00:00Z');Date.now=()=>now;
+  const context={actor:{role:'client',userId:'clock'},execution:{id:'e',status:'active',syncStatus:'clean',activeSince:new Date(now).toISOString(),restUntil:new Date(now+2000).toISOString()}};
+  let renders=0;const controller=createSessionController({root,getContext:()=>context,render:()=>{renders++;},liveTelemetryController:telemetryStub,lifecycleTarget:lifecycle,visibilityTarget:visibility,clockTarget:clock});
+  try{controller.mount();assert.equal(phase.textContent,'Descanso activo');assert.equal(notice.hidden,true);
+    now+=2000;[...clock.intervals.values()][0].fn();
+    assert.equal(countdown.textContent,'0 s');assert.equal(phase.textContent,'Serie registrada');assert.equal(label.textContent,'Listo');assert.equal(notice.hidden,false);assert.equal(renders,0);
+    context.execution.restUntil=new Date(now+1000).toISOString();[...clock.intervals.values()][0].fn();assert.equal(notice.hidden,true);assert.equal(phase.textContent,'Descanso activo');
+  }finally{controller.destroy();Date.now=originalNow;}
+});

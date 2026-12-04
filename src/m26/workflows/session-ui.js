@@ -53,6 +53,30 @@ function currentSetResultSummary(result){
     result?.rir!=null&&Number.isFinite(Number(result.rir))?`RIR ${result.rir}`:null,
   ].filter(Boolean).join(' · ')||'Serie registrada';
 }
+// Use the canonical occurrence-scoped readers. A skipped set is resolved,
+// not completed; historical review must not move the execution cursor.
+export function currentExerciseSetJourney(execution,step){
+  const total=Number(step?.totalSets);
+  const current=Number(step?.setNumber);
+  if(!Number.isSafeInteger(total)||total<1||total>100||!Number.isSafeInteger(current)||current<1||current>total)return null;
+  const entries=Array.from({length:total},(_,index)=>{
+    const number=index+1;
+    const recorded=Boolean(executionResultForStep(execution,step,number));
+    const skipped=Boolean(skippedSetForStep(execution,step,number));
+    return {number,current:number===current,state:recorded?'recorded':skipped?'skipped':'pending'};
+  });
+  const first=Math.max(0,Math.min(current-6,total-12));
+  return {total,current,recorded:entries.filter(item=>item.state==='recorded').length,
+    skipped:entries.filter(item=>item.state==='skipped').length,
+    entries:entries.slice(first,first+12),before:first,after:Math.max(0,total-first-12)};
+}
+function renderCurrentExerciseSetJourney(execution,step){
+  const journey=currentExerciseSetJourney(execution,step);
+  if(!journey)return '';
+  const labels={recorded:'Registrada',skipped:'Omitida',pending:'Pendiente'};
+  const marks=journey.entries.map(item=>`<li data-set-journey-state="${item.state}"${item.current?' aria-current="step"':''}><span>${item.number}</span><small>${labels[item.state]}</small></li>`).join('');
+  return `<section class="m26-live-set-journey" data-session-set-journey aria-label="Series de este ejercicio"><div class="m26-live-set-journey-heading"><strong>Series de este ejercicio</strong><small>${journey.recorded} / ${journey.total} · ${journey.skipped} omitidas</small></div><ol class="m26-live-set-journey-marks" start="${journey.before+1}">${marks}</ol>${journey.before||journey.after?`<p class="m26-data-footnote">Series visibles: ${journey.entries[0].number} – ${journey.entries.at(-1).number} / ${journey.total}</p>`:''}</section>`;
+}
 function renderCurrentExerciseHistory(execution,step){
   const totalSets=Number(step?.totalSets||0);
   const rows=Array.from({length:totalSets},(_,index)=>executionResultForStep(execution,step,index+1))
@@ -1894,11 +1918,14 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
   const restTransitionContext=coachNextExerciseHandoff
     ?`<p data-session-next-preview>Siguiente: <strong>${e(nextCopy.detail||nextCopy.label)}</strong></p>${nextExercisePreview}${restCurrentMedia}`
     :`${restCurrentMedia}<p data-session-next-preview>Siguiente: <strong>${e(nextCopy.detail||nextCopy.label)}</strong></p>${nextExercisePreview}`;
-  const recordedGuidance=restActive
-    ?'Tu serie ya está guardada. Descansa o continúa cuando estés preparado.'
-    :hasNextPlannedStep
-      ?'Tu serie ya está guardada. Continúa cuando estés preparado.'
-      :'Última serie guardada. Revísala o continúa al cierre.';
+  const locallyUnconfirmed=execution.syncStatus!=='clean'||Boolean(execution.pendingOperationIds?.length);
+  const recordedGuidance=locallyUnconfirmed
+    ?'Serie registrada en este dispositivo. Comprueba el estado de sincronización.'
+    :restActive
+      ?'Tu serie ya está guardada. Descansa o continúa cuando estés preparado.'
+      :hasNextPlannedStep
+        ?'Tu serie ya está guardada. Continúa cuando estés preparado.'
+        :'Última serie guardada. Revísala o continúa al cierre.';
   const resultSummary=recorded
     ?[
         recorded.reps!=null?`${recorded.reps} rep${Number(recorded.reps)===1?'':'s'}`:null,
@@ -1943,11 +1970,11 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
       >
         <div class="m26-session-live-heading">
           <div>
-            <p class="m26-eyebrow">${restActive?'Descanso activo':'Serie registrada'}</p>
+            <p class="m26-eyebrow" data-session-rest-phase-label>${restActive?'Descanso activo':'Serie registrada'}</p>
             <h3>${e(resultSummary||'Resultado guardado')}</h3>
           </div>
           <div class="m26-session-rest-countdown" aria-live="off">
-            <span>${restActive?'Descanso':'Listo'}</span>
+            <span data-session-rest-timer-label>${restActive?'Descanso':'Listo'}</span>
             <div class="m26-session-rest-time">
               ${restActive?`<svg class="m26-session-rest-ring" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true" focusable="false" data-session-rest-ring${restProgress===null?' hidden':''}><circle class="m26-session-rest-ring-track" cx="24" cy="24" r="20" fill="none" stroke-width="4"/><circle class="m26-session-rest-ring-value" cx="24" cy="24" r="20" pathLength="100" fill="none" stroke-width="4" stroke-linecap="round" stroke-dasharray="${restProgress??0} 100" transform="rotate(-90 24 24)" data-session-rest-ring-value/></svg>`:''}
               <strong role="timer" aria-live="off"${restActive?' data-session-rest-countdown-value':''}>${restActive?e(restSeconds)+' s':'Continuar'}</strong>
@@ -1955,6 +1982,7 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
           </div>
         </div>
         <p class="m26-session-rest-guidance">${e(recordedGuidance)}</p>
+        <p class="m26-session-rest-expired" data-session-rest-expired role="status" hidden>Descanso finalizado. Continúa cuando estés preparado.</p>
         ${restTransitionContext}
         <details class="m26-session-options" data-session-rest-correction>
           <summary>Corregir esta serie</summary>
@@ -2018,6 +2046,7 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
       ${timerStrip(execution)}
       <progress class="m26-progress" max="100" value="${progress}" aria-label="Progreso ${progress}%">${progress}%</progress>
       ${goal}
+      ${renderCurrentExerciseSetJourney(execution,step)}
       <p class="m26-session-up-next" data-session-next-queue-cue><span>Siguiente paso</span><strong>${e(nextStepCue)}</strong></p>
     </header>
 

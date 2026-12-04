@@ -817,7 +817,19 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
       &&previous.rest>0&&rest===0)emitSessionHaptic('restComplete');
     if(elapsedNode)elapsedNode.textContent=formatDuration(executionElapsedMs(execution));
     if(restNode)restNode.textContent=rest>0?`${rest} s`:'—';
-    if(restCountdownNode)restCountdownNode.textContent=`${rest} s`;
+    if(restCountdownNode){
+      const text=rest>0?`${rest} s`:'0 s';
+      if(restCountdownNode.textContent!==text)restCountdownNode.textContent=text;
+      // Presentation only: do not re-render, steal focus, or advance the
+      // execution. Coach auto-advance has its own guarded canonical path.
+      const phase=root.querySelector?.('[data-session-rest-phase-label]');
+      const label=root.querySelector?.('[data-session-rest-timer-label]');
+      const notice=root.querySelector?.('[data-session-rest-expired]');
+      const expired=rest===0;
+      if(phase&&phase.textContent!==(expired?'Serie registrada':'Descanso activo'))phase.textContent=expired?'Serie registrada':'Descanso activo';
+      if(label&&label.textContent!==(expired?'Listo':'Descanso'))label.textContent=expired?'Listo':'Descanso';
+      if(notice&&notice.hidden===expired)notice.hidden=!expired;
+    }
     const ring=root.querySelector?.('[data-session-rest-ring]');
     if(ring){
       const progress=restCountdownProgress(execution);

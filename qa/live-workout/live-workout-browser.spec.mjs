@@ -57,6 +57,8 @@ test('SIGNATURE U21: Cliente pausa, reanuda y mantiene el borrador en 320 px',as
   await expect(page.locator('[data-set-field="rpe"]')).toHaveValue('8');
   const completeAction=page.locator('[data-session-action="complete-set"]');
   await expect(completeAction).toBeVisible();
+  const journey=page.locator('[data-session-set-journey]');
+  await expect(journey.locator('[aria-current="step"]')).toHaveAttribute('data-set-journey-state','pending');
   const formLayout=await page.evaluate(()=>{
     const fields=document.querySelector('.m26-session-set-fields');
     const action=document.querySelector('[data-session-action="complete-set"]');
@@ -67,6 +69,7 @@ test('SIGNATURE U21: Cliente pausa, reanuda y mantiene el borrador en 320 px',as
   expect(formLayout.scroll).toBeLessThanOrEqual(formLayout.width+1);
   await completeAction.click();
   await expect(page.locator('[data-session-live-state="rest"]')).toBeVisible();
+  await expect(journey.locator('[aria-current="step"]')).toHaveAttribute('data-set-journey-state','recorded');
   await expect(page.locator('[data-session-client-quick-controls] [data-session-action="pause"]')).toBeVisible();
   await page.locator('[data-session-client-quick-controls] [data-session-action="pause"]').click();
   await expect(page.locator('[data-session-live-state="paused"]')).toBeVisible();
