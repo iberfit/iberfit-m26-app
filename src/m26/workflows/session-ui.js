@@ -1,7 +1,7 @@
 import { currentExerciseSubstitutionScope,executionStructureUndoState,currentStep,nextExecutionStep,executionResultForStep,skippedSetForStep,hasNextExecutionStep,previousSetDraftValues,plannedSetDraftValues } from './session-execution.js';
 import {exerciseMemoryDraftSuggestion,validateSessionDraft} from './session-builder.js';
 import {coachProgressionReview} from './coach-progression-review.js';
-import { executionElapsedMs,formatDuration,restRemainingSeconds } from './session-timer.js';
+import { executionElapsedMs,formatDuration,restRemainingSeconds,restCountdownProgress } from './session-timer.js';
 import {renderExerciseMedia,renderExerciseMediaCredit} from '../library/exercise-media-ui.js';
 import {exerciseDisplayName} from '../exercises/names.js';
 import {exerciseMeasurementProfile,metricPrescriptionSummary,exerciseAlternativeCompatibility} from '../exercises/measurement-profiles.js';
@@ -1869,6 +1869,7 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
   const substitutionActionLabel=substitutionScope==='remaining'?'Usar alternativa en las series restantes':'Usar alternativa';
   const restSeconds=restRemainingSeconds(execution);
   const restActive=Boolean(recorded&&restSeconds>0);
+  const restProgress=restActive?restCountdownProgress(execution):null;
   const nextStep=nextExecutionStep(execution,session);
   const nextCopy=nextExecutionCopy(execution,catalog);
   const nextExercisePreview=restActive
@@ -1947,7 +1948,10 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
           </div>
           <div class="m26-session-rest-countdown" aria-live="off">
             <span>${restActive?'Descanso':'Listo'}</span>
-            <strong role="timer" aria-live="off"${restActive?' data-session-rest-countdown-value':''}>${restActive?e(restSeconds)+' s':'Continuar'}</strong>
+            <div class="m26-session-rest-time">
+              ${restActive?`<svg class="m26-session-rest-ring" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true" focusable="false" data-session-rest-ring${restProgress===null?' hidden':''}><circle class="m26-session-rest-ring-track" cx="24" cy="24" r="20" fill="none" stroke-width="4"/><circle class="m26-session-rest-ring-value" cx="24" cy="24" r="20" pathLength="100" fill="none" stroke-width="4" stroke-linecap="round" stroke-dasharray="${restProgress??0} 100" transform="rotate(-90 24 24)" data-session-rest-ring-value/></svg>`:''}
+              <strong role="timer" aria-live="off"${restActive?' data-session-rest-countdown-value':''}>${restActive?e(restSeconds)+' s':'Continuar'}</strong>
+            </div>
           </div>
         </div>
         <p class="m26-session-rest-guidance">${e(recordedGuidance)}</p>

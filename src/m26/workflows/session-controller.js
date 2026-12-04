@@ -14,7 +14,7 @@ import {setPendingSessionEntry,peekPendingSessionEntry,consumePendingSessionEntr
 import {buildAdaptiveSessionContext} from '../intelligence/adaptive-context.js';
 import {buildSessionEntryDecision} from '../intelligence/session-entry-policy.js';
 import {createM26Id} from '../platform/id.js';
-import {executionElapsedMs,formatDuration,restRemainingSeconds,coachRestTransitionEligible} from './session-timer.js';
+import {executionElapsedMs,formatDuration,restRemainingSeconds,restCountdownProgress,coachRestTransitionEligible} from './session-timer.js';
 import {enhanceSessionSyncRecoveryBanner,openSessionRecoveryReview,sessionExitTarget,sessionCommandFailureOutcome,sessionRejectedSyncOutcome} from './session-sync-recovery-ui.js';
 import {fillEmptyControls} from '../ui/guided-input.js';
 import {renderSessionLibraryResults} from './session-ui.js';
@@ -793,6 +793,15 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     if(elapsedNode)elapsedNode.textContent=formatDuration(executionElapsedMs(execution));
     if(restNode)restNode.textContent=rest>0?`${rest} s`:'—';
     if(restCountdownNode)restCountdownNode.textContent=`${rest} s`;
+    const ring=root.querySelector?.('[data-session-rest-ring]');
+    if(ring){
+      const progress=restCountdownProgress(execution);
+      if(progress===null)ring.setAttribute?.('hidden','');
+      else{
+        ring.removeAttribute?.('hidden');
+        ring.querySelector?.('[data-session-rest-ring-value]')?.setAttribute?.('stroke-dasharray',`${progress} 100`);
+      }
+    }
     return true;
   }
   function ensureSessionClockTicker(context=getContext()){
