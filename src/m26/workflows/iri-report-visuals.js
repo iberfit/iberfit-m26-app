@@ -60,9 +60,9 @@ function strengthObservation(label,test,value,unit,note='',{skipped=false,validi
   const measured=omitted?null:measuredNumber(value,0,max);
   const state=omitted?'skipped':measured===null?'missing':validity&&test?.valid===false?'invalid':validity&&test?.valid!==true?'unreviewed':'observed';
   const shown=measured===null?(omitted?'No realizado':'Sin medición'):fmt(measured,measured%1?1:0)+unit;
-  const detail=omitted?test?.skipReason||note:note;
+  const detail=omitted?test?.skipReason||'':note;
   const status=state==='invalid'?'Prueba no válida':state==='unreviewed'?'Validez no registrada':'';
-  return `<div class="iri-strength-observation" data-strength-state="${state}"><span>${esc(label)}</span><strong>${esc(shown)}</strong>${status?`<small class="iri-strength-status">${esc(status)}</small>`:''}${detail?`<small>${esc(detail)}</small>`:''}</div>`;
+  return `<div class="iri-strength-observation" data-strength-state="${state}"><span>${esc(omitted?label+' · no realizado':label)}</span><strong>${esc(shown)}</strong>${status?`<small class="iri-strength-status">${esc(status)}</small>`:''}${detail?`<small>${esc(detail)}</small>`:''}</div>`;
 }
 function strengthItem(index,label,observations){
   return `<article class="iri-strength-pattern"><span class="iri-strength-index">${String(index).padStart(2,'0')}</span><div><span class="iri-strength-domain">${esc(label)}</span>${observations.join('')}</div></article>`;
@@ -72,14 +72,16 @@ export function renderStrengthPatterns(strength={}){
   const lowerSkipped=allSkipped||strength?.lowerBody?.skipped===true;
   const chair=strength?.chairStand||{},squat=strength?.squat60||{},push=strength?.push||{},trx=strength?.trxRow||{},core=strength?.core||{};
   const lower=[];
-  if(lowerSkipped)lower.push(strengthObservation('Tren inferior',strength?.lowerBody,null,' rep',strength?.skipReason,{skipped:true}));
+  if(lowerSkipped)lower.push(strengthObservation('Tren inferior',{skipReason:strength?.lowerBody?.skipReason||strength?.skipReason},null,' rep','',{skipped:true}));
   else{
     if(measuredNumber(chair.repetitions,0,100)!==null)lower.push(strengthObservation('Silla · 30 s',chair,chair.repetitions,' rep',finite(chair.chairHeightCm)?'Silla de '+fmt(chair.chairHeightCm)+' cm':'',{max:100}));
     if(measuredNumber(squat.repetitions,0,200)!==null)lower.push(strengthObservation('Sentadilla libre · 60 s',squat,squat.repetitions,' rep',squat.depthCriterion?'Profundidad: '+squat.depthCriterion:''));
     if(!lower.length)lower.push(strengthObservation('Pruebas de tren inferior',{},null,' rep'));
   }
   const options={skipped:allSkipped};
-  return `<section class="iri-strength-patterns" aria-label="Resultados de fuerza por patrones">${strengthItem(1,'Tren inferior',lower)}${strengthItem(2,'Empuje',[strengthObservation('Empuje',push,push.repetitions,' rep',strengthVariantLabel(push.variant),options)])}${strengthItem(3,'Tracción',[strengthObservation('Tracción · TRX',trx,trx.repetitions,' rep',finite(trx.handleHeightCm)?'Asas a '+fmt(trx.handleHeightCm)+' cm del suelo':'',options)])}${strengthItem(4,'Control del tronco',[strengthObservation('Estabilidad de tronco',core,core.frontPlankSeconds,' s',strengthQualityLabel(core.quality),{...options,validity:false,max:1800})])}</section>`;
+  const omittedReason=allSkipped?strength?.skipReason:'';
+  const withReason=test=>allSkipped?{...test,skipReason:omittedReason||test.skipReason}:test;
+  return `<section class="iri-strength-patterns" aria-label="Resultados de fuerza por patrones">${strengthItem(1,'Tren inferior',lower)}${strengthItem(2,'Empuje',[strengthObservation('Empuje',withReason(push),push.repetitions,' rep',strengthVariantLabel(push.variant),options)])}${strengthItem(3,'Tracción',[strengthObservation('Tracción · TRX',withReason(trx),trx.repetitions,' rep',finite(trx.handleHeightCm)?'Asas a '+fmt(trx.handleHeightCm)+' cm del suelo':'',options)])}${strengthItem(4,'Control del tronco',[strengthObservation('Estabilidad de tronco',withReason(core),core.frontPlankSeconds,' s',strengthQualityLabel(core.quality),{...options,validity:false,max:1800})])}</section>`;
 }
 export function renderEffortCurve(cardio={}){
  const g=recoveryObservations(cardio);

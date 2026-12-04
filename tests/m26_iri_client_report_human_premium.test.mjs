@@ -111,3 +111,10 @@ test('IRI report does not treat missing symptoms or skipped mobility results as 
  const skipped=buildIriReportHtml({draft,variant:'client',iriOnly:true});
  assert.doesNotMatch(skipped,/91,0 cm|92,0 cm/u);
 });
+
+
+test('IRI field score cards explicitly retain their orientative basis alongside the explanation',()=>{
+ const html=buildIriReportHtml({draft:patriciaLikeDraft(),variant:'client',iriOnly:true});
+ assert.match(html,/data-iri-rating-basis="orientative"/u);
+ assert.match(html,/class="iri-rating-basis">Orientativa IBERFIT<\/b> · Equilibrio, rango y control observados/u);
+});

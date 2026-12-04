@@ -145,8 +145,8 @@ function coverageScore(draft){return firstSessionCompletion(draft).percent;}
 function clientAreaRatingCard(labelText,rating,note=''){
   if(!rating||!finiteValue(rating.score))return `<article class="iri-area-rating is-unavailable"><span>${escapeHtml(labelText)}</span><strong>Sin valoración</strong><small>Faltan datos suficientes.</small></article>`;
   const score=Number(rating.score);
-  const basis=rating.basis==='baremo-compatible'?'Baremación compatible':'Valoración IBERFIT orientativa';
-  return `<article class="iri-area-rating"><span>${escapeHtml(labelText)}</span><strong>${escapeHtml(number(score,1))}/10</strong><i aria-hidden="true"><b class="${percentWidthClass(score*10)}"></b></i><small>${escapeHtml(note||basis)}</small></article>`;
+  const basis=rating.basis==='baremo-compatible'?'Baremo compatible':'Orientativa IBERFIT';
+  return `<article class="iri-area-rating" data-iri-rating-basis="${rating.basis==='baremo-compatible'?'normative':'orientative'}"><span>${escapeHtml(labelText)}</span><strong>${escapeHtml(number(score,1))}/10</strong><i aria-hidden="true"><b class="${percentWidthClass(score*10)}"></b></i><small><b class="iri-rating-basis">${escapeHtml(basis)}</b>${note?' · '+escapeHtml(note):''}</small></article>`;
 }
 function clientAreaRatingsPanel(ratings={}){
   return `<section class="iri-area-ratings" aria-label="Valoración IBERFIT por áreas">${clientAreaRatingCard('Movimiento y movilidad',ratings.movement,'Equilibrio, rango y control observados')}${clientAreaRatingCard('Fuerza',ratings.strength,'Punto de partida según las variantes realizadas')}${clientAreaRatingCard('Recuperación',ratings.recovery,'Respuesta observada tras el esfuerzo realizado')}</section><p class="iri-area-ratings-note">Estas notas ayudan a entender tu punto de partida. No sustituyen baremos clínicos ni se combinan en una nota global cuando los protocolos no son comparables.</p>`;

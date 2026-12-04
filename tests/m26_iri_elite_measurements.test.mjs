@@ -57,3 +57,14 @@ test('IRI technical body graph shares the normalized measurement contract',()=>{
  assert.match(compositionDonut({bodyFatPercent:'25,5'}),/25,5%/u);
  assert.doesNotMatch(compositionDonut({skipped:true,bodyFatPercent:25}),/donut-value/u);
 });
+
+
+test('omitted strength observation retains explicit label and actual reason, not stale configuration',()=>{
+ const html=renderStrengthPatterns({push:{skipped:true,skipReason:'Dolor de muñeca',variant:'knees',repetitions:12}});
+ assert.match(html,/Empuje · no realizado/u);
+ assert.match(html,/Dolor de muñeca/u);
+ assert.doesNotMatch(html,/12 rep|Rodillas apoyadas/u);
+ const all=renderStrengthPatterns({skipped:true,skipReason:'Evaluación aplazada',push:{variant:'knees',repetitions:12}});
+ assert.match(all,/Evaluación aplazada/u);
+ assert.doesNotMatch(all,/12 rep|Rodillas apoyadas/u);
+});
