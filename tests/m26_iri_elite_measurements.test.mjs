@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
-import {recoveryObservations,bodyMeasurements,measuredNumber} from '../src/m26/workflows/iri-report-measurements.js';
+import {recoveryObservations,bodyMeasurements,measuredNumber,recoveryDeltaEvidence} from '../src/m26/workflows/iri-report-measurements.js';
 import {renderEffortCurve,renderMobilityMap,mobilitySideValues,renderStrengthPatterns} from '../src/m26/workflows/iri-report-visuals.js';
 import {__iriReportInternals} from '../src/m26/workflows/iri-report-document.js';
 test('shared IRI measurement contract parity',()=>assert.equal(readFileSync('src/m26/workflows/iri-report-measurements.js','utf8'),readFileSync('supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-report-measurements.js','utf8')));
@@ -67,4 +67,13 @@ test('omitted strength observation retains explicit label and actual reason, not
  const all=renderStrengthPatterns({skipped:true,skipReason:'Evaluación aplazada',push:{variant:'knees',repetitions:12}});
  assert.match(all,/Evaluación aplazada/u);
  assert.doesNotMatch(all,/12 rep|Rodillas apoyadas/u);
+});
+
+
+test('recovery delta evidence distinguishes legacy, observed zero and discordance',()=>{
+ assert.deepEqual(recoveryDeltaEvidence({deltaOneMinute:40}),{value:40,verified:false,conflict:false});
+ assert.deepEqual(recoveryDeltaEvidence({finalHr:140,oneMinuteHr:140}),{value:0,verified:true,conflict:false});
+ assert.deepEqual(recoveryDeltaEvidence({finalHr:140,oneMinuteHr:145}),{value:-5,verified:true,conflict:false});
+ assert.deepEqual(recoveryDeltaEvidence({finalHr:140,oneMinuteHr:110,deltaOneMinute:31}),{value:null,verified:false,conflict:true});
+ assert.equal(recoveryDeltaEvidence({skipped:true,finalHr:140,oneMinuteHr:110}).value,null);
 });

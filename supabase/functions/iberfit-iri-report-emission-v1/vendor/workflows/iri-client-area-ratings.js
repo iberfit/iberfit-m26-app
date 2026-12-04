@@ -1,4 +1,4 @@
-import {measuredNumber} from './iri-report-measurements.js';
+import {measuredNumber,recoveryDeltaEvidence} from './iri-report-measurements.js';
 function finite(value,min=-Infinity,max=Infinity){
   return measuredNumber(value,min,max);
 }
@@ -118,16 +118,21 @@ function cardioRating(draft={},scoring={}){
   const normalized=normScore(scoring,'cardio');
   if(normalized!==null)return Object.freeze({score:normalized,basis:'baremo-compatible'});
   if(cardio?.valid!==true)return null;
-  const hrr1=finite(cardio?.deltaOneMinute,-299,299);
-  if(hrr1===null)return null;
+  // The orientative rubric is not a clinical cut-off or a validated norm.
+  // Restrict it to the configured field protocol; retain other observations descriptively.
+  if(cardio.protocol!=='treadmill-3min-field'||finite(cardio.durationSeconds)!==180)return null;
+  const configured=finite(cardio.speedKmh,.5,30)!==null&&finite(cardio.inclinePercent,0,30)!==null&&observedText(cardio.locomotionMode)&&observedText(cardio.recoveryMode)&&observedText(cardio.hrMethod);
+  if(!configured)return null;
+  const first=recoveryDeltaEvidence(cardio,1),second=recoveryDeltaEvidence(cardio,2);
+  if(!first.verified||second.conflict)return null;
+  const hrr1=first.value;
   let score=1; // protocolo válido
   score+=hrr1>30?5:hrr1>=21?4:hrr1>=12?3:1.5;
-  const hrr2=finite(cardio?.deltaTwoMinute,-299,299);
+  const hrr2=second.verified?second.value:null;
   if(hrr2!==null)score+=hrr2>40?1:hrr2>=25?0.75:0.5;
   const rpe=finite(cardio?.rpe,0,10);
   if(rpe!==null)score+=(rpe>=3&&rpe<=6)?1:(rpe<=8?0.5:0.25);
-  const configured=finite(cardio?.speedKmh,.5,30)!==null&&finite(cardio?.inclinePercent,0,30)!==null&&observedText(cardio?.recoveryMode);
-  if(configured)score+=0.5;
+  score+=0.5;
   return Object.freeze({score:half(score),basis:'valoracion-iberfit'});
 }
 export function clientIriAreaRatings(draft={},scoring={}){

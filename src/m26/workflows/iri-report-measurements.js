@@ -7,6 +7,20 @@ export function measuredNumber(value,min=-Infinity,max=Infinity){
  }
  return typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max?value:null;
 }
+// Recovery is a difference between two observed heart-rate measurements.
+// A legacy delta alone remains descriptive, not sufficient for a new rating.
+export function recoveryDeltaEvidence(cardio={},minute=1){
+ const unavailable={value:null,verified:false,conflict:false};
+ if(cardio.skipped===true||![1,2].includes(minute))return unavailable;
+ const end=measuredNumber(cardio.finalHr,1,300);
+ const after=measuredNumber(cardio[minute===1?'oneMinuteHr':'twoMinuteHr'],1,300);
+ const raw=cardio[minute===1?'deltaOneMinute':'deltaTwoMinute'];
+ const recorded=measuredNumber(raw,-299,299);
+ if(end===null||after===null)return {...unavailable,value:recorded};
+ const value=end-after;
+ if(raw!==null&&raw!==undefined&&raw!==''&&(recorded===null||Math.abs(recorded-value)>1e-9))return {...unavailable,conflict:true};
+ return {value,verified:true,conflict:false};
+}
 export function recoveryObservations(cardio={}){
  const slots=[['Reposo','restingHr'],['Final','finalHr'],['1 min','oneMinuteHr'],['2 min','twoMinuteHr']];
  const points=cardio.skipped===true?[]:slots.flatMap(([label,key],index)=>{

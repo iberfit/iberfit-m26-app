@@ -18,6 +18,9 @@ test('client IRI area ratings stay descriptive for field protocols',()=>{
     cardio:{
       protocol:'treadmill-3min-field',
       valid:true,
+      durationSeconds:180,
+      locomotionMode:'jog',hrMethod:'manual',
+      finalHr:150,oneMinuteHr:110,twoMinuteHr:100,
       deltaOneMinute:40,
       deltaTwoMinute:50,
       rpe:5,
@@ -75,4 +78,14 @@ test('IRI rejects invalid normative values and skipped domains even when stale s
  assert.deepEqual(clientIriAreaRatings({mobility:{skipped:true},strength:{skipped:true},cardio:{skipped:true}},scoring),{movement:null,strength:null,recovery:null});
  assert.equal(clientIriAreaRatings({}, {domainScores:{mobility:{score10:11}}}).movement,null);
  assert.equal(clientIriAreaRatings({cardio:{valid:true,deltaOneMinute:false}}).recovery,null);
+});
+
+
+test('IRI field recovery rating requires configured protocol and corroborated readings',()=>{
+ const cardio={protocol:'treadmill-3min-field',valid:true,durationSeconds:180,locomotionMode:'jog',hrMethod:'manual',recoveryMode:'standing-passive',speedKmh:8,inclinePercent:2,finalHr:150,oneMinuteHr:110,twoMinuteHr:100,deltaOneMinute:40,deltaTwoMinute:50,rpe:5};
+ const score=overrides=>clientIriAreaRatings({cardio:{...cardio,...overrides}}).recovery;
+ assert.equal(score({}).score,8.5);
+ for(const override of [{protocol:'ymca-3min-standard'},{protocol:'unknown'},{durationSeconds:60},{hrMethod:''},{oneMinuteHr:null},{deltaOneMinute:41},{deltaTwoMinute:51},{valid:false}])assert.equal(score(override),null);
+ assert.equal(score({deltaOneMinute:undefined}).score,8.5);
+ assert.equal(score({twoMinuteHr:null}).score,7.5);
 });
