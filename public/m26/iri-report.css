@@ -342,7 +342,12 @@ p,li{
 .iri-strength-icon svg{width:100%;height:100%;fill:none;stroke:var(--iberfit-color-gold-500);stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}
 .iri-strength-pattern span{display:block;color:var(--iberfit-color-forest-700);font-size:6.3pt;text-transform:uppercase;letter-spacing:.07em}
 .iri-strength-pattern strong{display:block;margin-top:1mm;font-family:var(--iberfit-font-family-editorial);font-size:16pt;font-weight:var(--iberfit-font-weight-medium)}
-.iri-strength-pattern small{display:block;margin-top:1mm;color:var(--iberfit-color-forest-700);font-size:6.2pt}
+.iri-strength-pattern small{display:block;margin-top:1mm;color:var(--iberfit-color-forest-700);font-size:6.2pt;overflow-wrap:anywhere}
+.iri-strength-pattern .iri-strength-domain{font-weight:700;letter-spacing:.09em;margin-bottom:2mm}
+.iri-strength-observation+ .iri-strength-observation{border-top:.2mm solid color-mix(in srgb,var(--iberfit-color-forest-950) 15%,transparent);margin-top:2mm;padding-top:2mm}
+.iri-strength-observation strong{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.iri-strength-observation:is([data-strength-state="missing"],[data-strength-state="skipped"]) strong{font-size:11pt;color:var(--iberfit-color-forest-700)}
+.iri-strength-observation .iri-strength-status{font-weight:700}
 .strength-reading{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10mm}
 .strength-reading section{padding-top:3mm;border-top:.3mm solid var(--iberfit-color-gold-500)}
 .strength-reading p{margin:0}

@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
 import {recoveryObservations,bodyMeasurements,measuredNumber} from '../src/m26/workflows/iri-report-measurements.js';
-import {renderEffortCurve,renderMobilityMap,mobilitySideValues} from '../src/m26/workflows/iri-report-visuals.js';
+import {renderEffortCurve,renderMobilityMap,mobilitySideValues,renderStrengthPatterns} from '../src/m26/workflows/iri-report-visuals.js';
+import {__iriReportInternals} from '../src/m26/workflows/iri-report-document.js';
 test('shared IRI measurement contract parity',()=>assert.equal(readFileSync('src/m26/workflows/iri-report-measurements.js','utf8'),readFileSync('supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-report-measurements.js','utf8')));
 test('recovery phases and missing minutes are never connected',()=>{
  const g=recoveryObservations({restingHr:70,finalHr:150,twoMinuteHr:100});
@@ -36,4 +37,23 @@ test('IRI bilateral displays observed signed values, distinguishes missing and s
  const missing=renderMobilityMap({ankle:{skipped:true,leftBest:9,rightBest:10},posteriorChain:{leftBest:2}});
  assert.doesNotMatch(missing,/class="iri-bilateral-axis"|9,0 cm|10,0 cm/u);
  assert.match(missing,/Prueba no realizada/u);assert.match(missing,/Derecha Sin medición/u);
+});
+
+
+test('IRI strength preserves both lower-body protocols, labels invalid results and never renders skipped values',()=>{
+ const html=renderStrengthPatterns({chairStand:{repetitions:12,valid:false},squat60:{repetitions:32,valid:true},push:{repetitions:0,valid:true},trxRow:{repetitions:11},core:{frontPlankSeconds:35}});
+ assert.match(html,/data-strength-state="invalid"><span>Silla · 30 s<\/span><strong>12 rep<\/strong>/u);
+ assert.match(html,/Prueba no válida/u);
+ assert.match(html,/data-strength-state="observed"><span>Sentadilla libre · 60 s<\/span><strong>32 rep/u);
+ assert.match(html,/<strong>0 rep<\/strong>/u);
+ assert.match(html,/Validez no registrada/u);
+ assert.match(html,/<strong>35 s<\/strong>/u);
+ const skipped=renderStrengthPatterns({skipped:true,chairStand:{repetitions:12},push:{repetitions:25},core:{frontPlankSeconds:35}});
+ assert.doesNotMatch(skipped,/12 rep|25 rep|35 s/u);
+ assert.equal((skipped.match(/data-strength-state="skipped"/gu)||[]).length,4);
+});
+test('IRI technical body graph shares the normalized measurement contract',()=>{
+ const {compositionDonut}=__iriReportInternals;
+ assert.match(compositionDonut({bodyFatPercent:'25,5'}),/25,5%/u);
+ assert.doesNotMatch(compositionDonut({skipped:true,bodyFatPercent:25}),/donut-value/u);
 });
