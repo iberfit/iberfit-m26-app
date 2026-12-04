@@ -5853,3 +5853,31 @@ m26-echart[data-density="compact"]{
   .m26-activity-day-list>.m26-activity-entry{border-color:CanvasText}
   .m26-activity-entry>:is(strong,p,small){color:CanvasText}
 }
+
+/* SIGNATURE · Observed activity metrics, without additional card surfaces. */
+.m26-activity-entry>.m26-activity-metrics{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,7.5rem),1fr));
+  gap:.65rem .9rem;
+  min-width:0;
+  margin:.35rem 0 .5rem;
+  padding:0;
+}
+.m26-activity-metrics>div{min-width:0}
+.m26-activity-metrics dt{
+  color:var(--iberfit-color-text-subtle);
+  font-size:.75rem;
+  line-height:1.4;
+}
+.m26-activity-metrics dd{
+  margin:.12rem 0 0;
+  color:var(--iberfit-color-text-primary);
+  font-size:clamp(1rem,1.5vw,1.3rem);
+  font-weight:650;
+  font-variant-numeric:tabular-nums;
+  line-height:1.3;
+  overflow-wrap:anywhere;
+}
+@media(forced-colors:active){
+  .m26-activity-metrics :is(dt,dd){color:CanvasText}
+}

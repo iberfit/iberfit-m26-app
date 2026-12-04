@@ -124,7 +124,7 @@ test('SIGNATURE Connected360 real day renderer keeps source, metrics and long la
     const heading=document.createElement('h1');heading.textContent='Tu actividad por días';
     const rows=[
       {source:'iberfit',label:'Entrenamiento de fuerza y control del tronco',dayKey:'2026-12-03',dayLabel:'jueves, 3 de diciembre',dayDetail:'Finalizado 18:00'},
-      {source:'imported',provider:'apple_health',label:'Carrera',dayKey:'2026-12-03',dayLabel:'jueves, 3 de diciembre',dayDetail:'09:00 · 45 min · 5 km',authorizationState:'retained'},
+      {source:'imported',provider:'apple_health',label:'Carrera',dayKey:'2026-12-03',dayLabel:'jueves, 3 de diciembre',dayDetail:'09:00 · Duración activa 32 min · Duración total 45 min · 5 km · Ritmo activo estimado 6:24 min/km',authorizationState:'retained'},
       {source:'imported',label:'Natación',dayKey:'2026-12-02',dayLabel:'miércoles, 2 de diciembre',dayDetail:'08:00 · 30 min · 1000 m · Ritmo total estimado 3:00 min/100 m'},
     ];
     main.replaceChildren(heading,...renderProductionWorkoutDays(document,rows));
@@ -135,7 +135,11 @@ test('SIGNATURE Connected360 real day renderer keeps source, metrics and long la
   await expect(page.locator('[data-activity-origin="confirmed"]')).toContainText('Entrenamiento IBERFIT confirmado');
   await expect(page.locator('.m26-activity-entry-retained')).toBeVisible();
   await expect(page.locator('[data-activity-origin="imported"]').last()).toContainText('min/100 m');
-  const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth-innerWidth,clipped:[...document.querySelectorAll('.m26-activity-entry')].some(el=>el.scrollWidth>el.clientWidth+1)}));
+  await expect(page.locator('.m26-activity-metrics')).toHaveCount(2);
+  await expect(page.locator('.m26-activity-metrics').first().locator('dt')).toHaveText(['Duración activa','Duración total','Distancia','Ritmo activo estimado']);
+  await expect(page.locator('.m26-activity-metrics').last().locator('dt')).toHaveText(['Duración total','Distancia','Ritmo total estimado']);
+  await expect(page.locator('.m26-activity-metrics').last().locator('dd').last()).toHaveText('3:00 min/100 m');
+  const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth-innerWidth,clipped:[...document.querySelectorAll('.m26-activity-entry,.m26-activity-metrics dd')].some(el=>el.scrollWidth>el.clientWidth+1)}));
   expect(layout.overflow).toBeLessThanOrEqual(1);
   expect(layout.clipped).toBe(false);
   await captureEvidenceScreenshot(page,{path:OUT+'/'+safeSlug(testInfo.project.name)+'-signature-connected360-chronology.png',fullPage:true,animations:'disabled',caret:'hide'});

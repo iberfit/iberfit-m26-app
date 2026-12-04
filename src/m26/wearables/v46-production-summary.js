@@ -82,6 +82,27 @@ export function connected360WorkoutHistory(p,{now=new Date()}={}){
   }
   return Object.freeze(rows.sort((a,b)=>b.start-a.start).map(({start,...row})=>Object.freeze(row)));
 }
+// Editorial display of already formatted, authorized observations. No new
+// calculations, and keep the complete original text if the format changes.
+export function connected360ActivityDisplayParts(row){
+  if(row?.source!=='imported'||typeof row.dayDetail!=='string')return null;
+  const [time,...parts]=row.dayDetail.split(' · ');
+  if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(time)||!parts.length)return null;
+  const metrics=[];
+  for(const part of parts){
+    const labelled=part.match(/^(Duración activa|Duración total|FC media|Ritmo activo estimado|Ritmo total estimado) (.+)$/u);
+    if(labelled){metrics.push({label:labelled[1],value:labelled[2]});continue;}
+    if(/^\d+(?:[.,]\d+)? (?:km|m)$/u.test(part)){
+      metrics.push({label:'Distancia',value:part});continue;
+    }
+    if(/^(?:Menos de 1 s|\d+ (?:h|min|s)(?: \d+ (?:min|s))*)$/u.test(part)){
+      metrics.push({label:'Duración total',value:part});continue;
+    }
+    return null;
+  }
+  return {time,metrics};
+}
+
 // The caller supplies only reconciled, confirmed canonical execution dates.
 // An imported record is not proof that it represents a different workout.
 // Keep provenance explicit and never calculate combined counts or adherence.

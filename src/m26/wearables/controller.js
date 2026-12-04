@@ -27,7 +27,7 @@ import {createConnected360V46QaNativeChannel} from './v46-qa-native-channel.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable} from './v46-prod-native-channel.js';
 import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
@@ -747,7 +747,24 @@ export function renderProductionWorkoutDays(document,rows,beforeStartedAt=null){
       const source=document.createElement('small');
       source.className='m26-activity-entry-source';
       source.textContent=row.source==='iberfit'?'Entrenamiento IBERFIT confirmado':row.provider==='apple_health'?'Actividad importada · Apple Salud':'Actividad importada · Health Connect';
-      item.append(label,detail,source);
+      item.append(label,detail);
+      const display=connected360ActivityDisplayParts(row);
+      if(display){
+        detail.textContent=display.time;
+        const metrics=document.createElement('dl');
+        metrics.className='m26-activity-metrics';
+        for(const metric of display.metrics){
+          const pair=document.createElement('div');
+          const name=document.createElement('dt');
+          name.textContent=metric.label;
+          const value=document.createElement('dd');
+          value.textContent=metric.value;
+          pair.append(name,value);
+          metrics.append(pair);
+        }
+        item.append(metrics);
+      }
+      item.append(source);
       if(row.authorizationState==='retained'){
         const historical=document.createElement('small');
         historical.className='m26-activity-entry-retained';
