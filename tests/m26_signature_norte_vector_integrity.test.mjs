@@ -142,3 +142,14 @@ test('Official PDF vector assets remain byte-identical across issuers and pinned
   assert.equal(manifest.identity.pdfMarkVector.sourceBlob,brand.NORTE_MARK_SOURCE_BLOB);
   assert.deepEqual(manifest.identity.pdfMarkVector.viewBoxPt,[390,390]);
 });
+
+
+test('Norte PDF mark isolates original opaque artwork so caller opacity is honored',()=>{
+ const source=read('supabase/functions/iberfit-iri-report-emission-v1/norte-signature.js').toString('utf8');
+ assert.match(source,/await page\.embed\(\)/u);
+ assert.match(source,/form\.dict\.set\(doc\.context\.obj\('Group'\),doc\.context\.obj\(\{Type:'Group',S:'Transparency',I:true,CS:'DeviceRGB'\}\)\)/u);
+ assert.match(source,/page\.drawPage\(mark,\{x,y,width,height:width,opacity\}\)/u);
+ const smoke=read('.github/workflows/m44-wip-report-quality.yml').toString('utf8');
+ assert.match(smoke,/IRI_NORTE_WATERMARK_RASTER=GREEN/u);
+ assert.match(smoke,/assert 3<=max_delta<=12/u);
+});

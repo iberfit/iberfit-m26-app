@@ -41,8 +41,14 @@ const brandDoc=await PDFDocument.create();await embedNorteSignature(brandDoc);
 const markSource=await PDFDocument.load(norteMarkBytes(),{updateMetadata:false});
 if(markSource.getPageCount()!==1||markSource.getPage(0).getWidth()!==390||markSource.getPage(0).getHeight()!==390)throw Error('NORTE_MARK_SOURCE_INVALID');
 const mark=await embedNorteMark(brandDoc);
-drawNorteMark(brandDoc.addPage([595.28,841.89]),mark,{x:100,y:100,width:180,opacity:.028});
-await PDFDocument.load(await brandDoc.save(),{updateMetadata:false});
+const markPage=brandDoc.addPage([400,400]);
+markPage.drawRectangle({x:0,y:0,width:400,height:400,color:rgb(245/255,245/255,240/255)});
+drawNorteMark(markPage,mark,{x:110,y:110,width:180,opacity:.028});
+const brandBytes=await brandDoc.save();
+const reloadedBrand=await PDFDocument.load(brandBytes,{updateMetadata:false});
+const group=reloadedBrand.context.lookup(mark.ref,PDFRawStream).dict.lookup(PDFName.of('Group'));
+if(group.get(PDFName.of('S'))?.toString()!=='/Transparency'||group.get(PDFName.of('I'))?.toString()!=='true')throw Error('NORTE_MARK_TRANSPARENCY_GROUP_INVALID');
+if(Deno.args[0])await Deno.writeFile(Deno.args[0]+'.watermark.pdf',brandBytes);
 const result=await render(source);
 if(!(result.bytes instanceof Uint8Array)||result.bytes.length<1024||
  !new TextDecoder().decode(result.bytes.slice(0,8)).startsWith('%PDF-'))throw Error('M44_RENDERED_BYTES_NOT_A_PDF');

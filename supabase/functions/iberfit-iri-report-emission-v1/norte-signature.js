@@ -20,6 +20,13 @@ export function norteMarkBytes(){return Uint8Array.from(atob(MARK_PDF_BASE64),c=
 export async function embedNorteMark(doc){
  const [page]=await doc.embedPdf(norteMarkBytes(),[0]);
  if(page.width!==390||page.height!==390)throw Error('NORTE_MARK_PDF_GEOMETRY_INVALID');
+ // The original artwork explicitly sets ca=1. Isolate its Form XObject
+ // so caller opacity composites the entire mark rather than being reset
+ // by the artwork's internal graphics state. Original bytes stay intact.
+ await page.embed();
+ const form=doc.context.lookup(page.ref);
+ if(!form?.dict)throw Error('NORTE_MARK_FORM_INVALID');
+ form.dict.set(doc.context.obj('Group'),doc.context.obj({Type:'Group',S:'Transparency',I:true,CS:'DeviceRGB'}));
  return page;
 }
 export function drawNorteMark(page,mark,{x,y,width,opacity=1}){

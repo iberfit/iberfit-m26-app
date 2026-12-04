@@ -148,7 +148,7 @@ jobs:
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/m44-reassessment-synthetic.pdf"
-          deno run --config supabase/functions/iberfit-evolution-report-emission-v1/deno.json --allow-net --allow-read --allow-write="$output" qa/m44/pdf-issuer-smoke.mjs "$output"
+          deno run --config supabase/functions/iberfit-evolution-report-emission-v1/deno.json --allow-net --allow-read --allow-write="$output,$output.watermark.pdf" qa/m44/pdf-issuer-smoke.mjs "$output"
           test -s "$output"
           if ! command -v pdftotext >/dev/null || ! command -v pdftoppm >/dev/null; then
             sudo apt-get update -qq
@@ -163,6 +163,28 @@ jobs:
             echo 'M44_REASSESSMENT_PRIVATE_EVIDENCE_LEAK' >&2
             exit 65
           fi
+          pdftoppm -r 72 -f 1 -l 1 -singlefile "$output.watermark.pdf" "$RUNNER_TEMP/iri-watermark"
+          python3 - <<'PY'
+          import os
+          with open(os.environ['RUNNER_TEMP']+'/iri-watermark.ppm','rb') as f:
+              assert f.readline().strip()==b'P6'
+              w,h=map(int,f.readline().split())
+              assert f.readline().strip()==b'255'
+              pixels=f.read()
+          assert (w,h)==(400,400) and len(pixels)==w*h*3
+          background=(245,245,240)
+          changed=0
+          max_delta=0
+          for y in range(110,290):
+              for x in range(110,290):
+                  i=(y*w+x)*3
+                  delta=max(abs(a-b) for a,b in zip(pixels[i:i+3],background))
+                  max_delta=max(max_delta,delta)
+                  changed+=delta>=3
+          assert changed>1000, ('Watermark absent',changed)
+          assert 3<=max_delta<=12, ('Watermark too dark or absent',max_delta)
+          print('IRI_NORTE_WATERMARK_RASTER=GREEN',changed,max_delta)
+          PY
           pdftoppm -png -r 96 "$output" "$RUNNER_TEMP/m44-reassessment-synthetic-page"
           python3 - <<'PY'
           import glob, os, struct
@@ -178,7 +200,7 @@ jobs:
               assert os.path.getsize(path)>1024
           print('M44_REASSESSMENT_A4_RASTER_AND_TEXT_SUCCESS',len(pages))
           PY
-          rm -f "$output" "$RUNNER_TEMP/m44-reassessment-synthetic.txt" "$RUNNER_TEMP"/m44-reassessment-synthetic-page-*.png
+          rm -f "$output" "$output.watermark.pdf" "$RUNNER_TEMP/iri-watermark.ppm" "$RUNNER_TEMP/m44-reassessment-synthetic.txt" "$RUNNER_TEMP"/m44-reassessment-synthetic-page-*.png
 
   prepublication-app-build:
     name: M44 real Canary packager, relative budgets and module integrity
