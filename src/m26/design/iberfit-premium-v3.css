@@ -6,7 +6,7 @@
 :root{
   --iberfit-v3-canvas:#0B1310;
   --iberfit-v3-surface:#13221C;
-  --iberfit-v3-surface-raised:#1A2E26;
+  --iberfit-v3-surface-raised:#192E24;
   --iberfit-v3-surface-deep:#0E1A15;
   --iberfit-v3-text:#F5F5F0;
   --iberfit-v3-text-secondary:#BAC8C0;
@@ -1073,35 +1073,36 @@
  * Client's caramel journey keeps its accessible dark-on-light typography.
  */
 .m26-shell[data-m26-role]{
-  --iberfit-signature-ivory:#F7F0E3;
-  --iberfit-signature-muted:#C9C6B9;
+  /* Norte: shared brand primitives; caramel is retained only as a paper accent. */
+  --iberfit-signature-ivory:#F5F5F0;
+  --iberfit-signature-muted:#BAC8C0;
   --iberfit-signature-caramel:#DDC091;
-  --iberfit-signature-line:rgba(221,192,145,.19);
-  --iberfit-v3-canvas:#051e15;
-  --iberfit-v3-surface:#17291F;
-  --iberfit-v3-surface-raised:#22382C;
-  --iberfit-v3-panel:#1B3025;
-  --iberfit-v3-panel-raised:#274233;
+  --iberfit-signature-line:rgba(197,160,89,.16);
+  --iberfit-v3-canvas:#0B1310;
+  --iberfit-v3-surface:#13221C;
+  --iberfit-v3-surface-raised:#192E24;
+  --iberfit-v3-panel:#192E24;
+  --iberfit-v3-panel-raised:#20352A;
   --iberfit-v3-text:var(--iberfit-signature-ivory);
   --iberfit-v3-text-secondary:var(--iberfit-signature-muted);
-  --iberfit-v3-gold:var(--iberfit-signature-caramel);
+  --iberfit-v3-gold:#C5A059;
   --iberfit-v3-line:var(--iberfit-signature-line);
-  --iberfit-v3-edge:rgba(221,192,145,.17);
-  --iberfit-v3-focus:var(--iberfit-signature-caramel);
-  --iberfit-color-accent-strong:var(--iberfit-signature-caramel);
-  --iberfit-color-focus:var(--iberfit-signature-caramel);
+  --iberfit-v3-edge:rgba(197,160,89,.15);
+  --iberfit-v3-focus:#D7BA7C;
+  --iberfit-color-accent-strong:#D7BA7C;
+  --iberfit-color-focus:#D7BA7C;
 }
 .m26-shell[data-m26-role="client"]{
-  --iberfit-v3-panel:#1D3629;
-  --iberfit-v3-panel-raised:#284536;
+  --iberfit-v3-panel:#192E24;
+  --iberfit-v3-panel-raised:#20352A;
 }
 .m26-shell[data-m26-role="coach"]{
-  --iberfit-v3-panel:#192F24;
-  --iberfit-v3-panel-raised:#243C2E;
+  --iberfit-v3-panel:#142820;
+  --iberfit-v3-panel-raised:#192E24;
 }
 .m26-shell[data-m26-role="admin"]{
-  --iberfit-v3-panel:#1C3026;
-  --iberfit-v3-panel-raised:#263B2E;
+  --iberfit-v3-panel:#162820;
+  --iberfit-v3-panel-raised:#192E24;
 }
 .m26-shell[data-m26-role] .m26-workspace :is(
   .m26-panel,.m26-panel-soft,.m26-client-card,.m26-list-card,
@@ -1117,7 +1118,7 @@
 }
 .m26-shell[data-m26-role] .m26-workspace :is(input,select,textarea):focus-visible,
 .m26-shell[data-m26-role] .m26-workspace :is(button,a,[role="button"],summary):focus-visible{
-  outline:3px solid var(--iberfit-signature-caramel);
+  outline:3px solid var(--iberfit-v3-focus);
   outline-offset:3px;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace :is(

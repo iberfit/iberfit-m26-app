@@ -977,6 +977,13 @@ for(const role of ['client','coach','admin']){
           placeholder:Boolean(main?.querySelector('.m26-route-placeholder')),
           // U113 uses the actual live computed backdrop in the same 43-route
           // browser sweep; CSS source alone cannot prove the final cascade.
+          // Check effective CSS, not merely the presence of a late palette declaration.
+          nortePalette:(()=>{
+            const css=getComputedStyle(main);
+            const names=['--iberfit-v3-canvas','--iberfit-v3-surface','--iberfit-v3-surface-raised','--iberfit-v3-gold','--iberfit-v3-focus','--iberfit-color-text-primary','--iberfit-v3-panel'];
+            return names.map(name=>css.getPropertyValue(name).trim().toUpperCase());
+          })(),
+          workspaceBackdrop:getComputedStyle(root.querySelector('.m26-workspace')).backgroundColor,
           adminKpiRgb:(()=>{
             const panel=main?.querySelector('[data-admin-surface="command-center"] .m30-admin-kpis');
             return panel?(getComputedStyle(panel).backgroundColor.match(/\d+(?:\.\d+)?/g)||[]).slice(0,3).map(Number):null;
@@ -986,6 +993,11 @@ for(const role of ['client','coach','admin']){
       });
       expect(errors.slice(previousErrorCount),role+' '+area+' runtime errors').toEqual([]);
       expect(metrics.role,role+' '+area+' never cross a role boundary').toBe(role);
+      expect(metrics.nortePalette,role+' '+area+' effective inherited Norte palette').toEqual(
+        ['#0B1310','#13221C','#192E24','#C5A059','#D7BA7C','#F5F5F0',
+          ({client:'#192E24',coach:'#142820',admin:'#162820'})[role]]
+      );
+      expect(metrics.workspaceBackdrop,role+' '+area+' actual workspace backdrop').toBe('rgb(11, 19, 16)');
       expect(metrics.body,role+' '+area+' genuine route must be visible').toBe(true);
       expect(metrics.placeholder,role+' '+area+' must not substitute fake route markup').toBe(false);
       if(role==='admin')expect(metrics.permissionDenied,role+' '+area+' must expose actual permitted synthetic Admin body').toBe(false);

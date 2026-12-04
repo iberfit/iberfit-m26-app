@@ -106,3 +106,14 @@ test('Norte editorial finish uses the approved forest palette in place, with rol
  assert.match(finish,/data-m26-role="coach"[^{}]*\{font-family:var\(--iberfit-font-family-ui\)/);
  assert.match(finish,/forced-colors:active/);
 });
+
+test('Norte inherited role palette agrees with the final visual finish, not an earlier saturated override',()=>{
+ const active=css.slice(css.indexOf('/* M41 · One visual grammar'),css.indexOf('/* Norte editorial composition:'));
+ for(const [name,value] of [['canvas','#0B1310'],['surface','#13221C'],['surface-raised','#192E24'],['gold','#C5A059'],['focus','#D7BA7C']]){
+   assert.ok(active.includes('--iberfit-v3-'+name+':'+value+';'),name);
+ }
+ assert.doesNotMatch(active,/--iberfit-v3-canvas:#051e15|--iberfit-v3-surface:#17291F|--iberfit-v3-gold:var\(--iberfit-signature-caramel\)/);
+ const browser=read('qa/live-workout/live-workout-browser.spec.mjs');
+ assert.match(browser,/effective inherited Norte palette/);
+ assert.match(browser,/actual workspace backdrop/);
+});
