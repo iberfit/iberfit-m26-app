@@ -139,3 +139,12 @@ test('Connected360 history navigation and continuation are localized',()=>{
   ['en','fr','pt'].forEach((language,index)=>assert.equal(iberfitSurfaceTranslate(copy,{language}),expected[index]));
  }
 });
+
+
+test('SIGNATURE Connected360 chronology and standalone metric labels remain localized',()=>{
+  for(const copy of ['Entrenamiento IBERFIT confirmado','Actividad importada · Apple Salud','Actividad importada · Health Connect','Registro conservado de una autorización anterior','Distancia','FC media','Duración activa','Duración total','Ritmo activo estimado','Ritmo total estimado']){
+    for(const language of ['en','fr','pt'])assert.notEqual(iberfitSurfaceTranslate(copy,{language}),copy,language+': '+copy);
+  }
+  assert.equal(iberfitSurfaceTranslate('Entrenamiento IBERFIT confirmado',{language:'en'}),'Confirmed IBERFIT workout');
+  assert.equal(iberfitSurfaceTranslate('Entrenamiento IBERFIT confirmado',{language:'es'}),'Entrenamiento IBERFIT confirmado');
+});
