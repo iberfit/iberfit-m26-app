@@ -272,7 +272,7 @@ export function buildEvolutionReportHtml({report,clientName='Cliente IBERFIT',co
   const checkins=lines.find(item=>item.label==='Bienestar'&&item.source==='checkins')?.text.match(/^(\d+) registros? en el periodo/u);
   const fmt=n=>new Intl.NumberFormat('es-CL',{maximumFractionDigits:1}).format(n);
   if(sessionCount)summaryMetrics.push([fmt(Number(sessionCount.text)),'Sesiones confirmadas']);
-  if(booked&&Number(booked[2])>0&&Number(booked[1])<=Number(booked[2]))summaryMetrics.push([fmt(100*Number(booked[1])/Number(booked[2]))+'%','Citas cumplidas']);
+  if(booked&&Number(booked[2])>0&&Number(booked[1])<=Number(booked[2]))summaryMetrics.push([fmt(100*Number(booked[1])/Number(booked[2]))+'%','Citas cumplidas',fmt(Number(booked[1]))+' de '+fmt(Number(booked[2]))+' citas programadas']);
   else if(trainingDays)summaryMetrics.push([fmt(Number(trainingDays.text)),'Días con entrenamiento']);
   if(checkins)summaryMetrics.push([fmt(Number(checkins[1])),'Registros de bienestar']);
   if(summaryMetrics.length<3&&trainingDays&&!summaryMetrics.some(m=>m[1]==='Días con entrenamiento'))summaryMetrics.push([fmt(Number(trainingDays.text)),'Días con entrenamiento']);
@@ -282,7 +282,7 @@ export function buildEvolutionReportHtml({report,clientName='Cliente IBERFIT',co
     '<figure class="m44-volume-compare"><figcaption>Trabajo de fuerza comparable</figcaption>'+[0,1].map(i=>'<div class="m44-volume-row"><span>'+ (i?'Grupo reciente':'Grupo anterior')+'<small>'+comparable[i]+' sesiones</small></span><svg class="m44-volume-track" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="10" class="m44-volume-bg"/><rect width="'+(100*comparable[i+2]/Math.max(comparable[2],comparable[3])).toFixed(2)+'" height="10" class="m44-volume-fill"/></svg><b>'+esc(fmt(comparable[i+2]))+' kg·rep</b></div>').join('')+'<p>Media de carga × repeticiones; más trabajo no equivale a mejor rendimiento.</p></figure>':'';
   const goalRow=lines.find(r=>r.label==='Objetivo del ciclo vigente'&&r.source==='trainingCycles');
   const goalGraphic=goalRow?'<section class="m44-cycle-objective"><span>TU OBJETIVO ACORDADO</span><p>'+esc(goalRow.text)+'</p></section>':'';
-  const summaryBand=summaryMetrics.length?'<div class="m44-summary-metrics">'+summaryMetrics.map(([v,label])=>'<div><strong>'+esc(v)+'</strong><span>'+esc(label)+'</span></div>').join('')+'</div>':'';
+  const summaryBand=summaryMetrics.length?'<div class="m44-summary-metrics">'+summaryMetrics.map(([v,label,detail])=>'<div><strong>'+esc(v)+'</strong><span>'+esc(label)+'</span>'+(detail?'<small>'+esc(detail)+'</small>':'')+'</div>').join('')+'</div>':'';
   pages.push('<section class="m44-sheet m44-cover" aria-label="Portada del informe">'+
     '<div class="m44-cover-accent" aria-hidden="true"></div>'+
     '<div class="m44-brand"><img src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg 1x" alt="" width="66" height="66"><div><strong>IBERFIT</strong><small>ENTRENAMIENTO PERSONAL CON CRITERIO</small></div></div>'+
@@ -339,7 +339,7 @@ export function buildEvolutionReportHtml({report,clientName='Cliente IBERFIT',co
     '<div class="m44-decision"><span>INTERPRETACIÓN PROFESIONAL</span><div class="m44-prose">'+paragraphs(report.conclusions,2500)+'</div></div>'+
     (clientView?'':'<div class="m44-coach-voice"><span>NOTA PRIVADA DEL COACH</span><div class="m44-prose">'+paragraphs(report.coachComment,2500)+'</div><strong>'+esc(coach)+'</strong></div>')+
     '<div class="m44-next"><span>PRÓXIMO PASO PROPUESTO</span><div class="m44-prose">'+paragraphs(report.recommendations,2500)+'</div></div>'+
-    '<div class="m44-method"><h3>Transparencia del informe</h3><p>Fuente principal: '+esc(TRUSTED_SOURCES[report.sourceType]||'Evidencia canónica IBERFIT')+'. Ventana: '+esc(dateLabel(report.periodStart))+' a '+esc(dateLabel(report.periodEnd))+'. '+(published?'Esta copia de lectura procede del informe visible en la plataforma. No constituye por sí sola un artefacto PDF firmado o archivado.':'Este documento es una previsualización; no confirma aprobación, publicación ni entrega.')+' La evidencia de diagnóstico IRI inicial se mantiene separada de la evolución.</p><p>Los datos de dispositivos, si se utilizan, deben mostrar procedencia, frescura y calidad y nunca sustituir una sesión confirmada.</p></div>'));
+    method));
   }else{
     let documentPage=firstEvidencePage+evidenceChunks.length;
     for(let i=0;i<decisionSections.length;i++){

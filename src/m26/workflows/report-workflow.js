@@ -123,8 +123,8 @@ function periodEditorial(sessions,signals,comparisonRow,start,end){
     conclusions:narrative([
       consistency?trimTrailingPeriods(consistency.evidence)+'. Esta es la referencia para conversar sobre el compromiso acordado.':`Se registran entrenamientos en ${days} día${days===1?'':'s'} distintos. Sin un plan comparable no se puede cuantificar la adherencia.`,
       volume?trimTrailingPeriods(volume.evidence)+'. Conviene contrastar estos grupos con la planificación y el esfuerzo.':byId.has('strength')?'Hay ejercicios con exposiciones comparables; revisar técnica, carga y esfuerzo antes de interpretar cambios de rendimiento.':'Todavía no hay una base comparable suficiente para interpretar cambios de rendimiento.',
-      wellbeing?`${wellbeing.label}: primera media diaria registrada ${fmt(wellbeing.points[0].value)}/10 y última ${fmt(wellbeing.points.at(-1).value)}/10 (${wellbeing.total} días con medición). El cambio describe respuestas registradas, no una causa ni una valoración clínica.`:byId.has('wellbeing')?'Los registros de bienestar ayudan a contextualizar la recuperación y la siguiente etapa.':'',
-      comparisonRow?.quality==='limitada'?'No hay un periodo anterior suficientemente documentado para establecer una comparación histórica.':'La comparación histórica describe registros, no una calificación del rendimiento.'
+      wellbeing?`${wellbeing.label}: ${fmt(wellbeing.points[0].value)}/10 el ${wellbeing.points[0].date} y ${fmt(wellbeing.points.at(-1).value)}/10 el ${wellbeing.points.at(-1).date} (medias diarias; ${wellbeing.total} días con medición). Son respuestas registradas, no una explicación causal ni una valoración clínica.`:byId.has('wellbeing')?'Los registros de bienestar ayudan a contextualizar la recuperación y la siguiente etapa.':'',
+      comparisonRow?.text?trimTrailingPeriods(comparisonRow.text)+'.':'No hay una comparación histórica documentada.'
     ]),
     recommendations:narrative(prompts),
     evidence:latest?[evidence('Días con entrenamiento confirmado',String(days),'sessionExecutions'),evidence('Última sesión confirmada',`${sessionLabel(latest)} · ${executionDate(latest)}`,'sessionExecutions')]:[],

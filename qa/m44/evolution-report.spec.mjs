@@ -185,3 +185,13 @@ test('M44 long summary, Coach interpretation and next steps remain complete in r
   const pdf=await page.pdf({format:'A4',printBackground:true,preferCSSPageSize:true});
   expect((pdf.toString('latin1').match(/\/Type\s*\/Page\b/gu)||[]).length).toBe(proof.count);
 });
+
+
+test('SIGNATURE report summary keeps metric context readable at 320px',async({page})=>{
+ await page.setViewportSize({width:320,height:740});
+ await mount(page,buildEvolutionReportHtml({report:{...synthetic,evidence:[...synthetic.evidence,{label:'Constancia',text:'2 de 3 citas programadas cumplidas',source:'appointments+sessionExecutions'},{label:'Bienestar',text:'4 registros en el periodo',source:'checkins'}]},publicationStatus:'published'}));
+ await expect(page.locator('.m44-summary-metrics small')).toHaveText('2 de 3 citas programadas');
+ await expect(page.locator('.m44-summary-metrics>div')).toHaveCount(3);
+ const fit=await page.locator('.m44-summary-metrics').evaluate(el=>[...el.children].every(child=>child.scrollWidth<=child.clientWidth+1));
+ expect(fit).toBe(true);
+});

@@ -195,3 +195,10 @@ test('SIGNATURE report cover preserves original Norte asset and specific editori
   assert.match(html,/src="\/public\/isotipo-iberfit\.png" srcset="\/m26\/assets\/brand\/norte\/iberfit-isotipo-norte-dorado\.svg 1x"/u);
   assert.match(html,/Lo que has realizado esta semana y qué conviene ajustar/u);
 });
+
+
+test('SIGNATURE summary exposes appointment percentage denominator without equating appointments to adherence',()=>{
+ const evidence=[...basic.evidence,{label:'Constancia',text:'2 de 3 citas programadas cumplidas',source:'appointments+sessionExecutions'}];
+ const html=buildEvolutionReportHtml({report:{...basic,evidence}});
+ assert.match(html,/<span>Citas cumplidas<\/span><small>2 de 3 citas programadas<\/small>/u);
+});
