@@ -55,3 +55,24 @@ test('missing or invalid domains do not manufacture ratings',()=>{
   assert.equal(ratings.strength,null);
   assert.equal(ratings.recovery,null);
 });
+
+
+test('IRI orientative ratings exclude missing symptom and technique observations from coverage',()=>{
+ const ankle={leftBest:8,rightBest:8};
+ for(const pain of [undefined,'','Sin registro','No registrado',false])assert.equal(clientIriAreaRatings({mobility:{ankle:{...ankle,pain}}}).movement,null);
+ assert.equal(clientIriAreaRatings({mobility:{ankle:{...ankle,pain:'No'}}}).movement.score,10);
+ assert.equal(clientIriAreaRatings({mobility:{assistedSquat:{depth:'Completa'}}}).movement,null);
+ assert.equal(clientIriAreaRatings({mobility:{ankle:{...ankle,skipped:true,pain:'No'}}}).movement,null);
+});
+test('IRI orientative ratings exclude explicitly invalid or omitted strength observations',()=>{
+ const strength={lowerBody:{skipped:true},squat60:{repetitions:45},push:{repetitions:20,valid:false},trxRow:{repetitions:15,valid:true}};
+ assert.equal(clientIriAreaRatings({strength}).strength,null);
+ assert.equal(clientIriAreaRatings({strength:{...strength,core:{frontPlankSeconds:60}}}).strength.score,8);
+ assert.equal(clientIriAreaRatings({strength:{push:{repetitions:false},trxRow:{repetitions:'0x10'},core:{frontPlankSeconds:60}}}).strength,null);
+});
+test('IRI rejects invalid normative values and skipped domains even when stale scores are present',()=>{
+ const scoring={domainScores:{mobility:{score10:8},strength:{score10:9},cardio:{score10:7}}};
+ assert.deepEqual(clientIriAreaRatings({mobility:{skipped:true},strength:{skipped:true},cardio:{skipped:true}},scoring),{movement:null,strength:null,recovery:null});
+ assert.equal(clientIriAreaRatings({}, {domainScores:{mobility:{score10:11}}}).movement,null);
+ assert.equal(clientIriAreaRatings({cardio:{valid:true,deltaOneMinute:false}}).recovery,null);
+});
