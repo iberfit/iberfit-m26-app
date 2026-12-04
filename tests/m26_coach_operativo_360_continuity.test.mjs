@@ -177,14 +177,15 @@ test('an explicit start click cannot duplicate the shell-initiated start in flig
 
 test('app persistence binds each queued save to a captured draft, never mutable sessionUi',async()=>{
   const source=await readFile(new URL('../src/m26/app/application.js',import.meta.url),'utf8');
-  const start=source.indexOf('async function saveSessionDraft(draftOverride=null)');
+  const start=source.indexOf('async function saveSessionDraft(draftOverride=null,scope=captureSessionDraftScope())');
   const end=source.indexOf('async function loadSessionDraft(',start);
   assert.ok(start>=0&&end>start);
   const block=source.slice(start,end);
   assert.match(block,/const selectedDraft=draftOverride\?\?sessionUi\?\.draft/);
   assert.match(block,/const draft=structuredClone\(selectedDraft\)/);
   assert.match(block,/await draftRepository\.save\(clientId,SESSION_DRAFT_SCOPE,draft\)/);
-  assert.match(block,/if\(sessionUi\?\.draft===selectedDraft\)/);
+  assert.match(block,/if\(scope\.isCurrent\(\)&&sessionUi\?\.draft===selectedDraft\)/);
+  assert.match(block,/scope\.assertCurrent\(\)/u);
   assert.doesNotMatch(block,/updatedAt:sessionUi\.draftPersistence\.updatedAt/);
   const controller=await readFile(new URL('../src/m26/workflows/session-controller.js',import.meta.url),'utf8');
   assert.match(controller,/previous\.autosaveDraft\(previous\.draft\)/);

@@ -1482,6 +1482,28 @@ export async function createM26Application({root=document.querySelector('#app'),
     scope.assertCurrent();
     return selected;
   }
+  function captureSessionPublication(editor,scope){
+    const draft=editor?.draft;
+    const clientId=String(draft?.clientId||'');
+    const sessionId=String(draft?.id||'');
+    const revision=draft?.revision;
+    const assertEditor=()=>{
+      scope.assertCurrent();
+      if(!draft||sessionUi!==editor||editor.draft!==draft||draft.revision!==revision)
+        throw new Error('M26_SESSION_DRAFT_CONTEXT_CHANGED');
+    };
+    return async()=>{
+      assertEditor();
+      const published=()=>Boolean(sessionId&&clientId&&(store.getState().collections.sessions||[]).some(item=>String(item?.id||'')===sessionId&&String(item?.clientId||item?.client_id||'')===clientId&&['publicada','published','publicado','disponible'].includes(String(item?.status||'').toLowerCase())));
+      if(!published())await hydrate({reason:'session-published-verify'});
+      assertEditor();
+      if(!published())throw new Error('M35_SESSION_CONFIRM_NOT_VISIBLE');
+      await clearSessionDraft(clientId).catch(error=>reportDiagnostic('session-draft-cleanup-after-publish',error));
+      assertEditor();
+      sessionUi=null;
+      store.navigate('sesion');
+    };
+  }
   async function clearSessionDraft(clientId){
     if(!clientId)return Object.freeze({ok:true,skipped:true});
     const scope=captureSessionDraftScope();
@@ -1915,7 +1937,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     communication=createCommunicationController({root,store,service:communicationService,render});
     admin=createAdminController({root,store,service:adminService,render,getSessionLease:()=>hydrationLeaseFor(session)});
     const sessionDraftScope=captureSessionDraftScope();
-    sessionController=createSessionController({root,telemetryOutbox,telemetryRemoteSync,getContext:()=>({...(sessionUi||{}),catalog,mediaMap,role:String(store.getSessionActorSnapshot().identity?.role||'coach'),commandBus,online:navigator.onLine!==false,recoveryCoordinator,setQuery:(query)=>{if(sessionUi)sessionUi.query=query;},libraryVisibleLimit:sessionUi?.libraryVisibleLimit||24,setLibraryVisibleLimit:(n)=>{if(sessionUi)sessionUi.libraryVisibleLimit=Math.min(10000,Math.max(24,Math.ceil(Number(n||24)/24)*24));},setFilter:(key,value)=>{if(!sessionUi)return;const safeKey=String(key||'').trim();if(!['pattern','equipment','difficulty','intent'].includes(safeKey))return;const next={...(sessionUi.filters||{})};const normalized=String(value||'').trim();if(normalized)next[safeKey]=normalized;else delete next[safeKey];sessionUi.filters=next;},builderUndo:sessionUi?.undoRemoval||null,setBuilderUndo:(value)=>{if(sessionUi)sessionUi.undoRemoval=value||null;},templateUndo:sessionUi?.templateUndo||null,restoreTemplateLoad:restoreCurrentTemplateLoad,clearTemplateUndo:clearCurrentTemplateUndo,autosaveDraft:(draft)=>saveSessionDraft(draft,sessionDraftScope),discardDraft:discardCurrentSessionDraft,saveTemplate:saveCurrentSessionTemplate,loadTemplate:loadCurrentSessionTemplate,onPublished:async()=>{const draft=sessionUi?.draft;const clientId=String(draft?.clientId||'');const sessionId=String(draft?.id||'');const published=()=>Boolean(sessionId&&clientId&&(store.getState().collections.sessions||[]).some(item=>String(item?.id||'')===sessionId&&String(item?.clientId||item?.client_id||'')===clientId&&['publicada','published','publicado','disponible'].includes(String(item?.status||'').toLowerCase())));if(!published())await hydrate({reason:'session-published-verify'});if(!published())throw new Error('M35_SESSION_CONFIRM_NOT_VISIBLE');await clearSessionDraft(clientId).catch(error=>reportDiagnostic('session-draft-cleanup-after-publish',error));sessionUi=null;store.navigate('sesion');},onExit:exitSessionWorkspace,actor:{userId:String(store.getSessionActorSnapshot().identity?.id||session?.user?.id||'')||null,role:String(store.getSessionActorSnapshot().identity?.role||'').trim().toLowerCase()||null,clientId:String(store.getSessionActorSnapshot().identity?.clientId||'')||null},appointmentId:sessionUi?.appointmentId||null,sessionRevision:sessionUi?.session?.revision||0}),
+    sessionController=createSessionController({root,telemetryOutbox,telemetryRemoteSync,getContext:()=>({...(sessionUi||{}),catalog,mediaMap,role:String(store.getSessionActorSnapshot().identity?.role||'coach'),commandBus,online:navigator.onLine!==false,recoveryCoordinator,setQuery:(query)=>{if(sessionUi)sessionUi.query=query;},libraryVisibleLimit:sessionUi?.libraryVisibleLimit||24,setLibraryVisibleLimit:(n)=>{if(sessionUi)sessionUi.libraryVisibleLimit=Math.min(10000,Math.max(24,Math.ceil(Number(n||24)/24)*24));},setFilter:(key,value)=>{if(!sessionUi)return;const safeKey=String(key||'').trim();if(!['pattern','equipment','difficulty','intent'].includes(safeKey))return;const next={...(sessionUi.filters||{})};const normalized=String(value||'').trim();if(normalized)next[safeKey]=normalized;else delete next[safeKey];sessionUi.filters=next;},builderUndo:sessionUi?.undoRemoval||null,setBuilderUndo:(value)=>{if(sessionUi)sessionUi.undoRemoval=value||null;},templateUndo:sessionUi?.templateUndo||null,restoreTemplateLoad:restoreCurrentTemplateLoad,clearTemplateUndo:clearCurrentTemplateUndo,autosaveDraft:(draft)=>saveSessionDraft(draft,sessionDraftScope),discardDraft:discardCurrentSessionDraft,saveTemplate:saveCurrentSessionTemplate,loadTemplate:loadCurrentSessionTemplate,onPublished:captureSessionPublication(sessionUi,sessionDraftScope),onExit:exitSessionWorkspace,actor:{userId:String(store.getSessionActorSnapshot().identity?.id||session?.user?.id||'')||null,role:String(store.getSessionActorSnapshot().identity?.role||'').trim().toLowerCase()||null,clientId:String(store.getSessionActorSnapshot().identity?.clientId||'')||null},appointmentId:sessionUi?.appointmentId||null,sessionRevision:sessionUi?.session?.revision||0}),
       getSessionEntryState:()=>store.getState(),
       onOperationResult:(operation,result)=>posthogObserver.recordOperation(operation,result),
       render,onError:(error)=>{reportSoftDiagnostic('session-action',error);if(sessionUi){const recovery=sessionCommandFailureOutcome(error,{role:store.getSessionActorSnapshot().identity?.role,draft:sessionUi.draft,catalog});sessionUi.actionState.status=recovery?.status||'error';sessionUi.actionState.message=recovery?.message||friendlyError(error);}render();}});
