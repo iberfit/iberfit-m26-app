@@ -139,3 +139,10 @@ test('production preflight retries transient propagation and validates one coher
   assert.equal(retries.length,1);
   assert.equal(retries[0].code,'PROD_SURFACE_VERSION_SHA_MISMATCH');
 });
+
+test('production surface rejects a stale pre-Norte index even with coherent release metadata',()=>{
+  const valid=fixtures();
+  const stale=valid.indexSource.replace(' srcset="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg 1x"','');
+  assert.notEqual(stale,valid.indexSource);
+  assert.throws(()=>validateProductionSurface({...valid,indexSource:stale}),/PROD_SURFACE_INDEX_MARKER_MISSING/u);
+});
