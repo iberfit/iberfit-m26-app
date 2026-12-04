@@ -10,12 +10,12 @@ const TYPES=Object.freeze({
   reassessment:'Informe de reevaluación',
 });
 const EDITORIAL=Object.freeze({
-  'post-session':['Tu sesión en perspectiva','Resultados registrados y contexto para preparar el siguiente entrenamiento.'],
-  weekly:['Tu semana de entrenamiento','La actividad confirmada, lo que conviene revisar y cómo dar continuidad al proceso.'],
-  monthly:['Un mes de seguimiento','Los registros del periodo, sus comparaciones y las decisiones que merecen una revisión profesional.'],
-  quarterly:['El ciclo en perspectiva','Continuidad, evidencia comparable y prioridades para la siguiente etapa.'],
-  'year-in-iberfit':['Tu recorrido, tus resultados','El entrenamiento realizado, los cambios observados y las prioridades de la siguiente etapa.'],
-  reassessment:['Cambios observados, con criterio','Mediciones comparables y revisadas para orientar el seguimiento profesional.'],
+  'post-session':['Lo que has trabajado hoy','El trabajo registrado y las claves para preparar tu próxima sesión.'],
+  weekly:['Tu semana de entrenamiento','Lo que has realizado esta semana y qué conviene ajustar para dar continuidad a tu entrenamiento.'],
+  monthly:['Un mes para valorar tu evolución','Tus registros, los cambios que pueden compararse y las prioridades del próximo mes.'],
+  quarterly:['Perspectiva de tu ciclo de entrenamiento','Una lectura del trabajo realizado para orientar las decisiones de la siguiente etapa.'],
+  'year-in-iberfit':['Un año de esfuerzo, en perspectiva','Tu recorrido a través de los entrenamientos confirmados y los cambios que podemos valorar.'],
+  reassessment:['Volver a medir para decidir mejor','Qué ha cambiado desde la evaluación de referencia, qué se mantiene y qué merece atención.'],
 });
 const TRUSTED_SOURCES=Object.freeze({
   sessionExecutions:'Sesiones IBERFIT confirmadas',
@@ -280,7 +280,7 @@ export function buildEvolutionReportHtml({report,clientName='Cliente IBERFIT',co
   const summaryBand=summaryMetrics.length?'<div class="m44-summary-metrics">'+summaryMetrics.map(([v,label])=>'<div><strong>'+esc(v)+'</strong><span>'+esc(label)+'</span></div>').join('')+'</div>':'';
   pages.push('<section class="m44-sheet m44-cover" aria-label="Portada del informe">'+
     '<div class="m44-cover-accent" aria-hidden="true"></div>'+
-    '<div class="m44-brand"><img src="/public/isotipo-iberfit.png" alt="" width="66" height="66"><div><strong>IBERFIT</strong><small>ENTRENAMIENTO PERSONAL CON CRITERIO</small></div></div>'+
+    '<div class="m44-brand"><img src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg 1x" alt="" width="66" height="66"><div><strong>IBERFIT</strong><small>ENTRENAMIENTO PERSONAL CON CRITERIO</small></div></div>'+
     '<p class="m44-cover-category">'+(clientView?'EVOLUCIÓN · TU SEGUIMIENTO':'EVOLUCIÓN · DOCUMENTO DE TRABAJO INTERNO')+'</p>'+
     '<h1>'+esc(TYPES[report.id])+'<span>'+esc(EDITORIAL[report.id][0])+'</span></h1>'+
     '<p class="m44-cover-description">'+esc(EDITORIAL[report.id][1])+'</p>'+

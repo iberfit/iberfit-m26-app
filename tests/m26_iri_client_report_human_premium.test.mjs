@@ -89,3 +89,12 @@ test('photogrammetry markers are visually precise while keeping a generous hit t
   assert.match(css,/stroke-width:2\.4/);
   assert.match(css,/stroke-width:4\.5/);
 });
+
+
+test('SIGNATURE initial IRI cover selects exact Norte mark without overriding custom logo',()=>{
+ const html=buildIriReportHtml({draft:patriciaLikeDraft(),variant:'client'});
+ assert.match(html,/class="cover-isotipo" src="\/public\/isotipo-iberfit\.png" srcset="\/m26\/assets\/brand\/norte\/iberfit-isotipo-norte-dorado\.svg 1x"/u);
+ assert.match(html,/Conocer cómo te mueves, qué capacidades tienes/u);
+ const custom=buildIriReportHtml({draft:patriciaLikeDraft(),variant:'client',logoUrl:'/public/custom-logo.png'});
+ assert.match(custom,/class="cover-isotipo" src="\/public\/custom-logo\.png" alt=/u);
+});

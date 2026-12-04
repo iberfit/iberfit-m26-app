@@ -22,7 +22,9 @@
     "runtimeScope": [
       "web-preauth",
       "web-sidebar",
-      "web-compact-topbar"
+      "web-compact-topbar",
+      "iri-report-cover",
+      "evolution-report-cover"
     ],
     "legacyFallback": "img-src retains historical PNG; modern browsers select exact Norte SVG via srcset",
     "wordmarkRuntimeActivation": false

@@ -182,3 +182,10 @@ test('M44 fails closed on invalid, overlapping or out-of-window chart buckets',(
   const bad=[[{from:'2026-10-08',to:'2026-10-10',count:1}],[{from:'2026-10-09',to:'2026-10-11',count:1},{from:'2026-10-11',to:'2026-10-15',count:2}],[{from:'2026-10-09',to:'2026-10-15',count:null}],[{from:'2026-10-09',to:'2026-10-32',count:2}]];
   for(const activitySeries of bad)assert.throws(()=>buildEvolutionReportHtml({report:{...basic,activitySeries}}),/ACTIVITY_INVALID/);
 });
+
+
+test('SIGNATURE report cover preserves original Norte asset and specific editorial subtitle',()=>{
+  const html=buildEvolutionReportHtml({report:basic});
+  assert.match(html,/src="\/public\/isotipo-iberfit\.png" srcset="\/m26\/assets\/brand\/norte\/iberfit-isotipo-norte-dorado\.svg 1x"/u);
+  assert.match(html,/Lo que has realizado esta semana y qué conviene ajustar/u);
+});

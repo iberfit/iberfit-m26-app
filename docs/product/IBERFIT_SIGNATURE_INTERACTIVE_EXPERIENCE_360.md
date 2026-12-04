@@ -52,3 +52,6 @@ Se reutiliza el resumen de resultados realmente registrados en la cabecera de de
 
 ### Checkpoint 34 — compatibilidad del resumen en descanso
 Commit 33: 7.926 aprobadas, 1 fallo y 1 omitida. El único fallo exige el h3 histórico sin atributos. Se conserva el selector QA en su contenedor y el h3 original, sin cambiar contenido ni pruebas existentes; se ajusta CSS al título interno. Se mantienen las aserciones running/natación. Certificación pendiente.
+
+### Checkpoint 35 — familia de informes / portada Norte y subtítulos
+Portadas IRI y Evolución seleccionan SVG dorado original de Norte mediante srcset y conservan PNG histórico de respaldo; IRI preserva cualquier logo explícito distinto del predeterminado. Sin activar firma candidata ni modificar geometría. Se alinea fondo #0B1310, se retiran círculos ornamentales de M44 y gradientes de portada IRI, se refina escala del isotipo y subtítulos por tipo de informe. IRI sigue siendo diagnóstico inicial; no se tocan evidencias, publicación, permisos ni cálculos. Nuevas aserciones de identidad y subtítulo, prueba de recurso real y fondo computado. Certificación A4 y revisión de capturas pendientes.
