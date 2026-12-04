@@ -8,3 +8,54 @@
     -webkit-overflow-scrolling:touch;
   }
 }
+
+/* SIGNATURE final acceptance: keep the three real guide regions reachable.
+ * The copy, not the command row, scrolls on compact portrait displays.
+ * Keep measured dock clearance and existing dismiss/continue handlers. */
+@media (max-width:690px) and (min-height:480px){
+  .m26-client-context-guide:not([hidden]),
+  .m26-client-guided-welcome:not([hidden]){
+    display:grid;
+    grid-template-rows:auto minmax(0,1fr) auto;
+    box-sizing:border-box;
+    gap:.45rem;
+    padding:.75rem .85rem;
+    max-height:min(45dvh,22rem);
+    overflow:hidden;
+    border-radius:1rem;
+  }
+  .m26-client-context-guide-head,
+  .m26-client-guided-welcome-head{
+    gap:.5rem;
+    min-width:0;
+  }
+  .m26-client-context-guide-head>div,
+  .m26-client-guided-welcome-head>div{min-width:0;overflow-wrap:anywhere}
+  .m26-client-context-guide-head .m26-eyebrow,
+  .m26-client-guided-welcome-head .m26-eyebrow{margin:0 0 .2rem;font-size:.7rem;letter-spacing:.08em}
+  .m26-client-context-guide h2,
+  .m26-client-guided-welcome h2{font-size:1.08rem;line-height:1.2}
+  .m26-client-context-guide-copy,
+  .m26-client-guided-welcome-copy{
+    min-height:0;min-width:0;max-width:none;margin:0;
+    overflow-y:auto;overscroll-behavior:contain;
+    font-size:.875rem;line-height:1.45;
+  }
+  .m26-client-context-guide-actions,
+  .m26-client-guided-welcome-actions{
+    margin:0;padding-top:.35rem;gap:.35rem;
+    border-top:1px solid currentColor;
+    align-items:center;
+  }
+  .m26-client-context-guide-actions>button,
+  .m26-client-guided-welcome-actions>button{
+    flex:1 1 auto;min-width:44px;min-height:44px;
+    padding:.45rem .55rem;white-space:normal;overflow-wrap:anywhere;
+  }
+}
+@media (max-width:690px) and (max-height:479px){
+  .m26-client-context-guide,.m26-client-guided-welcome{
+    box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;
+    max-height:calc(100dvh - max(calc(8.5rem + env(safe-area-inset-bottom)),var(--m26-client-guide-dock-clearance,0px)) - max(.75rem,env(safe-area-inset-top)));
+  }
+}

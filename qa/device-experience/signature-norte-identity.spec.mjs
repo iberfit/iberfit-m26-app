@@ -33,3 +33,42 @@ test('SIGNATURE Norte · original assets at real sizes without horizontal overfl
   await expect(page.getByRole('heading',{name:'Fondo claro'})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
 });
+
+/* Compact guide geometry against the shipped styles; no fake auth or server mutation. */
+test('SIGNATURE compact guide keeps every command visible with long translated copy',async({page})=>{
+  await page.goto('/qa/visual/signature-norte-identity.fixture.html');
+  await page.addStyleTag({url:'/src/m26/design/runtime-static.css'});
+  await page.addStyleTag({url:'/src/m26/design/guided-tour-responsive.css'});
+  for(const width of [320,390]){
+    await page.setViewportSize({width,height:568});
+    for(const kind of ['context-guide','guided-welcome']){
+      await page.evaluate(kind=>{
+        document.querySelector('[data-guide-geometry-fixture]')?.remove();
+        const guide=document.createElement('aside');
+        guide.className='m26-client-'+kind;
+        guide.setAttribute('data-guide-geometry-fixture','');
+        guide.innerHTML='<div class="'+guide.className+'-head"><div><p class="m26-eyebrow">Guía IBERFIT</p><h2>Tu evolución y tus próximos pasos</h2></div><button type="button" aria-label="Cerrar">×</button></div><p class="'+guide.className+'-copy">'+('Consulta los registros de tu entrenamiento y la información disponible. ').repeat(14)+'</p><div class="'+guide.className+'-actions"><button type="button">Ahora no</button><button type="button">Continuar</button></div>';
+        document.body.append(guide);
+      },kind);
+      const guide=page.locator('[data-guide-geometry-fixture]');
+      const geometry=await guide.evaluate((el,kind)=>{
+        const rect=el.getBoundingClientRect();
+        const body=el.querySelector('.m26-client-'+kind+'-copy');
+        const buttons=[...el.querySelectorAll('button')].map(b=>{
+          const r=b.getBoundingClientRect();
+          return {inside:r.top>=rect.top-1&&r.bottom<=rect.bottom+1&&r.left>=rect.left-1&&r.right<=rect.right+1,height:r.height,width:r.width};
+        });
+        return {bottom:innerHeight-rect.bottom,bodyScrollable:body.scrollHeight>body.clientHeight,bodyHeight:body.clientHeight,buttons};
+      },kind);
+      expect(geometry.bottom).toBeGreaterThanOrEqual(96);
+      expect(geometry.bodyScrollable).toBe(true);
+      expect(geometry.bodyHeight).toBeGreaterThan(0);
+      for(const button of geometry.buttons){
+        expect(button.inside).toBe(true);
+        expect(button.height).toBeGreaterThanOrEqual(44);
+        expect(button.width).toBeGreaterThanOrEqual(44);
+      }
+      await guide.getByRole('button',{name:'Continuar'}).click();
+    }
+  }
+});
