@@ -113,3 +113,32 @@ test('SIGNATURE longitudinal period changes preserve ready SVG chart and open ac
   await expect(card.locator('m26-echart')).toHaveAttribute('data-chart-state','ready');
   await expect(card.locator('tbody')).toContainText('2026-11-10');
 });
+
+
+test('SIGNATURE Connected360 real day renderer keeps source, metrics and long labels readable',async({page},testInfo)=>{
+  await page.goto('/qa/visual/signature-norte-identity.fixture.html',{waitUntil:'domcontentloaded'});
+  await page.addStyleTag({url:'/src/m26/design/role-surfaces.css'});
+  await page.evaluate(async()=>{
+    const {renderProductionWorkoutDays}=await import('/src/m26/wearables/controller.js');
+    const main=document.querySelector('main');
+    const heading=document.createElement('h1');heading.textContent='Tu actividad por días';
+    const rows=[
+      {source:'iberfit',label:'Entrenamiento de fuerza y control del tronco',dayKey:'2026-12-03',dayLabel:'jueves, 3 de diciembre',dayDetail:'Finalizado 18:00'},
+      {source:'imported',provider:'apple_health',label:'Carrera',dayKey:'2026-12-03',dayLabel:'jueves, 3 de diciembre',dayDetail:'09:00 · 45 min · 5 km',authorizationState:'retained'},
+      {source:'imported',label:'Natación',dayKey:'2026-12-02',dayLabel:'miércoles, 2 de diciembre',dayDetail:'08:00 · 30 min · 1000 m · Ritmo total estimado 3:00 min/100 m'},
+    ];
+    main.replaceChildren(heading,...renderProductionWorkoutDays(document,rows));
+  });
+  await expect(page.locator('[data-prod-connected360-day]')).toHaveCount(2);
+  await expect(page.locator('.m26-activity-entry')).toHaveCount(3);
+  await expect(page.locator('time[datetime="2026-12-03"]')).toBeVisible();
+  await expect(page.locator('[data-activity-origin="confirmed"]')).toContainText('Entrenamiento IBERFIT confirmado');
+  await expect(page.locator('.m26-activity-entry-retained')).toBeVisible();
+  await expect(page.locator('[data-activity-origin="imported"]').last()).toContainText('min/100 m');
+  const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth-innerWidth,clipped:[...document.querySelectorAll('.m26-activity-entry')].some(el=>el.scrollWidth>el.clientWidth+1)}));
+  expect(layout.overflow).toBeLessThanOrEqual(1);
+  expect(layout.clipped).toBe(false);
+  await captureEvidenceScreenshot(page,{path:OUT+'/'+safeSlug(testInfo.project.name)+'-signature-connected360-chronology.png',fullPage:true,animations:'disabled',caret:'hide'});
+  await page.emulateMedia({forcedColors:'active'});
+  await expect(page.locator('.m26-activity-entry-source').first()).toBeVisible();
+});

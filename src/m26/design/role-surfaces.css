@@ -5790,3 +5790,66 @@ m26-echart[data-density="compact"]{
 .m26-shell[data-m26-role="coach"] [data-u60-workout] .m26-dated-exercise-context h4{font-size:clamp(1.1rem,2vw,1.4rem)}
 .m26-shell[data-m26-role] [data-u60-workout] [data-exercise-media-mode]{min-height:var(--iberfit-size-touch-target-comfortable,48px);white-space:normal}
 .m26-shell[data-m26-role] [data-u60-workout] [data-exercise-media-mode]:focus-visible{outline:2px solid var(--iberfit-color-accent);outline-offset:3px}
+
+/* SIGNATURE · Connected360 chronology: one editorial group per civil day. */
+.m26-activity-day{
+  min-width:0;
+  margin-block:1.15rem;
+}
+.m26-activity-day>h5{
+  margin:0 0 .45rem;
+  color:var(--iberfit-color-text-subtle);
+  font-family:var(--iberfit-font-family-ui,inherit);
+  font-size:.82rem;
+  font-weight:650;
+  line-height:1.4;
+}
+.m26-activity-day>.m26-activity-day-list{
+  list-style:none;
+  margin:0;
+  padding:0;
+  border-block-start:1px solid var(--iberfit-color-border);
+}
+.m26-activity-day-list>.m26-activity-entry{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:.3rem;
+  min-width:0;
+  padding:.85rem .8rem .85rem .95rem;
+  border-block-end:1px solid var(--iberfit-color-border);
+  border-inline-start:2px solid var(--iberfit-color-border-strong);
+  overflow-wrap:anywhere;
+}
+.m26-activity-entry[data-activity-origin="confirmed"]{
+  border-inline-start-color:var(--iberfit-color-accent);
+}
+.m26-activity-entry>strong{
+  font-size:clamp(1rem,1.5vw,1.2rem);
+  line-height:1.25;
+  color:var(--iberfit-color-text-primary);
+  font-weight:650;
+}
+.m26-activity-entry>.m26-activity-entry-detail{
+  margin:0;
+  color:var(--iberfit-color-text-subtle);
+  font-size:.9rem;
+  line-height:1.55;
+  font-variant-numeric:tabular-nums;
+}
+.m26-activity-entry>:is(.m26-activity-entry-source,.m26-activity-entry-retained){
+  display:block;
+  color:var(--iberfit-color-text-secondary);
+  font-size:.77rem;
+  line-height:1.5;
+}
+.m26-activity-entry[data-activity-origin="confirmed"]>.m26-activity-entry-source{
+  color:var(--iberfit-color-accent-strong);
+}
+@media(max-width:520px){
+  .m26-activity-day{margin-block:1rem}
+  .m26-activity-day-list>.m26-activity-entry{padding:.75rem .4rem .75rem .7rem}
+}
+@media(forced-colors:active){
+  .m26-activity-day-list>.m26-activity-entry{border-color:CanvasText}
+  .m26-activity-entry>:is(strong,p,small){color:CanvasText}
+}

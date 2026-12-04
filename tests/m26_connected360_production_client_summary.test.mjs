@@ -556,3 +556,20 @@ test('summary retirement: queued load is not dispatched after revocation',async(
  const old=reader.read('owner-a',()=>{calls++;return 'old';});reader.clear();
  await assert.rejects(old,/SUMMARY_READ_RETIRED/u);assert.equal(calls,0);
 });
+
+
+test('SIGNATURE activity chronology renders semantic dates, distinct origins and retained notices as text',()=>{
+  const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+  const renderer=controller.slice(controller.indexOf('export function renderProductionWorkoutDays('),controller.indexOf('export function createWearableController('));
+  assert.match(renderer,/date\.setAttribute\('datetime',day\.dayKey\)/u);
+  assert.match(renderer,/list\.setAttribute\('role','list'\)/u);
+  assert.match(renderer,/item\.dataset\.activityOrigin=row\.source==='iberfit'\?'confirmed':'imported'/u);
+  assert.match(renderer,/detail\.textContent=row\.dayDetail/u);
+  assert.match(renderer,/Registro conservado de una autorización anterior/u);
+  assert.doesNotMatch(renderer,/innerHTML|insertAdjacentHTML|\bfetch\(|\.rpc\(|localStorage/u);
+  const css=readFileSync(new URL('../src/m26/design/role-surfaces.css',import.meta.url),'utf8').split('/* SIGNATURE · Connected360 chronology:')[1];
+  assert.ok(css);
+  assert.match(css,/overflow-wrap:anywhere/u);
+  assert.match(css,/forced-colors:active/u);
+  assert.doesNotMatch(css,/display\s*:\s*none|visibility\s*:\s*hidden/u);
+});

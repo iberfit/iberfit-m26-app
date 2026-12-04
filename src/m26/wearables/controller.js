@@ -719,6 +719,48 @@ export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,get
  return Object.freeze({panel,provider:'apple_health',active,retire,refreshAfterSync});
 }
 
+// Presentation-only view of the existing authorized activity rows.
+// No cross-source totals, inferred workout completion or new data reads.
+export function renderProductionWorkoutDays(document,rows,beforeStartedAt=null){
+  return connected360WorkoutDays(rows,{beforeStartedAt}).map(day=>{
+    const group=document.createElement('section');
+    group.dataset.prodConnected360Day=day.dayKey;
+    group.className='m26-activity-day';
+    const heading=document.createElement('h5');
+    const date=document.createElement('time');
+    date.setAttribute('datetime',day.dayKey);
+    date.textContent=day.label;
+    heading.append(date);
+    if(day.continued)heading.append(document.createTextNode(' · continuación'));
+    const list=document.createElement('ul');
+    list.className='m26-activity-day-list';
+    list.setAttribute('role','list');
+    for(const row of day.rows){
+      const item=document.createElement('li');
+      item.className='m26-activity-entry';
+      item.dataset.activityOrigin=row.source==='iberfit'?'confirmed':'imported';
+      const label=document.createElement('strong');
+      label.textContent=row.label;
+      const detail=document.createElement('p');
+      detail.className='m26-activity-entry-detail';
+      detail.textContent=row.dayDetail;
+      const source=document.createElement('small');
+      source.className='m26-activity-entry-source';
+      source.textContent=row.source==='iberfit'?'Entrenamiento IBERFIT confirmado':row.provider==='apple_health'?'Actividad importada · Apple Salud':'Actividad importada · Health Connect';
+      item.append(label,detail,source);
+      if(row.authorizationState==='retained'){
+        const historical=document.createElement('small');
+        historical.className='m26-activity-entry-retained';
+        historical.textContent='Registro conservado de una autorización anterior';
+        item.append(historical);
+      }
+      list.append(item);
+    }
+    group.append(heading,list);
+    return group;
+  });
+}
+
 export function createWearableController({
   root,
   store,
@@ -1294,31 +1336,6 @@ export function createWearableController({
           title:item?.title||item?.sessionTitle||item?.session_title};
       });
     return connected360RecentTrainingRows(confirmed,{now});
-  }
-  function renderProductionWorkoutDays(document,rows,beforeStartedAt=null){
-    return connected360WorkoutDays(rows,{beforeStartedAt}).map(day=>{
-      const group=document.createElement('section');
-      group.dataset.prodConnected360Day=day.dayKey;
-      const heading=document.createElement('h5');
-      heading.textContent=day.label+(day.continued?' · continuación':'');
-      const list=document.createElement('ul');
-      for(const row of day.rows){
-        const item=document.createElement('li');
-        const label=document.createElement('strong');
-        label.textContent=row.label;
-        const source=document.createElement('small');
-        source.textContent=row.source==='iberfit'?'Entrenamiento IBERFIT confirmado':row.provider==='apple_health'?'Actividad importada · Apple Salud':'Actividad importada · Health Connect';
-        item.append(label,document.createTextNode(' · '+row.dayDetail+' · '),source);
-        if(row.authorizationState==='retained'){
-          const historical=document.createElement('small');
-          historical.textContent='Registro conservado de una autorización anterior';
-          item.append(document.createTextNode(' · '),historical);
-        }
-        list.append(item);
-      }
-      group.append(heading,list);
-      return group;
-    });
   }
   // Separate owner-only candidate feed. Reuse the route's existing activity
   // slot and date grouping. It never changes session/adherence/IRI records.
