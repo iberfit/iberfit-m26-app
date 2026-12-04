@@ -226,7 +226,7 @@ export function evolutionPeriodReading(metric,days,unit=''){
 function renderPeriodReading(metric,days,unit){
   const reading=evolutionPeriodReading(metric,days,unit);
   const val=key=>escapeHtml(reading[key]);
-  return `<section class="m26-period-story" data-m26-period-reading><p class="m26-eyebrow">Lectura del periodo</p><p class="m26-period-story-dates" data-period-reading="dates">${val('dates')}</p><div class="m26-period-story-lead"><strong data-period-reading="daysWithData">${val('daysWithData')}</strong><div><span>Días con datos</span><small data-period-reading="coverage">${val('coverage')}</small></div></div><dl class="m26-period-story-metrics"><div><dt>Último dato</dt><dd data-period-reading="latest">${val('latest')}</dd><small data-period-reading="latestDate">${val('latestDate')}</small></div><div><dt>Media del periodo</dt><dd data-period-reading="average">${val('average')}</dd></div><div><dt>Rango del periodo</dt><dd data-period-reading="range">${val('range')}</dd></div></dl><p class="m26-data-footnote" data-period-reading="context">${val('context')}</p></section>`;
+  return `<section class="m26-period-story" data-m26-period-reading><p class="m26-eyebrow">Lectura del periodo</p><p class="m26-period-story-dates" data-period-reading="dates">${val('dates')}</p><div class="m26-period-story-lead"><strong data-period-reading="daysWithData">${val('daysWithData')}</strong><div><span>Días con datos</span><small data-period-reading="coverage">${val('coverage')}</small></div></div><dl class="m26-period-story-metrics"><div><dt>Último dato</dt><dd><span data-period-reading="latest">${val('latest')}</span><small data-period-reading="latestDate">${val('latestDate')}</small></dd></div><div><dt>Media del periodo</dt><dd data-period-reading="average">${val('average')}</dd></div><div><dt>Rango del periodo</dt><dd data-period-reading="range">${val('range')}</dd></div></dl><p class="m26-data-footnote" data-period-reading="context">${val('context')}</p></section>`;
 }
 function refreshPeriodReading(card,snapshot,days,unit){
   const reading=evolutionPeriodReading(snapshot,days,unit);
@@ -474,17 +474,19 @@ export function evolutionStorySnapshot(aggregate,days){
   return Object.freeze({
     days,workouts,checkins,pending,
     deviceDays:observed!==null&&observed<=days?observed:null,
+    trainingStartAt:scoped&&typeof summary.startAt==='string'?summary.startAt:null,
+    trainingEndAt:scoped&&typeof summary.endAt==='string'?summary.endAt:null,
     startDate:typeof device?.startDate==='string'?device.startDate:null,
     endDate:typeof device?.endDate==='string'?device.endDate:null,
   });
 }
-function storyCount(value){return Number.isSafeInteger(value)&&value>0?String(value):'—';}
+function storyCount(value){return Number.isSafeInteger(value)&&value>=0?String(value):'—';}
 function renderEvolutionStoryPanel(snapshot){
   if(!snapshot)return '';
   const hasTraining=snapshot.workouts>0||snapshot.checkins>0||snapshot.pending>0;
   const hasDevice=snapshot.deviceDays>0;
-  const title=hasTraining||hasDevice?'Cada registro cuenta':'Tu historia empieza aquí';
-  return `<div class="m26-evolution-story-content"><p class="m26-eyebrow">Tu historia en IBERFIT</p><h3>${title}</h3><p class="m26-evolution-story-window">${snapshot.days} días</p><div class="m26-evolution-story-chapters"><section><h4>Entrenamiento IBERFIT</h4><strong>${storyCount(snapshot.workouts)}</strong><p>Entrenamientos confirmados disponibles</p>${snapshot.pending>0?`<p class="m26-data-footnote">${escapeHtml(snapshot.pending)} · Pendientes de confirmación</p>`:''}</section><section><h4>Bienestar</h4><strong>${storyCount(snapshot.checkins)}</strong><p>Registros de bienestar confirmados</p></section><section><h4>Actividad de dispositivos</h4><strong>${snapshot.deviceDays===null?'—':escapeHtml(snapshot.deviceDays+' / '+snapshot.days)}</strong><p>Días con datos de dispositivos</p><small>${escapeHtml(snapshot.startDate||'—')} – ${escapeHtml(snapshot.endDate||'—')}</small></section></div><p class="m26-data-footnote">${snapshot.workouts===null&&snapshot.checkins===null?'No hay un resumen de entrenamiento disponible para este periodo.':'Se muestran los registros confirmados disponibles, no un historial necesariamente completo.'}</p><p class="m26-data-footnote">Los registros de dispositivos no se suman a los entrenamientos confirmados.</p></div>`;
+  const title=hasTraining||hasDevice?'Cada registro cuenta':'Tus registros en este periodo';
+  return `<div class="m26-evolution-story-content"><p class="m26-eyebrow">Tu historia en IBERFIT</p><h3>${title}</h3><p class="m26-evolution-story-window">${snapshot.days} días</p>${snapshot.trainingStartAt&&snapshot.trainingEndAt?`<p class="m26-evolution-training-window"><span>Entrenamiento y bienestar · periodo móvil</span><small>${escapeHtml(snapshot.trainingStartAt.slice(0,10))} – ${escapeHtml(snapshot.trainingEndAt.slice(0,10))} (UTC)</small></p>`:''}<div class="m26-evolution-story-chapters"><section><h4>Entrenamiento IBERFIT</h4><strong>${storyCount(snapshot.workouts)}</strong><p>Entrenamientos confirmados disponibles</p>${snapshot.pending>0?`<p class="m26-data-footnote">${escapeHtml(snapshot.pending)} · Pendientes de confirmación</p>`:''}</section><section><h4>Bienestar</h4><strong>${storyCount(snapshot.checkins)}</strong><p>Registros de bienestar confirmados</p></section><section><h4>Actividad de dispositivos</h4><strong>${snapshot.deviceDays===null?'—':escapeHtml(snapshot.deviceDays+' / '+snapshot.days)}</strong><p>Días con datos de dispositivos</p><small>${escapeHtml(snapshot.startDate||'—')} – ${escapeHtml(snapshot.endDate||'—')}</small></section></div><p class="m26-data-footnote">${snapshot.workouts===null&&snapshot.checkins===null?'No hay un resumen de entrenamiento disponible para este periodo.':'Se muestran los registros confirmados disponibles, no un historial necesariamente completo.'}</p><p class="m26-data-footnote">Los registros de dispositivos no se suman a los entrenamientos confirmados.</p></div>`;
 }
 function renderEvolutionStory(aggregate,days){
   const snapshots=Object.fromEntries(EVOLUTION_PERIOD_DAYS.map(period=>[period,evolutionStorySnapshot(aggregate,period)]));

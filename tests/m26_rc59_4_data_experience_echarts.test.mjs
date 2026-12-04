@@ -568,7 +568,14 @@ test('SIGNATURE story uses confirmed workout count rather than attendance or ext
   assert.equal(year.workouts,null);assert.equal(year.checkins,null);assert.equal(year.deviceDays,80);
   assert.equal(evolutionStorySnapshot(aggregate,30),null);
   const real=buildLongitudinalAggregation(stateFixture(),CLIENT,{now:NOW});
+  const actual=evolutionStorySnapshot(real,7);
+  assert.equal(actual.workouts,0);
+  assert.equal(actual.checkins,0);
+  assert.equal(actual.deviceDays,7);
+  assert.equal(actual.trainingStartAt,real.progress.d7.startAt);
   const client=renderLongitudinalDataExperience(real,{role:'client'});
+  assert.match(client,/<strong>0<\/strong><p>Entrenamientos confirmados disponibles/u);
+  assert.match(client,/Entrenamiento y bienestar · periodo móvil/u);
   assert.match(client,/data-m26-evolution-story/u);
   assert.match(client,/Rango 28 días/u);
   assert.doesNotMatch(client,/CLIENT-RC594/u);

@@ -5963,3 +5963,16 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 .m26-session-live-v3 .m26-exercise-media-open-label{font-weight:600;letter-spacing:.015em}
 .m26-session-live-v3 .m26-exercise-media-open:focus-visible{outline:2px solid var(--iberfit-color-accent);outline-offset:3px}
 @media(forced-colors:active){.m26-session-live-v3 .m26-exercise-media-open:focus-visible{outline-color:Highlight}}
+
+/* SIGNATURE · Norte editorial reading of evidence, without a new surface. */
+.m26-evolution-story-content>.m26-eyebrow{letter-spacing:.085em;color:var(--iberfit-color-accent-strong)}
+.m26-evolution-story-content>h3{font-family:var(--iberfit-font-family-editorial);font-weight:550;font-size:clamp(1.55rem,3vw,2.25rem);text-wrap:balance}
+.m26-evolution-story-chapters{gap:clamp(.8rem,2vw,1.5rem)}
+.m26-evolution-story-chapters>section{border-block-start-color:var(--iberfit-color-border-strong)}
+.m26-evolution-story-chapters>section>strong{font-size:clamp(1.85rem,3.6vw,2.8rem);letter-spacing:-.035em}
+.m26-evolution-training-window{display:grid;gap:.15rem;font-size:.78rem;color:var(--iberfit-color-text-secondary);font-variant-numeric:tabular-nums;margin:.3rem 0 .7rem}
+.m26-evolution-training-window>span{color:var(--iberfit-color-text-subtle)}
+.m26-period-story-metrics dd>span,.m26-period-story-metrics dd>small{display:block}
+.m26-period-story-metrics dd>small{font-weight:400;margin-block-start:.25rem}
+.m26-period-story-lead>strong{letter-spacing:-.025em}
+@media(forced-colors:active){.m26-evolution-story-chapters>section{border-block-start-color:CanvasText}.m26-evolution-story-content>.m26-eyebrow{color:CanvasText}}

@@ -1,4 +1,6 @@
 export const FINAL_RESIDUAL_SURFACE_ROWS=Object.freeze([
+["Tus registros en este periodo","Your records in this period","Vos données sur cette période","Os teus registos neste período"],
+["Entrenamiento y bienestar · periodo móvil","Training and wellbeing · rolling period","Entraînement et bien-être · période glissante","Treino e bem-estar · período móvel"],
 ["Referencia profesional · 90 días","Professional reference · 90 days","Référence professionnelle · 90 jours","Referência profissional · 90 dias"],
 ["Cada registro cuenta","Every record counts","Chaque donnée compte","Cada registo conta"],
 ["Tu historia empieza aquí","Your story begins here","Votre histoire commence ici","A tua história começa aqui"],

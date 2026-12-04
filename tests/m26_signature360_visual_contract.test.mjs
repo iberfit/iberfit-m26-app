@@ -95,3 +95,14 @@ test('SIGNATURE 360 never overrides the certified U96 Client 1640px/Coach 1920px
    'The later generic CSS must not overwrite Client 1640px / Coach Admin 1920px 4K caps');
  assert.match(source,/max-inline-size:min\(1920px,100%\)/u);
 });
+
+test('Norte editorial finish uses the approved forest palette in place, with role-specific typography and without green illumination',()=>{
+ const marker='/* Norte editorial composition:';
+ const finish=css.slice(css.indexOf(marker),css.indexOf('/* IBERFIT Guided Session 360'));
+ assert.ok(finish.startsWith(marker));
+ for(const [token,value] of [['base','#0B1310'],['raised','#192E24'],['deep','#13221C']])
+  assert.ok(css.includes('--s360-emerald-'+token+':'+value+';'));
+ assert.doesNotMatch(finish,/rgba\(131,178,109|rgba\(44,111,78|rgba\(135,172,114/);
+ assert.match(finish,/data-m26-role="coach"[^{}]*\{font-family:var\(--iberfit-font-family-ui\)/);
+ assert.match(finish,/forced-colors:active/);
+});

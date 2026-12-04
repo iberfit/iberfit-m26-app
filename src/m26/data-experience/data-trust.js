@@ -1,4 +1,5 @@
 import {renderGuidanceTrigger} from '../guidance/contextual-guidance.js';
+import {finiteOptionalNumber} from '../domain/optional-number.js';
 
 export const DATA_TRUST_SCHEMA_VERSION='iberfit.data-trust.v1';
 
@@ -47,8 +48,7 @@ function deepFreeze(value){
 }
 
 function finite(value){
-  const number=Number(value);
-  return Number.isFinite(number)?number:null;
+  return finiteOptionalNumber(value);
 }
 
 function text(value,max=240){
@@ -176,10 +176,10 @@ export function longitudinalMetricTrust(metric={},aggregateTrust={}){
   return createDataTrust({
     source:aggregateTrust?.wearableSourceCollection||'longitudinal',
     providers:metric?.providers||[],
-    observedAt:metric?.latestDate||metric?.endDate||null,
+    observedAt:Number(metric?.daysWithData||0)>0?metric?.latestDate||null:null,
     quality:qualityValue,
     coverage:metric?.coverage,
-    missing:Number(metric?.daysWithData||0)===0||!Number.isFinite(Number(metric?.average)),
+    missing:Number(metric?.daysWithData||0)===0||!points.some(point=>finite(point?.value)!==null),
     method,
     reason:metric?.comparabilityReason||null,
   });
@@ -191,7 +191,7 @@ export function wearableSummaryTrust(summary={}){
   return createDataTrust({
     source:'wearableDailySummaries',
     providers:summary?.providers||[],
-    observedAt:summary?.latestDate||summary?.endDate||null,
+    observedAt:daysWithData>0?summary?.latestDate||null:null,
     quality:summary?.quality||'sin_datos',
     coverage:days>0?daysWithData/days:null,
     missing:daysWithData===0,
