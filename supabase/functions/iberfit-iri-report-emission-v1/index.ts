@@ -1393,8 +1393,6 @@ async function issueReport({userClient,service,actorUserId,actorEmail,assessment
     };
   }
 
-  const externalBytes=await loadExternalBytes(service,external);
-  const annex=await annexInfo(externalBytes);
   const coachName=text(profileResult.data?.display_name,160)||'Coach IBERFIT';
   const logoUrl=`${appOrigin}/public/isotipo-iberfit.png`;
   const signatureUrl=/carlos|iberfit\.cl@gmail\.com/u.test(coachName.toLowerCase())
@@ -1421,9 +1419,41 @@ async function issueReport({userClient,service,actorUserId,actorEmail,assessment
   const sourceHash=await sha256(sourceJson);
   if(!SHA256.test(sourceHash))throw new Error('IRI_REPORT_SOURCE_HASH_INVALID');
 
+  // A retired worker can lose its HTTP response after committing. Resolve
+  // the same immutable request using the existing unique index before rendering.
+  const existing=await service.from('iri_report_issuances_v1')
+    .select('id,client_id,assessment_id,audience,document_id,version,source_revision,source_sha256,artifact_path,artifact_sha256,issued_by,issue_request_id')
+    .eq('assessment_id',assessmentId).eq('audience',audience).eq('issue_request_id',issueRequestId).maybeSingle();
+  if(existing.error)throw existing.error;
+  if(existing.data){
+    const row=existing.data;
+    if(row.client_id!==assessment.client_id||row.assessment_id!==assessment.id||row.audience!==audience
+      ||row.issue_request_id!==issueRequestId||row.issued_by!==actorUserId
+      ||Number(row.source_revision)!==Number(assessment.revision||0)||row.source_sha256!==sourceHash)
+      throw new Error('IRI_REPORT_IDEMPOTENCY_SOURCE_MISMATCH');
+    const receipt={ok:true,reused:true,issueRequestId,issuanceId:row.id,documentId:row.document_id,
+      version:row.version,clientId:row.client_id,assessmentId:row.assessment_id,audience:row.audience,
+      artifactPath:row.artifact_path,artifactSha256:row.artifact_sha256};
+    return finishIriArtifactDelivery({
+      final:{data:receipt},storage:service.storage.from(ISSUED_BUCKET),
+      authorizeArtifact:(issuanceId:string)=>userClient.rpc('iberfit_authorize_iri_report_artifact_v1',{p_issuance_id:issuanceId}),
+      expected:{issueRequestId,issuanceId:row.id,clientId:assessment.client_id,assessmentId:assessment.id,
+        audience,artifactPath:row.artifact_path,artifactHash:row.artifact_sha256,sourceHash},
+    });
+  }
+  const externalBytes=await loadExternalBytes(service,external);
+  const annex=await annexInfo(externalBytes);
+  // QA-only stage markers: no client IDs, data, paths, tokens or user text.
+  const started=performance.now();
+  const mark=(phase:string)=>{if(deploymentRef(String(Deno.env.get('SUPABASE_URL')||''))===QA_REF)
+    console.log('[iri-render-budget]',phase,Math.round(performance.now()-started));};
+  mark('render-start');
   const document=await renderPdf({draft,audience,clientName:clientResult.data.name||'Cliente IBERFIT',coachName,iriOnly:authz.data?.iriOnly===true,photoReport,annex,appOrigin,assessmentMeta:{protocolVersion:assessment.protocol_version,completedAt:assessment.completed_at},signatureEligible:/carlos/iu.test(coachName)||String(actorEmail||'').toLowerCase()==='iberfit.cl@gmail.com'});
+  mark('render-complete');
   await appendExternal(document,externalBytes,annex);
+  mark('annex-complete');
   const pdf=new Uint8Array(await document.save({useObjectStreams:true,addDefaultPage:false}));
+  mark('serialization-complete');
   if(pdf.byteLength<=1000||pdf.byteLength>MAX_ARTIFACT_BYTES)throw new Error('IRI_REPORT_ARTIFACT_SIZE_INVALID');
   const artifactHash=await sha256(pdf);
   const issuanceId=crypto.randomUUID();

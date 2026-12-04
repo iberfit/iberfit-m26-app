@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {createIriReportGovernanceService,IRI_REPORT_EMISSION_FUNCTION} from '../src/m26/workflows/iri-external-report-controller.js';
+import {createIriReportGovernanceService,IRI_REPORT_EMISSION_FUNCTION,isIriWorkerResourceLimit} from '../src/m26/workflows/iri-external-report-controller.js';
 
 const QA_RUNTIME=Object.freeze({
   enabled:true,
@@ -386,4 +386,49 @@ test('final IRI issued template uses the premium v3 editorial identity',()=>{
   assert.match(renderer,/function pdfNorteWatermark[\s\S]*?drawNorteMark\(page,fonts\.brandMark,[^}]*opacity:\.028/u);
   assert.equal((renderer.match(/pdfNorteWatermark\(page,fonts\);/gu)||[]).length,2);
   assert.doesNotMatch(renderer,/page\.drawRectangle\(\{x,y:y-54,width:w,height:54/u);
+});
+
+
+test('IRI recovers once from an explicitly retired Edge isolate with identical logical request',async()=>{
+ const id='44444444-4444-4444-8444-444444444444';
+ const calls=[];
+ const fetchImpl=async(_url,options)=>{
+   const payload=JSON.parse(options.body);calls.push(payload);
+   if(calls.length===1)return new Response(JSON.stringify({code:'WORKER_RESOURCE_LIMIT'}),{status:546});
+   return new Response(JSON.stringify({ok:true,issuanceId:'11111111-1111-4111-8111-111111111111',issueRequestId:id,
+     documentId:'22222222-2222-4222-8222-222222222222',audience:'cliente',version:1,
+     signedUrl:'https://gjztkdwfmunnzhtvxrsu.supabase.co/storage/v1/object/sign/iberfit-iri-issued-reports/x?token=signed'}),{status:200});
+ };
+ const service=createIriReportGovernanceService({runtime:QA_RUNTIME,fetchImpl,uuidFactory:()=>id,storage:null});
+ const result=await service.issue('token',{assessmentId:'33333333-3333-4333-8333-333333333333',audience:'client'});
+ assert.equal(result.issueRequestId,id);assert.equal(calls.length,2);assert.deepEqual(calls[0],calls[1]);
+ assert.equal(isIriWorkerResourceLimit(546,{code:'WORKER_LIMIT'}),true);
+ assert.equal(isIriWorkerResourceLimit(403,{code:'WORKER_RESOURCE_LIMIT'}),false);
+ assert.equal(isIriWorkerResourceLimit(546,{code:'OTHER'}),false);
+});
+
+test('IRI exhaustion recovery is bounded and retains request ID on failure',async()=>{
+ const id='44444444-4444-4444-8444-444444444444',calls=[];
+ let ids=0;
+ const service=createIriReportGovernanceService({runtime:QA_RUNTIME,storage:null,uuidFactory:()=>{ids++;return id;},
+   fetchImpl:async(_url,options)=>{calls.push(JSON.parse(options.body));return new Response(JSON.stringify({code:'WORKER_RESOURCE_LIMIT'}),{status:546});}});
+ const args={assessmentId:'33333333-3333-4333-8333-333333333333',audience:'coach'};
+ await assert.rejects(()=>service.issue('token',args),/WORKER_RESOURCE_LIMIT/u);
+ assert.equal(calls.length,2);await assert.rejects(()=>service.issue('token',args),/WORKER_RESOURCE_LIMIT/u);
+ assert.equal(calls.length,4);assert.equal(ids,1);assert.ok(calls.every(c=>c.issueRequestId===id));
+});
+
+test('IRI committed request recovery happens before reloading annex or rendering and preserves scope',()=>{
+ const source=fs.readFileSync(new URL('../supabase/functions/iberfit-iri-report-emission-v1/index.ts',import.meta.url),'utf8');
+ const issue=source.split('async function issueReport(')[1].split('async function safeHistory(')[0];
+ assert.ok(issue.indexOf('iberfit_authorize_iri_report_issue_v1')<issue.indexOf("const existing=await service.from('iri_report_issuances_v1')"));
+ assert.ok(issue.indexOf('const existing=await service.from')<issue.indexOf('const externalBytes=await loadExternalBytes'));
+ assert.match(issue,/\.eq\('assessment_id',assessmentId\)\.eq\('audience',audience\)\.eq\('issue_request_id',issueRequestId\)/u);
+ assert.match(issue,/row\.issued_by!==actorUserId/u);assert.match(issue,/row\.source_sha256!==sourceHash/u);
+ assert.match(issue,/IRI_REPORT_IDEMPOTENCY_SOURCE_MISMATCH/u);
+ assert.match(issue,/final:\{data:receipt\}/u);
+ const gate=fs.readFileSync(new URL('../scripts/remote-gates/run_qa_iri_report_emission_gate.mjs',import.meta.url),'utf8');
+ assert.match(gate,/IRI_REPORT_QA_WORKER_LIMIT_RECOVERY/u);
+ assert.match(gate,/immutableReplayVerified:true/u);assert.match(gate,/downloadedHashesVerified:true/u);
+ assert.match(gate,/replay\.body\[field\]===result\.body\[field\]/u);
 });
