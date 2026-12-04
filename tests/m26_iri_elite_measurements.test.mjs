@@ -81,8 +81,8 @@ test('recovery delta evidence distinguishes legacy, observed zero and discordanc
 
 test('SIGNATURE recovery view suppresses contradictory deltas without mutating evidence',()=>{
  const raw={finalHr:150,oneMinuteHr:110,deltaOneMinute:99,twoMinuteHr:100};const view=recoveryReportView(raw);
- assert.equal(view.deltaOneMinute,null);assert.equal(view.deltaTwoMinute,50);assert.match(view.recoveryEvidenceNote,/discordante/u);assert.equal(raw.deltaOneMinute,99);
- assert.match(recoveryReportView({deltaOneMinute:20}).recoveryEvidenceNote,/histórica/u);
+ assert.equal(view.deltaOneMinute,null);assert.equal(view.deltaTwoMinute,50);assert.equal(view.recoveryEvidenceNote,'conflict');assert.equal(raw.deltaOneMinute,99);
+ assert.equal(recoveryReportView({deltaOneMinute:20}).recoveryEvidenceNote,'legacy-unverified');
 });
 test('SIGNATURE photo renderer respects blocked permission and rejects out-of-frame landmarks',()=>{
  const report={photos:[{view:'front',url:'https://example.invalid/private.jpg',widthPx:100,heightPx:100}],landmarks:{front:{shoulderLeft:{x:-1,y:.5},shoulderRight:{x:.5,y:.5}}}};

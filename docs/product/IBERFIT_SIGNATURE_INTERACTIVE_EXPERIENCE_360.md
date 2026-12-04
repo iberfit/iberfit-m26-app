@@ -97,3 +97,5 @@ Commit 43 CI, Fast Lane, Session QA, M44, auditoría y Android aprobados. Integr
 | S09 Informes | Familia editorial, IRI separado, calidad de datos, privacidad y paridad de cálculo | A4 real, PDF oficial autenticado, revisión artística, rúbrica orientativa no validada clínicamente |
 | S10 Publicación | PR única protegida | Backup restaurable M44, QA exacto, promoción protegida y smoke PROD |
 No considerar omitidos como aprobados. No retirar borrador ni desplegar por solo CI. No afirmar certificación de hardware, máster no aprobado ni validación clínica mediante pruebas sintéticas.
+
+Corrección de integración 44: Fast Lane 362/363; un fallo de clasificación i18n por dos textos del módulo compartido. Se emiten códigos de evidencia independientes del idioma desde el motor, y el documento HTML/PDF los traduce en su propio renderizador. Se conservan las pruebas de contenido y paridad, no se relaja el gate. Nueva certificación pendiente.

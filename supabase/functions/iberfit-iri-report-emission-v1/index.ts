@@ -810,7 +810,7 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
     let y=610;
     if(cardio.skipped)y=pdfText(page,fonts.serif,cardio.skipReason||'Motivo no registrado.',315,y,220,9,12.2,PDF_C.ink,4)-7;
     for(const item of how)y=pdfText(page,fonts.serif,item,315,y,220,9,12.2,PDF_C.ink,3)-7;
-    if(cardio.recoveryEvidenceNote)pdfText(page,fonts.regular,cardio.recoveryEvidenceNote,315,Math.min(y,483),220,7.2,9.5,PDF_C.muted,3);
+    if(cardio.recoveryEvidenceNote)pdfText(page,fonts.regular,cardio.recoveryEvidenceNote==='conflict'?'Diferencia de frecuencia cardiaca discordante; requiere revisión profesional.':'Diferencia histórica sin ambas mediciones de frecuencia cardiaca.',315,Math.min(y,483),220,7.2,9.5,PDF_C.muted,3);
     page.drawText('VALORACIÓN IBERFIT',{x:315,y:440,size:6.1,font:fonts.bold,color:PDF_C.gold});
     page.drawText(pdfAreaRating(ratings.recovery),{x:315,y:409,size:20,font:fonts.serifBold,color:PDF_C.ink});
     page.drawText(pdfClientBasisLabel(ratings.recovery),{x:315,y:392,size:6.1,font:fonts.regular,color:PDF_C.muted});
