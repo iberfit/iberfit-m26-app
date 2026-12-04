@@ -108,7 +108,7 @@ test('Primary web identity selects the original Norte vector with legacy raster 
   const shell=read('src/m26/shell/shell-render.js').toString('utf8');
   const attrs='src="/public/isotipo-iberfit.png" srcset="'+mark+' 1x"';
   const signatureAttrs='src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg 1x"';
-  assert.ok(html.includes('class="m26-auth-logo m26-norte-signature" '+signatureAttrs));
+  assert.ok(html.includes('class="m26-auth-logo" '+signatureAttrs));
   assert.ok(shell.includes('class="m26-brand"><img '+signatureAttrs));
   assert.ok(shell.includes('class="m26-topbar-brand-mark" '+attrs));
   assert.equal(manifest.identity.wordmarkRuntimeActivation,true);

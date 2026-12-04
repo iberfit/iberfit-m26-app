@@ -52,3 +52,11 @@ test('Coach/Admin renderer remains on the deterministic technical path',()=>{
 test('SIGNATURE official PDF uses shared recovery view and honors explicitly blocked photos',()=>{
  const source=renderer();assert.match(source,/const cardio=recoveryReportView\(originalCardio/u);assert.match(source,/cardio\.recoveryEvidenceNote/u);assert.match(source,/photoReport\?\.photosAllowed===false/u);assert.match(source,/Sentadilla libre · 60 s: /u);assert.match(source,/'Orientativa IBERFIT'/u);
 });
+
+
+test('SIGNATURE IRI official PDF uses first-party report type and exact vector signature for both audiences',()=>{
+ const source=renderer();assert.match(source,/import fontkit from 'npm:@pdf-lib\/fontkit@1\.1\.1'/u);
+ assert.match(source,/doc\.registerFontkit\(fontkit\)/u);assert.match(source,/report-inter-regular\.ttf/u);assert.match(source,/report-serif-regular\.ttf/u);
+ assert.equal((source.match(/await iriReportFonts\(doc,appOrigin\)/gu)||[]).length,2);
+ assert.match(source,/drawNorteSignature\(page,norte/u);assert.match(source,/drawNorteSignature\(cover,norte/u);
+});

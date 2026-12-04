@@ -33,8 +33,19 @@
       "web-preauth",
       "web-sidebar",
       "iri-report-cover",
-      "evolution-report-cover"
-    ]
+      "evolution-report-cover",
+      "iri-official-pdf-candidate",
+      "evolution-official-pdf-candidate"
+    ],
+    "pdfVector": {
+      "sourceBlob": "7a4177bd1f4ce856be5c0dbcaaf39892c8ff9afa",
+      "sha256": "3debbb0c6b950da78cccb805eadf2a18e079e01f7e87f7d94450c32ff103adfa",
+      "viewBoxPt": [
+        495,
+        105
+      ],
+      "conversion": "CairoSVG 15 original filled paths, transparent vector PDF, inspected locally; candidate, Edge emission QA required"
+    }
   },
   "assets": [
     {

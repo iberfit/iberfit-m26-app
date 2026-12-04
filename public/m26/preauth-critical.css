@@ -11,7 +11,7 @@ body{min-height:100dvh;overflow-x:hidden;color:var(--iberfit-v3-text);background
 .m26-auth-card::before{content:"";position:absolute;top:0;left:8%;width:84%;height:1px;opacity:.58;background:linear-gradient(90deg,transparent,rgba(197,160,89,.42),transparent)}
 .m26-auth-brand{display:grid;justify-items:center;gap:.52rem;margin:0 0 1.25rem;text-align:center}
 .m26-auth-logo{display:block;width:4.2rem;height:4.2rem;margin:0;padding:.24rem;object-fit:contain;border:0;background:none;box-shadow:none}
-.m26-auth-brand .m26-norte-signature{width:min(100%,15rem);height:auto;aspect-ratio:33/7;padding:0;object-fit:contain}
+.m26-auth-brand .m26-auth-logo{width:min(100%,15rem);height:auto;aspect-ratio:33/7;padding:0;object-fit:contain}
 .m26-eyebrow{margin:0;color:#D7BA7C;font-size:.68rem;font-weight:800;letter-spacing:.2em;line-height:1;text-transform:uppercase}
 .m26-auth-copy{display:grid;gap:.52rem;text-align:center}
 .m26-auth-kicker{margin:0;color:#D7BA7C;font-size:.68rem;font-weight:760;letter-spacing:.14em;line-height:1.2;text-transform:uppercase}

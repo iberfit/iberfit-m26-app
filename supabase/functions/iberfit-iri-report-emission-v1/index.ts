@@ -1,6 +1,8 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.112.4';
 import {finishIriArtifactDelivery,authorizeIriArtifactDownload} from './finalized-artifact.js';
 import {PDFDocument,StandardFonts,rgb} from 'npm:pdf-lib@1.17.1';
+import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
+import {embedNorteSignature,drawNorteSignature} from './norte-signature.js';
 import {recoveryObservations,bodyMeasurements,recoveryReportView} from './vendor/workflows/iri-report-measurements.js';
 import {confirmedFirstSessionDraft,firstSessionCompletion,validateFirstSessionDraft} from './vendor/workflows/iri-first-session.js';
 import {iriProtocolById} from './vendor/workflows/iri-protocol-catalog.js';
@@ -321,6 +323,26 @@ function pdfEditorialPanel(page:any,fonts:any,title:string,items:unknown[],x:num
   }
   return bottom-8;
 }
+// Reuse the same bounded, first-party report fonts as the official M44 issuer.
+async function iriReportFontBytes(appOrigin:string,name:string){
+  const response=await fetch(appOrigin+'/m26/fonts/'+name,{signal:AbortSignal.timeout(5000)});
+  if(!response.ok||Number(response.headers.get('content-length')||0)>2_000_000)throw Error('IRI_PDF_BRAND_FONT_FETCH_FAILED');
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  if(bytes.length<1000||bytes.length>2_000_000||bytes[0]!==0||bytes[1]!==1||bytes[2]!==0||bytes[3]!==0)throw Error('IRI_PDF_BRAND_FONT_INVALID');
+  return bytes;
+}
+async function iriReportFonts(doc:any,appOrigin:string){
+  const [regular,bold,serif,serifBold]=await Promise.all(['report-inter-regular.ttf','report-inter-bold.ttf','report-serif-regular.ttf','report-serif-bold.ttf'].map(name=>iriReportFontBytes(appOrigin,name)));
+  doc.registerFontkit(fontkit);
+  return {
+    regular:await doc.embedFont(regular,{subset:true}),
+    bold:await doc.embedFont(bold,{subset:true}),
+    serif:await doc.embedFont(serif,{subset:true}),
+    serifBold:await doc.embedFont(serifBold,{subset:true}),
+    // The italic style is kept for existing personal signature captions only.
+    serifItalic:await doc.embedFont(StandardFonts.TimesRomanItalic),
+  };
+}
 async function pdfImage(doc:any,url:string){
   try{
     const response=await fetch(url,{signal:AbortSignal.timeout(12_000)});
@@ -555,18 +577,13 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
   doc.setSubject('Diagnóstico inicial IRI');
   doc.setCreator('IBERFIT '+ENGINE_VERSION);
   doc.setProducer('pdf-lib');
-  const fonts:any={
-    regular:await doc.embedFont(StandardFonts.Helvetica),
-    bold:await doc.embedFont(StandardFonts.HelveticaBold),
-    serif:await doc.embedFont(StandardFonts.TimesRoman),
-    serifBold:await doc.embedFont(StandardFonts.TimesRomanBold),
-    serifItalic:await doc.embedFont(StandardFonts.TimesRomanItalic),
-  };
+  const fonts:any=await iriReportFonts(doc,appOrigin);
   const client=pdfSafe(clientName,140)||'Cliente IBERFIT';
   const coach=pdfSafe(coachName,140)||'IBERFIT';
   const scoring=scoreIriPerformance(draft);
   const ratings=clientIriAreaRatings(draft,scoring);
   const logo=await pdfImage(doc,appOrigin+'/public/isotipo-iberfit.png');
+  const norte=await embedNorteSignature(doc);
   const signaturePath=signatureEligible?await pdfSvgPath(appOrigin+'/m26/assets/iberfit-signature-carlos.svg'):'';
   if(logo)fonts.brandMark=logo;
 
@@ -575,14 +592,7 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
     const page=doc.addPage([PDF_W,PDF_H]);
     page.drawRectangle({x:0,y:0,width:PDF_W,height:PDF_H,color:PDF_C.dark});
     page.drawRectangle({x:0,y:0,width:5,height:PDF_H,color:PDF_C.gold});
-    if(logo){
-      const logoFit=pdfFit(logo,72,72);
-      page.drawImage(logo,{x:PDF_M,y:PDF_H-92,width:logoFit.w,height:logoFit.h});
-      const watermark=pdfFit(logo,330,330);
-      page.drawImage(logo,{x:PDF_W-watermark.w+48,y:280,width:watermark.w,height:watermark.h,opacity:.045});
-    }else{
-      page.drawText('IBERFIT',{x:PDF_M,y:PDF_H-74,size:9,font:fonts.bold,color:PDF_C.gold2});
-    }
+    drawNorteSignature(page,norte,{x:PDF_M,y:PDF_H-88,width:200});
     page.drawText(iriOnly?'EVALUACIÓN INDEPENDIENTE · SOLO IRI':'DIAGNÓSTICO INICIAL IRI',{x:PDF_M,y:PDF_H-158,size:6.5,font:fonts.bold,color:PDF_C.gold2});
     page.drawText('Tu punto',{x:PDF_M,y:PDF_H-214,size:31,font:fonts.serifBold,color:PDF_C.cream});
     page.drawText('de partida.',{x:PDF_M,y:PDF_H-249,size:31,font:fonts.serifBold,color:PDF_C.cream});
@@ -879,12 +889,7 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
   doc.setSubject(audience==='cliente'?'Diagnóstico inicial IRI':'Dossier técnico IRI');
   doc.setCreator('IBERFIT '+ENGINE_VERSION);
   doc.setProducer('pdf-lib');
-  const fonts:any={
-    regular:await doc.embedFont(StandardFonts.Helvetica),
-    bold:await doc.embedFont(StandardFonts.HelveticaBold),
-    serifBold:await doc.embedFont(StandardFonts.TimesRomanBold),
-    serifItalic:await doc.embedFont(StandardFonts.TimesRomanItalic),
-  };
+  const fonts:any=await iriReportFonts(doc,appOrigin);
   const client=pdfSafe(clientName,140)||'Cliente IBERFIT';
   const coach=pdfSafe(coachName,140)||'Coach IBERFIT';
   const scoring=scoreIriPerformance(draft);
@@ -892,6 +897,7 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
   const global=scoring?.global||{};
   const completion=firstSessionCompletion(draft);
   const logo=await pdfImage(doc,appOrigin+'/public/isotipo-iberfit.png');
+  const norte=await embedNorteSignature(doc);
   const signaturePath=signatureEligible?await pdfSvgPath(appOrigin+'/m26/assets/iberfit-signature-carlos.svg'):'';
   if(logo)fonts.brandMark=logo;
 
@@ -900,12 +906,7 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
   const cover=doc.addPage([PDF_W,PDF_H]);
   cover.drawRectangle({x:0,y:0,width:PDF_W,height:PDF_H,color:PDF_C.dark});
   cover.drawRectangle({x:0,y:0,width:14,height:PDF_H,color:PDF_C.gold});
-  if(logo){
-    const watermark=pdfFit(logo,300,300);
-    cover.drawImage(logo,{x:PDF_W-watermark.w-12,y:230,width:watermark.w,height:watermark.h,opacity:.034});
-    const fit=pdfFit(logo,74,74);
-    cover.drawImage(logo,{x:PDF_W-PDF_M-fit.w,y:PDF_H-112,width:fit.w,height:fit.h,opacity:.96});
-  }
+  drawNorteSignature(cover,norte,{x:48,y:PDF_H-104,width:200});
   cover.drawText('INFORME IRI',{x:48,y:671,size:11,font:fonts.bold,color:PDF_C.gold2});
   cover.drawText(audience==='cliente'?'CLIENTE':'COACH / ADMIN',{x:48,y:651,size:7.2,font:fonts.bold,color:PDF_C.muted});
   cover.drawText(audience==='cliente'?'Diagnóstico inicial':'Dossier técnico del diagnóstico inicial',{x:48,y:618,size:25,font:fonts.serifBold,color:PDF_C.cream});

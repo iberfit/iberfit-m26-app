@@ -32,6 +32,10 @@ const render=(input,fingerprint=sourceFingerprint)=>renderEvolutionReportPdf({
  source:input,sourceFingerprint:fingerprint,pdfLib:{PDFDocument,StandardFonts,rgb},
  fontkit,brandFonts,generatedAt:'2026-10-15T12:00:00.000Z',
 });
+const {norteSignatureBytes,embedNorteSignature}=await import('../../supabase/functions/iberfit-evolution-report-emission-v1/norte-signature.js');
+const sourceBrand=await PDFDocument.load(norteSignatureBytes(),{updateMetadata:false});
+if(sourceBrand.getPageCount()!==1||sourceBrand.getPage(0).getWidth()!==495||sourceBrand.getPage(0).getHeight()!==105)throw Error('NORTE_VECTOR_SOURCE_INVALID');
+const brandDoc=await PDFDocument.create();await embedNorteSignature(brandDoc);
 const result=await render(source);
 if(!(result.bytes instanceof Uint8Array)||result.bytes.length<1024||
  !new TextDecoder().decode(result.bytes.slice(0,8)).startsWith('%PDF-'))throw Error('M44_RENDERED_BYTES_NOT_A_PDF');
