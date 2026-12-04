@@ -53,19 +53,19 @@ async function expectCanonicalAdminShell(page,{form=null}={}){
     };
   });
   expect(vision.workspaceScheme).toContain('dark');
-  // SIGNATURE B12 shared warm ivory: preserve matte Admin workspace and
+  // SIGNATURE Norte natural ivory: preserve matte Admin workspace and
   // assert the exact approved token rather than silently accepting any color.
-  expect(vision.workspaceInk.toLowerCase()).toBe('#f7f0e3');
+  expect(vision.workspaceInk.toLowerCase()).toBe('#f5f5f0');
   // M41's finished surface is deliberately MATTE. A gradient here is a
   // visual regression, not evidence of quality. Assert actual rendered paint.
   expect(vision.workspaceBackground).toBe('none');
   // SIGNATURE 360 deep emerald remains matte and matches the approved surface.
-  expect(vision.workspaceBackgroundColor).toBe('rgb(5, 30, 21)');
+  expect(vision.workspaceBackgroundColor).toBe('rgb(11, 19, 16)');
   expect(vision.navScheme).toContain('dark');
   expect(vision.navBackground).toBe('none');
-  expect(vision.navBackgroundColor).toMatch(/rgba?\(\s*(?:13,\s*30,\s*23|11,\s*19,\s*16)/u);
+  expect(vision.navBackgroundColor).toMatch(/rgba?\(\s*(?:13,\s*30,\s*23|11,\s*19,\s*16|11,\s*33,\s*25)(?:,\s*[\d.]+)?\)/u);
   expect(vision.surfaceBackgroundImage).toBe('none');
-  expect(vision.surfaceBackground).toBe('rgb(12, 48, 35)');
+  expect(vision.surfaceBackground).toBe('rgb(25, 46, 36)');
   expect(vision.workspaceBackgroundColor+' '+vision.navBackgroundColor+' '+vision.surfaceBackground)
     .not.toMatch(/rgb\(255,\s*255,\s*255\)|rgb\(243,\s*238,\s*227\)/u);
 

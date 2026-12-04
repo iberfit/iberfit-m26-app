@@ -328,13 +328,18 @@ async function iriReportFontBytes(appOrigin:string,name:string){
   if(bytes.length<1000||bytes.length>2_000_000||bytes[0]!==0||bytes[1]!==1||bytes[2]!==0||bytes[3]!==0)throw Error('IRI_PDF_BRAND_FONT_INVALID');
   return bytes;
 }
-async function iriReportFonts(doc:any,appOrigin:string){
-  const [regular,bold,serif,serifBold]=await Promise.all(['report-inter-regular.ttf','report-inter-bold.ttf','report-serif-regular.ttf','report-serif-bold.ttf'].map(name=>iriReportFontBytes(appOrigin,name)));
+async function iriReportFonts(doc:any,appOrigin:string,clientEditorial:boolean){
+  const [regular,bold,serifBold,serif]=await Promise.all([
+    iriReportFontBytes(appOrigin,'report-inter-regular.ttf'),
+    iriReportFontBytes(appOrigin,'report-inter-bold.ttf'),
+    iriReportFontBytes(appOrigin,'report-serif-bold.ttf'),
+    clientEditorial?iriReportFontBytes(appOrigin,'report-serif-regular.ttf'):Promise.resolve(null),
+  ]);
   doc.registerFontkit(fontkit);
   return {
     regular:await doc.embedFont(regular,{subset:true}),
     bold:await doc.embedFont(bold,{subset:true}),
-    serif:await doc.embedFont(serif,{subset:true}),
+    ...(serif?{serif:await doc.embedFont(serif,{subset:true})}:{}),
     serifBold:await doc.embedFont(serifBold,{subset:true}),
     // The italic style is kept for existing personal signature captions only.
     serifItalic:await doc.embedFont(StandardFonts.TimesRomanItalic),
@@ -575,7 +580,7 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
   doc.setSubject('Diagnóstico inicial IRI');
   doc.setCreator('IBERFIT '+ENGINE_VERSION);
   doc.setProducer('pdf-lib');
-  const fonts:any=await iriReportFonts(doc,appOrigin);
+  const fonts:any=await iriReportFonts(doc,appOrigin,true);
   const client=pdfSafe(clientName,140)||'Cliente IBERFIT';
   const coach=pdfSafe(coachName,140)||'IBERFIT';
   const scoring=scoreIriPerformance(draft);
@@ -875,7 +880,7 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
     if(assessmentMeta?.completedAt)page.drawText('Evaluación confirmada · '+pdfTraceDateTime(assessmentMeta.completedAt),{x:PDF_M,y:52,size:5.9,font:fonts.regular,color:PDF_C.muted});
   }
 
-  return new Uint8Array(await doc.save({useObjectStreams:true,addDefaultPage:false}));
+  return doc;
 }
 
 async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoReport,annex,appOrigin,assessmentMeta,signatureEligible}:any){
@@ -886,7 +891,7 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
   doc.setSubject(audience==='cliente'?'Diagnóstico inicial IRI':'Dossier técnico IRI');
   doc.setCreator('IBERFIT '+ENGINE_VERSION);
   doc.setProducer('pdf-lib');
-  const fonts:any=await iriReportFonts(doc,appOrigin);
+  const fonts:any=await iriReportFonts(doc,appOrigin,false);
   const client=pdfSafe(clientName,140)||'Cliente IBERFIT';
   const coach=pdfSafe(coachName,140)||'Coach IBERFIT';
   const scoring=scoreIriPerformance(draft);
@@ -1302,12 +1307,12 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
     if(annex.truncated)pdfText(page,fonts.bold,'Por seguridad de tamaño, el anexo visible se limita a '+String(annex.displayPages)+' páginas. El original se conserva vinculado al IRI.',PDF_M,205,PDF_W-PDF_M*2,9.2,13,PDF_C.gold,4);
   }
 
-  return new Uint8Array(await doc.save({useObjectStreams:true,addDefaultPage:false}));
+  return doc;
 }
 
-async function appendExternal(mainBytes:Uint8Array,externalBytes:any,info:any){
-  if(!externalBytes||!info)return mainBytes;
-  const output=await PDFDocument.load(mainBytes);
+// Assemble the original annex in the live PDF document before serializing once.
+async function appendExternal(output:PDFDocument,externalBytes:any,info:any){
+  if(!externalBytes||!info)return;
   try{
     await output.attach(externalBytes.bytes,externalBytes.fileName,{
       mimeType:externalBytes.mimeType,
@@ -1329,7 +1334,6 @@ async function appendExternal(mainBytes:Uint8Array,externalBytes:any,info:any){
     const width=image.width*scale,height=image.height*scale;
     page.drawImage(image,{x:(595.28-width)/2,y:(841.89-height)/2,width,height});
   }
-  return new Uint8Array(await output.save({useObjectStreams:true}));
 }
 function reportDraft(assessment:any){
   const record={id:assessment.id,clientId:assessment.client_id,...(assessment.sections||{})};
@@ -1397,8 +1401,9 @@ async function issueReport({userClient,service,actorUserId,actorEmail,assessment
   const sourceHash=await sha256(sourceJson);
   if(!SHA256.test(sourceHash))throw new Error('IRI_REPORT_SOURCE_HASH_INVALID');
 
-  let pdf=await renderPdf({draft,audience,clientName:clientResult.data.name||'Cliente IBERFIT',coachName,iriOnly:authz.data?.iriOnly===true,photoReport,annex,appOrigin,assessmentMeta:{protocolVersion:assessment.protocol_version,completedAt:assessment.completed_at},signatureEligible:/carlos/iu.test(coachName)||String(actorEmail||'').toLowerCase()==='iberfit.cl@gmail.com'});
-  pdf=new Uint8Array(await appendExternal(pdf,externalBytes,annex));
+  const document=await renderPdf({draft,audience,clientName:clientResult.data.name||'Cliente IBERFIT',coachName,iriOnly:authz.data?.iriOnly===true,photoReport,annex,appOrigin,assessmentMeta:{protocolVersion:assessment.protocol_version,completedAt:assessment.completed_at},signatureEligible:/carlos/iu.test(coachName)||String(actorEmail||'').toLowerCase()==='iberfit.cl@gmail.com'});
+  await appendExternal(document,externalBytes,annex);
+  const pdf=new Uint8Array(await document.save({useObjectStreams:true,addDefaultPage:false}));
   if(pdf.byteLength<=1000||pdf.byteLength>MAX_ARTIFACT_BYTES)throw new Error('IRI_REPORT_ARTIFACT_SIZE_INVALID');
   const artifactHash=await sha256(pdf);
   const issuanceId=crypto.randomUUID();

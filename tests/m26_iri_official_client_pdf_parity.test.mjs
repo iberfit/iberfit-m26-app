@@ -37,7 +37,10 @@ test('official Client PDF preserves privacy, evidence and longitudinal comparabi
   assert.match(source,/El archivo original se incorpora íntegro al final de este informe emitido/u);
   assert.match(source,/Qué repetiremos para saber si mejoras/u);
   assert.match(source,/esta página no puntúa resultados/u);
-  assert.match(source,/appendExternal\(pdf,externalBytes,annex\)/u);
+  assert.match(source,/await appendExternal\(document,externalBytes,annex\)/u);
+  assert.match(source,/output\.attach\(externalBytes\.bytes,externalBytes\.fileName/u);
+  assert.match(source,/output\.copyPages\(source,indices\)/u);
+  assert.match(source,/for\(const page of pages\)output\.addPage\(page\)/u);
 });
 
 test('Coach/Admin renderer remains on the deterministic technical path',()=>{
@@ -57,6 +60,19 @@ test('SIGNATURE official PDF uses shared recovery view and honors explicitly blo
 test('SIGNATURE IRI official PDF uses first-party report type and exact vector signature for both audiences',()=>{
  const source=renderer();assert.match(source,/import fontkit from 'npm:@pdf-lib\/fontkit@1\.1\.1'/u);
  assert.match(source,/doc\.registerFontkit\(fontkit\)/u);assert.match(source,/report-inter-regular\.ttf/u);assert.match(source,/report-serif-regular\.ttf/u);
- assert.equal((source.match(/await iriReportFonts\(doc,appOrigin\)/gu)||[]).length,2);
+ assert.match(source,/await iriReportFonts\(doc,appOrigin,true\)/u);
+ assert.match(source,/await iriReportFonts\(doc,appOrigin,false\)/u);
  assert.match(source,/drawNorteSignature\(page,norte/u);assert.match(source,/drawNorteSignature\(cover,norte/u);
+});
+
+
+test('IRI assembles the complete annex before one serialization and avoids unused technical serif',()=>{
+ const source=renderer();
+ assert.match(source,/clientEditorial\?iriReportFontBytes\(appOrigin,'report-serif-regular\.ttf'\):Promise\.resolve\(null\)/u);
+ const tech=source.split('async function renderPdf(')[1].split('async function appendExternal(')[0];
+ assert.doesNotMatch(tech,/fonts\.serif\b/u);
+ assert.doesNotMatch(source,/PDFDocument\.load\(mainBytes\)/u);
+ assert.equal((source.match(/document\.save\(/gu)||[]).length,1);
+ assert.match(source,/await appendExternal\(document,externalBytes,annex\);\s*const pdf=new Uint8Array\(await document\.save/u);
+ assert.match(source,/artifactHash=await sha256\(pdf\)/u);
 });
