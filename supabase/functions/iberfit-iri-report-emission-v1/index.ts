@@ -2,6 +2,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2.112.4';
 import {finishIriArtifactDelivery,authorizeIriArtifactDownload} from './finalized-artifact.js';
 import {PDFDocument,StandardFonts,rgb,pushGraphicsState,translate,scale,drawObject,popGraphicsState} from 'npm:pdf-lib@1.17.1';
 import {embedLosslessPng,drawIriPhoto} from './lossless-png.js';
+import {documentFontkit,wrapReportWords} from './layout-budget.js';
 import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 import {embedNorteSignature,drawNorteSignature,embedNorteMark,drawNorteMark} from './norte-signature.js';
 import {recoveryObservations,bodyMeasurements,recoveryReportView} from './vendor/workflows/iri-report-measurements.js';
@@ -261,18 +262,8 @@ function iriPdfWidth(font:any,size:number,value:string){
 }
 function pdfWrap(font:any,size:number,value:unknown,maxWidth:number,maxLines:number){
   if(maxLines<=0)return [];
-  const words=pdfSafe(value).split(/\s+/u).filter(Boolean),lines:string[]=[];
-  let line='';
-  for(const word of words){
-    const next=line?line+' '+word:word;
-    if(iriPdfWidth(font,size,next)<=maxWidth){line=next;continue;}
-    if(line){
-      lines.push(line);
-      if(lines.length>=maxLines)return lines;
-    }
-    line=word;
-  }
-  if(line)lines.push(line);
+  const words=pdfSafe(value).split(/\s+/u).filter(Boolean);
+  const lines=wrapReportWords(words,(line:string)=>iriPdfWidth(font,size,line),maxWidth,maxLines);
   return lines.length?lines:['—'];
 }
 function pdfText(page:any,font:any,value:unknown,x:number,y:number,width:number,size=9.2,lineHeight=12.5,color=PDF_C.ink,maxLines=8){
@@ -353,7 +344,7 @@ async function iriReportFonts(doc:any,appOrigin:string,clientEditorial:boolean){
     iriReportFontBytes(appOrigin,'report-serif-bold.ttf'),
     clientEditorial?iriReportFontBytes(appOrigin,'report-serif-regular.ttf'):Promise.resolve(null),
   ]);
-  doc.registerFontkit(fontkit);
+  doc.registerFontkit(documentFontkit(fontkit));
   // Technical reports use the same compact first-party TTFs without costly
   // per-document glyph-subset reconstruction. Client keeps its proven mode.
   const subset=clientEditorial;

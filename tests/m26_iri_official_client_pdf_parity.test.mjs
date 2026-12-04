@@ -59,7 +59,7 @@ test('SIGNATURE official PDF uses shared recovery view and honors explicitly blo
 
 test('SIGNATURE IRI official PDF uses first-party report type and exact vector signature for both audiences',()=>{
  const source=renderer();assert.match(source,/import fontkit from 'npm:@pdf-lib\/fontkit@1\.1\.1'/u);
- assert.match(source,/doc\.registerFontkit\(fontkit\)/u);assert.match(source,/report-inter-regular\.ttf/u);assert.match(source,/report-serif-regular\.ttf/u);
+ assert.match(source,/doc\.registerFontkit\(documentFontkit\(fontkit\)\)/u);assert.match(source,/report-inter-regular\.ttf/u);assert.match(source,/report-serif-regular\.ttf/u);
  assert.match(source,/await iriReportFonts\(doc,appOrigin,true\)/u);
  assert.match(source,/await iriReportFonts\(doc,appOrigin,false\)/u);
  assert.match(source,/drawNorteSignature\(page,norte/u);assert.match(source,/drawNorteSignature\(cover,norte/u);
@@ -89,7 +89,14 @@ test('IRI technical PDF retains exact compact brand fonts without runtime subset
  assert.match(source,/new WeakMap<object,Map<string,number>>\(\)/u);
  assert.match(source,/font\.widthOfTextAtSize\(value,size\)/u);
  assert.match(source,/if\(cache\.size<1024\)cache\.set\(key,width\)/u);
- assert.match(source,/if\(lines\.length>=maxLines\)return lines/u);
+ assert.match(source,/wrapReportWords\(words,\(line:string\)=>iriPdfWidth\(font,size,line\),maxWidth,maxLines\)/u);
+ const budget=fs.readFileSync(new URL('../supabase/functions/iberfit-iri-report-emission-v1/layout-budget.js',import.meta.url),'utf8');
+ assert.match(budget,/const cache=new Map\(\)/u);
+ assert.match(budget,/chars\+value\.length<=65536/u);
+ assert.match(budget,/const run=original\(value,\.\.\.args\)/u);
+ assert.match(budget,/lines\.length<maxLines/u);
+ assert.match(budget,/if\(measure\(phrase\(lo\)\)>maxWidth\)/u);
+ assert.match(budget,/while\(hi-lo>1\)/u);
  assert.match(source,/pdfWrap\(font,size,value,width,maxLines\)/u);
  assert.match(source,/pdfWrap\(fonts\.regular,8\.45,item,w-40,3\)/u);
 });

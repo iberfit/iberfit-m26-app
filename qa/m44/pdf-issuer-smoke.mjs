@@ -1,5 +1,6 @@
 import {PDFDocument,PDFName,PDFRawStream,StandardFonts,rgb,pushGraphicsState,translate,scale,drawObject,popGraphicsState} from 'npm:pdf-lib@1.17.1';
 import {embedLosslessPng,validatedPngScanlines,drawIriPhoto} from '../../supabase/functions/iberfit-iri-report-emission-v1/lossless-png.js';
+import {documentFontkit,wrapReportWords} from '../../supabase/functions/iberfit-iri-report-emission-v1/layout-budget.js';
 import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 import {renderEvolutionReportPdf,M44_PDF_TEMPLATE} from '../../supabase/functions/iberfit-evolution-report-emission-v1/pdf-renderer.js';
 
@@ -136,3 +137,56 @@ let crossDocRejected=false;
 try{drawIriPhoto(other.addPage(),photo,{x:0,y:0,width:1,height:1},photoOps);}catch(e){crossDocRejected=e.message==='IRI_PNG_DOCUMENT_MISMATCH';}
 if(!crossDocRejected)throw Error('IRI_PNG_CROSS_DOCUMENT_NOT_REJECTED');
 console.log('IRI_LOSSLESS_PNG_PDF_ROUNDTRIP=GREEN');
+
+// Real compact brand fonts: compare the previous greedy line breaking and
+// exact glyph encoding, at the actual document widths and sizes.
+function greedy(words,measure,width,limit){
+ const lines=[];let line='';
+ for(const word of words){
+  const next=line?line+' '+word:word;
+  if(measure(next)<=width){line=next;continue;}
+  if(line){lines.push(line);if(lines.length>=limit)return lines;}
+  line=word;
+ }
+ if(line)lines.push(line);
+ return lines;
+}
+const samples=[
+ 'La evaluación inicial registra la movilidad general y el control del tronco. Se recomienda progresar de forma individual, con fuerza y estabilidad.',
+ 'Fotogrametría: lateral izquierda, derecha, frontal y posterior. No constituye diagnóstico médico. Ángulos: 12,5°; fuerza 25 kg; recuperación 60 s.',
+ 'fi fl ffi oficina dificultad afinidad eficaz flujo fútbol fluctuación. AV VA To Wa Yo Ñandú acción pingüino ¡sí! ¿Qué tal? Café.',
+ 'Una referencia individual solo es comparable si repetimos condiciones, variantes y protocolos equivalentes. '.repeat(8),
+ 'Supercalifragilisticoespialidoso 0123456789 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx corto',
+ 'A B C D E F G H I J K L M N O P Q R S T U V W X Y Z',
+ 'ÁÉÍÓÚ áéíóú Üü Ññ 1 2 3 4 5 6 7 8 9 0 - / + = ( ) [ ] : ; . ,',
+];
+let oldProbes=0,newProbes=0,comparisons=0;
+for(const bytes of Object.values(brandFonts)){
+ const legacy=await PDFDocument.create();legacy.registerFontkit(fontkit);
+ const optimized=await PDFDocument.create();optimized.registerFontkit(documentFontkit(fontkit));
+ const oldFont=await legacy.embedFont(bytes,{subset:false});
+ const newFont=await optimized.embedFont(bytes,{subset:false});
+ for(const sample of samples){
+  const words=sample.trim().split(/\s+/u);
+  for(const [size,width] of [[8.1,213],[8.45,185],[9.2,499],[10.5,430],[19,430],[21,90],[6.6,30],[9,1]]){
+   const oldMeasure=s=>{oldProbes++;return oldFont.widthOfTextAtSize(s,size);};
+   const newMeasure=s=>{newProbes++;return newFont.widthOfTextAtSize(s,size);};
+   for(const limit of [2,5,9]){
+    const expected=greedy(words,oldMeasure,width,limit);
+    const actual=wrapReportWords(words,newMeasure,width,limit);
+    if(JSON.stringify(expected)!==JSON.stringify(actual))throw Error('IRI_WRAP_PARITY_FAILED');
+    for(const line of actual){
+     if(oldFont.widthOfTextAtSize(line,size)!==newFont.widthOfTextAtSize(line,size)||
+       oldFont.encodeText(line).toString()!==newFont.encodeText(line).toString())
+       throw Error('IRI_FONT_LAYOUT_PARITY_FAILED');
+    }
+    comparisons++;
+   }
+  }
+ }
+ // Reopen a real PDF written with the cached font object.
+ optimized.addPage().drawText('ÁÉÍÓÚ IBERFIT oficina flujo 12,5°',{font:newFont,size:10});
+ await PDFDocument.load(await optimized.save(),{updateMetadata:false});
+}
+if(newProbes>=oldProbes)throw Error('IRI_WRAP_PROBE_BUDGET_NOT_REDUCED');
+console.log(JSON.stringify({ok:true,contract:'IRI_FONT_LAYOUT_PARITY',comparisons,oldProbes,newProbes}));
