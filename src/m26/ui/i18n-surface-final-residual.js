@@ -15,6 +15,7 @@ export const FINAL_RESIDUAL_SURFACE_ROWS=Object.freeze([
 ["Rango 28 días:","28-day range:","Plage sur 28 jours :","Intervalo de 28 dias:"],
 ["Lectura del periodo","Period overview","Lecture de la période","Leitura do período"],
 ["Días con datos","Days with data","Jours avec données","Dias com dados"],
+["Cobertura de registros, no adherencia al entrenamiento.","Record coverage, not training adherence.","Couverture des données, et non assiduité à l’entraînement.","Cobertura de registos, não adesão ao treino."],
 ["Media del periodo","Period average","Moyenne de la période","Média do período"],
 ["Rango del periodo","Period range","Plage de la période","Intervalo do período"],
 ["Método no comparable en este periodo.","Method not comparable in this period.","Méthode non comparable sur cette période.","Método não comparável neste período."],

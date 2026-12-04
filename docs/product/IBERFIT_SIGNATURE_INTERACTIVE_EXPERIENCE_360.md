@@ -37,3 +37,6 @@ La leyenda describe solamente las regiones destacadas de la vista activa, con al
 
 ### Checkpoint 29 — composición Norte en estilos locales
 Se alinean los tokens locales del inicio Cliente y la semana con Norte; se reduce sombra de la acción principal. Se corrigen el fondo saturado, el isotipo de fondo y la tipografía de la cabecera Coach de mayor especificidad; el resumen conserva sus tres métricas y dedica una fila al estado operativo opcional, con una columna en 350px o menos. Admin Usuarios utiliza familia operativa. Sin cambios de comandos, datos, permisos, dependencias ni backend. Se amplía la prueba del navegador sintético para comprobar tokens y familia efectiva. Validación completa y revisión de capturas pendientes.
+
+### Checkpoint 30 — Information Design / cobertura longitudinal
+Se representa la cobertura exacta de la ventana mediante un meter nativo decorativo (el valor textual accesible existente se conserva), nunca una meta de adherencia. Se distingue cobertura desconocida de cero y se sincroniza en el mismo refresco del periodo; cuatro idiomas, modo de contraste forzado y pruebas unitarias/navegador. Sin consultas, dependencias, cálculos clínicos ni cambios de registros. Certificación del SHA pendiente.

@@ -547,11 +547,17 @@ test('SIGNATURE selected period reading never extrapolates annual or mixed-metho
   const year=evolutionPeriodReading(aggregate.windows.d365.metrics.steps,365,'pasos');
   assert.equal(week.daysWithData,'7 / 7');
   assert.equal(week.coverage,'100 %');
+  assert.equal(week.coverageRatio,1);
+  assert.equal(year.coverageRatio,90/365);
+  assert.equal(evolutionPeriodReading({daysWithData:null},7).coverageRatio,null);
+  assert.equal(evolutionPeriodReading({daysWithData:8},7).coverageRatio,null);
   assert.equal(year.daysWithData,'90 / 365');
   assert.equal(year.coverage,'25 %');
   assert.notEqual(week.average,year.average);
   const empty=evolutionPeriodReading({daysWithData:0,average:0,latest:0,min:0,max:0},7,'pasos');
   assert.equal(empty.average,'—');assert.equal(empty.latest,'—');assert.equal(empty.coverage,'0 %');
+  assert.equal(empty.coverageRatio,0);
+  assert.match(renderLongitudinalDataExperience(aggregate,{role:'client'}),/data-period-coverage min="0" max="1"/u);
   const zero=evolutionPeriodReading({daysWithData:1,average:0,latest:0,min:0,max:0,comparable:true},7,'pasos');
   assert.equal(zero.average,'0 pasos');assert.equal(zero.latest,'0 pasos');
   const mixed=evolutionPeriodReading({daysWithData:2,average:45,latest:42,min:42,max:48,comparable:false},7,'ms');

@@ -206,9 +206,14 @@ test('SIGNATURE actual evolution reading and trust stay synchronized across peri
   const story=page.locator('[data-m26-evolution-story]');
   await expect(story.locator('.m26-evolution-story-window')).toHaveText('7 días');
   await expect(card.locator('[data-period-reading="coverage"]')).toHaveText('14 %');
+  const coverage=card.locator('[data-period-coverage]');
+  expect(await coverage.evaluate(el=>el.value)).toBeCloseTo(1/7);
+  await expect(card.locator('.m26-period-coverage-note')).toHaveText('Cobertura de registros, no adherencia al entrenamiento.');
   await expect(card.locator('[data-period-reading="average"]')).toContainText('8');
   await period.selectOption('365');
   await expect(card.locator('[data-period-reading="daysWithData"]')).toHaveText('3 / 365');
+  expect(await coverage.evaluate(el=>el.value)).toBeCloseTo(3/365,6);
+  await expect(coverage).toBeVisible();
   await expect(story.locator('.m26-evolution-story-window')).toHaveText('365 días');
   await expect(story).toContainText('No hay un resumen de entrenamiento disponible para este periodo.');
   await expect(card.locator('[data-m26-visible-period-chip]')).toHaveText('365 días');

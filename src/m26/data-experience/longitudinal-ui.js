@@ -211,10 +211,11 @@ export function evolutionPeriodReading(metric,days,unit=''){
   const observed=Number.isInteger(metric?.daysWithData)&&metric.daysWithData>=0&&metric.daysWithData<=days
     ?metric.daysWithData:null;
   const hasData=observed!==null&&observed>0;
-  const coverage=observed===null?'—':percent(observed/days);
+  const coverageRatio=observed===null||!Number.isInteger(days)||days<=0?null:observed/days;
+  const coverage=coverageRatio===null?'—':percent(coverageRatio);
   const comparable=hasData&&metric?.comparable!==false;
   return {
-    coverage,daysWithData:observed===null?'—':String(observed)+' / '+days,
+    coverage,coverageRatio,daysWithData:observed===null?'—':String(observed)+' / '+days,
     average:comparable?valueText(metric.average,unit,1):'—',
     range:comparable?rangeText(metric,unit):'—',
     latest:hasData?valueText(metric.latest,unit,1):'—',
@@ -226,11 +227,17 @@ export function evolutionPeriodReading(metric,days,unit=''){
 function renderPeriodReading(metric,days,unit){
   const reading=evolutionPeriodReading(metric,days,unit);
   const val=key=>escapeHtml(reading[key]);
-  return `<section class="m26-period-story" data-m26-period-reading><p class="m26-eyebrow">Lectura del periodo</p><p class="m26-period-story-dates" data-period-reading="dates">${val('dates')}</p><div class="m26-period-story-lead"><strong data-period-reading="daysWithData">${val('daysWithData')}</strong><div><span>Días con datos</span><small data-period-reading="coverage">${val('coverage')}</small></div></div><dl class="m26-period-story-metrics"><div><dt>Último dato</dt><dd><span data-period-reading="latest">${val('latest')}</span><small data-period-reading="latestDate">${val('latestDate')}</small></dd></div><div><dt>Media del periodo</dt><dd data-period-reading="average">${val('average')}</dd></div><div><dt>Rango del periodo</dt><dd data-period-reading="range">${val('range')}</dd></div></dl><p class="m26-data-footnote" data-period-reading="context">${val('context')}</p></section>`;
+  return `<section class="m26-period-story" data-m26-period-reading><p class="m26-eyebrow">Lectura del periodo</p><p class="m26-period-story-dates" data-period-reading="dates">${val('dates')}</p><div class="m26-period-story-lead"><strong data-period-reading="daysWithData">${val('daysWithData')}</strong><div><span>Días con datos</span><small data-period-reading="coverage">${val('coverage')}</small></div></div><meter class="m26-period-coverage" data-period-coverage min="0" max="1" value="${reading.coverageRatio??0}" aria-hidden="true"${reading.coverageRatio===null?' hidden':''}></meter><p class="m26-period-coverage-note">Cobertura de registros, no adherencia al entrenamiento.</p><dl class="m26-period-story-metrics"><div><dt>Último dato</dt><dd><span data-period-reading="latest">${val('latest')}</span><small data-period-reading="latestDate">${val('latestDate')}</small></dd></div><div><dt>Media del periodo</dt><dd data-period-reading="average">${val('average')}</dd></div><div><dt>Rango del periodo</dt><dd data-period-reading="range">${val('range')}</dd></div></dl><p class="m26-data-footnote" data-period-reading="context">${val('context')}</p></section>`;
 }
 function refreshPeriodReading(card,snapshot,days,unit){
   const reading=evolutionPeriodReading(snapshot,days,unit);
+  const meter=card.querySelector?.('[data-period-coverage]');
+  if(meter){
+    meter.hidden=reading.coverageRatio===null;
+    meter.value=reading.coverageRatio??0;
+  }
   for(const [key,value] of Object.entries(reading)){
+    if(key==='coverageRatio')continue;
     const node=card.querySelector?.('[data-period-reading="'+key+'"]');
     if(node&&node.textContent!==value)node.textContent=value;
   }
