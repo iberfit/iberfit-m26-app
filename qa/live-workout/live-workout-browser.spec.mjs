@@ -984,6 +984,18 @@ for(const role of ['client','coach','admin']){
             return names.map(name=>css.getPropertyValue(name).trim().toUpperCase());
           })(),
           workspaceBackdrop:getComputedStyle(root.querySelector('.m26-workspace')).backgroundColor,
+          clientHomePalette:(()=>{
+            const home=main?.querySelector('.m26-client-home-stitch-v23');
+            if(!home)return null;
+            const css=getComputedStyle(home);
+            return ['--stitch-canvas','--stitch-surface','--stitch-text','--stitch-muted','--stitch-action'].map(name=>css.getPropertyValue(name).trim().toUpperCase());
+          })(),
+          coachHomeTypography:(()=>{
+            const heading=main?.querySelector('.m26-coach-home-v1 .m26-coach-home-command-copy h2');
+            if(!heading)return null;
+            const css=getComputedStyle(heading);
+            return {family:css.fontFamily,ui:css.getPropertyValue('--iberfit-font-family-ui').trim()};
+          })(),
           adminHeroMark:(()=>{
             const mark=main?.querySelector('.m26-admin-hero>.m26-signature-mark');
             if(!mark)return null;
@@ -1004,6 +1016,13 @@ for(const role of ['client','coach','admin']){
           ({client:'#192E24',coach:'#142820',admin:'#162820'})[role]]
       );
       expect(metrics.workspaceBackdrop,role+' '+area+' actual workspace backdrop').toBe('rgb(11, 19, 16)');
+      if(role==='client'&&metrics.clientHomePalette){
+        expect(metrics.clientHomePalette,'Client local home Norte tokens').toEqual(['#0B1310','#192E24','#F5F5F0','#BAC8C0','#D7BA7C']);
+      }
+      if(role==='coach'&&metrics.coachHomeTypography){
+        const firstFamily=value=>value.split(',')[0].replace(/["']/g,'').trim();
+        expect(firstFamily(metrics.coachHomeTypography.family),'Coach operational heading uses UI family').toBe(firstFamily(metrics.coachHomeTypography.ui));
+      }
       if(role==='admin'&&metrics.adminHeroMark){
         expect(metrics.adminHeroMark.opacity,area+' subordinate official watermark').toBeLessThanOrEqual(.06);
         expect(metrics.adminHeroMark.width,area+' restrained official watermark scale').toBeLessThanOrEqual(metrics.viewport<=680?145:241);

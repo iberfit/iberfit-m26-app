@@ -2650,18 +2650,18 @@
 }
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command{
   position:relative;overflow:hidden;
-  border-color:rgba(238,205,140,.43);
-  background:#1D4030;
-  box-shadow:0 18px 43px rgba(0,13,6,.23),inset 0 1px 0 rgba(253,228,176,.10);
+  border-color:var(--s360-quiet-border-strong);
+  background:var(--s360-emerald-deep);
+  box-shadow:var(--s360-shadow-raised);
 }
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command::before{
   content:'';position:absolute;inset:0 0 0 auto;width:32%;
-  background:url('/public/isotipo-iberfit.png') right center/contain no-repeat;opacity:.12;
+  background:url('/public/isotipo-iberfit.png') right center/contain no-repeat;opacity:.06;
 }
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-copy h2{
-  font-family:var(--iberfit-font-family-editorial,'Source Serif 4 Variable',Georgia,serif);
-  font-weight:600;font-size:clamp(2rem,3.5vw,2.8rem);line-height:1.07;
-  letter-spacing:-.043em;text-wrap:balance;
+  font-family:var(--iberfit-font-family-ui,Inter,system-ui,sans-serif);
+  font-weight:650;font-size:clamp(1.9rem,3vw,2.65rem);line-height:1.15;
+  letter-spacing:-.025em;text-wrap:balance;
 }
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance{
   border-color:rgba(229,208,163,.52);
@@ -2678,8 +2678,8 @@
   transition:transform .2s ease,border-color .2s ease,background-color .2s ease;
 }
 .m26-shell[data-m26-role="admin"] .m26-workspace .m26-admin-user360 .m26-admin-hero h2{
-  font-family:var(--iberfit-font-family-editorial,'Source Serif 4 Variable',Georgia,serif);
-  font-size:clamp(1.8rem,3vw,2.6rem);line-height:1.1;letter-spacing:-.042em;
+  font-family:var(--iberfit-font-family-ui,Inter,system-ui,sans-serif);
+  font-weight:700;font-size:clamp(1.65rem,2.6vw,2.3rem);line-height:1.15;letter-spacing:-.025em;
 }
 .m26-shell[data-m26-role="admin"] .m26-workspace .m26-admin-user360-overview{
   border-color:rgba(224,198,143,.43);
@@ -2774,12 +2774,12 @@
 /* Stitch V2.3 composition, adapted to the existing commands and real state.
  * Greeting -> session decision -> vertical context; no reference demo data. */
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23{
-  --stitch-canvas:#0a1610;
-  --stitch-surface:#13251c;
-  --stitch-text:#FAF7EE;
-  --stitch-muted:#C5CCC6;
-  --stitch-action:#D6B25E;
-  --stitch-line:rgba(250,247,238,.15);
+  --stitch-canvas:#0B1310;
+  --stitch-surface:#192E24;
+  --stitch-text:#F5F5F0;
+  --stitch-muted:#BAC8C0;
+  --stitch-action:#D7BA7C;
+  --stitch-line:rgba(245,245,240,.15);
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-stage{
   display:grid;grid-template-columns:minmax(0,1fr);gap:1.5rem;
@@ -2807,7 +2807,7 @@
   padding:clamp(1.15rem,3.2vw,1.6rem);
   background:var(--stitch-surface);border:1px solid var(--stitch-line);border-top-color:rgba(214,178,94,.42);
   border-radius:1rem;
-  box-shadow:0 12px 36px rgba(0,0,0,.27),inset 0 1px 0 rgba(214,178,94,.22);
+  box-shadow:0 8px 22px rgba(0,0,0,.12);
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-status{
   display:grid;gap:.5rem;min-width:0;padding:0;border:0;
@@ -2987,7 +2987,7 @@
  * appointments are marked. The empty days do not imply rest or adherence. */
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-rail{
   min-width:0;display:grid;gap:.9rem;padding:clamp(.85rem,2.3vw,1.25rem);
-  border:1px solid rgba(250,247,238,.12);border-radius:1.05rem;background:#13251c;color:#FAF7EE;
+  border:1px solid var(--stitch-line);border-radius:1.05rem;background:var(--stitch-surface);color:var(--stitch-text);
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-head{
   display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.55rem 1rem;
@@ -4513,7 +4513,14 @@
 .m26-coach-launch-evidence>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--iberfit-color-cream-300);font-size:.8rem}
 .m26-shell[data-m26-role="coach"] .m26-main .m26-coach-home-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command{grid-template-columns:minmax(0,1.5fr) minmax(15rem,1fr)}
-.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:1rem;gap:.8rem}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:.75rem;gap:.4rem}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance>.m26-coach-home-sync{grid-column:1/-1;min-height:44px;border-block-start:1px solid rgba(27,53,39,.16);padding-block:.5rem}
+@media(max-width:350px){
+ .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance{grid-template-columns:minmax(0,1fr)}
+}
+@media(forced-colors:active){
+ .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance>.m26-coach-home-sync{border-block-start-color:CanvasText}
+}
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-copy h2{font-size:clamp(1.9rem,2.7vw,2.8rem);line-height:1.12}
 .m26-shell[data-m26-role="coach"] .m26-main .m26-coach-home-quick{grid-template-columns:repeat(3,minmax(0,1fr))}
 .m26-shell[data-m26-role="coach"] .m26-main .m26-coach-home-quick button{display:flex;align-items:center;justify-content:flex-start;gap:.8rem;min-height:60px;text-align:left}

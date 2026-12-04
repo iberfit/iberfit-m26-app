@@ -34,3 +34,6 @@ Artefacto Session QA 47267459409 / 15808364993. Revisadas las composiciones de e
 
 ### Checkpoint 28 — refinamiento del atlas muscular
 La leyenda describe solamente las regiones destacadas de la vista activa, con alternativa textual explícita cuando no hay grupos representados. Cliente conserva exclusivamente grupos primarios autorizados. Se mejora escala, lectura y composición del atlas existente sin recursos externos, sin nuevos datos y sin afirmar validación anatómica clínica. Pruebas unitarias y de navegador ampliadas; certificación visual del candidato pendiente. Se conserva la PR en borrador y el gate fail-closed.
+
+### Checkpoint 29 — composición Norte en estilos locales
+Se alinean los tokens locales del inicio Cliente y la semana con Norte; se reduce sombra de la acción principal. Se corrigen el fondo saturado, el isotipo de fondo y la tipografía de la cabecera Coach de mayor especificidad; el resumen conserva sus tres métricas y dedica una fila al estado operativo opcional, con una columna en 350px o menos. Admin Usuarios utiliza familia operativa. Sin cambios de comandos, datos, permisos, dependencias ni backend. Se amplía la prueba del navegador sintético para comprobar tokens y familia efectiva. Validación completa y revisión de capturas pendientes.

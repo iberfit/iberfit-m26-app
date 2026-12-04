@@ -117,3 +117,11 @@ test('Norte inherited role palette agrees with the final visual finish, not an e
  assert.match(browser,/effective inherited Norte palette/);
  assert.match(browser,/actual workspace backdrop/);
 });
+
+
+test('Norte local home composition preserves distinct role typography and narrow Coach summary',()=>{
+ const stitch=css.slice(css.indexOf('/* Stitch V2.3 composition'),css.indexOf('/* U63 · Stitch technical depth'));
+ for(const token of ['--stitch-canvas:#0B1310','--stitch-surface:#192E24','--stitch-text:#F5F5F0','--stitch-muted:#BAC8C0','--stitch-action:#D7BA7C'])assert.ok(stitch.includes(token),token);
+ assert.match(css,/\.m26-coach-home-glance>\.m26-coach-home-sync\{grid-column:1\/-1;min-height:44px/);
+ assert.match(css,/@media\(max-width:350px\)\{\s*\.m26-shell\[data-m26-role="coach"\][^{}]+\.m26-coach-home-glance\{grid-template-columns:minmax\(0,1fr\)\}/);
+});
