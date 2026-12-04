@@ -300,6 +300,13 @@ export function createTelemetryDurableOutbox({
       }
     }
 
+    // Reject conflicting classifications before changing any durable record.
+    const classified=new Set();
+    for(const eventId of [...accepted,...duplicate,...rejected]){
+      if(classified.has(eventId))throw new Error('M26_TELEMETRY_ACK_DUPLICATE_CLASSIFICATION');
+      classified.add(eventId);
+    }
+
     let removed=0;
     let terminal=0;
     const timestamp=new Date(nowMs()).toISOString();
