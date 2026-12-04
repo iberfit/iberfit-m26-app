@@ -73,8 +73,12 @@ test('IRI assembles the complete annex before one serialization and avoids unuse
  assert.doesNotMatch(tech,/fonts\.serif\b/u);
  assert.doesNotMatch(source,/PDFDocument\.load\(mainBytes\)/u);
  assert.equal((source.match(/document\.save\(/gu)||[]).length,1);
- assert.match(source,/await appendExternal\(document,externalBytes,annex\);\s*const pdf=new Uint8Array\(await document\.save/u);
- assert.match(source,/artifactHash=await sha256\(pdf\)/u);
+ // The QA-only phase marker must not move serialization ahead of the annex.
+ assert.match(source,/await appendExternal\(document,externalBytes,annex\);\s*mark\('annex-complete'\);\s*const pdf=new Uint8Array\(await document\.save\(\{useObjectStreams:true,addDefaultPage:false\}\)\);\s*mark\('serialization-complete'\);/u);
+ const issue=source.split('async function issueReport(')[1].split('async function safeHistory(')[0];
+ assert.ok(issue.indexOf('const pdf=new Uint8Array(await document.save')<issue.indexOf('artifactHash=await sha256(pdf)'));
+ assert.match(issue,/artifactHash=await sha256\(pdf\)/u);
+ assert.match(issue,/if\(deploymentRef\(String\(Deno\.env\.get\('SUPABASE_URL'\)\|\|''\)\)===QA_REF\)/u);
 });
 
 
