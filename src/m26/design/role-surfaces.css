@@ -5214,14 +5214,17 @@ m26-echart[data-density="compact"]{
 .m26-shell .m26-session-live-v3 .m26-session-live-hero{
   padding:clamp(1rem,2.6vw,1.8rem);
   border:1px solid var(--iberfit-signature-rule,var(--iberfit-color-border));
-  border-top:3px solid var(--iberfit-color-accent);
-  border-radius:.85rem;background:#162d24;box-shadow:none;
+  border-top:2px solid var(--iberfit-color-accent);
+  border-radius:.85rem;background:var(--iberfit-color-surface-base);box-shadow:none;
 }
 .m26-shell .m26-session-live-v3 .m26-session-live-heading h2{
   font-family:var(--iberfit-font-family-editorial);
   font-size:clamp(1.65rem,3.5vw,2.6rem);
   font-weight:580;line-height:1.1;letter-spacing:-.035em;
   color:var(--iberfit-signature-parchment,var(--iberfit-color-text-primary));text-wrap:balance;
+}
+.m26-shell .m26-session-live-v3[data-session-role="coach"] .m26-session-live-heading h2{
+  font-family:var(--iberfit-font-family-ui);font-weight:650;letter-spacing:-.025em;
 }
 .m26-shell .m26-session-live-v3 .m26-session-live-progress-badge{
   border:0;border-inline-start:1px solid var(--iberfit-signature-rule,var(--iberfit-color-border));
@@ -5974,6 +5977,17 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 .m26-live-set-journey-marks>[aria-current="step"]{outline:2px solid var(--iberfit-color-accent);outline-offset:1px}
 .m26-session-live-v3[data-session-role="coach"] .m26-live-set-journey-marks>li{min-height:2.25rem}
 .m26-session-rest-expired{font-weight:600;font-size:.86rem;color:var(--iberfit-color-text-primary);border-inline-start:2px solid var(--iberfit-color-accent);padding-inline-start:.65rem}
+/* Rest is a calm working state: real countdown, actual recorded result, next action. */
+.m26-session-live-v3 .m26-session-rest-focus-v3.is-active{background:var(--iberfit-color-surface-raised)}
+.m26-session-live-v3 [data-session-recorded-summary]{min-width:0;overflow-wrap:anywhere;font-size:clamp(1rem,1.8vw,1.35rem);line-height:1.4;font-variant-numeric:tabular-nums}
+.m26-session-live-v3 .m26-session-rest-time{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;min-width:0}
+.m26-session-live-v3 .m26-session-rest-countdown strong{font-size:clamp(1.15rem,2.8vw,1.7rem);line-height:1.1;letter-spacing:-.02em}
+.m26-session-live-v3 .m26-session-rest-countdown strong[data-session-rest-countdown-value]{font-size:clamp(2.5rem,8vw,4.5rem);letter-spacing:-.045em}
+.m26-session-live-v3 .m26-session-rest-ring{flex:0 0 auto;inline-size:clamp(2.5rem,8vw,3rem);block-size:auto}
+@media(max-width:520px){
+  .m26-session-live-v3 .m26-session-rest-countdown{min-width:0;justify-items:start}
+  .m26-session-live-v3 .m26-session-rest-countdown strong[data-session-rest-countdown-value]{font-size:clamp(2.5rem,13vw,4rem)}
+}
 @media(forced-colors:active){
   .m26-live-set-journey-marks>li{border-color:CanvasText;color:CanvasText}
   .m26-live-set-journey-marks>[aria-current="step"]{outline-color:Highlight}

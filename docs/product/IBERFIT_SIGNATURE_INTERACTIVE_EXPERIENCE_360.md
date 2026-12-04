@@ -46,3 +46,6 @@ Commit 30: 7.922 aprobadas, 5 fallos, 1 omitida. Los cinco contratos de segurida
 
 ### Checkpoint 32 — Connected360 editorial / cronología
 Commit 31 CI, Fast Lane, Session QA y Android correctos. Se agrupa título y hora observada en una cabecera flexible que conserva el texto original cuando no hay métricas estructuradas. Se refina jerarquía de fecha, separación de métricas y tipografía, sin nuevas tarjetas, iconos inventados, cálculos ni consultas. Se amplía prueba de navegador con hora exacta y finalización confirmada; pruebas visuales previas intactas. No se afirma certificación autenticada ni despliegue.
+
+### Checkpoint 33 — entrenamiento inmersivo / resultado de serie
+Se reutiliza el resumen de resultados realmente registrados en la cabecera de descanso, incluida distancia, ritmo de carrera y natación y métricas presentes; RPE/RIR respetan el validador de esfuerzo existente, sin inventar valores. Se refina cabecera Norte, tipografía operativa Coach, estado de descanso sobrio y escala del temporizador distinta del texto Continuar, preservando todos los comandos y el reloj. Pruebas browser M43 verifican los resultados running/natación antes de avanzar. SHA pendiente de certificación.

@@ -37,7 +37,7 @@ function coachQuickRpeValues(value){
     .filter((item)=>item>=1&&item<=10);
   return [...new Set(candidates)].slice(0,3).sort((a,b)=>a-b);
 }
-function currentSetResultSummary(result){
+function currentSetResultSummary(result,fallback='Serie registrada'){
   return [
     result?.reps!=null?`${result.reps} rep${Number(result.reps)===1?'':'s'}`:null,
     result?.seconds!=null?`${result.seconds} s`:null,
@@ -49,9 +49,9 @@ function currentSetResultSummary(result){
     result?.avgHeartRateBpm!=null&&Number.isFinite(Number(result.avgHeartRateBpm))&&Number(result.avgHeartRateBpm)>0?`FC media ${result.avgHeartRateBpm} lpm`:null,
     result?.powerWatts!=null?`${result.powerWatts} W`:null,
     result?.load||null,
-    result?.rpe!=null&&Number.isFinite(Number(result.rpe))?`RPE ${result.rpe}`:null,
-    result?.rir!=null&&Number.isFinite(Number(result.rir))?`RIR ${result.rir}`:null,
-  ].filter(Boolean).join(' · ')||'Serie registrada';
+    explicitSessionEffort(result?.rpe,{min:1,max:10})!==null?`RPE ${result.rpe}`:null,
+    explicitSessionEffort(result?.rir,{min:0,max:10})!==null?`RIR ${result.rir}`:null,
+  ].filter(Boolean).join(' · ')||fallback;
 }
 // Use the canonical occurrence-scoped readers. A skipped set is resolved,
 // not completed; historical review must not move the execution cursor.
@@ -1927,15 +1927,7 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
       :hasNextPlannedStep
         ?'Tu serie ya está guardada. Continúa cuando estés preparado.'
         :'Última serie guardada. Revísala o continúa al cierre.';
-  const resultSummary=recorded
-    ?[
-        recorded.reps!=null?`${recorded.reps} rep${Number(recorded.reps)===1?'':'s'}`:null,
-        recorded.seconds!=null?`${recorded.seconds} s`:null,
-        recorded.load||null,
-        recorded.rpe!=null&&String(recorded.rpe).trim()!==''&&Number.isFinite(Number(recorded.rpe))&&Number(recorded.rpe)>0?`RPE ${recorded.rpe}`:null,
-        recorded.rir!=null&&Number.isFinite(Number(recorded.rir))?`RIR ${recorded.rir}`:null,
-      ].filter(Boolean).join(' · ')
-    :'';
+  const resultSummary=recorded?currentSetResultSummary(recorded,'Resultado guardado'):'';
   const touchFocus=sessionSetFocus({
     step,
     planned,
@@ -1972,7 +1964,7 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
         <div class="m26-session-live-heading">
           <div>
             <p class="m26-eyebrow" data-session-rest-phase-label>${restActive?'Descanso activo':'Serie registrada'}</p>
-            <h3>${e(resultSummary||'Resultado guardado')}</h3>
+            <h3 data-session-recorded-summary>${e(resultSummary||'Resultado guardado')}</h3>
           </div>
           <div class="m26-session-rest-countdown" aria-live="off">
             <span data-session-rest-timer-label>${restActive?'Descanso':'Listo'}</span>

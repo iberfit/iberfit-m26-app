@@ -408,6 +408,8 @@ test('M43: Cliente ejecuta running y natación con metas proyectadas, datos real
   await running.locator('[data-set-field="rpe"]').fill('6');
   await page.locator('[data-session-action="complete-set"]').click();
   await expect.poll(async()=>Object.values((await state(page)).results).length).toBe(1);
+  await expect(page.locator('[data-session-recorded-summary]')).toContainText('5 km');
+  await expect(page.locator('[data-session-recorded-summary]')).toContainText('06:00 min/km');
   await page.locator('[data-session-action="next"]').click();
   await expect(page.locator('[data-session-live-state="active"]')).toBeVisible();
 
@@ -421,6 +423,8 @@ test('M43: Cliente ejecuta running y natación con metas proyectadas, datos real
   await swimming.locator('[data-set-field="rpe"]').fill('7');
   await page.locator('[data-session-action="complete-set"]').click();
   await expect.poll(async()=>Object.values((await state(page)).results).length).toBe(2);
+  await expect(page.locator('[data-session-recorded-summary]')).toContainText('400 m');
+  await expect(page.locator('[data-session-recorded-summary]')).toContainText('02:25 min/100 m (medido)');
   await page.locator('[data-session-action="next"]').click();
   await expect(page.locator('[data-session-live-state="feedback"]')).toBeVisible();
   await page.locator('[data-session-feedback-rpe]').fill('7');

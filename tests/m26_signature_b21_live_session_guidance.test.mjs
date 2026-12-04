@@ -53,6 +53,9 @@ test('B21 role design preserves mobile focus, high contrast and accessibility',(
  assert.match(source,/data-signature-live-actor="client"/);
  assert.match(source,/@media\(max-width:700px\)/);
  assert.match(source,/@media\(forced-colors:active\)/);
+ assert.match(source,/\.m26-session-live-v3 \.m26-session-rest-countdown strong\[data-session-rest-countdown-value\]/u);
+ const ui=readFileSync(new URL('../src/m26/workflows/session-ui.js',import.meta.url),'utf8');
+ assert.match(ui,/resultSummary=recorded\?currentSetResultSummary\(recorded,'Resultado guardado'\)/u);
 });
 test('B21 new live cues have EN FR PT translations instead of untranslated labels',()=>{
  for(const text of [
