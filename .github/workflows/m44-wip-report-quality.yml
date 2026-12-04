@@ -17,6 +17,8 @@ on:
       - 'supabase/release-procedures/gx_connected360_document_*.sql'
       - 'supabase/release-procedures/gx_connected360_report_observations_v1*.sql'
       - 'supabase/functions/iberfit-evolution-report-emission-v1/**'
+      - 'supabase/functions/iberfit-iri-report-emission-v1/**'
+      - 'tests/m26_iri_lossless_png.test.mjs'
       - 'tests/m26_post_gx350_reassessment_*.test.mjs'
       - 'tests/m44*'
       - 'tests/m43_report_draft_safety.test.mjs'

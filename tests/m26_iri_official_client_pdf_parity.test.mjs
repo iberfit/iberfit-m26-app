@@ -93,3 +93,15 @@ test('IRI technical PDF retains exact compact brand fonts without runtime subset
  assert.match(source,/pdfWrap\(font,size,value,width,maxLines\)/u);
  assert.match(source,/pdfWrap\(fonts\.regular,8\.45,item,w-40,3\)/u);
 });
+
+
+test('IRI photographic rendering preserves verified original bytes and never silently omits authorized images',()=>{
+ const source=renderer();
+ assert.match(source,/sha256:capture\.sha256/u);
+ assert.match(source,/expectedHash&&String\(expectedHash\)\.toLowerCase\(\)!==digest/u);
+ assert.match(source,/embedLosslessPng\(doc,PDFImage,bytes\)\|\|await doc\.embedPng\(bytes\)/u);
+ assert.match(source,/const iriPdfImages=new WeakMap<object,Map<string,any>>\(\)/u);
+ assert.match(source,/if\(images\.size<4\)images\.set\(digest,image\)/u);
+ assert.equal((source.match(/await pdfImage\(doc,String\(photos\[i\]\?\.url\|\|''\),photos\[i\]\?\.sha256\)/gu)||[]).length,2);
+ assert.doesNotMatch(source,/if\(!image\)continue/u);
+});

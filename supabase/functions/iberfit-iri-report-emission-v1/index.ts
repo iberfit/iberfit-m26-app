@@ -1,6 +1,7 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.112.4';
 import {finishIriArtifactDelivery,authorizeIriArtifactDownload} from './finalized-artifact.js';
-import {PDFDocument,StandardFonts,rgb} from 'npm:pdf-lib@1.17.1';
+import {PDFDocument,PDFImage,StandardFonts,rgb} from 'npm:pdf-lib@1.17.1';
+import {embedLosslessPng} from './lossless-png.js';
 import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 import {embedNorteSignature,drawNorteSignature,embedNorteMark,drawNorteMark} from './norte-signature.js';
 import {recoveryObservations,bodyMeasurements,recoveryReportView} from './vendor/workflows/iri-report-measurements.js';
@@ -164,7 +165,7 @@ async function fetchPhotogrammetry(service:any,assessmentId:string,audience:stri
       const signed=await service.storage.from(capture.bucket_id).createSignedUrl(capture.object_path,300);
       if(signed.error)throw signed.error;
       if(signed.data?.signedUrl)photos.push({
-        view,url:signed.data.signedUrl,capturedAt:capture.captured_at,
+        view,url:signed.data.signedUrl,capturedAt:capture.captured_at,sha256:capture.sha256,
         widthPx:Number(capture.width_px)||null,heightPx:Number(capture.height_px)||null,
       });
     }
@@ -365,16 +366,28 @@ async function iriReportFonts(doc:any,appOrigin:string,clientEditorial:boolean){
     serifItalic:await doc.embedFont(StandardFonts.TimesRomanItalic),
   };
 }
-async function pdfImage(doc:any,url:string){
-  try{
-    const response=await fetch(url,{signal:AbortSignal.timeout(12_000)});
-    if(!response.ok)return null;
-    const bytes=new Uint8Array(await response.arrayBuffer());
-    const type=String(response.headers.get('content-type')||'').toLowerCase();
-    if(type.includes('png'))return await doc.embedPng(bytes);
-    if(type.includes('jpeg')||type.includes('jpg'))return await doc.embedJpg(bytes);
-  }catch{}
-  return null;
+// Each authorized image is fetched and verified independently; identical
+// bytes may share a PDF XObject only within this one document.
+const iriPdfImages=new WeakMap<object,Map<string,any>>();
+async function pdfImage(doc:any,url:string,expectedHash:unknown){
+  const response=await fetch(url,{signal:AbortSignal.timeout(12_000)});
+  if(!response.ok)throw Error('IRI_REPORT_PHOTO_UNAVAILABLE');
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  if(!bytes.length||bytes.length>15_000_000)throw Error('IRI_REPORT_PHOTO_SIZE_INVALID');
+  const digest=await sha256(bytes);
+  if(expectedHash&&String(expectedHash).toLowerCase()!==digest)throw Error('IRI_REPORT_PHOTO_HASH_MISMATCH');
+  let images=iriPdfImages.get(doc);
+  if(!images){images=new Map();iriPdfImages.set(doc,images);}
+  const existing=images.get(digest);
+  if(existing)return existing;
+  const type=String(response.headers.get('content-type')||'').toLowerCase();
+  let image;
+  if(type.includes('png'))image=await embedLosslessPng(doc,PDFImage,bytes)||await doc.embedPng(bytes);
+  else if(type.includes('jpeg')||type.includes('jpg'))image=await doc.embedJpg(bytes);
+  else throw Error('IRI_REPORT_PHOTO_MIME_UNSUPPORTED');
+  if(!image)throw Error('IRI_REPORT_PHOTO_UNAVAILABLE');
+  if(images.size<4)images.set(digest,image);
+  return image;
 }
 async function pdfSvgPath(url:string){
   try{
@@ -758,8 +771,7 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
       page.drawText('LÁMINA AUTORIZADA',{x:PDF_M,y:274,size:6.1,font:fonts.bold,color:PDF_C.gold});
       const slots=[{x:PDF_M,y:104},{x:171,y:104},{x:294,y:104},{x:417,y:104}];
       for(let i=0;i<photos.length;i+=1){
-        const image=await pdfImage(doc,String(photos[i]?.url||''));
-        if(!image)continue;
+        const image=await pdfImage(doc,String(photos[i]?.url||''),photos[i]?.sha256);
         const fit=pdfFit(image,105,145),slot=slots[i];
         page.drawImage(image,{x:slot.x+(105-fit.w)/2,y:slot.y+(145-fit.h)/2,width:fit.w,height:fit.h});
         page.drawText(pdfPhotoView(photos[i]?.view),{x:slot.x,y:88,size:5.8,font:fonts.bold,color:PDF_C.darkMuted});
@@ -1132,8 +1144,7 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
     if(hasPhotos)page.drawText('Lámina fotogramétrica',{x:315,y:674,size:9.5,font:fonts.bold,color:PDF_C.ink});
     const slots=[{x:315,y:510},{x:425,y:510},{x:315,y:340},{x:425,y:340}];
     for(let i=0;i<photos.length;i+=1){
-      const image=await pdfImage(doc,String(photos[i]?.url||''));
-      if(!image)continue;
+      const image=await pdfImage(doc,String(photos[i]?.url||''),photos[i]?.sha256);
       const slot=slots[i],fit=pdfFit(image,100,145);
       page.drawRectangle({x:slot.x-3,y:slot.y-3,width:106,height:151,borderColor:PDF_C.gold,borderWidth:.5,borderOpacity:.35});
       page.drawImage(image,{x:slot.x+(100-fit.w)/2,y:slot.y+(145-fit.h)/2,width:fit.w,height:fit.h});
