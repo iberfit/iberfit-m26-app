@@ -204,8 +204,8 @@ test('Android production host preserves stable Health Connect and current upgrad
     gradle,
     /\.\.\/\.\.\/android\/health-connect/u
   );
-  assert.match(gradle,/versionCode = 265905/u);
-  assert.match(gradle,/versionName = "26[.]59[.]5-phone"/u);
+  assert.match(gradle,/versionCode = 265906/u);
+  assert.match(gradle,/versionName = "26[.]59[.]6-phone"/u);
   assert.doesNotMatch(
     gradle,
     /connect-client:1\.2\.0-alpha/u

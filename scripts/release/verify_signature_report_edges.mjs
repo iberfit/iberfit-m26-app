@@ -12,7 +12,8 @@ export const BRAND2027_REHEARSAL=Object.freeze({
  artifactDigest:'sha256:eb42af08c4da079d492eba41c2fd8cd45350b63026b87c42bc8e56137d9b175c',
  artifactName:'brand2027-report-edge-recovery-47481450197',
 });
-const BRAND2027_OPS=new Set(["scripts/release/verify_signature_report_edges.mjs","scripts/release/verify_backend_preactivated.mjs","scripts/ops/signature-report-prod-activation.mjs","tests/signature_report_release.test.mjs","scripts/ops/brand2027-report-scope.mjs","scripts/ops/brand2027-report-edge-recovery.json","docs/product/IBERFIT_ISOTIPO_OFICIAL_2027_TRANSICION.md"]);
+const BRAND2027_ANDROID_VERSION_PATH='native/android-host/phone-app/build.gradle.kts';
+const BRAND2027_OPS=new Set([BRAND2027_ANDROID_VERSION_PATH,"tests/m26_android_production_release_monotonic.test.mjs","tests/m26_rc59_2_historical_device_acquisition.test.mjs","scripts/release/verify_signature_report_edges.mjs","scripts/release/verify_backend_preactivated.mjs","scripts/ops/signature-report-prod-activation.mjs","tests/signature_report_release.test.mjs","scripts/ops/brand2027-report-scope.mjs","scripts/ops/brand2027-report-edge-recovery.json","docs/product/IBERFIT_ISOTIPO_OFICIAL_2027_TRANSICION.md"]);
 const BRAND2027_REHEARSED_BLOBS=Object.freeze({"scripts/ops/brand2027-report-scope.mjs":"cd2b0f4c9da478f97f09629c0b3b812fc1ba7f82","scripts/ops/brand2027-report-edge-recovery.json":"befc1f8bf21e4f6cda8cb398caff27ba7a20ff9e"});
 const SHA=/^[a-f0-9]{40}$/u,DIGEST=/^[a-f0-9]{64}$/u;
 const OPS=new Set([".github/workflows/signature-report-edge-recovery.yml","scripts/ops/signature-report-edge-recovery.json","scripts/ops/signature-report-edge-recovery.mjs","scripts/ops/signature-report-edge-live/iberfit-evolution-report-emission-v1/report-trend-contract.js","scripts/release/verify_frontend_only_promotion.mjs","scripts/release/verify_backend_preactivated.mjs",".github/workflows/production-promote.yml",".github/workflows/m44-encrypted-disaster-recovery.yml",".github/workflows/qa-real-write-cert.yml",".github/workflows/daily-use-visual-evidence.yml",".github/workflows/connected360-android-native-qa.yml",".github/workflows/m44-wip-report-quality.yml","scripts/release/verify_signature_report_edges.mjs","scripts/ops/signature-report-prod-activation.mjs",".github/workflows/signature-report-prod-activation.yml","tests/signature_report_release.test.mjs",".github/workflows/authenticated-client-interaction.yml",".github/workflows/admin-interaction-matrix.yml","src/m26/app/application.js","src/m26/production-state.js","src/m26/domain/qa-coach-archive-compact.js","tests/m26_qa_coach_archive_compact.test.mjs","qa/coach-webauthn-recurring/coach-webauthn-recurring.spec.mjs","public/m26/sw.js","tests/m26_p0_free_qa_body_envelope_compact.test.mjs","scripts/verify_production_surface.mjs","tests/m26_production_surface_verifier.test.mjs"]);
@@ -31,6 +32,13 @@ export function validateSignatureMarker(m,{sourceSha,expectedPreviousLiveSha}={}
 export function verifyExactPaths(backend,operational){
  if(!Array.isArray(backend)||backend.length!==EDGE_PATHS.length||new Set(backend).size!==backend.length||backend.some(p=>!EDGE_PATHS.includes(p)))fail('BACKEND_SCOPE');
  if(!Array.isArray(operational)||operational.some(p=>!OPS.has(p)))fail('SOURCE_DRIFT');
+ return true;
+}
+// A single native version increment is permitted; no other Gradle byte may change.
+export function verifyBrand2027AndroidVersion(original,current){
+ if(typeof original!=='string'||typeof current!=='string'||original.split('versionCode = 265905').length!==2||original.split('versionName = "26.59.5-phone"').length!==2)fail('BRAND2027_ANDROID_BASE');
+ const expected=original.replace('versionCode = 265905','versionCode = 265906').replace('versionName = "26.59.5-phone"','versionName = "26.59.6-phone"');
+ if(current!==expected)fail('BRAND2027_ANDROID_VERSION_DRIFT');
  return true;
 }
 export function verifyBrand2027ExactPaths(backend,operational){
@@ -53,7 +61,9 @@ export function verifySignatureReportScope({sourceSha,expectedPreviousLiveSha}={
   git(['merge-base','--is-ancestor',PREVIOUS,BRAND2027_CANDIDATE]);
   git(['merge-base','--is-ancestor',BRAND2027_CANDIDATE,sourceSha]);
   const backend=diff(PREVIOUS,sourceSha).filter(p=>/^(supabase\/|backend\/|scripts\/auth\/|security\/)/u.test(p));
-  verifyBrand2027ExactPaths(backend,diff(BRAND2027_CANDIDATE,sourceSha));
+  const operational=diff(BRAND2027_CANDIDATE,sourceSha);
+  verifyBrand2027ExactPaths(backend,operational);
+  if(operational.includes(BRAND2027_ANDROID_VERSION_PATH))verifyBrand2027AndroidVersion(git(['show',BRAND2027_CANDIDATE+':'+BRAND2027_ANDROID_VERSION_PATH]).toString('utf8'),git(['show',sourceSha+':'+BRAND2027_ANDROID_VERSION_PATH]).toString('utf8'));
   for(const p of backend)if(git(['rev-parse',sourceSha+':'+p]).toString().trim()!==git(['rev-parse',BRAND2027_CANDIDATE+':'+p]).toString().trim())fail('BRAND2027_EDGE_BLOB_DRIFT');
   for(const [p,h] of Object.entries(BRAND2027_REHEARSED_BLOBS))if(git(['rev-parse',sourceSha+':'+p]).toString().trim()!==h)fail('BRAND2027_REHEARSED_SOURCE_DRIFT');
   brand2027Packages();

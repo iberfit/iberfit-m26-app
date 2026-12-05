@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateSignatureMarker,verifyExactPaths,verifyBrand2027ExactPaths,assertBrand2027Rehearsal,BRAND2027_REHEARSAL,matchesPackage,assertSignatureReportLiveProof,EDGE_PATHS,CANDIDATE,PREVIOUS} from '../scripts/release/verify_signature_report_edges.mjs';
+import {validateSignatureMarker,verifyExactPaths,verifyBrand2027ExactPaths,verifyBrand2027AndroidVersion,assertBrand2027Rehearsal,BRAND2027_REHEARSAL,matchesPackage,assertSignatureReportLiveProof,EDGE_PATHS,CANDIDATE,PREVIOUS} from '../scripts/release/verify_signature_report_edges.mjs';
 import {gitBlob} from '../scripts/ops/gx350_edge_scope.mjs';
 const marker={schema:'iberfit.production.release.v1',promote:true,target:'iberfit-m26-production',domain:'app.iberfit.cl',sourceBranch:'canary/rc74-4',frontendOnly:true,datedTrainingMode:'active',backendActivationProof:'verified-dated-sql-edge',sourceSha:CANDIDATE,expectedPreviousLiveSha:PREVIOUS,signatureReportEdgeActivation:true};
 const ctx={sourceSha:CANDIDATE,expectedPreviousLiveSha:PREVIOUS};
@@ -51,4 +51,15 @@ test('2027 rehearsal must be the exact completed isolated run with exact artifac
  assert.throws(()=>assertBrand2027Rehearsal(run,{jobs:[jobs.jobs[0],{...jobs.jobs[1],steps:jobs.jobs[1].steps.slice(0,1)}]},{artifacts:[artifact]}),/REHEARSAL_JOBS/u);
  assert.throws(()=>assertBrand2027Rehearsal(run,jobs,{artifacts:[{...artifact,expired:true}]}),/REHEARSAL_ARTIFACT/u);
  assert.throws(()=>assertBrand2027Rehearsal(run,jobs,{artifacts:[{...artifact,digest:'sha256:'+'0'.repeat(64)}]}),/REHEARSAL_ARTIFACT/u);
+});
+
+
+test('2027 Android retry permits exactly the monotonic phone version increment and no Gradle changes',()=>{
+ const prior='android {\n    versionCode = 265905\n    versionName = "26.59.5-phone"\n    minSdk = 26\n}\n';
+ const next=prior.replace('265905','265906').replace('26.59.5-phone','26.59.6-phone');
+ assert.equal(verifyBrand2027ExactPaths([...EDGE_PATHS],['native/android-host/phone-app/build.gradle.kts']),true);
+ assert.equal(verifyBrand2027AndroidVersion(prior,next),true);
+ for(const wrong of [prior,next.replace('265906','265907'),next.replace('26.59.6-phone','26.59.5-phone'),next.replace('minSdk = 26','minSdk = 27'),next+'// extra\n'])assert.throws(()=>verifyBrand2027AndroidVersion(prior,wrong),/BRAND2027_ANDROID_VERSION_DRIFT/u);
+ assert.throws(()=>verifyBrand2027AndroidVersion(prior.replace('265905','265904'),next),/BRAND2027_ANDROID_BASE/u);
+ assert.throws(()=>verifyBrand2027ExactPaths([...EDGE_PATHS],['native/android-host/wear-app/build.gradle.kts']),/BRAND2027_SOURCE_DRIFT/u);
 });
