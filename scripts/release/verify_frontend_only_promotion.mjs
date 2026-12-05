@@ -3,6 +3,7 @@ import {writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {gx350SourceScope} from './verify_gx350_preactivated.mjs';
 import {verifyPostGx350StableScope} from './verify_post_gx350_stable_scope.mjs';
+import {verifySignatureReportScope} from './verify_signature_report_edges.mjs';
 
 // Release hosts use the system Git installation, never a PATH-resolved executable.
 const SYSTEM_GIT=process.platform==='win32'?'C:/Program Files/Git/cmd/git.exe':'/usr/bin/git';
@@ -236,7 +237,9 @@ async function main(){
   if(gx350&&process.env.M26_U60_PROD_MODE!=='active')throw Error('GX350_RELEASE_ACTIVE_MODE_REQUIRED');
   const stable=verifyPostGx350StableScope({sourceSha,expectedPreviousLiveSha});
   if(stable&&process.env.M26_U60_PROD_MODE!=='active')throw Error('POST_GX350_STABLE_ACTIVE_MODE_REQUIRED');
-  const scoped=gx350??stable;
+  const signature=verifySignatureReportScope({sourceSha,expectedPreviousLiveSha});
+  if(signature&&(gx350||stable||process.env.M26_U60_PROD_MODE!=='active'))throw Error('SIGNATURE_REPORT_SCOPE_CONFLICT');
+  const scoped=gx350??stable??signature;
   const legacyPaths=scoped?changedPaths.filter(p=>!scoped.paths.includes(p)):changedPaths;
   const proof=evaluateFrontendOnlyChanges({sourceSha,expectedPreviousLiveSha,changedPaths:legacyPaths});
   // Special-case QA material is frozen by source blob and never executed.
@@ -274,7 +277,7 @@ async function main(){
   writeFileSync('FRONTEND_ONLY_SCOPE_EVIDENCE.json',
     JSON.stringify({...proof,changedFileCount:changedPaths.length,gx350ScopedSourceVerified:gx350?.paths.length??0,postGx350DormantSourceVerified:stable?.paths.length??0,frozenQaInertArtifactsVerified:qaArtifacts.verified,
       stagedM1SqlProceduresVerified:m1Procedures.verified,
-      preactivatedEdgeSourceVerified:edgeSource.verified,
+      preactivatedEdgeSourceVerified:edgeSource.verified,signatureReportScopedSourceVerified:signature?.paths.length??0,
       inertCutoverSqlFilesVerified:inertSql.verified,liveIdentityVerified:true},null,2)+'\n',{encoding:'utf8',flag:'w',mode:0o600});
   console.log('FRONTEND_ONLY_PROD_SCOPE_CERTIFIED source='+sourceSha+
     ' previous='+expectedPreviousLiveSha+' changed='+changedPaths.length+

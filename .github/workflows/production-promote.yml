@@ -109,6 +109,11 @@ jobs:
           GH_ACTIONS_TOKEN: ${{ github.token }}
         run: node scripts/ops/gx350_prod_activation.mjs --wait-pages
 
+      - name: Wait for independently certified SIGNATURE report Edge activation
+        env:
+          GH_ACTIONS_TOKEN: ${{ github.token }}
+        run: node scripts/ops/signature-report-prod-activation.mjs --wait-pages
+
       - name: Certify exact Canary CI, deploy and privileged WebAuthn (fail closed)
         env:
           GH_ACTIONS_TOKEN: ${{ github.token }}

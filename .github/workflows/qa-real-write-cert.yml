@@ -1,3 +1,4 @@
+# SIGNATURE report protected release: exact-source postmerge recertification only; unchanged existing job logic.
 name: IBERFIT QA Real Write Certification
 
 on:
