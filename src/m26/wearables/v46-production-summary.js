@@ -128,6 +128,12 @@ export function connected360RecentTimeline(imported,confirmed){
     return Object.freeze([]);
   return Object.freeze([...imported,...confirmed].sort((a,b)=>b.orderAt-a.orderAt));
 }
+// Use the timeline's civil day; do not present yesterday's activity as today's.
+export function connected360TodayRows(rows,{now=new Date()}={}){
+  if(!Array.isArray(rows)||!Number.isFinite(now?.getTime?.()))return Object.freeze([]);
+  const today=localWorkoutDay(now.getTime());
+  return Object.freeze(rows.filter(row=>row?.source==='imported'&&row.dayKey===today&&Number.isFinite(row.orderAt)&&row.orderAt<=now.getTime()).sort((a,b)=>b.orderAt-a.orderAt));
+}
 // Group by the same Chilean civil date used for visible training timestamps.
 // A session spanning midnight belongs to its start day; never combine sessions.
 export function connected360WorkoutDays(rows,{beforeStartedAt=null}={}){

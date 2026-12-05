@@ -27,7 +27,7 @@ import {createConnected360V46QaNativeChannel} from './v46-qa-native-channel.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable} from './v46-prod-native-channel.js';
 import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
@@ -1343,7 +1343,8 @@ export function createWearableController({
     refresh.type='button';
     refresh.dataset.wearableAction='prod-connected360-history';
     refresh.textContent='Consultar actividad guardada';
-    wrap.append(refresh,results,workoutHistory);
+    refresh.className=feed?'m26-activity-refresh':'m26-wearable-native-action';
+    wrap.append(results,workoutHistory,refresh);
   }
   function recentConfirmedTrainingRows(clientId,now){
     // Reuse the same reconciled ownership/confirmation truth as Progress.
@@ -1539,7 +1540,8 @@ export function createWearableController({
           const document=history.ownerDocument;
           const now=new Date();
           const allRows=connected360WorkoutHistory(response,{now});
-          const rows=feed?.dataset.prodConnected360Feed==='compact'?allRows.slice(0,3):allRows;
+          const today=feed?.dataset.prodConnected360Feed==='compact';
+          const rows=today?connected360TodayRows(allRows,{now}):allRows;
           const combined=feed?.dataset.prodConnected360Feed==='full';
           const timelineRows=combined?connected360RecentTimeline(rows,recentConfirmedTrainingRows(expected.clientId,now)):rows;
           if(feed){
@@ -1577,10 +1579,10 @@ export function createWearableController({
           if(timelineRows.length){
             const heading=document.createElement('h4');
             const evolution=feed?.dataset.prodConnected360Feed==='evolution';
-            heading.textContent=evolution?'Actividad deportiva complementaria':combined?'Tu actividad por días':'Últimos entrenamientos importados';
+            heading.textContent=today?'Actividad de hoy':evolution?'Actividad deportiva complementaria':combined?'Tu actividad por días':'Últimos entrenamientos importados';
             const note=document.createElement('p');
             note.textContent=feed?.dataset.prodConnected360Feed==='compact'
-              ?'Últimas actividades de los últimos 7 días. Fuente: Health Connect. No equivalen a sesiones confirmadas por tu Coach.'
+              ?'Actividades registradas hoy e importadas desde Health Connect.'
               :'Hasta 10 actividades de los últimos 7 días. Fuente: Health Connect. No equivalen a sesiones confirmadas por tu Coach.';
             if(combined)note.textContent='Últimos registros disponibles de 7 días: hasta 20 entrenamientos IBERFIT confirmados y 10 actividades importadas. Los registros de dos fuentes pueden corresponder a una misma sesión; no se suman ni modifican la adherencia. Los entrenamientos IBERFIT se muestran por fecha de finalización.';
             const list=document.createElement('ul');
@@ -1626,6 +1628,10 @@ export function createWearableController({
               children.push(heading,note,list,action);
             }else{
               children.push(heading,note,...renderProductionWorkoutDays(document,timelineRows));
+              if(today){
+                const action=document.createElement('button');action.type='button';action.dataset.m26Area='actividad';
+                action.className='m26-activity-history-link';action.textContent='Ver todas mis actividades';children.push(action);
+              }
             }
           }
           // The server must explicitly advertise the V48 read model. Older
@@ -1637,6 +1643,7 @@ export function createWearableController({
             const action=document.createElement('button');
             action.type='button';
             action.textContent='Consultar historial de actividades importadas';
+            action.className='m26-activity-history-link';
             action.addEventListener('click',async()=>{
               if(!stillCurrent()||action.disabled)return;
               action.disabled=true;

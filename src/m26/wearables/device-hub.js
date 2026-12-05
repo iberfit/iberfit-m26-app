@@ -72,14 +72,15 @@ export function renderClientDeviceHub(wearable,{importer='',deviceSummary='',dai
     :Number(summary.daysWithData||0)>0?'Datos de salud recibidos · enlace automático no confirmado'
       :historicalDate?'Último dato '+historicalDate+' · enlace automático no confirmado':'Sin mediciones confirmadas';
   const primary=MAIN_SOURCES.map(key=>providers.find(item=>item.key===key)).filter(Boolean).map(item=>item.key==='health_connect'&&wearable?.productionNativeReady===true?{...item,productionNativeReady:true}:item);
+  if(wearable?.productionNativeReady===true)primary.sort((a,b)=>Number(b.key==='health_connect')-Number(a.key==='health_connect'));
   const others=providers.filter(item=>item.key!=='normalized_file'&&!MAIN_SOURCES.includes(item.key));
   const directAvailable=wearable?.productionNativeReady===true||providers.some(item=>item.usableNow&&item.nativeReady);
   const stats=deviceConfirmedStats(summary);
   return `<section class="m26-device-hub" data-m26-device-hub aria-labelledby="m26-device-hub-heading">
     <header class="m26-device-hub-heading">
-      <div><p class="m26-eyebrow">TU ACTIVIDAD · IBERFIT</p>
-      <h2 id="m26-device-hub-heading">Tus datos, a la vista</h2>
-      <p>Lo que compartes con IBERFIT se muestra aquí sin buscar ajustes. Estas mediciones no sustituyen cómo te sientes ni cambian tu plan automáticamente.</p></div>
+      <div><p class="m26-eyebrow">CONNECTED360 · IBERFIT</p>
+      <h2 id="m26-device-hub-heading">Tus dispositivos</h2>
+      <p>Conecta tu reloj y controla qué datos compartes con IBERFIT.</p></div>
       <span class="m26-device-link-state" role="status">${escapeHtml(status)}</span>
     </header>
     ${stats||(historicalDate
