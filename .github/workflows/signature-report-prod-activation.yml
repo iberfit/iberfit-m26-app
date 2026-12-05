@@ -1,0 +1,45 @@
+name: IBERFIT SIGNATURE Independent Report Edge Activation
+on:
+  push:
+    branches: ['release/prod-*']
+    paths: ['.iberfit/production-release.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: iberfit-signature-report-prod-activation
+  cancel-in-progress: false
+jobs:
+  activate-report-edges:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PROD_SUPABASE_REF: pjhmrhejsoofmouedavw
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate release marker and source-only contract
+        id: marker
+        run: |
+          node --test tests/signature_report_release.test.mjs
+          node --check scripts/ops/signature-report-prod-activation.mjs
+          node -e 'const fs=require("fs");const m=require("./.iberfit/production-release.json");fs.appendFileSync(process.env.GITHUB_OUTPUT,"activate="+(m.signatureReportEdgeActivation===true)+"\n")'
+      - name: Check report schema and existing training contracts read-only
+        if: steps.marker.outputs.activate == 'true'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          node scripts/ops/verify_m44_prod_schema.mjs
+          node scripts/ops/verify_u30_u60_prod_schema.mjs
+          node scripts/ops/verify_connected360_v47_prod_schema.mjs
+      - name: Activate only exact report emitters
+        if: steps.marker.outputs.activate == 'true'
+        env:
+          GH_ACTIONS_TOKEN: ${{ github.token }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/ops/signature-report-prod-activation.mjs --activate

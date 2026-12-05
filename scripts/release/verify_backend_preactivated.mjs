@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {gx350SourceScope,verifyGx350Catalog,verifyGx350Edges,CATALOG_SQL,RLS_SQL,GX350_INVITE_DIGEST,verifyGx350ProdEdges,assertGx350ProdProof} from './verify_gx350_preactivated.mjs';
 
 import {verifyPostGx350StableScope,verifyStableEdgeMetadata,LIVE_EDGES} from './verify_post_gx350_stable_scope.mjs';
+import {verifySignatureReportScope,verifySignatureReportLive,assertSignatureReportLiveProof} from './verify_signature_report_edges.mjs';
 const PROJECT='pjhmrhejsoofmouedavw';
 export const EDGE_DIGEST='c847ac0732966de086e82a4b4a5570719a18a9159b75a141305b3e136efc0e5d';
 export const HASHES=Object.freeze({
@@ -57,7 +58,7 @@ SELECT jsonb_build_object(
  'legacyAuth',has_function_privilege('authenticated','public.iberfit_occurrence_api_v1(text,jsonb)','EXECUTE'),
  'legacyAnon',has_function_privilege('anon','public.iberfit_occurrence_api_v1(text,jsonb)','EXECUTE')
 ) AS report`;
-export function certifyAlreadyActiveBackend(raw,edge,{gx350=false,prodProof=null,stable=false}={}){
+export function certifyAlreadyActiveBackend(raw,edge,{gx350=false,prodProof=null,stable=false,signatureReportProof=null}={}){
  const rows=Array.isArray(raw)?raw:raw?.result;
  if(!Array.isArray(rows)||rows.length!==1||!rows[0]?.report)
    throw Error('CUTOVER_SQL_READBACK_INVALID');
@@ -76,11 +77,12 @@ export function certifyAlreadyActiveBackend(raw,edge,{gx350=false,prodProof=null
       throw Error('CUTOVER_FUNCTION_SIGNATURE_ACL_DRIFT:'+String(f.name||''));
  }
  if(gx350){if(prodProof)assertGx350ProdProof(edge,prodProof);else verifyGx350Edges(edge);}
- if(stable){if(gx350)throw Error('POST_GX350_STABLE_CONFLICT');verifyStableEdgeMetadata(edge);}
+ if(stable){if(gx350||signatureReportProof)throw Error('POST_GX350_STABLE_CONFLICT');verifyStableEdgeMetadata(edge);}
+ if(signatureReportProof){if(gx350||stable)throw Error('SIGNATURE_REPORT_SCOPE_CONFLICT');assertSignatureReportLiveProof(edge,signatureReportProof);}
  const functions=Array.isArray(edge)?edge:edge?.functions;
  const invite=functions?.find(f=>f.slug==='iberfit-admin-client-invite-v1');
  if(!invite||invite.status!=='ACTIVE'||invite.verify_jwt!==false||
-   ((!prodProof||!gx350)&&invite.ezbr_sha256!==(stable?LIVE_EDGES[0].ezbr_sha256:gx350?GX350_INVITE_DIGEST:EDGE_DIGEST))||!Number.isInteger(invite.version)||invite.version<10)
+   ((!prodProof||!gx350)&&invite.ezbr_sha256!==((stable||signatureReportProof)?LIVE_EDGES[0].ezbr_sha256:gx350?GX350_INVITE_DIGEST:EDGE_DIGEST))||!Number.isInteger(invite.version)||invite.version<10)
    throw Error('CUTOVER_EDGE_BUNDLE_DRIFT');
  return Object.freeze({ok:true,readOnly:true,functionsVerified:FUNCTIONS.length,
    edgeVerified:true,backendWrites:0,hostedAuthWrites:0,fullPlatformRecoveryCertified:false});
@@ -120,7 +122,9 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
     for(const e of prodProof.snapshots)console.log('GX350_PROD_EDGE_SOURCE_VERIFIED:'+e.slug+':'+e.digest+':files='+e.files);
     console.log('GX350_PROD_CATALOG_EDGE_VERIFIED:sqlFunctions='+gxProof.functions+':edges=3:writes=0');
    }
-   const proof=certifyAlreadyActiveBackend(sql,edge,{gx350:Boolean(gx350),prodProof,stable:Boolean(stable)});
+   const signature=verifySignatureReportScope({sourceSha:process.env.SOURCE_SHA,expectedPreviousLiveSha:process.env.EXPECTED_PREVIOUS_LIVE_SHA});
+   const signatureReportProof=signature?await verifySignatureReportLive(edge,token):null;
+   const proof=certifyAlreadyActiveBackend(sql,edge,{gx350:Boolean(gx350),prodProof,stable:Boolean(stable),signatureReportProof});
    process.stdout.write('IBERFIT_CUTOVER_BACKEND_CERTIFIED_READONLY functions='+
      proof.functionsVerified+' edge='+proof.edgeVerified+' writes=0\n');
   }catch(error){
