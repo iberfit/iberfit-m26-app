@@ -1,0 +1,51 @@
+{
+  "schema": "iberfit.brand2027.edge-recovery.v1",
+  "candidate": "3993bbe407c35d242da3014e4ed365b0a7d83069",
+  "previousLiveSha": "6f85d1f5a936d73104d594fbae207106d58a8001",
+  "productionProject": "pjhmrhejsoofmouedavw",
+  "qaProject": "gjztkdwfmunnzhtvxrsu",
+  "priorBrandModule": "docs/product/brand/2027/archive/norte-signature-previous.mjs",
+  "priorBrandBlob": "12323f333b81399e6508c0deb05624c1228da261",
+  "candidateBrandBlob": "85c3bb241164af6cb9dbe6fb9a46ed3ec7f4ff38",
+  "functions": [
+    {
+      "slug": "iberfit-iri-report-emission-v1",
+      "version": 7,
+      "verifyJwt": false,
+      "digest": "33cefe8bd606f5942608a24c6463517b785b4bb82e2a9b9aec2893d88c639608",
+      "priorBlobs": {
+        "index.ts": "b0a92aeb539785d5a7ece106f2e346e2db3fc6b8",
+        "finalized-artifact.js": "15d5f1cbf34646d6cf73d6029a5386020d478407",
+        "lossless-png.js": "800446ada9843f55f4bdec7a1812657138a6b5c1",
+        "layout-budget.js": "805be7e6e3fc009ac704a1f8abe53a6e3c186b6e",
+        "norte-signature.js": "12323f333b81399e6508c0deb05624c1228da261",
+        "vendor/workflows/iri-report-measurements.js": "90cb6d6fb3e760197a543bae429240166bbc8bec",
+        "vendor/workflows/iri-first-session.js": "c717e092d51eef2ee36e23b3d851abf7f4ab2e92",
+        "vendor/workflows/iri-protocol-catalog.js": "cff463f67e3af41092a57116c07b2cfb08875223",
+        "vendor/norms/iri-scoring.js": "7978ebc96837dad2811f5d4f6cc07b8761af52d5",
+        "vendor/norms/evidence-registry.js": "68caeb241d9934767fb2519213ca50d75a74d05f",
+        "vendor/norms/norms-engine.js": "ef77a2f329b91e87ed5d96af1ff798566fc81a72",
+        "vendor/workflows/iri-client-area-ratings.js": "3ee6ad644adc2f87888e9bf1df0d8faf0c36e0ba",
+        "vendor/workflows/iri-evidence-engine.js": "3d0956876cc39a3c1802128ee89f415b6a5de2f3",
+        "vendor/workflows/iri-photogrammetry.js": "695a0fea068bcff4d0aa3c5bad0ef84cd60e4694",
+        "vendor/workflows/iri-photogrammetry-v2.js": "28680f2d563e5aa66063088121bd8c33eda38a74"
+      }
+    },
+    {
+      "slug": "iberfit-evolution-report-emission-v1",
+      "version": 5,
+      "verifyJwt": true,
+      "digest": "dca3a87f6aeeb668080e41cd1bca0d7bdd3bab4f02ce0fbe3a05af9a49650b70",
+      "priorBlobs": {
+        "index.ts": "5373aba3947966fb006bc299aa1c06fe7e19815e",
+        "pdf-renderer.js": "579fdb887ab7c78a68f07b5d805eca19159d5570",
+        "norte-signature.js": "12323f333b81399e6508c0deb05624c1228da261",
+        "report-trend-contract.js": "127fab3206b52c8dc6e44cc3c20712266c6a014a",
+        "storage-recovery.js": "71bd779a0186c6b30af1b2723a1309c16d8a3309",
+        "artifact-authorization.js": "709ae2444369d06370193ee4da7af255725d6c4f",
+        "deno.json": "6055b7288147936b40556fe7241d81fba7d9260b"
+      }
+    }
+  ],
+  "productionWritesAuthorized": false
+}

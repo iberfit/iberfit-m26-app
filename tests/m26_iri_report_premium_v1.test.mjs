@@ -48,7 +48,7 @@ test('marca del informe deriva de Brand Truth y tokens canónicos sin recolor',(
   assert.equal(brand.officialAsset.path,'public/isotipo-iberfit.png');
   assert.equal(brand.officialAsset.useAsIs,true);
   assert.equal(brand.officialAsset.recolorFromUiTokens,false);
-  assert.match(source,/logoUrl='\/public\/isotipo-iberfit\.png'/);
+  assert.match(source,/logoUrl='\/m26\/assets\/brand\/2027\/iberfit-isotipo-dorado\.svg'/);
   assert.doesNotMatch(source,/const PALETTE=/);
   assert.match(css,/@import url\('\/src\/m26\/design\/tokens\.css'\)/);
   assert.match(css,/@import url\('\/src\/m26\/design\/typography\.css'\)/);

@@ -75,7 +75,7 @@
   z-index:0;
   pointer-events:none;
   opacity:.035;
-  background:url('/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg') center/contain no-repeat;
+  background:url('/m26/assets/brand/2027/iberfit-isotipo-dorado.svg') center/contain no-repeat;
 }
 .m26-auth-stage{position:relative;z-index:1}
 .m26-auth-intro::before{display:none!important}
@@ -200,7 +200,7 @@
   z-index:0;
   pointer-events:none;
   opacity:.035;
-  background:url('/public/isotipo-iberfit.png') center/contain no-repeat;
+  background:url('/m26/assets/brand/2027/iberfit-isotipo-dorado.svg') center/contain no-repeat;
 }
 .m26-shell .m26-workspace>*:not(.m26-mobile-nav){position:relative;z-index:1}
 .m26-shell .m26-main{color:var(--iberfit-v3-text)!important;background:transparent!important}
@@ -1418,7 +1418,7 @@
 .m26-shell[data-m26-role="client"] .m26-session-live-hero::before{
   content:"";position:absolute;inset:auto -5% -37% auto;
   width:clamp(13rem,35%,24rem);aspect-ratio:1;
-  background:url('/public/isotipo-iberfit.png') center/contain no-repeat;
+  background:url('/m26/assets/brand/2027/iberfit-isotipo-dorado.svg') center/contain no-repeat;
   opacity:.04;pointer-events:none;z-index:0;
 }
 .m26-shell[data-m26-role="client"] .m26-client-home-hero>*,
@@ -2656,7 +2656,7 @@
 }
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command::before{
   content:'';position:absolute;inset:0 0 0 auto;width:32%;
-  background:url('/public/isotipo-iberfit.png') right center/contain no-repeat;opacity:.06;
+  background:url('/m26/assets/brand/2027/iberfit-isotipo-dorado.svg') right center/contain no-repeat;opacity:.06;
 }
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-copy h2{
   font-family:var(--iberfit-font-family-ui,Inter,system-ui,sans-serif);

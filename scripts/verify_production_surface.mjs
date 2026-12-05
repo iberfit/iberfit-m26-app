@@ -170,9 +170,15 @@ export function validateProductionSurface({
   }
 
   const index=String(indexSource);
-  for(const marker of ['/public/isotipo-iberfit.png','/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg','/src/m26/design/auth-native.css']){
-    if(!index.includes(marker))fail('PROD_SURFACE_INDEX_MARKER_MISSING');
-  }
+  // The approved 2027 signature is now the preauth master. Keep the PNG
+  // fallback and exact stylesheet contract; reject stale isotipo-only shells.
+  // Match the actual image tag, not unrelated comments or asset references.
+  const loginMarks=[...index.matchAll(/<img\b[^>]*\bclass="m26-auth-logo"[^>]*>/gu)];
+  if(loginMarks.length!==1||
+    !/\ssrc="\/m26\/assets\/brand\/2027\/iberfit-firma-oscuro\.png"/u.test(loginMarks[0][0])||
+    !/\ssrcset="\/m26\/assets\/brand\/2027\/iberfit-firma-oscuro\.svg 1x"/u.test(loginMarks[0][0])||
+    !index.includes('/src/m26/design/auth-native.css'))
+    fail('PROD_SURFACE_INDEX_MARKER_MISSING');
 
   try{
     validateServiceWorkerReleaseIdentity({

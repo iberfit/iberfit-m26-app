@@ -289,7 +289,7 @@ export function buildEvolutionReportHtml({report,clientName='Cliente IBERFIT',co
   const summaryBand=summaryMetrics.length?'<div class="m44-summary-metrics">'+summaryMetrics.map(([v,label,detail])=>'<div><strong>'+esc(v)+'</strong><span>'+esc(label)+'</span>'+(detail?'<small>'+esc(detail)+'</small>':'')+'</div>').join('')+'</div>':'';
   pages.push('<section class="m44-sheet m44-cover" aria-label="Portada del informe">'+
     '<div class="m44-cover-accent" aria-hidden="true"></div>'+
-    '<div class="m44-brand"><img src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg 1x" alt="IBERFIT" width="660" height="140"><div><small>ENTRENAMIENTO PERSONAL CON CRITERIO</small></div></div>'+
+    '<div class="m44-brand"><img src="/m26/assets/brand/2027/iberfit-firma-oscuro.png" srcset="/m26/assets/brand/2027/iberfit-firma-oscuro.svg 1x" alt="IBERFIT" width="660" height="140"><div><small>ENTRENAMIENTO PERSONAL CON CRITERIO</small></div></div>'+
     '<p class="m44-cover-category">'+(clientView?'EVOLUCIÓN · TU SEGUIMIENTO':'EVOLUCIÓN · DOCUMENTO DE TRABAJO INTERNO')+'</p>'+
     '<h1>'+esc(TYPES[report.id])+'<span>'+esc(EDITORIAL[report.id][0])+'</span></h1>'+
     '<p class="m44-cover-description">'+esc(EDITORIAL[report.id][1])+'</p>'+

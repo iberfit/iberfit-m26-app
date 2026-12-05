@@ -1,0 +1,169 @@
+{
+  "schema": "iberfit.brand.2027.native-pdf-candidate.v1",
+  "android": {
+    "status": "integrated-source-build-pending",
+    "nativeAssets": [
+      {
+        "path": "native/android-host/phone-app/src/main/res/drawable-nodpi/iberfit_brand_mark_2027.png",
+        "gitBlobSha": "07233728f4901cdad08a027a27c3db7caa9ead0c",
+        "size": null,
+        "source": "identidad/iberfit-isotipo-oficial-dorado.png"
+      },
+      {
+        "path": "native/android-host/phone-app/src/main/res/drawable-mdpi/iberfit_launcher_foreground_2027.png",
+        "gitBlobSha": "8cf766c9091d6e61449daa23cc123678a50d7f7b",
+        "size": 108,
+        "source": "iconos/android-foreground-108.png"
+      },
+      {
+        "path": "native/android-host/phone-app/src/main/res/drawable-xhdpi/iberfit_launcher_foreground_2027.png",
+        "gitBlobSha": "2e01336fe429c6901ff2b464177b0601d2ce425c",
+        "size": 216,
+        "source": "iconos/android-foreground-216.png"
+      },
+      {
+        "path": "native/android-host/phone-app/src/main/res/drawable-xxxhdpi/iberfit_launcher_foreground_2027.png",
+        "gitBlobSha": "52f232b5b8e1d89825446c701f9f3d15aca141b7",
+        "size": 432,
+        "source": "iconos/android-foreground-432.png"
+      },
+      {
+        "path": "native/android-host/phone-app/src/main/res/mipmap-mdpi/ic_launcher_2027.png",
+        "gitBlobSha": "7b78390d41ecf42228e9ae9acbbeae5d4efaf419",
+        "size": 48,
+        "source": "iconos/any-48.png"
+      },
+      {
+        "path": "native/android-host/phone-app/src/main/res/mipmap-hdpi/ic_launcher_2027.png",
+        "gitBlobSha": "00c7fa830c4cdf051385f93628e6969a9c7cb12c",
+        "size": 72,
+        "source": "Lanczos resize from approved iconos/any-1024.png"
+      },
+      {
+        "path": "native/android-host/phone-app/src/main/res/mipmap-xhdpi/ic_launcher_2027.png",
+        "gitBlobSha": "8d5137ea6587e2ba91a86b3dfb7165fb881b05cd",
+        "size": 96,
+        "source": "iconos/any-96.png"
+      },
+      {
+        "path": "native/android-host/phone-app/src/main/res/mipmap-xxhdpi/ic_launcher_2027.png",
+        "gitBlobSha": "7408ed9ce2a3ac2be685cbfc9125535d2579b3b4",
+        "size": 144,
+        "source": "iconos/any-144.png"
+      },
+      {
+        "path": "native/android-host/phone-app/src/main/res/mipmap-xxxhdpi/ic_launcher_2027.png",
+        "gitBlobSha": "48674ee27a3973b518bb663ac8a8a470fe42f8b0",
+        "size": 192,
+        "source": "iconos/any-192.png"
+      },
+      {
+        "path": "native/android-host/wear-app/src/main/res/drawable-nodpi/iberfit_brand_mark_2027.png",
+        "gitBlobSha": "07233728f4901cdad08a027a27c3db7caa9ead0c",
+        "size": null,
+        "source": "identidad/iberfit-isotipo-oficial-dorado.png"
+      },
+      {
+        "path": "native/android-host/wear-app/src/main/res/drawable-mdpi/iberfit_launcher_foreground_2027.png",
+        "gitBlobSha": "8cf766c9091d6e61449daa23cc123678a50d7f7b",
+        "size": 108,
+        "source": "iconos/android-foreground-108.png"
+      },
+      {
+        "path": "native/android-host/wear-app/src/main/res/drawable-xhdpi/iberfit_launcher_foreground_2027.png",
+        "gitBlobSha": "2e01336fe429c6901ff2b464177b0601d2ce425c",
+        "size": 216,
+        "source": "iconos/android-foreground-216.png"
+      },
+      {
+        "path": "native/android-host/wear-app/src/main/res/drawable-xxxhdpi/iberfit_launcher_foreground_2027.png",
+        "gitBlobSha": "52f232b5b8e1d89825446c701f9f3d15aca141b7",
+        "size": 432,
+        "source": "iconos/android-foreground-432.png"
+      },
+      {
+        "path": "native/android-host/wear-app/src/main/res/mipmap-mdpi/ic_launcher_2027.png",
+        "gitBlobSha": "3d069230af388bb2036cc66cf55f033d2a7f2870",
+        "size": 48,
+        "source": "iconos/watch-48.png"
+      },
+      {
+        "path": "native/android-host/wear-app/src/main/res/mipmap-hdpi/ic_launcher_2027.png",
+        "gitBlobSha": "0ab144723a4c22e9b9c312455c85da0ce27ba8b8",
+        "size": 72,
+        "source": "iconos/watch-72.png"
+      },
+      {
+        "path": "native/android-host/wear-app/src/main/res/mipmap-xhdpi/ic_launcher_2027.png",
+        "gitBlobSha": "7c7c6e531111634e9f71e93d971463aef272837f",
+        "size": 96,
+        "source": "iconos/watch-96.png"
+      },
+      {
+        "path": "native/android-host/wear-app/src/main/res/mipmap-xxhdpi/ic_launcher_2027.png",
+        "gitBlobSha": "ccd9dcdab1782fff2e2d9149dc47d56d1d80faa9",
+        "size": 144,
+        "source": "Lanczos resize from approved iconos/watch-1024.png"
+      },
+      {
+        "path": "native/android-host/wear-app/src/main/res/mipmap-xxxhdpi/ic_launcher_2027.png",
+        "gitBlobSha": "d4f782b69704316e25d8ce97a82acef122b8d399",
+        "size": 192,
+        "source": "Lanczos resize from approved iconos/watch-1024.png"
+      }
+    ],
+    "adaptiveForeground": "transparent Signature layer, density-aware; no second inset; existing canonical background",
+    "legacy": "exact supplied assets except missing dimensions derived from 1024px approved Signature masters",
+    "historicalResourcesPreserved": true
+  },
+  "ios": {
+    "status": "two-existing-qa-targets-configured-xcode-pending",
+    "catalog": "native/apple/Brand2027.xcassets/AppIcon2027.appiconset/Contents.json",
+    "apple": "native/apple/Brand2027.xcassets/AppIcon2027.appiconset/apple-1024.png",
+    "gitBlobSha": "4bb9b3f1287a52a9e1d9d5493a77c77b6bee8e15",
+    "watch": {
+      "status": "Swift library only; no Watch application target in verified project.yml or Package.swift",
+      "source": "docs/product/brand/signature-icons/watch-1024.png"
+    },
+    "production": "No production iOS bundle or distribution authorized"
+  },
+  "pdf": {
+    "status": "candidate-edge-source-integrated-not-deployed",
+    "conversion": "CairoSVG 2.8.2; visually inspected rendered assets; 0 embedded raster images",
+    "assets": [
+      {
+        "path": "docs/product/brand/2027/pdf/signature.pdf",
+        "gitBlobSha": "be8cb569fb4457f8ace0811ed4c1d78a613efff8",
+        "sha256": "e48f20974db282bb2bb3817d1fdf65271f717549902afa545912b39b3f7c8f8b",
+        "sourceBlob": "ca8a3c9293907295bd18c99ab48b16c0b6950a9c",
+        "width": 495,
+        "height": 105,
+        "paths": 16
+      },
+      {
+        "path": "docs/product/brand/2027/pdf/mark.pdf",
+        "gitBlobSha": "bfe5d6e0735e3c2fb21e55dd3456ea9d4d4cd174",
+        "sha256": "9fc46cf6637a1a336f7eda909fdc16b124f5195c696810d1da1f88255095552c",
+        "sourceBlob": "060037eecae36ab923159db2d47e08abfa19ce34",
+        "width": 390,
+        "height": 390,
+        "paths": 9
+      }
+    ],
+    "previousModule": {
+      "path": "docs/product/brand/2027/archive/norte-signature-previous.mjs",
+      "gitBlobSha": "12323f333b81399e6508c0deb05624c1228da261"
+    },
+    "targetModules": [
+      "supabase/functions/iberfit-iri-report-emission-v1/norte-signature.js",
+      "supabase/functions/iberfit-evolution-report-emission-v1/norte-signature.js"
+    ],
+    "productionBaseline": {
+      "iriVersion": 7,
+      "evolutionVersion": 5,
+      "iriVerifyJwt": false,
+      "evolutionVerifyJwt": true
+    },
+    "releaseGate": "existing exact historical Edge gate must not authorize these new bytes; requires independently certified 2027 scope and rollback evidence"
+  }
+}

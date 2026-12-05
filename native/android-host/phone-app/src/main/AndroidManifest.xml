@@ -41,9 +41,9 @@
     </queries>
     <application
         android:allowBackup="false"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_launcher_2027"
         android:label="IBERFIT"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_2027"
         android:supportsRtl="true"
         android:theme="@style/IBERFITNativeTheme">
         <activity

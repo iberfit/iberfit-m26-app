@@ -102,12 +102,12 @@ test('Sidebar branding has one undecorated presentation owner without changing i
   assert.doesNotMatch(signature,/\.m26-shell \.m26-brand img\{\s*filter:drop-shadow/u);
 });
 
-test('Primary web identity selects the original Norte vector with legacy raster fallback',()=>{
-  const mark='/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg';
+test('Primary web identity selects the 2027 vector with corresponding raster fallback',()=>{
+  const mark='/m26/assets/brand/2027/iberfit-isotipo-dorado.svg';
   const html=read('public/m26/index.html').toString('utf8');
   const shell=read('src/m26/shell/shell-render.js').toString('utf8');
-  const attrs='src="/public/isotipo-iberfit.png" srcset="'+mark+' 1x"';
-  const signatureAttrs='src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg 1x"';
+  const attrs='src="'+mark+'"';
+  const signatureAttrs='src="/m26/assets/brand/2027/iberfit-firma-oscuro.png" srcset="/m26/assets/brand/2027/iberfit-firma-oscuro.svg 1x"';
   assert.ok(html.includes('class="m26-auth-logo" '+signatureAttrs));
   assert.ok(shell.includes('class="m26-brand"><img '+signatureAttrs));
   assert.ok(shell.includes('class="m26-topbar-brand-mark" '+attrs));
@@ -115,11 +115,11 @@ test('Primary web identity selects the original Norte vector with legacy raster 
   const sw=read('public/m26/sw.js').toString('utf8');
   const critical=sw.split('const CRITICAL_APP_SHELL=Object.freeze([')[1].split(']);')[0];
   assert.ok(critical.includes("'"+mark+"'"));
-  assert.ok(critical.includes("'/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg'"));
+  assert.ok(critical.includes("'/m26/assets/brand/2027/iberfit-firma-oscuro.svg'"));
 });
 
-test('Access watermark and principal identity share the same original Norte vector without raster filtering',()=>{
-  const path='/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg';
+test('Access watermark and principal identity share the same 2027 vector without raster filtering',()=>{
+  const path='/m26/assets/brand/2027/iberfit-isotipo-dorado.svg';
   const critical=read('public/m26/preauth-critical.css').toString('utf8');
   const premium=read('src/m26/design/iberfit-premium-v3.css').toString('utf8');
   for(const source of [critical,premium]){
@@ -130,17 +130,34 @@ test('Access watermark and principal identity share the same original Norte vect
   }
 });
 
-test('Official PDF vector assets remain byte-identical across issuers and pinned to exact web masters',async()=>{
-  const iriPath='supabase/functions/iberfit-iri-report-emission-v1/norte-signature.js';
-  const evolutionPath='supabase/functions/iberfit-evolution-report-emission-v1/norte-signature.js';
-  assert.deepEqual(read(iriPath),read(evolutionPath));
-  const brand=await import('../'+iriPath);
+test('Historical Norte PDF module retains the exact certified source and byte hashes',async()=>{
+  const oldPath='docs/product/brand/2027/archive/norte-signature-previous.mjs';
+  assert.equal(gitBlob(read(oldPath)),'12323f333b81399e6508c0deb05624c1228da261');
+  const brand=await import('../'+oldPath);
   assert.equal(brand.NORTE_SOURCE_BLOB,expected['iberfit-firma-norte-oscuro.svg']);
   assert.equal(brand.NORTE_MARK_SOURCE_BLOB,expected['iberfit-isotipo-norte-verde.svg']);
   assert.equal(createHash('sha256').update(brand.norteSignatureBytes()).digest('hex'),manifest.identity.pdfVector.sha256);
   assert.equal(createHash('sha256').update(brand.norteMarkBytes()).digest('hex'),manifest.identity.pdfMarkVector.sha256);
   assert.equal(manifest.identity.pdfMarkVector.sourceBlob,brand.NORTE_MARK_SOURCE_BLOB);
   assert.deepEqual(manifest.identity.pdfMarkVector.viewBoxPt,[390,390]);
+});
+
+test('Official 2027 candidate PDF assets are byte-identical across both issuers and exact approved masters',async()=>{
+  const candidate=JSON.parse(read('docs/product/brand/2027/native-pdf-candidate.json'));
+  const [signature,mark]=candidate.pdf.assets;
+  const [iriPath,evolutionPath]=candidate.pdf.targetModules;
+  assert.deepEqual(read(iriPath),read(evolutionPath));
+  const brand=await import('../'+iriPath);
+  assert.equal(brand.NORTE_SOURCE_BLOB,gitBlob(read('public/m26/assets/brand/2027/iberfit-firma-oscuro.svg')));
+  assert.equal(brand.NORTE_MARK_SOURCE_BLOB,gitBlob(read('public/m26/assets/brand/2027/iberfit-isotipo-verde.svg')));
+  assert.equal(brand.NORTE_SOURCE_BLOB,signature.sourceBlob);
+  assert.equal(brand.NORTE_MARK_SOURCE_BLOB,mark.sourceBlob);
+  assert.equal(brand.NORTE_PDF_SHA256,signature.sha256);
+  assert.equal(brand.NORTE_MARK_PDF_SHA256,mark.sha256);
+  assert.deepEqual(Buffer.from(brand.norteSignatureBytes()),read(signature.path));
+  assert.deepEqual(Buffer.from(brand.norteMarkBytes()),read(mark.path));
+  const code=bytes=>bytes.toString('utf8').split('\n').filter(line=>!(/^\s*\/\//.test(line)||/^export const NORTE_/.test(line)||/^const (?:MARK_)?PDF_BASE64=/.test(line))).join('\n');
+  assert.equal(code(read(iriPath)),code(read('docs/product/brand/2027/archive/norte-signature-previous.mjs')),'artwork-only change; renderer functions and opacity semantics unchanged');
 });
 
 

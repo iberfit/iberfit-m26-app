@@ -1,0 +1,162 @@
+{
+  "schema": "iberfit.brand.2027.asset-import.v1",
+  "status": "web-activation-candidate-native-and-pdf-pending",
+  "source": "IBERFIT_Traspaso_Integral_Identidad_App_2027.zip",
+  "approvalDate": "2026-12-04",
+  "provenance": "Approved generated visual reference; reconstructed vector masters, not an original historical vector. Signature PNG and ICO imported byte-for-byte from iconos/.",
+  "packageFilesVerified": 82,
+  "assets": [
+    {
+      "path": "docs/product/brand/2027/iberfit-firma-claro.png",
+      "gitBlobSha": "0c87673b96051cefb00601845a050ab16bd5f42b",
+      "source": "identidad/iberfit-firma-oficial-claro.png"
+    },
+    {
+      "path": "public/m26/assets/brand/2027/iberfit-firma-oscuro.png",
+      "gitBlobSha": "24f9a82803a498c4496db8123ceb2f94a7ed5dc7",
+      "source": "identidad/iberfit-firma-oficial-oscuro.png"
+    },
+    {
+      "path": "docs/product/brand/2027/iberfit-isotipo-dorado.png",
+      "gitBlobSha": "07233728f4901cdad08a027a27c3db7caa9ead0c",
+      "source": "identidad/iberfit-isotipo-oficial-dorado.png"
+    },
+    {
+      "path": "docs/product/brand/2027/iberfit-isotipo-verde.png",
+      "gitBlobSha": "33ebafffcd369fa929aacdb1d04f8b2d652180b5",
+      "source": "identidad/iberfit-isotipo-oficial-verde.png"
+    },
+    {
+      "path": "public/m26/icons/signature-icon-192.png",
+      "gitBlobSha": "48674ee27a3973b518bb663ac8a8a470fe42f8b0",
+      "source": "iconos/any-192.png"
+    },
+    {
+      "path": "public/m26/icons/signature-icon-512.png",
+      "gitBlobSha": "2bbdc686b7dd6fa91f48ccbaa7471ca880ece338",
+      "source": "iconos/any-512.png"
+    },
+    {
+      "path": "public/m26/icons/signature-icon-maskable-192.png",
+      "gitBlobSha": "6a3f0b4caf7b26f1c5b0ccfd4adda2a5a9ffe2fa",
+      "source": "iconos/maskable-192.png"
+    },
+    {
+      "path": "public/m26/icons/signature-icon-maskable-512.png",
+      "gitBlobSha": "1be06fefe930e63adc3e5b2809d93638c1138b6f",
+      "source": "iconos/maskable-512.png"
+    },
+    {
+      "path": "public/m26/icons/signature-apple-touch-icon-180.png",
+      "gitBlobSha": "05350a172e577f03ab6364d5d7f12d2ee10b2813",
+      "source": "iconos/apple-180.png"
+    },
+    {
+      "path": "public/m26/icons/signature-favicon-16.png",
+      "gitBlobSha": "1ffdd94a9860e2b5d0fb8fdcb6308f156ac78bb2",
+      "source": "iconos/favicon-16.png"
+    },
+    {
+      "path": "public/m26/icons/signature-favicon-32.png",
+      "gitBlobSha": "bccd657ef7faa785b9c4fc1168890487abd5070c",
+      "source": "iconos/favicon-32.png"
+    },
+    {
+      "path": "public/m26/icons/signature-favicon-48.png",
+      "gitBlobSha": "057157ce267f9d1ad2006159288e981854e05ff9",
+      "source": "iconos/favicon-48.png"
+    },
+    {
+      "path": "public/m26/icons/signature-favicon.ico",
+      "gitBlobSha": "9edde05276109570c18ff6c059c5ac1e5f38e390",
+      "source": "iconos/favicon.ico"
+    },
+    {
+      "path": "docs/product/brand/signature-icons/android-foreground-108.png",
+      "gitBlobSha": "8cf766c9091d6e61449daa23cc123678a50d7f7b",
+      "source": "iconos/android-foreground-108.png"
+    },
+    {
+      "path": "docs/product/brand/signature-icons/android-foreground-216.png",
+      "gitBlobSha": "2e01336fe429c6901ff2b464177b0601d2ce425c",
+      "source": "iconos/android-foreground-216.png"
+    },
+    {
+      "path": "docs/product/brand/signature-icons/android-foreground-432.png",
+      "gitBlobSha": "52f232b5b8e1d89825446c701f9f3d15aca141b7",
+      "source": "iconos/android-foreground-432.png"
+    },
+    {
+      "path": "docs/product/brand/signature-icons/apple-1024.png",
+      "gitBlobSha": "4bb9b3f1287a52a9e1d9d5493a77c77b6bee8e15",
+      "source": "iconos/apple-1024.png"
+    },
+    {
+      "path": "docs/product/brand/signature-icons/watch-1024.png",
+      "gitBlobSha": "a4068190f4a126d58992c6a1dcd7612f0128ed80",
+      "source": "iconos/watch-1024.png"
+    },
+    {
+      "path": "docs/product/brand/signature-icons/any-48.png",
+      "gitBlobSha": "7b78390d41ecf42228e9ae9acbbeae5d4efaf419",
+      "source": "iconos/any-48.png"
+    },
+    {
+      "path": "docs/product/brand/signature-icons/any-96.png",
+      "gitBlobSha": "8d5137ea6587e2ba91a86b3dfb7165fb881b05cd",
+      "source": "iconos/any-96.png"
+    },
+    {
+      "path": "docs/product/brand/signature-icons/any-144.png",
+      "gitBlobSha": "7408ed9ce2a3ac2be685cbfc9125535d2579b3b4",
+      "source": "iconos/any-144.png"
+    },
+    {
+      "path": "docs/product/brand/signature-icons/watch-48.png",
+      "gitBlobSha": "3d069230af388bb2036cc66cf55f033d2a7f2870",
+      "source": "iconos/watch-48.png"
+    },
+    {
+      "path": "docs/product/brand/signature-icons/watch-72.png",
+      "gitBlobSha": "0ab144723a4c22e9b9c312455c85da0ce27ba8b8",
+      "source": "iconos/watch-72.png"
+    },
+    {
+      "path": "docs/product/brand/signature-icons/watch-96.png",
+      "gitBlobSha": "7c7c6e531111634e9f71e93d971463aef272837f",
+      "source": "iconos/watch-96.png"
+    },
+    {
+      "path": "docs/product/brand/signature-icons/watch-196.png",
+      "gitBlobSha": "2bc3d459d6c184122ab468935a936f23ee4a6b40",
+      "source": "iconos/watch-196.png"
+    },
+    {
+      "path": "docs/product/brand/signature-icons/watch-216.png",
+      "gitBlobSha": "22c26cf6aeae6e2d7b6b5438f62d521bac0092a6",
+      "source": "iconos/watch-216.png"
+    },
+    {
+      "path": "docs/product/brand/2027/iberfit-isotipo-crema.png",
+      "gitBlobSha": "cdfe1119f820327359a52a119053a448e8ae6c89",
+      "source": "identidad/iberfit-isotipo-oficial-crema.png"
+    },
+    {
+      "path": "docs/product/brand/2027/iberfit-isotipo-crema.svg",
+      "gitBlobSha": "afa9c1d78aa912e739c4e905e2199e5612f0d02f",
+      "source": "identidad/iberfit-isotipo-oficial-crema.svg"
+    },
+    {
+      "path": "docs/product/brand/2027/iberfit-isotipo-dorado-editorial.png",
+      "gitBlobSha": "4ec02b3a41e9fdaeeb1eb8956f614157b5e989de",
+      "source": "identidad/iberfit-isotipo-oficial-dorado-editorial.png"
+    },
+    {
+      "path": "docs/product/brand/2027/iberfit-isotipo-dorado-editorial.svg",
+      "gitBlobSha": "ebf621dcf77ac407c59f9c10b3632287a937667c",
+      "source": "identidad/iberfit-isotipo-oficial-dorado-editorial.svg"
+    }
+  ],
+  "historicalAssetsPreserved": true,
+  "activationRequires": "consumer migration, visual and device QA, protected Canary and production promotion"
+}

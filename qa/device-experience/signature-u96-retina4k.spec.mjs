@@ -62,8 +62,8 @@ test('SIGNATURE U96 · 3 roles × 3 devices at native Retina/4K without rasteriz
         const status=await page.evaluate(()=>{
           const fontFaces=[...document.fonts].map(f=>({family:f.family,status:f.status}));
           const mark=document.querySelector('.m26-brand img');
-          const nortePath='/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg';
-          const signaturePath='/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg';
+          const nortePath='/m26/assets/brand/2027/iberfit-isotipo-dorado.svg';
+          const signaturePath='/m26/assets/brand/2027/iberfit-firma-oscuro.svg';
           const isNorte=(img,expectedPath)=>Boolean(img?.complete&&img.naturalWidth>0&&img.naturalHeight>0&&new URL(img.currentSrc).pathname===expectedPath);
           const mobileBrand=document.querySelector('.m26-topbar-brand-mark');
           const shell=document.querySelector('.m26-shell');

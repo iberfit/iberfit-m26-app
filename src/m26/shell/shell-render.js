@@ -196,7 +196,7 @@ function workspaceHome(vm,{compactAdmin=false}={}){
       :`<div class="m26-workspace-section-title"><strong>${escapeHtml(tx('workspace.admin.primary','Acceso rápido'))}</strong></div><div class="m26-workspace-actions">${cards}</div>`
     :`<details class="m26-workspace-shortcuts" data-m26-workspace-shortcuts="coach"><summary><strong>${escapeHtml(tx('workspace.coach.primary','Atajos de trabajo'))}</strong><span class="m26-workspace-shortcuts-toggle" aria-hidden="true">＋</span></summary><div class="m26-workspace-actions">${cards}</div></details>`;
   const hero=isAdmin
-    ?`<div class="m26-workspace-hero"><div><p class="m26-eyebrow">${escapeHtml(tx('workspace.admin.eyebrow','IBERFIT'))}</p><h2>${escapeHtml(tx('workspace.admin.title','IBERFIT'))}</h2><p>${escapeHtml(tx('workspace.admin.copy',''))}</p></div><img src="/public/isotipo-iberfit.png" alt="" aria-hidden="true"></div>`
+    ?`<div class="m26-workspace-hero"><div><p class="m26-eyebrow">${escapeHtml(tx('workspace.admin.eyebrow','IBERFIT'))}</p><h2>${escapeHtml(tx('workspace.admin.title','IBERFIT'))}</h2><p>${escapeHtml(tx('workspace.admin.copy',''))}</p></div><img src="/m26/assets/brand/2027/iberfit-isotipo-dorado.svg" alt="" aria-hidden="true"></div>`
     :'';
   if(isAdmin&&compactAdmin)return shortcuts;
   return `<section class="m26-workspace-home" aria-label="${escapeHtml(tx(isAdmin?'workspace.admin.eyebrow':'workspace.coach.eyebrow','Centro de trabajo'))}" data-m26-workspace-role="${escapeHtml(role)}">${hero}${shortcuts}</section>`;
@@ -240,13 +240,13 @@ function renderM26ShellBase(vm, routeMarkup = '') {
 
   return `${shellStyles()}<div class="m26-shell" data-m26-role="${escapeHtml(vm.identity.role)}"><a class="m26-skip-link" href="#m26-main">${escapeHtml(tx('shell.skipToContent','Saltar al contenido'))}</a>
     <aside class="m26-sidebar" aria-label="${escapeHtml(tx('shell.accessibility.navigation','Navegación IBERFIT'))}">
-      <div class="m26-brand"><img src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg 1x" class="m26-norte-signature" width="660" height="140" alt="IBERFIT"><span>${escapeHtml(tx('shell.product','Entrenamiento personal con criterio'))}</span></div>
+      <div class="m26-brand"><img src="/m26/assets/brand/2027/iberfit-firma-oscuro.png" srcset="/m26/assets/brand/2027/iberfit-firma-oscuro.svg 1x" class="m26-norte-signature" width="660" height="140" alt="IBERFIT"><span>${escapeHtml(tx('shell.product','Entrenamiento personal con criterio'))}</span></div>
       <div class="m26-sidebar-navigation">${groupedNavigation(vm)}</div>
       ${sidebarAccount(vm)}
     </aside>
     <section class="m26-workspace">
       <header class="m26-topbar">
-        <div class="m26-topbar-heading"><img class="m26-topbar-brand-mark" src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg 1x" width="34" height="38" alt="" aria-hidden="true" decoding="async"><h1 id="m26-page-title">${escapeHtml(pageTitle)}</h1></div>
+        <div class="m26-topbar-heading"><img class="m26-topbar-brand-mark" src="/m26/assets/brand/2027/iberfit-isotipo-dorado.svg" width="34" height="38" alt="" aria-hidden="true" decoding="async"><h1 id="m26-page-title">${escapeHtml(pageTitle)}</h1></div>
         <div class="m26-topbar-actions">${productivity.launcher}${clientSelector(vm)}${vm.identity.role==='client'?'':operationStatus(vm.operations)}</div>
       </header>
       <main id="m26-main" class="m26-main" tabindex="-1" aria-labelledby="m26-page-title">${guidedMainContent}</main>

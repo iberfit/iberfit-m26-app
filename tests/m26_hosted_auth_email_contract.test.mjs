@@ -197,3 +197,22 @@ test('Hosted Auth email templates preserve variables, safe structure, canonical 
     await rm(distDir,{recursive:true,force:true});
   }
 });
+
+
+test('2027 email artwork uses the shared existing URL, exact approved derivative and preserved historical bytes',async()=>{
+ const candidate=JSON.parse(await readFile(path.join(repoRoot,'docs/product/brand/2027/email-asset.json'),'utf8'));
+ const bytes=await readFile(path.join(repoRoot,candidate.path));
+ const gitBlob=b=>crypto.createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
+ assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'),candidate.sha256);
+ assert.equal(gitBlob(bytes),candidate.gitBlobSha);
+ assert.equal(gitBlob(await readFile(path.join(repoRoot,candidate.source))),candidate.sourceBlob);
+ assert.equal(gitBlob(await readFile(path.join(repoRoot,candidate.previousAsset))),candidate.previousBlob);
+ assert.equal(bytes.length,candidate.bytes);
+ assert.equal(bytes[25],6,'RGBA email logo');
+ const info=await assertEmailImage(path.join(repoRoot,candidate.path),'2027 email artwork');
+ assert.equal(info.width,256);assert.equal(info.height,256);
+ const built=await buildHostedAuthPatch({root:repoRoot,manifestPath});
+ assert.equal(built.manifest.templates.length,13);
+ for(const item of built.manifest.templates)assert.ok(built.patch[item.contentKey].includes(__hostedAuthEmailInternals.PUBLIC_EMAIL_ISOTYPE_URL),item.id);
+ assert.equal(candidate.hostedAuthMutation,false);
+});

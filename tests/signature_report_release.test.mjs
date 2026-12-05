@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateSignatureMarker,verifyExactPaths,matchesPackage,assertSignatureReportLiveProof,EDGE_PATHS,CANDIDATE,PREVIOUS} from '../scripts/release/verify_signature_report_edges.mjs';
+import {validateSignatureMarker,verifyExactPaths,verifyBrand2027ExactPaths,assertBrand2027Rehearsal,BRAND2027_REHEARSAL,matchesPackage,assertSignatureReportLiveProof,EDGE_PATHS,CANDIDATE,PREVIOUS} from '../scripts/release/verify_signature_report_edges.mjs';
 import {gitBlob} from '../scripts/ops/gx350_edge_scope.mjs';
 const marker={schema:'iberfit.production.release.v1',promote:true,target:'iberfit-m26-production',domain:'app.iberfit.cl',sourceBranch:'canary/rc74-4',frontendOnly:true,datedTrainingMode:'active',backendActivationProof:'verified-dated-sql-edge',sourceSha:CANDIDATE,expectedPreviousLiveSha:PREVIOUS,signatureReportEdgeActivation:true};
 const ctx={sourceSha:CANDIDATE,expectedPreviousLiveSha:PREVIOUS};
@@ -28,4 +28,27 @@ test('reject stale predecessor b67af524a845; exact live release is 6f85d1f5a936'
  assert.equal(PREVIOUS,'6f85d1f5a936d73104d594fbae207106d58a8001');
  const stale='b67af524a84556974c3b1a251747a5b89e0da243';
  assert.throws(()=>validateSignatureMarker({...marker,expectedPreviousLiveSha:stale},{...ctx,expectedPreviousLiveSha:stale}),/SIGNATURE_REPORT_RELEASE_MARKER/u);
+});
+
+
+test('2027 release is explicit and permits only reviewed release wiring after the certified app candidate',()=>{
+ const current={...marker,brand2027ReportEdgeActivation:true,sourceSha:'3993bbe407c35d242da3014e4ed365b0a7d83069'};
+ assert.equal(validateSignatureMarker(current,{...ctx,sourceSha:current.sourceSha}),true);
+ for(const wrong of [{...current,signatureReportEdgeActivation:false},{...current,brand2027ReportEdgeActivation:'true'},{...current,brand2027ReportEdgeActivation:false}])assert.throws(()=>validateSignatureMarker(wrong,{...ctx,sourceSha:current.sourceSha}),/MARKER/u);
+ assert.equal(verifyBrand2027ExactPaths([...EDGE_PATHS],['scripts/ops/brand2027-report-scope.mjs','scripts/release/verify_signature_report_edges.mjs']),true);
+ for(const path of ['src/m26/app/application.js','supabase/functions/other/index.ts','scripts/auth/sync-hosted-auth-emails.mjs','native/apple/project.yml'])assert.throws(()=>verifyBrand2027ExactPaths([...EDGE_PATHS],[path]),/BRAND2027_SOURCE_DRIFT/u);
+ assert.throws(()=>verifyBrand2027ExactPaths([...EDGE_PATHS,'supabase/functions/other/index.ts'],[]),/BACKEND_SCOPE/u);
+ assert.throws(()=>verifyBrand2027ExactPaths(EDGE_PATHS.slice(1),[]),/BACKEND_SCOPE/u);
+});
+test('2027 rehearsal must be the exact completed isolated run with exact artifact and cleanup',()=>{
+ const e=BRAND2027_REHEARSAL;
+ const run={id:e.run,head_sha:e.sha,head_branch:e.branch,name:e.name,event:'push',status:'completed',conclusion:'success'};
+ const jobs={jobs:[{name:'static',conclusion:'success'},{name:'isolated-qa',conclusion:'success',steps:[{name:'Rehearse exact old and new packages in disposable QA aliases',conclusion:'success'},{name:'Clean only verified run-specific aliases',conclusion:'success'}]}]};
+ const artifact={id:e.artifactId,name:e.artifactName,digest:e.artifactDigest,expired:false};
+ assert.equal(assertBrand2027Rehearsal(run,jobs,{artifacts:[artifact]}),true);
+ assert.throws(()=>assertBrand2027Rehearsal({...run,head_sha:CANDIDATE},jobs,{artifacts:[artifact]}),/BRAND2027_REHEARSAL/u);
+ assert.throws(()=>assertBrand2027Rehearsal(run,{jobs:jobs.jobs.slice(0,1)},{artifacts:[artifact]}),/REHEARSAL_JOBS/u);
+ assert.throws(()=>assertBrand2027Rehearsal(run,{jobs:[jobs.jobs[0],{...jobs.jobs[1],steps:jobs.jobs[1].steps.slice(0,1)}]},{artifacts:[artifact]}),/REHEARSAL_JOBS/u);
+ assert.throws(()=>assertBrand2027Rehearsal(run,jobs,{artifacts:[{...artifact,expired:true}]}),/REHEARSAL_ARTIFACT/u);
+ assert.throws(()=>assertBrand2027Rehearsal(run,jobs,{artifacts:[{...artifact,digest:'sha256:'+'0'.repeat(64)}]}),/REHEARSAL_ARTIFACT/u);
 });

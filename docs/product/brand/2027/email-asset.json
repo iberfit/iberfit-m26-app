@@ -1,0 +1,17 @@
+{
+  "schema": "iberfit.brand.2027.email-asset.v1",
+  "path": "public/iberfit-email-isotipo.png",
+  "gitBlobSha": "b9cfe6de698745e66c252a58adc4c45f477d3f51",
+  "sha256": "dd07a1a03636530f65f7638cbed17dd60d9dfc8e3c1c14260211c46ffc64bb63",
+  "width": 256,
+  "height": 256,
+  "bytes": 35848,
+  "source": "docs/product/brand/2027/iberfit-isotipo-dorado.png",
+  "sourceBlob": "07233728f4901cdad08a027a27c3db7caa9ead0c",
+  "derivative": "LANCZOS full-canvas resize, PNG RGBA, no recolor or crop",
+  "previousAsset": "docs/product/brand/2027/archive/iberfit-email-isotipo-previous.png",
+  "previousBlob": "1ffc6332ff0b4bf7c0cf280bad9ab20322ff7cb9",
+  "templateCount": 13,
+  "hostedAuthMutation": false,
+  "cache": "existing public URL preserved; email proxies may retain earlier cached bytes"
+}

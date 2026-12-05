@@ -275,35 +275,42 @@ test('PWA identity derives from Brand Truth with expected icon dimensions',()=>{
   );
 
   assert.deepEqual(
-    pngSize('public/m26/icons/icon-192.png'),
+    pngSize('public/m26/icons/signature-icon-192.png'),
     {width:192,height:192}
   );
 
   assert.deepEqual(
-    pngSize('public/m26/icons/icon-512.png'),
+    pngSize('public/m26/icons/signature-icon-512.png'),
     {width:512,height:512}
   );
 
   assert.deepEqual(
-    pngSize('public/m26/icons/icon-maskable-192.png'),
+    pngSize('public/m26/icons/signature-icon-maskable-192.png'),
     {width:192,height:192}
   );
 
   assert.deepEqual(
-    pngSize('public/m26/icons/icon-maskable-512.png'),
+    pngSize('public/m26/icons/signature-icon-maskable-512.png'),
     {width:512,height:512}
   );
 
   assert.deepEqual(
-    pngSize('public/m26/icons/apple-touch-icon-180.png'),
+    pngSize('public/m26/icons/signature-apple-touch-icon-180.png'),
     {width:180,height:180}
   );
 
+  const manifest=JSON.parse(read('public/m26/manifest.webmanifest'));
+  assert.deepEqual(manifest.icons.map(icon=>[icon.src,icon.sizes,icon.purpose]),[
+    ['/m26/icons/signature-icon-192.png','192x192','any'],
+    ['/m26/icons/signature-icon-512.png','512x512','any'],
+    ['/m26/icons/signature-icon-maskable-192.png','192x192','maskable'],
+    ['/m26/icons/signature-icon-maskable-512.png','512x512','maskable'],
+  ]);
   const index=read('public/m26/index.html');
 
   assert.match(
     index,
-    /\/m26\/icons\/apple-touch-icon-180\.png/
+    /\/m26\/icons\/signature-apple-touch-icon-180\.png/
   );
 });
 
@@ -311,7 +318,7 @@ test('offline fallback uses Brand Truth and RC58 design tokens',()=>{
   const html=read('public/m26/offline.html');
   const css=read('public/m26/offline.css');
 
-  assert.match(html,/\/public\/isotipo-iberfit\.png/);
+  assert.match(html,/\/m26\/assets\/brand\/2027\/iberfit-isotipo-dorado\.svg/);
   assert.match(html,/\/src\/m26\/design\/tokens\.css/);
   assert.match(html,/\/src\/m26\/design\/typography\.css/);
   assert.match(css,/var\(--iberfit-color-canvas\)/);

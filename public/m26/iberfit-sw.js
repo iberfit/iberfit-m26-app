@@ -44,8 +44,8 @@ async function showIberfitPush(event){
   const payload=pushPayload(event);
   await self.registration.showNotification(IBERFIT_PUSH_TITLE,{
     body:IBERFIT_PUSH_BODY,
-    icon:'/m26/icons/icon-192.png',
-    badge:'/m26/icons/icon-192.png',
+    icon:'/m26/icons/signature-icon-192.png',
+    badge:'/m26/icons/signature-icon-192.png',
     tag:safePushTag(payload.notificationId||payload.id),
     renotify:false,
     data:{path:safePushPath(payload.path)},

@@ -123,7 +123,7 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
     console.log('GX350_PROD_CATALOG_EDGE_VERIFIED:sqlFunctions='+gxProof.functions+':edges=3:writes=0');
    }
    const signature=verifySignatureReportScope({sourceSha:process.env.SOURCE_SHA,expectedPreviousLiveSha:process.env.EXPECTED_PREVIOUS_LIVE_SHA});
-   const signatureReportProof=signature?await verifySignatureReportLive(edge,token):null;
+   const signatureReportProof=signature?await verifySignatureReportLive(edge,token,{brand2027:signature.brand2027===true}):null;
    const proof=certifyAlreadyActiveBackend(sql,edge,{gx350:Boolean(gx350),prodProof,stable:Boolean(stable),signatureReportProof});
    process.stdout.write('IBERFIT_CUTOVER_BACKEND_CERTIFIED_READONLY functions='+
      proof.functionsVerified+' edge='+proof.edgeVerified+' writes=0\n');
