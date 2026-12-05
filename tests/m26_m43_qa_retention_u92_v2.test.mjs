@@ -24,14 +24,19 @@ test('M43 U92 only archives 84 additional QA completed sessions, leaving the ori
  assert.deepEqual(next.sha256EntityScopeRevisionAndTitle,[...next.sha256EntityScopeRevisionAndTitle].sort());
  assert.match(next.selection,/no linked appointment or active execution lock/i);
  assert.match(next.selection,/exactly one completed canonical execution/i);
- // The historical v2 checkpoint is still immutable; the active v5 guard
+ // The historical v2 checkpoint is still immutable; the active guard
  // must preserve every intermediate ledger and its Git blob identity.
  const readLedger=v=>{
   const bytes=readFileSync(new URL('../scripts/remote-gates/m43-qa-retained-history-v'+v+'.json',import.meta.url));
   const sha=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
   return {body:JSON.parse(bytes),sha};
  };
- for(const v of [3,4,5]){
+ const active=source.match(/import retainedHistory from '\.\/m43-qa-retained-history-v([1-9][0-9]*)\.json'/u);
+ assert.ok(active,'active retention ledger import is required');
+ const activeVersion=Number(active[1]);
+ assert.ok(Number.isSafeInteger(activeVersion)&&activeVersion>=6);
+ assert.ok(source.includes("import previousRetainedHistory from './m43-qa-retained-history-v"+(activeVersion-1)+".json'"));
+ for(let v=3;v<=activeVersion;v++){
   const prior=readLedger(v-1),current=readLedger(v);
   assert.equal(current.body.parentLedger,'m43-qa-retained-history-v'+(v-1)+'.json');
   assert.equal(current.body.parentBlobSha,prior.sha);
@@ -39,8 +44,8 @@ test('M43 U92 only archives 84 additional QA completed sessions, leaving the ori
   assert.equal(current.body.qaOnly,true);
   assert.equal(current.body.mode,'logical_retention_only_no_database_mutation');
  }
- assert.match(source,/m43-qa-retained-history-v4\.json/u);
- assert.match(source,/m43-qa-retained-history-v5\.json/u);
+ const activeDigests=new Set(readLedger(activeVersion).body.sha256EntityScopeRevisionAndTitle);
+ assert.ok(next.sha256EntityScopeRevisionAndTitle.every(x=>activeDigests.has(x)));
  assert.equal(M43_SYNTHETIC_SESSION_LIMIT,150);
  assert.match(source,/status!=='completada'/u);
  assert.match(source,/item\.body\?\.clientId/u);

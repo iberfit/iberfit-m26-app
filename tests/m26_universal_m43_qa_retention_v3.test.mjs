@@ -23,7 +23,14 @@ test('M43 QA 2026-11-12 ledger v3 appends only 40 strict completed records, reta
  assert.ok(v3.sha256EntityScopeRevisionAndTitle.every(x=>/^[0-9a-f]{64}$/u.test(x)));
  assert.match(v3.selection,/no appointment, active execution lock or foreign-client domain event/u);
  assert.match(v3.selection,/exactly one completed same-owner canonical execution/u);
- assert.match(safety,/m43-qa-retained-history-v4\.json/u);
+ const active=safety.match(/import retainedHistory from '\.\/m43-qa-retained-history-v([1-9][0-9]*)\.json'/u);
+ assert.ok(active,'active retention ledger import is required');
+ assert.ok(Number(active[1])>=6);
+ const current=JSON.parse(readFileSync(new URL('../scripts/remote-gates/m43-qa-retained-history-v'+active[1]+'.json',import.meta.url),'utf8'));
+ const currentDigests=new Set(current.sha256EntityScopeRevisionAndTitle);
+ assert.ok(v3.sha256EntityScopeRevisionAndTitle.every(x=>currentDigests.has(x)));
+ assert.equal(current.qaOnly,true);
+ assert.equal(current.sourceProject,v3.sourceProject);
 });
 test('M43 protects 150 concurrent QA fixture ceiling, does not erase or grant cross-owner access',()=>{
  assert.equal(M43_SYNTHETIC_SESSION_LIMIT,150);
