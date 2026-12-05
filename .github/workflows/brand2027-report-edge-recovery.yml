@@ -1,3 +1,4 @@
+# Exact 2027 artwork recovery drill: one disposable QA alias at a time; PROD GET only.
 name: IBERFIT 2027 isolated report Edge rollback
 on:
   push:
