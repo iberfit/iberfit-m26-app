@@ -1,3 +1,4 @@
+# SIGNATURE exact live predecessor correction: renew existing exact-source evidence; no job logic, permissions or deployment policy changes.
 # SIGNATURE report protected release: exact-source postmerge recertification only; unchanged existing job logic.
 # GX350 forward-only release: renew exact-source recovery evidence.
 # GX350 final operational identity correction: refresh the exact-source independent recovery proof.

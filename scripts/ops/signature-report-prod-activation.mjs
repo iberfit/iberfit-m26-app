@@ -29,7 +29,10 @@ async function identities(source){
   const r=await fetch('https://'+host+'/m26/version.json?signature='+source,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)});
   if(!r.ok)fail('IDENTITY_HTTP');
   const v=await r.json();
-  if(v.sourceSha!==sha||v.projectRef!==ref||v.qaOnly!==(ref===QA)||(ref===PROD&&(v.environment!==env||v.production!==true)))fail('LIVE_IDENTITY_DRIFT_'+host);
+  if(v.sourceSha!==sha||v.projectRef!==ref||v.qaOnly!==(ref===QA)||(ref===PROD&&(v.environment!==env||v.production!==true))){
+   console.error('SIGNATURE_REPORT_IDENTITY_EXPECTED:'+host+':'+sha+':observed='+(/^[0-9a-f]{40}$/u.test(String(v.sourceSha||''))?v.sourceSha:'invalid'));
+   fail('LIVE_IDENTITY_DRIFT_'+host);
+  }
  }
 }
 async function rehearsal(){
