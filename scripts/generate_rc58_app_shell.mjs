@@ -37,6 +37,11 @@ const REQUIRED_STATIC_PATHS=Object.freeze([
   'public/iberfit/exercises/iberfit-exercise-media-v2.json',
   'public/vendor/repdb/iberfit-canonical-media-map-v1.json',
   'public/m26/icons/apple-touch-icon-180.png',
+  'public/m26/assets/brand/2027/iberfit-isotipo-dorado.svg',
+  'public/m26/assets/brand/2027/iberfit-isotipo-verde.svg',
+  'public/m26/assets/brand/2027/iberfit-firma-claro.svg',
+  'public/m26/assets/brand/2027/iberfit-firma-oscuro.svg',
+  'public/m26/icons/signature-favicon.ico',
 ]);
 
 function normalized(value){
