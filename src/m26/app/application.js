@@ -15,6 +15,8 @@ import {castilianStatusLabel} from '../ui/castellano.js';
 import {resolveM26Runtime,createM26Transport,isFutureIssuedJwtClockSkew} from '../supabase-transport.js';
 import {createCanonicalStore} from '../canonical-store.js';
 import {prepareQaClientEnvelopeForApplicationRole} from '../production-state.js';
+import {compactQaCoachArchive} from '../domain/qa-coach-archive-compact.js';
+import {compactQaCanonicalExecutionSummaries,expandQaCanonicalExecutionSummaries} from '../domain/qa-canonical-summary-transport.js';
 import {createClientHistoryDemandController} from './client-history-demand-controller.js';
 import {canUseQaCoachCoreAuthSmoke} from './qa-coach-core-auth-smoke.js';
 import {createCommandBus} from '../command-bus.js';
@@ -920,7 +922,15 @@ export async function createM26Application({root=document.querySelector('#app'),
       const hydratedWire=prepareQaClientEnvelopeForApplicationRole(snapshot,{
         qaOnly:runtime.qaOnly===true,activeRole,authorizedRoles,
       });
-      const scopedSnapshot=filterSnapshotForAssignmentScope(hydratedWire,applicationContext,activeRole);
+      // Tuple packets must be decoded before strict assignment filtering: a
+      // packet itself has no client_id and must never be silently dropped.
+      const strictCoachArchive=coachHistoryDemand&&activeRole==='coach'&&applicationContext.available
+        &&(applicationContext.assignmentScopeEnforced||applicationContext.revision>=2);
+      if(coachHistoryDemand&&activeRole!=='coach')throw Error('M26_COACH_HISTORY_SCOPE_FORBIDDEN');
+      const scopedSnapshot=filterSnapshotForAssignmentScope(strictCoachArchive
+        ?expandQaCanonicalExecutionSummaries(hydratedWire):hydratedWire,applicationContext,activeRole);
+      if(coachHistoryDemand&&!scopedSnapshot.data.clients.some(client=>String(client.id)===requestedHistoryClient))
+        throw Error('M26_COACH_HISTORY_SCOPE_FORBIDDEN');
       qaStage('rc64-hydrate-scope-ready');
       const [adminExtension,communicationExtension,v47Daily]=await Promise.all([
         activeRole==='admin'&&adminTransport?optionalAuthBootstrap(
@@ -970,8 +980,12 @@ export async function createM26Application({root=document.querySelector('#app'),
           throw new Error('M26_COACH_HISTORY_CONCURRENT_CHANGE');
       }
       qaStage('rc64-hydrate-store-start');
-      if(typeof store.hydrateFast==='function')store.hydrateFast(enriched);
-      else store.hydrate(enriched);
+      // Only explicit, authenticated QA Coach archive demand uses the extra
+      // lossless codec. The normal PROD and login paths keep their wire cap.
+      const committedSnapshot=coachHistoryDemand?compactQaCoachArchive(strictCoachArchive
+        ?compactQaCanonicalExecutionSummaries(enriched):enriched):enriched;
+      if(typeof store.hydrateFast==='function')store.hydrateFast(committedSnapshot);
+      else store.hydrate(committedSnapshot);
       if(qaAtomicCoach)qaCoachHistory={
         status:coachHistoryDemand?'ready':'idle',
         clientId:coachHistoryDemand?requestedHistoryClient:null,

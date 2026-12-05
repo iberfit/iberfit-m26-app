@@ -3,6 +3,7 @@ import {createAdminState,projectAdminSnapshot} from './admin/admin-state.js';
 import { projectCollectionsForRole, projectRemoteRevisionsForRole, assertClientProjectionSafe, projectIdentityForRole, projectEnvironmentForRole, projectCanaryForRole, projectMetricsForRole } from './security/role-projection.js';
 import {reconcileCanonicalTrainingCollections} from './domain/canonical-training-collections.js';
 import {expandQaCanonicalExecutionSummaries} from './domain/qa-canonical-summary-transport.js';
+import {expandQaCoachArchive} from './domain/qa-coach-archive-compact.js';
 export const M26_UI_SCHEMA = 'iberfit-m26-ui-v1';
 
 export const M26_COLLECTION_KEYS = Object.freeze([
@@ -260,7 +261,7 @@ export function stateFromBootstrap(rawSnapshot, previous = createProductionState
     const envelope=assertProductionSnapshot(rawSnapshot);
     qaStage('rc64-state-wire-validated');
     snapshot=expandQaCanonicalExecutionSummaries(
-      expandQaClientCanonicalBodyEnvelope(envelope));
+      expandQaClientCanonicalBodyEnvelope(expandQaCoachArchive(envelope)));
     qaStage('rc64-state-reconstruction-validated');
   }catch(error){
     switch(String(error?.message||'')){
