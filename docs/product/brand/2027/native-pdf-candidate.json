@@ -128,7 +128,7 @@
     "production": "No production iOS bundle or distribution authorized"
   },
   "pdf": {
-    "status": "vector-assets-prepared-not-active-in-edge",
+    "status": "candidate-edge-source-integrated-not-deployed",
     "conversion": "CairoSVG 2.8.2; visually inspected rendered assets; 0 embedded raster images",
     "assets": [
       {
@@ -149,6 +149,21 @@
         "height": 390,
         "paths": 9
       }
-    ]
+    ],
+    "previousModule": {
+      "path": "docs/product/brand/2027/archive/norte-signature-previous.mjs",
+      "gitBlobSha": "12323f333b81399e6508c0deb05624c1228da261"
+    },
+    "targetModules": [
+      "supabase/functions/iberfit-iri-report-emission-v1/norte-signature.js",
+      "supabase/functions/iberfit-evolution-report-emission-v1/norte-signature.js"
+    ],
+    "productionBaseline": {
+      "iriVersion": 7,
+      "evolutionVersion": 5,
+      "iriVerifyJwt": false,
+      "evolutionVerifyJwt": true
+    },
+    "releaseGate": "existing exact historical Edge gate must not authorize these new bytes; requires independently certified 2027 scope and rollback evidence"
   }
 }

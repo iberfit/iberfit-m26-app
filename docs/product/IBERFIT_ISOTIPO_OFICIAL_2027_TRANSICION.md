@@ -26,3 +26,6 @@ The actual XcodeGen project declares two isolated iPhone QA application targets;
 
 ## Hosted Auth emails
 All 13 existing templates share `/public/iberfit-email-isotipo.png`; that stable public URL now resolves to a 256x256 transparent PNG derived from the exact approved 1024px gold mark via full-canvas Lanczos resize. The previous bytes are archived. No hosted Auth config, SMTP, email variables, links, copy, hero or security policies changed. Existing email proxy caches may retain earlier artwork until refreshed. CI and live asset verification required.
+
+## Official PDF issuer candidate
+Both candidate `norte-signature.js` modules now embed the exact 2027 signature and green mark PDFs. Exported interface, dimensions, transparency group, caller opacity and all executable rendering logic are unchanged. The previous identical module is archived by Git blob. Read-only Supabase inventory confirmed live PROD IRI v7 (verify_jwt=false, handler authorization retained) and Evolution v5 (verify_jwt=true), both ACTIVE; no remote mutation was performed. The historical release attestation is pinned to previous Edge blobs and deliberately cannot authorize this new candidate. A fresh exact-source release scope, QA rollback rehearsal and protected activation are required. CI must certify real pdf-lib output and watermark legibility before any activation.

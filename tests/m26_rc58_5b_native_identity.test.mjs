@@ -132,9 +132,9 @@ test('2027 native icon catalog uses exact approved bytes, density dimensions and
     assert.doesNotMatch(adaptive,/inset|tint|monochrome/iu);
   }
 });
-test('2027 PDF vector artwork is byte-pinned and remains a candidate, not a claim of live issuer activation',()=>{
+test('2027 PDF vector artwork is byte-pinned; candidate source integration is not a live issuer activation',()=>{
   const candidate=JSON.parse(read('docs/product/brand/2027/native-pdf-candidate.json'));
-  assert.equal(candidate.pdf.status,'vector-assets-prepared-not-active-in-edge');
+  assert.equal(candidate.pdf.status,'candidate-edge-source-integrated-not-deployed');
   for(const asset of candidate.pdf.assets){
     assert.equal(sha(asset.path),asset.sha256,asset.path);
     assert.match(fs.readFileSync(asset.path).subarray(0,8).toString('ascii'),/^%PDF-/u);
