@@ -314,8 +314,9 @@ test('a day crossing a page boundary is explicitly continued, never merged or dr
 });
 test('recent and paginated activity UI reuse the day renderer, preserving the separate Evolution overview',()=>{
   const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
-  assert.match(controller,/children\.push\(heading,note,\.\.\.renderProductionWorkoutDays\(document,timelineRows\)\)/u);
-  assert.match(controller,/renderProductionWorkoutDays\(document,page\.rows,cursor\?\.startedAt\?\?null\)/u);
+  assert.match(controller,/children\.push\(heading,note,\.\.\.\(combined\?\[renderActivityJournalPage\(document,timelineRows\)\]:renderProductionWorkoutDays\(document,timelineRows\)\)\)/u);
+  assert.match(controller,/renderActivityJournalPage\(document,page\.rows,cursor\?\.startedAt\?\?null\)/u);
+  assert.match(controller,/list\.replaceChildren\(\.\.\.renderProductionWorkoutDays\(document,connected360FilterActivityRows\(rows,filter\),beforeStartedAt\)\)/u);
   assert.match(controller,/group\.dataset\.prodConnected360Day=day\.dayKey/u);
   assert.match(controller,/connected360WorkoutMix\(rows\)/u);
 });
@@ -619,4 +620,15 @@ test('journal filter only selects authorized visible rows and preserves order',a
   assert.deepEqual(connected360FilterActivityRows(rows,''),rows);
   assert.deepEqual(connected360FilterActivityRows(rows,'Natación'),[]);
   assert.equal(connected360FilterActivityRows(rows,'Carrera').length,2);
+});
+
+test('signed native automatic sync starts after authentication and resumes without a visit to device settings',()=>{
+  const app=readFileSync(new URL('../src/m26/app/application.js',import.meta.url),'utf8');
+  const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+  assert.match(app,/wearables\.mount\(\{syncInitial:false\}\);[\s\S]{0,700}wearables\.queueNativeInitialSync\(\)/u);
+  assert.match(controller,/queueNativeInitialSync:\(\)=>\{[\s\S]{0,200}requestForegroundSync\(\{force:true\}\)/u);
+  assert.match(controller,/function onForegroundVisibility\(\)\{[\s\S]{0,1200}foregroundSync\.invalidate\(\);[\s\S]{0,600}requestForegroundSync\(\);/u);
+  assert.match(controller,/function onPageShow\(\)\{[\s\S]{0,400}requestForegroundSync\(\);/u);
+  assert.match(controller,/function onOnline\(\)\{[\s\S]{0,1300}requestForegroundSync\(\{force:true\}\);/u);
+  assert.match(controller,/runPage:\(\)=>productionSync\.sync\(\{signal\}\)/u);
 });
