@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {
   PRODUCTION_SURFACE_CONTRACT,
   validateProductionSurface,
@@ -45,7 +46,7 @@ function fixtures(overrides={}){
   return {
     versionSource:JSON.stringify(version),
     runtimeSource:`window.__IBERFIT_M26_RUNTIME__ = Object.freeze(${JSON.stringify(runtime)});`,
-    indexSource:'<img src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg 1x"><link href="/src/m26/design/auth-native.css">',
+    indexSource:'<img class="m26-auth-logo" src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg 1x"><link href="/src/m26/design/auth-native.css">',
     swSource:overrides.swSource||swSource,
     wrapperSource:overrides.wrapperSource||wrapperSource,
     sourceSha:SOURCE_SHA,
@@ -142,7 +143,22 @@ test('production preflight retries transient propagation and validates one coher
 
 test('production surface rejects a stale pre-Norte index even with coherent release metadata',()=>{
   const valid=fixtures();
-  const stale=valid.indexSource.replace(' srcset="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg 1x"','');
+  const stale=valid.indexSource.replace(' srcset="/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg 1x"','');
   assert.notEqual(stale,valid.indexSource);
   assert.throws(()=>validateProductionSurface({...valid,indexSource:stale}),/PROD_SURFACE_INDEX_MARKER_MISSING/u);
+});
+
+
+test('SIGNATURE production surface validates the actual source login shell, not merely a synthetic fixture',()=>{
+  const actual=readFileSync(new URL('../public/m26/index.html',import.meta.url),'utf8');
+  const valid=fixtures();
+  assert.equal(validateProductionSurface({...valid,indexSource:actual}).ok,true);
+  const wrongIdentity=actual.replace('iberfit-firma-norte-oscuro.svg 1x','iberfit-isotipo-norte-dorado.svg 1x');
+  const wrongVariant=actual.replace('iberfit-firma-norte-oscuro.svg 1x','iberfit-firma-norte-claro.svg 1x');
+  const missingFallback=actual.replace('src="/public/isotipo-iberfit.png"','src="/wrong.png"');
+  const missingStyles=actual.replace('/src/m26/design/auth-native.css','/wrong.css');
+  for(const html of [wrongIdentity,wrongVariant,missingFallback,missingStyles,actual.replace('class="m26-auth-logo"','class="unrelated"')]){
+    assert.notEqual(html,actual);
+    assert.throws(()=>validateProductionSurface({...valid,indexSource:html}),/PROD_SURFACE_INDEX_MARKER_MISSING/u);
+  }
 });

@@ -1,3 +1,4 @@
+# SIGNATURE exact preauth wordmark verification: renew existing exact-source gates; no job logic or permissions change.
 # SIGNATURE QA Coach archive lossless bounded reconstruction: refresh exact-source evidence; unchanged job logic and permissions.
 # SIGNATURE exact live predecessor correction: renew existing exact-source evidence; no job logic, permissions or deployment policy changes.
 # GX350 forward-only source attestation after partial activation.
