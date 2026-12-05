@@ -1017,7 +1017,7 @@ for(const role of ['client','coach','admin']){
       });
       expect(errors.slice(previousErrorCount),role+' '+area+' runtime errors').toEqual([]);
       expect(metrics.role,role+' '+area+' never cross a role boundary').toBe(role);
-      expect(metrics.signatureSource,role+' '+area+' exact Norte signature').toBe('/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg 1x');
+      expect(metrics.signatureSource,role+' '+area+' exact 2027 signature').toBe('/m26/assets/brand/2027/iberfit-firma-oscuro.svg 1x');
       expect(metrics.signatureName).toBe('IBERFIT');
       expect(metrics.nortePalette,role+' '+area+' effective inherited Norte palette').toEqual(
         ['#0B1310','#13221C','#192E24','#C5A059','#D7BA7C','#F5F5F0',
