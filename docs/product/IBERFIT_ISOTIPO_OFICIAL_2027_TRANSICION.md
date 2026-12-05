@@ -23,3 +23,6 @@ Android phone and Wear source launchers now reference versioned 2027 resources. 
 
 ## Apple QA catalog
 The actual XcodeGen project declares two isolated iPhone QA application targets; both select the shared 2027 opaque RGB 1024px AppIcon catalog. Existing bundle identifiers and signing policy are preserved. Apple Watch currently has only a Swift telemetry library in Package.swift; no installable Watch app target is declared. Watch source artwork remains staged; no new app or distribution has been fabricated. Xcode build and physical-device validation remain required.
+
+## Hosted Auth emails
+All 13 existing templates share `/public/iberfit-email-isotipo.png`; that stable public URL now resolves to a 256x256 transparent PNG derived from the exact approved 1024px gold mark via full-canvas Lanczos resize. The previous bytes are archived. No hosted Auth config, SMTP, email variables, links, copy, hero or security policies changed. Existing email proxy caches may retain earlier artwork until refreshed. CI and live asset verification required.
