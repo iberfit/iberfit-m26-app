@@ -32,7 +32,7 @@ test('U50 uses official art, scoped role styling, touch/focus and reduced motion
  const css=read('../src/m26/design/iberfit-premium-v3.css');
  const part=css.slice(css.indexOf('/* SIGNATURE U50 · Athletic Editorial:'),css.indexOf('/* SIGNATURE B6 · Atelier Cliente'));
  assert.ok(part.startsWith('/* SIGNATURE U50'));
- assert.ok(part.includes("url('/public/isotipo-iberfit.png')"));
+ assert.ok(part.includes("url('/m26/assets/brand/2027/iberfit-isotipo-dorado.svg')"));
  for(const role of ['client','coach','admin']) assert.ok(part.includes('data-m26-role="'+role+'"'));
  for(const key of ['max-width:360px','prefers-reduced-motion:reduce','forced-colors:active','focus-visible']) assert.ok(part.includes(key));
  assert.ok(!part.includes('!important')&&!part.includes('position:fixed'));

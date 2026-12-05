@@ -102,12 +102,12 @@ test('Sidebar branding has one undecorated presentation owner without changing i
   assert.doesNotMatch(signature,/\.m26-shell \.m26-brand img\{\s*filter:drop-shadow/u);
 });
 
-test('Primary web identity selects the original Norte vector with legacy raster fallback',()=>{
-  const mark='/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg';
+test('Primary web identity selects the 2027 vector with corresponding raster fallback',()=>{
+  const mark='/m26/assets/brand/2027/iberfit-isotipo-dorado.svg';
   const html=read('public/m26/index.html').toString('utf8');
   const shell=read('src/m26/shell/shell-render.js').toString('utf8');
-  const attrs='src="/public/isotipo-iberfit.png" srcset="'+mark+' 1x"';
-  const signatureAttrs='src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg 1x"';
+  const attrs='src="'+mark+'"';
+  const signatureAttrs='src="/m26/assets/brand/2027/iberfit-firma-oscuro.png" srcset="/m26/assets/brand/2027/iberfit-firma-oscuro.svg 1x"';
   assert.ok(html.includes('class="m26-auth-logo" '+signatureAttrs));
   assert.ok(shell.includes('class="m26-brand"><img '+signatureAttrs));
   assert.ok(shell.includes('class="m26-topbar-brand-mark" '+attrs));
@@ -115,11 +115,11 @@ test('Primary web identity selects the original Norte vector with legacy raster 
   const sw=read('public/m26/sw.js').toString('utf8');
   const critical=sw.split('const CRITICAL_APP_SHELL=Object.freeze([')[1].split(']);')[0];
   assert.ok(critical.includes("'"+mark+"'"));
-  assert.ok(critical.includes("'/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg'"));
+  assert.ok(critical.includes("'/m26/assets/brand/2027/iberfit-firma-oscuro.svg'"));
 });
 
-test('Access watermark and principal identity share the same original Norte vector without raster filtering',()=>{
-  const path='/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg';
+test('Access watermark and principal identity share the same 2027 vector without raster filtering',()=>{
+  const path='/m26/assets/brand/2027/iberfit-isotipo-dorado.svg';
   const critical=read('public/m26/preauth-critical.css').toString('utf8');
   const premium=read('src/m26/design/iberfit-premium-v3.css').toString('utf8');
   for(const source of [critical,premium]){

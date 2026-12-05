@@ -14,7 +14,7 @@ const PREVIOUS_WORKER_VERSION='m26-prod-000000000000';
 
 const index=[
   '<form data-auth-form="login"></form>',
-  '<img class="m26-auth-logo" src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg 1x">',
+  '<img class="m26-auth-logo" src="/m26/assets/brand/2027/iberfit-firma-oscuro.png" srcset="/m26/assets/brand/2027/iberfit-firma-oscuro.svg 1x">',
   '<link href="/src/m26/design/auth-native.css">',
   '<script src="/m26/runtime-config.js"></script>',
   '<script type="module" src="/src/m26/experience/session-haptics.js"></script>',

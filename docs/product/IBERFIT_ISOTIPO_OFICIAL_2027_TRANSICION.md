@@ -14,3 +14,6 @@ The supplied handover ZIP passed all 82 SHA-256 checks. This commit joins the re
 
 ## Checkpoint 05/12 — exact binary import
 All 82 ZIP SHA-256 entries verified again from the attached archive. 30 approved-package files imported by Git blob identity (see `docs/product/brand/2027/import-manifest.json`). Public files use versioned paths; native source masters and editorial variants are staged as evidence, not activated. The generated release warming inventory is synchronized; critical shell and previous-release policy are unchanged. No legacy file, live consumer, PDF issuer, native launcher or installation identifier was modified. Consumer migration and end-to-end certification remain mandatory.
+
+## Web activation candidate
+Versioned 2027 resources selected in login, shared role shell, offline screen, watermark, IRI and evolution web previews, PWA manifest, favicon and browser push. Three full-size archival PNGs (201,643 bytes) remain byte-identical under docs/product/brand/2027 rather than duplicating production payload; active artwork remains SVG plus the supplied horizontal fallback and approved installation PNGs. No budget threshold or historical evidence removed. Official Edge PDF emitters, email and native launchers remain pending. Actual packaged budget and visual regression must pass before merge.

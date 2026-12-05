@@ -1,13 +1,13 @@
 {
   "schema": "iberfit.brand.2027.asset-import.v1",
-  "status": "staged-not-active",
+  "status": "web-activation-candidate-native-and-pdf-pending",
   "source": "IBERFIT_Traspaso_Integral_Identidad_App_2027.zip",
   "approvalDate": "2026-12-04",
   "provenance": "Approved generated visual reference; reconstructed vector masters, not an original historical vector. Signature PNG and ICO imported byte-for-byte from iconos/.",
   "packageFilesVerified": 82,
   "assets": [
     {
-      "path": "public/m26/assets/brand/2027/iberfit-firma-claro.png",
+      "path": "docs/product/brand/2027/iberfit-firma-claro.png",
       "gitBlobSha": "0c87673b96051cefb00601845a050ab16bd5f42b",
       "source": "identidad/iberfit-firma-oficial-claro.png"
     },
@@ -17,12 +17,12 @@
       "source": "identidad/iberfit-firma-oficial-oscuro.png"
     },
     {
-      "path": "public/m26/assets/brand/2027/iberfit-isotipo-dorado.png",
+      "path": "docs/product/brand/2027/iberfit-isotipo-dorado.png",
       "gitBlobSha": "07233728f4901cdad08a027a27c3db7caa9ead0c",
       "source": "identidad/iberfit-isotipo-oficial-dorado.png"
     },
     {
-      "path": "public/m26/assets/brand/2027/iberfit-isotipo-verde.png",
+      "path": "docs/product/brand/2027/iberfit-isotipo-verde.png",
       "gitBlobSha": "33ebafffcd369fa929aacdb1d04f8b2d652180b5",
       "source": "identidad/iberfit-isotipo-oficial-verde.png"
     },

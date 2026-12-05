@@ -170,13 +170,13 @@ export function validateProductionSurface({
   }
 
   const index=String(indexSource);
-  // The approved Norte wordmark is now the preauth master. Keep the PNG
+  // The approved 2027 signature is now the preauth master. Keep the PNG
   // fallback and exact stylesheet contract; reject stale isotipo-only shells.
   // Match the actual image tag, not unrelated comments or asset references.
   const loginMarks=[...index.matchAll(/<img\b[^>]*\bclass="m26-auth-logo"[^>]*>/gu)];
   if(loginMarks.length!==1||
-    !/\ssrc="\/public\/isotipo-iberfit\.png"/u.test(loginMarks[0][0])||
-    !/\ssrcset="\/m26\/assets\/brand\/norte\/iberfit-firma-norte-oscuro\.svg 1x"/u.test(loginMarks[0][0])||
+    !/\ssrc="\/m26\/assets\/brand\/2027\/iberfit-firma-oscuro\.png"/u.test(loginMarks[0][0])||
+    !/\ssrcset="\/m26\/assets\/brand\/2027\/iberfit-firma-oscuro\.svg 1x"/u.test(loginMarks[0][0])||
     !index.includes('/src/m26/design/auth-native.css'))
     fail('PROD_SURFACE_INDEX_MARKER_MISSING');
 
