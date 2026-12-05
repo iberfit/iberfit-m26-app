@@ -23,3 +23,9 @@ test('readback checks names and bytes rather than alias digest or arbitrary suff
  assert.equal(matchesPackage([{name:'index.ts',bytes},{name:'extra.ts',bytes}],e,entry,'slug'),false);
  assert.throws(()=>assertSignatureReportLiveProof([],{snapshots:[]}),/LIVE_PROOF_REQUIRED/u);
 });
+
+test('reject stale predecessor b67af524a845; exact live release is 6f85d1f5a936',()=>{
+ assert.equal(PREVIOUS,'6f85d1f5a936d73104d594fbae207106d58a8001');
+ const stale='b67af524a84556974c3b1a251747a5b89e0da243';
+ assert.throws(()=>validateSignatureMarker({...marker,expectedPreviousLiveSha:stale},{...ctx,expectedPreviousLiveSha:stale}),/SIGNATURE_REPORT_RELEASE_MARKER/u);
+});

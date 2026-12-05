@@ -1,3 +1,4 @@
+# SIGNATURE exact live predecessor correction: renew existing exact-source evidence; no job logic, permissions or deployment policy changes.
 name: IBERFIT Admin Interaction Matrix
 
 on:
