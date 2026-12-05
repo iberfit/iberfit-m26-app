@@ -117,9 +117,15 @@
     "historicalResourcesPreserved": true
   },
   "ios": {
-    "status": "target-catalog-not-yet-located",
-    "apple": "docs/product/brand/signature-icons/apple-1024.png",
-    "watch": "docs/product/brand/signature-icons/watch-1024.png"
+    "status": "two-existing-qa-targets-configured-xcode-pending",
+    "catalog": "native/apple/Brand2027.xcassets/AppIcon2027.appiconset/Contents.json",
+    "apple": "native/apple/Brand2027.xcassets/AppIcon2027.appiconset/apple-1024.png",
+    "gitBlobSha": "4bb9b3f1287a52a9e1d9d5493a77c77b6bee8e15",
+    "watch": {
+      "status": "Swift library only; no Watch application target in verified project.yml or Package.swift",
+      "source": "docs/product/brand/signature-icons/watch-1024.png"
+    },
+    "production": "No production iOS bundle or distribution authorized"
   },
   "pdf": {
     "status": "vector-assets-prepared-not-active-in-edge",

@@ -68,3 +68,17 @@ test('QA health purpose distinguishes local preview from separately authorized C
  assert.match(project,/solo las actividades pueden guardarse en una cuenta de pruebas mediante autorización adicional y una acción expresa/u);
  assert.match(app,/panel may explicitly import workouts with independent server consent/u);
 });
+
+
+test('2027 Apple catalog is exact, opaque and selected by both existing isolated iPhone QA targets',()=>{
+ const catalog=JSON.parse(readFileSync(new URL('../native/apple/Brand2027.xcassets/AppIcon2027.appiconset/Contents.json',import.meta.url),'utf8'));
+ assert.deepEqual(catalog.images,[{filename:'apple-1024.png',idiom:'universal',platform:'ios',size:'1024x1024'}]);
+ const asset=readFileSync(new URL('../native/apple/Brand2027.xcassets/AppIcon2027.appiconset/apple-1024.png',import.meta.url));
+ assert.equal(asset.readUInt32BE(16),1024);
+ assert.equal(asset.readUInt32BE(20),1024);
+ assert.equal(asset[25],2,'opaque RGB PNG');
+ assert.deepEqual(asset,readFileSync(new URL('../docs/product/brand/signature-icons/apple-1024.png',import.meta.url)));
+ assert.equal((project.match(/path: Brand2027\.xcassets/g)||[]).length,2);
+ assert.equal((project.match(/ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon2027/g)||[]).length,2);
+ assert.match(project,/PRODUCT_BUNDLE_IDENTIFIER: cl\.iberfit\.m26\.connected360foregroundqa/u);
+});

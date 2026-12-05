@@ -20,3 +20,6 @@ Versioned 2027 resources selected in login, shared role shell, offline screen, w
 
 ## Android/Wear and PDF candidate
 Android phone and Wear source launchers now reference versioned 2027 resources. All old resources remain in place. Adaptive foreground is the approved transparent Signature layer, without a second inset; the original forest background and package/signing/permission contracts remain unchanged. Missing legacy sizes use Lanczos from approved 1024px PNG masters. Vector PDFs are prepared from exact candidate SVGs, preserving 495x105 and 390x390 pt geometry; official Edge emitters still use the previous certified bytes pending dedicated release authorization and isolated QA. iOS/Watch app icon catalogs and emails remain pending. See native-pdf-candidate.json.
+
+## Apple QA catalog
+The actual XcodeGen project declares two isolated iPhone QA application targets; both select the shared 2027 opaque RGB 1024px AppIcon catalog. Existing bundle identifiers and signing policy are preserved. Apple Watch currently has only a Swift telemetry library in Package.swift; no installable Watch app target is declared. Watch source artwork remains staged; no new app or distribution has been fabricated. Xcode build and physical-device validation remain required.

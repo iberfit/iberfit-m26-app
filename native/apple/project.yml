@@ -14,6 +14,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: QAApp
+      - path: Brand2027.xcassets
     dependencies:
       - package: IBERFITNativeApple
         product: IBERFITWebBridge
@@ -24,6 +25,7 @@ targets:
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon2027
         INFOPLIST_KEY_NSHealthShareUsageDescription: "IBERFIT QA permite leer, solo si lo autorizas, tus pasos, sueño, frecuencia cardíaca en reposo, entrenamientos y su frecuencia cardíaca media opcional para validar la conexión en este teléfono. La vista local no envía registros; en Canary, solo las actividades pueden guardarse en una cuenta de pruebas mediante autorización adicional y una acción expresa."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -40,6 +42,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: ForegroundQAApp
+      - path: Brand2027.xcassets
     dependencies:
       - package: IBERFITNativeApple
         product: IBERFITWebBridge
@@ -50,6 +53,7 @@ targets:
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon2027
         INFOPLIST_KEY_NSHealthShareUsageDescription: "IBERFIT QA lee entrenamientos al abrir, solo después de tu autorización local y de la autorización independiente de tu cuenta de pruebas Canary. No solicita frecuencia cardíaca ni lectura en segundo plano."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
