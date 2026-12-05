@@ -1738,9 +1738,13 @@ export function createWearableController({
                 :'Sincronización automática completada. '+'Actualizando las mediciones disponibles…';
               void refreshProductionSummary(wrap,{supersede:true});
             }
-          }else if(result?.workoutHistoryPending===true){
+          }else{
             const note=root.querySelector?.('[data-prod-connected360-status]');
-            if(note)note.textContent='Recuperación del historial en curso. Quedan páginas por consultar.';
+            if(note){
+              if(result?.workoutHistoryPending===true)note.textContent='Recuperación del historial en curso. Quedan páginas por consultar.';
+              else if(result?.skipped==='android-permission-required')note.textContent='Faltan permisos de lectura en Android. Pulsa Revisar permisos de Android.';
+              else if(result?.skipped==='no-recent-observations')note.textContent='No hay mediciones recientes disponibles. Comprueba que tu actividad aparece en Samsung Health y que se comparte con Health Connect.';
+            }
           }
         }
       }catch(error){
@@ -2389,9 +2393,7 @@ export function createWearableController({
         wrap.dataset.prodConnected360='true';
         wrap.className='m26-wearable-native-connect';
         const intro=document.createElement('p');
-        intro.textContent='Conecta tus datos de actividad con Health Connect. Elige qué compartir. '+
-          'IBERFIT sincronizará al abrir la aplicación cuando haya conexión y permiso. '+
-          'Los datos proceden de fuentes de salud autorizadas; no se presupone que sean del reloj.';
+        intro.textContent='Elige los datos que quieres compartir. Para tus carreras y entrenamientos, selecciona Actividades y entrenamientos. Después confirma en Android; no tendrás que introducir cada actividad manualmente.';
         const consentArea=document.createElement('div');
         consentArea.dataset.prodConnected360Scopes='true';
         for(const [metric,copy] of [
@@ -2399,7 +2401,7 @@ export function createWearableController({
           ['sleepMinutes','Compartir mi duración de sueño'],
           ['restingHeartRate','Compartir mi frecuencia cardíaca en reposo'],
           ['generalHeartRate','Compartir mi frecuencia cardíaca general (no FC en reposo)'],
-          ['exerciseSessions','Compartir mis actividades y entrenamientos observados (lectura inicial de hasta 30 días)'],
+          ['exerciseSessions','Actividades y entrenamientos · hasta 30 días iniciales disponibles'],
         ]){
           const label=document.createElement('label');
           label.className='m26-wearable-qa-consent';
@@ -2412,16 +2414,22 @@ export function createWearableController({
         const permissions=document.createElement('button');
         permissions.type='button';
         permissions.dataset.wearableAction='prod-connected360-permissions';
-        permissions.textContent='Elegir permisos en Android';
+        permissions.textContent='Revisar permisos de Android';
+        permissions.disabled=true;
         const connect=document.createElement('button');
         connect.type='button';
         connect.dataset.wearableAction='prod-connected360-connect';
-        connect.textContent='Conectar mi actividad a IBERFIT';
+        connect.textContent='Conectar y autorizar';
+        connect.className='m26-primary-action';
+        connect.disabled=true;
+        let available=false;
+        const updateConnect=()=>{connect.disabled=!available||!consentArea.querySelector('input:checked')||connect.dataset.connecting==='true';};
+        consentArea.addEventListener('change',updateConnect);
         const note=document.createElement('p');
         note.dataset.prodConnected360Status='true';
         note.setAttribute('role','status');
         note.textContent='Verificando disponibilidad segura…';
-        wrap.append(intro,consentArea,permissions,connect,note);
+        wrap.append(intro,consentArea,connect,note,permissions);
         if(!feed)appendProductionHistory(wrap,{native:true});
         nativeCard.append(wrap);
         const generation=nativeIdentityEpoch;
@@ -2429,9 +2437,12 @@ export function createWearableController({
         void productionSync.availability().then(flags=>{
           if(generation!==nativeIdentityEpoch||!wrap.isConnected)return;
           const enabled=flags.serverEnabled===true;
-          connect.disabled=!enabled;
+          available=enabled;
+          wrap.dataset.prodConnected360Available=String(enabled);
+          permissions.disabled=!enabled;
+          updateConnect();
           note.textContent=enabled
-            ?'Listo para conectar con consentimiento independiente por categoría.'
+            ?'Selecciona las categorías que quieres compartir y pulsa Conectar y autorizar.'
             :'Integración nativa instalada; activación sanitaria pendiente de certificación.';
         }).catch(()=>{
           connect.disabled=true;
@@ -2720,7 +2731,7 @@ export function createWearableController({
         await refreshProductionSummary(button.closest?.('[data-prod-connected360]'),{supersede:true});
       }else if(action==='prod-connected360-permissions'){
         if(!productionNative)throw new Error('M26_V46_PROD_NATIVE_REQUIRED');
-        productionNative.requestPermissions();
+        await reviewProductionHealthPermissions();
         setStatus(root,'Gestiona los permisos en Android y vuelve a IBERFIT.','info');
       }else if(action==='prod-connected360-connect'){
         if(!productionSync||!productionNative)
@@ -2729,19 +2740,24 @@ export function createWearableController({
         const scopes=[...(card?.querySelectorAll?.('[data-prod-connected360-scope]')||[])]
           .filter(item=>item.checked===true).map(item=>item.dataset.prodConnected360Scope);
         if(!scopes.length)throw new Error('M26_V46_PROD_EXPLICIT_CONSENT_REQUIRED');
+        if(card?.dataset.prodConnected360Available!=='true'||button.dataset.connecting==='true')return;
+        button.dataset.connecting='true';
         button.disabled=true;
         const note=card?.querySelector?.('[data-prod-connected360-status]');
         if(note)note.textContent='Registrando tu consentimiento para las categorías seleccionadas…';
         try{
           await startProductionHealthConnection(scopes);
-          if(note)note.textContent='Consentimiento guardado. Confirma los permisos de Android; al volver, IBERFIT sincronizará los datos disponibles.';
+          if(note)note.textContent='Permiso de IBERFIT guardado. Confirma los permisos de Android. La conexión se comprobará al regresar.';
           card?.querySelectorAll?.('[data-prod-connected360-scope]')?.forEach?.(item=>{
             item.checked=false;
           });
         }catch(error){
           if(note)note.textContent='No se pudo completar la conexión. Tu autorización existente se conserva; puedes reintentar.';
           throw error;
-        }finally{button.disabled=false;}
+        }finally{
+          delete button.dataset.connecting;
+          button.disabled=card?.dataset.prodConnected360Available!=='true'||!card?.querySelector('[data-prod-connected360-scope]:checked');
+        }
       }else if(action==='qa-apple-workouts-read'){
         const epoch=++appleReadEpoch,identityEpoch=nativeIdentityEpoch;
         const card=button.closest?.('[data-provider="apple_health"]');

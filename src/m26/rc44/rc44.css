@@ -420,3 +420,13 @@
 @media(prefers-reduced-motion:reduce){
   .m26-device-hub *, .m26-session-device-context *{scroll-behavior:auto}
 }
+
+/* Connected360: one guided, responsive Samsung route; no simulated device status. */
+.m26-device-hub .m26-samsung-guide{display:grid;gap:.8rem;margin-top:1rem;min-width:0;max-width:68ch}
+.m26-device-hub .m26-samsung-guide-intro,.m26-device-hub .m26-samsung-guide-warning{margin:0;line-height:1.55}
+.m26-device-hub .m26-samsung-guide-warning{padding:.8rem 1rem;border-inline-start:2px solid #c5a059;background:rgba(197,160,89,.08);border-radius:0 .45rem .45rem 0}
+.m26-device-hub .m26-samsung-guide-steps{display:grid;gap:.8rem;list-style:none;counter-reset:connected360-step;margin:0;padding:0}
+.m26-device-hub .m26-samsung-guide-steps li{counter-increment:connected360-step;display:grid;grid-template-columns:1.75rem minmax(0,1fr);column-gap:.75rem;row-gap:.2rem;align-items:start}
+.m26-device-hub .m26-samsung-guide-steps li::before{content:counter(connected360-step);grid-row:span 2;display:grid;place-items:center;width:1.75rem;height:1.75rem;border-radius:50%;border:1px solid #c5a059;color:#d7ba7c;font-weight:700;font-size:.83rem}
+.m26-device-hub .m26-samsung-guide-steps strong{color:#f5ecdc;font-size:.93rem;line-height:1.45}
+.m26-device-hub .m26-samsung-guide-steps span{grid-column:2;color:#cbd4ca;font-size:.88rem;line-height:1.55;overflow-wrap:anywhere}
