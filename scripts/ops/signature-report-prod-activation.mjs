@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync,writeFileSync,mkdirSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
-import {verifySignatureReportScope,reportPackages,management,reconcileReport,verifySignatureReportLive,verifyInvite,PROD,QA,PREVIOUS,REHEARSAL,REHEARSAL_RUN,listRows} from '../release/verify_signature_report_edges.mjs';
+import {verifySignatureReportScope,reportPackages,management,reconcileReport,verifySignatureReportLive,verifyInvite,PROD,QA,PREVIOUS,REHEARSAL,REHEARSAL_RUN,BRAND2027_REHEARSAL,assertBrand2027Rehearsal,listRows} from '../release/verify_signature_report_edges.mjs';
 import {verifySourceQaGates} from '../release/verify_source_qa_gates.mjs';
 import {evaluateM44OffsiteRecovery} from '../data-safety/check_m44_offsite_recovery_readiness.mjs';
 const REPO='iberfit/iberfit-m26-app',CANARY='canary/rc74-4';
@@ -36,6 +36,15 @@ async function identities(source){
  }
 }
 async function rehearsal(){
+ if(marker.brand2027ReportEdgeActivation===true){
+  const e=BRAND2027_REHEARSAL;
+  const r=await gh('/actions/runs/'+e.run);
+  const j=await gh('/actions/runs/'+e.run+'/jobs?per_page=100');
+  const artifacts=await gh('/actions/runs/'+e.run+'/artifacts?per_page=100');
+  assertBrand2027Rehearsal(r,j,artifacts);
+  console.log('SIGNATURE_REPORT_BRAND2027_REHEARSAL_VERIFIED:'+e.run);
+  return;
+ }
  const r=await gh('/actions/runs/'+REHEARSAL_RUN);
  if(r.head_sha!==REHEARSAL||r.head_branch!=='ops/signature-report-edge-recovery-20261204'||r.name!=='SIGNATURE isolated report Edge rollback'||r.status!=='completed'||r.conclusion!=='success')fail('REHEARSAL');
  const j=await gh('/actions/runs/'+REHEARSAL_RUN+'/jobs?per_page=100');
@@ -69,7 +78,7 @@ async function probe(f){
 async function activate(source){
  if(!token||token.length<16)fail('MANAGEMENT_TOKEN');
  await rehearsal();await gates(source);await identities(source);
- const packages=reportPackages(),before=await management(PROD,'/functions',token),other=otherIdentity(before,packages);
+ const packages=reportPackages({brand2027:marker.brand2027ReportEdgeActivation===true}),before=await management(PROD,'/functions',token),other=otherIdentity(before,packages);
  verifyInvite(before);
  // Inspect both exact old/candidate packages before the first write.
  for(const f of packages)await reconcileReport(f,before,token);
@@ -95,7 +104,7 @@ async function activate(source){
  }
  const final=await management(PROD,'/functions',token);
  if(otherIdentity(final,packages)!==other)fail('OTHER_EDGE_DRIFT');
- await verifySignatureReportLive(final,token);
+ await verifySignatureReportLive(final,token,{brand2027:marker.brand2027ReportEdgeActivation===true});
  await identities(source);
  console.log('SIGNATURE_REPORT_ACTIVATION_GREEN:edges=2:sql_writes=0:hosted_auth_writes=0');
 }

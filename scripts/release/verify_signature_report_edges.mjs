@@ -2,9 +2,18 @@
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {gitBlob} from '../ops/gx350_edge_scope.mjs';
+import {BRAND2027_CANDIDATE,BRAND2027_PREVIOUS,brand2027Packages} from '../ops/brand2027-report-scope.mjs';
 export const CANDIDATE='3b0c627376261e5d72dc81008d8ed244763093ae',PREVIOUS='6f85d1f5a936d73104d594fbae207106d58a8001',REHEARSAL='d4b3f3726c8e9c4036a31fa8eece188c42381f82';
 export const PROD='pjhmrhejsoofmouedavw',QA='gjztkdwfmunnzhtvxrsu';
 export const REHEARSAL_RUN=47453403063;
+export const BRAND2027_REHEARSAL=Object.freeze({
+ sha:'8bb4d9771da3523328c227d0f5e53667d755185e',run:47481450197,branch:'ops/brand2027-report-edge-recovery-20261205',
+ name:'IBERFIT 2027 isolated report Edge rollback',artifactId:15916253144,
+ artifactDigest:'sha256:eb42af08c4da079d492eba41c2fd8cd45350b63026b87c42bc8e56137d9b175c',
+ artifactName:'brand2027-report-edge-recovery-47481450197',
+});
+const BRAND2027_OPS=new Set(["scripts/release/verify_signature_report_edges.mjs","scripts/release/verify_backend_preactivated.mjs","scripts/ops/signature-report-prod-activation.mjs","tests/signature_report_release.test.mjs","scripts/ops/brand2027-report-scope.mjs","scripts/ops/brand2027-report-edge-recovery.json","docs/product/IBERFIT_ISOTIPO_OFICIAL_2027_TRANSICION.md"]);
+const BRAND2027_REHEARSED_BLOBS=Object.freeze({"scripts/ops/brand2027-report-scope.mjs":"cd2b0f4c9da478f97f09629c0b3b812fc1ba7f82","scripts/ops/brand2027-report-edge-recovery.json":"befc1f8bf21e4f6cda8cb398caff27ba7a20ff9e"});
 const SHA=/^[a-f0-9]{40}$/u,DIGEST=/^[a-f0-9]{64}$/u;
 const OPS=new Set([".github/workflows/signature-report-edge-recovery.yml","scripts/ops/signature-report-edge-recovery.json","scripts/ops/signature-report-edge-recovery.mjs","scripts/ops/signature-report-edge-live/iberfit-evolution-report-emission-v1/report-trend-contract.js","scripts/release/verify_frontend_only_promotion.mjs","scripts/release/verify_backend_preactivated.mjs",".github/workflows/production-promote.yml",".github/workflows/m44-encrypted-disaster-recovery.yml",".github/workflows/qa-real-write-cert.yml",".github/workflows/daily-use-visual-evidence.yml",".github/workflows/connected360-android-native-qa.yml",".github/workflows/m44-wip-report-quality.yml","scripts/release/verify_signature_report_edges.mjs","scripts/ops/signature-report-prod-activation.mjs",".github/workflows/signature-report-prod-activation.yml","tests/signature_report_release.test.mjs",".github/workflows/authenticated-client-interaction.yml",".github/workflows/admin-interaction-matrix.yml","src/m26/app/application.js","src/m26/production-state.js","src/m26/domain/qa-coach-archive-compact.js","tests/m26_qa_coach_archive_compact.test.mjs","qa/coach-webauthn-recurring/coach-webauthn-recurring.spec.mjs","public/m26/sw.js","tests/m26_p0_free_qa_body_envelope_compact.test.mjs","scripts/verify_production_surface.mjs","tests/m26_production_surface_verifier.test.mjs"]);
 export const EDGE_PATHS=Object.freeze(["supabase/functions/iberfit-evolution-report-emission-v1/norte-signature.js","supabase/functions/iberfit-evolution-report-emission-v1/pdf-renderer.js","supabase/functions/iberfit-iri-report-emission-v1/index.ts","supabase/functions/iberfit-iri-report-emission-v1/layout-budget.js","supabase/functions/iberfit-iri-report-emission-v1/lossless-png.js","supabase/functions/iberfit-iri-report-emission-v1/norte-signature.js","supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-client-area-ratings.js","supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-report-measurements.js"]);
@@ -14,6 +23,7 @@ const git=args=>execFileSync('/usr/bin/git',args,{stdio:['ignore','pipe','pipe']
 const lines=bytes=>bytes.toString('utf8').trim().split(/\r?\n/u).filter(Boolean);
 const diff=(a,b)=>lines(git(['diff','--name-only','--no-renames',a,b]));
 export function validateSignatureMarker(m,{sourceSha,expectedPreviousLiveSha}={}){
+ if(m?.brand2027ReportEdgeActivation!==undefined&&(m.brand2027ReportEdgeActivation!==true||m.signatureReportEdgeActivation!==true))fail('MARKER');
  if(m?.signatureReportEdgeActivation!==true)return false;
  if(m.schema!=='iberfit.production.release.v1'||m.promote!==true||m.target!=='iberfit-m26-production'||m.domain!=='app.iberfit.cl'||m.sourceBranch!=='canary/rc74-4'||m.frontendOnly!==true||m.datedTrainingMode!=='active'||m.backendActivationProof!=='verified-dated-sql-edge'||m.sourceSha!==sourceSha||!SHA.test(sourceSha||'')||sourceSha===PREVIOUS||m.expectedPreviousLiveSha!==PREVIOUS||expectedPreviousLiveSha!==PREVIOUS||m.gx350BackendActivation===true||m.postGx350StableFrontend===true||m.postGx350Continuation===true)fail('MARKER');
  return true;
@@ -23,9 +33,32 @@ export function verifyExactPaths(backend,operational){
  if(!Array.isArray(operational)||operational.some(p=>!OPS.has(p)))fail('SOURCE_DRIFT');
  return true;
 }
+export function verifyBrand2027ExactPaths(backend,operational){
+ if(!Array.isArray(backend)||backend.length!==EDGE_PATHS.length||new Set(backend).size!==backend.length||backend.some(p=>!EDGE_PATHS.includes(p)))fail('BACKEND_SCOPE');
+ if(!Array.isArray(operational)||operational.some(p=>!BRAND2027_OPS.has(p)))fail('BRAND2027_SOURCE_DRIFT');
+ return true;
+}
+export function assertBrand2027Rehearsal(run,jobs,artifacts){
+ const e=BRAND2027_REHEARSAL;
+ if(run?.id!==e.run||run.head_sha!==e.sha||run.head_branch!==e.branch||run.name!==e.name||run.event!=='push'||run.status!=='completed'||run.conclusion!=='success')fail('BRAND2027_REHEARSAL');
+ if(!Array.isArray(jobs?.jobs)||!jobs.jobs.some(x=>x.name==='static'&&x.conclusion==='success')||!jobs.jobs.some(x=>x.name==='isolated-qa'&&x.conclusion==='success'&&x.steps?.some(s=>s.name==='Rehearse exact old and new packages in disposable QA aliases'&&s.conclusion==='success')&&x.steps?.some(s=>s.name==='Clean only verified run-specific aliases'&&s.conclusion==='success')))fail('BRAND2027_REHEARSAL_JOBS');
+ if(!Array.isArray(artifacts?.artifacts)||!artifacts.artifacts.some(x=>x.id===e.artifactId&&x.name===e.artifactName&&x.digest===e.artifactDigest&&x.expired===false))fail('BRAND2027_REHEARSAL_ARTIFACT');
+ return true;
+}
 export function verifySignatureReportScope({sourceSha,expectedPreviousLiveSha}={}){
  const m=JSON.parse(readFileSync('.iberfit/production-release.json','utf8'));
  if(!validateSignatureMarker(m,{sourceSha,expectedPreviousLiveSha}))return null;
+ if(m.brand2027ReportEdgeActivation===true){
+  if(PREVIOUS!==BRAND2027_PREVIOUS)fail('BRAND2027_PREVIOUS');
+  git(['merge-base','--is-ancestor',PREVIOUS,BRAND2027_CANDIDATE]);
+  git(['merge-base','--is-ancestor',BRAND2027_CANDIDATE,sourceSha]);
+  const backend=diff(PREVIOUS,sourceSha).filter(p=>/^(supabase\/|backend\/|scripts\/auth\/|security\/)/u.test(p));
+  verifyBrand2027ExactPaths(backend,diff(BRAND2027_CANDIDATE,sourceSha));
+  for(const p of backend)if(git(['rev-parse',sourceSha+':'+p]).toString().trim()!==git(['rev-parse',BRAND2027_CANDIDATE+':'+p]).toString().trim())fail('BRAND2027_EDGE_BLOB_DRIFT');
+  for(const [p,h] of Object.entries(BRAND2027_REHEARSED_BLOBS))if(git(['rev-parse',sourceSha+':'+p]).toString().trim()!==h)fail('BRAND2027_REHEARSED_SOURCE_DRIFT');
+  brand2027Packages();
+  return Object.freeze({paths:EDGE_PATHS,sourceSha,brand2027:true,backendMutationsAuthorized:false});
+ }
  git(['merge-base','--is-ancestor',PREVIOUS,CANDIDATE]);
  git(['merge-base','--is-ancestor',CANDIDATE,sourceSha]);
  git(['merge-base','--is-ancestor',REHEARSAL,sourceSha]);
@@ -34,7 +67,9 @@ export function verifySignatureReportScope({sourceSha,expectedPreviousLiveSha}={
  for(const p of backend)if(git(['rev-parse',sourceSha+':'+p]).toString().trim()!==git(['rev-parse',CANDIDATE+':'+p]).toString().trim())fail('EDGE_BLOB_DRIFT');
  return Object.freeze({paths:EDGE_PATHS,sourceSha,backendMutationsAuthorized:false});
 }
-export function reportPackages(){
+export function reportPackages({brand2027=false}={}){
+ if(brand2027===true)return brand2027Packages();
+ if(brand2027!==false)fail('BRAND2027_MODE');
  const m=JSON.parse(git(['show',REHEARSAL+':scripts/ops/signature-report-edge-recovery.json']).toString('utf8'));
  if(m.schema!=='iberfit.signature.edge-recovery.v1'||m.candidate!==CANDIDATE||m.productionProject!==PROD||m.qaProject!==QA||m.productionWritesAuthorized!==false||m.functions.length!==2)fail('RECOVERY_MANIFEST');
  return m.functions.map((f,i)=>{
@@ -113,17 +148,17 @@ export function verifyInvite(raw){
  return true;
 }
 const proofs=new WeakSet();
-export async function verifySignatureReportLive(raw,token){
- verifyInvite(raw);const packages=reportPackages(),snapshots=[];
+export async function verifySignatureReportLive(raw,token,{brand2027=false}={}){
+ verifyInvite(raw);const packages=reportPackages({brand2027}),snapshots=[];
  for(const f of packages){const p=await reconcileReport(f,raw,token);if(p.state!=='candidate')fail('NOT_ACTIVATED_'+f.slug);snapshots.push(Object.freeze(p))}
- const proof=Object.freeze({snapshots:Object.freeze(snapshots)});
+ const proof=Object.freeze({snapshots:Object.freeze(snapshots),brand2027});
  proofs.add(proof);assertSignatureReportLiveProof(await management(PROD,'/functions',token),proof);
  return proof;
 }
 export function assertSignatureReportLiveProof(raw,proof){
  if(!proofs.has(proof)||proof.snapshots.length!==2)fail('LIVE_PROOF_REQUIRED');
  verifyInvite(raw);
- for(const f of reportPackages()){
+ for(const f of reportPackages({brand2027:proof.brand2027})){
   const p=proof.snapshots.find(x=>x.slug===f.slug);if(!p||p.state!=='candidate'||p.files!==f.candidate.length)fail('LIVE_PROOF_SHAPE');
   const {state,files,...meta}=p;
   if(JSON.stringify(metadata(raw,f))!==JSON.stringify(meta))fail('LIVE_PROOF_DRIFT');
