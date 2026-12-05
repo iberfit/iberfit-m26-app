@@ -10,8 +10,8 @@ android {
         applicationId = "cl.iberfit.m26"
         minSdk = 26
         targetSdk = 36
-        versionCode = 265905
-        versionName = "26.59.5-phone"
+        versionCode = 265906
+        versionName = "26.59.6-phone"
     }
 
     // Release signing is supplied ONLY by the restricted GitHub environment.
