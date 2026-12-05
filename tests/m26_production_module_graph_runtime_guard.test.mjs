@@ -37,7 +37,7 @@ test('deep production preflight accepts canonical runtime followed by installed-
     qaOnly:false,
     production:true
   });
-  const html='<form data-auth-form="login"></form><img src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg 1x"><link href="/src/m26/design/auth-native.css"><script src="/m26/runtime-config.js"></script><script src="/m26/app.js"></script>';
+  const html='<form data-auth-form="login"></form><img class="m26-auth-logo" src="/public/isotipo-iberfit.png" srcset="/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg 1x"><link href="/src/m26/design/auth-native.css"><script src="/m26/runtime-config.js"></script><script src="/m26/app.js"></script>';
   const app=`
 installMinimalAuthBootstrap();
 const transport=()=>import('/src/m26/supabase-transport.js');

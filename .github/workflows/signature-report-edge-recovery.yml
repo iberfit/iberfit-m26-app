@@ -1,0 +1,58 @@
+name: SIGNATURE isolated report Edge rollback
+on:
+  push:
+    branches: [ops/signature-report-edge-recovery-20261204]
+    paths: ['.github/workflows/signature-report-edge-recovery.yml','scripts/ops/signature-report-edge-recovery*','scripts/ops/signature-report-edge-live/**']
+permissions:
+  contents: read
+concurrency:
+  group: iberfit-signature-report-edge-rollback
+  cancel-in-progress: false
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check scripts/ops/signature-report-edge-recovery.mjs
+          node scripts/ops/signature-report-edge-recovery.mjs --static
+  isolated-qa:
+    needs: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: m26-canary-readonly
+    concurrency:
+      group: iberfit-qa-shared-auth-readonly
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Rehearse exact old and new packages in disposable QA aliases
+        id: rehearsal
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/ops/signature-report-edge-recovery.mjs
+      - name: Clean only verified run-specific aliases
+        if: ${{ always() && steps.rehearsal.outputs.cleanup_safe == 'true' }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/ops/signature-report-edge-recovery.mjs --cleanup
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: signature-report-edge-recovery-${{ github.run_id }}
+          path: recovery/signature-report-edge-rehearsal.json
+          if-no-files-found: error
+          retention-days: 14

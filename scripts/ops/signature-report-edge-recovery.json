@@ -1,0 +1,44 @@
+{
+  "schema": "iberfit.signature.edge-recovery.v1",
+  "candidate": "3b0c627376261e5d72dc81008d8ed244763093ae",
+  "baseline": "9076875af47d78284273e495dbd7fb227dbb5865",
+  "productionProject": "pjhmrhejsoofmouedavw",
+  "qaProject": "gjztkdwfmunnzhtvxrsu",
+  "functions": [
+    {
+      "slug": "iberfit-iri-report-emission-v1",
+      "version": 6,
+      "verifyJwt": false,
+      "digest": "5d7e58f7f0138daa060d6d51be583f4316f1243cacc20446af938ade9aa8db50",
+      "oldFiles": [
+        "index.ts",
+        "vendor/workflows/iri-report-measurements.js",
+        "vendor/workflows/iri-first-session.js",
+        "vendor/workflows/iri-protocol-catalog.js",
+        "vendor/norms/iri-scoring.js",
+        "vendor/norms/evidence-registry.js",
+        "vendor/norms/norms-engine.js",
+        "vendor/workflows/iri-client-area-ratings.js",
+        "vendor/workflows/iri-evidence-engine.js",
+        "vendor/workflows/iri-photogrammetry.js",
+        "vendor/workflows/iri-photogrammetry-v2.js"
+      ]
+    },
+    {
+      "slug": "iberfit-evolution-report-emission-v1",
+      "version": 4,
+      "verifyJwt": true,
+      "digest": "ef726f9e7158ee7ca00043fbea4a189eb2c147d268c2f8d9dcaa0018ba068b07",
+      "oldFiles": [
+        "index.ts",
+        "pdf-renderer.js",
+        "report-trend-contract.js",
+        "storage-recovery.js",
+        "artifact-authorization.js",
+        "deno.json"
+      ],
+      "liveOverride": "report-trend-contract.js"
+    }
+  ],
+  "productionWritesAuthorized": false
+}

@@ -1,3 +1,6 @@
+# SIGNATURE exact preauth wordmark verification: renew existing exact-source gates; no job logic or permissions change.
+# SIGNATURE QA Coach archive lossless bounded reconstruction: refresh exact-source evidence; unchanged job logic and permissions.
+# SIGNATURE exact live predecessor correction: renew existing exact-source evidence; no job logic, permissions or deployment policy changes.
 # GX350 forward-only source attestation after partial activation.
 # GX350 Canary manifest identity correction: renew the exact release gates.
 # IBERFIT M1/M44 final source attestation 2026-11-22: retrigger unchanged, protected Canary CI, QA, WebAuthn, Device and release gates on exact source SHA. No permission, step, SQL or deployment policy change.
@@ -108,6 +111,11 @@ jobs:
         env:
           GH_ACTIONS_TOKEN: ${{ github.token }}
         run: node scripts/ops/gx350_prod_activation.mjs --wait-pages
+
+      - name: Wait for independently certified SIGNATURE report Edge activation
+        env:
+          GH_ACTIONS_TOKEN: ${{ github.token }}
+        run: node scripts/ops/signature-report-prod-activation.mjs --wait-pages
 
       - name: Certify exact Canary CI, deploy and privileged WebAuthn (fail closed)
         env:
