@@ -25,7 +25,12 @@ function sources(f,kind){
  if(!paths.includes('index.ts')||paths.length<1||paths.length>40||new Set(paths).size!==paths.length)fail('SOURCE_INVENTORY');
  return paths.map(p=>{
   if(!/^[a-zA-Z0-9._/-]+$/u.test(p)||p.startsWith('/')||p.split('/').includes('..'))fail('SOURCE_PATH');
-  const bytes=kind==='prod'&&p===f.liveOverride?readFileSync(new URL('./signature-report-edge-live/'+f.slug+'/'+p,import.meta.url)):git(['show',(kind==='prod'?m.baseline:m.candidate)+':'+prefix+p]);
+  let bytes=kind==='prod'&&p===f.liveOverride?readFileSync(new URL('./signature-report-edge-live/'+f.slug+'/'+p,import.meta.url)):git(['show',(kind==='prod'?m.baseline:m.candidate)+':'+prefix+p]);
+  if(kind==='candidate'&&f.slug==='iberfit-evolution-report-emission-v1'&&p==='report-trend-contract.js'){
+   const adapter="// Repository adapter. The deployment stage materializes the canonical source here.\nexport * from '../../../src/m26/workflows/report-trend-contract.js';\n";
+   if(bytes.toString('utf8')!==adapter)fail('EVOLUTION_ADAPTER_DRIFT');
+   bytes=git(['show',m.candidate+':src/m26/workflows/report-trend-contract.js']);
+  }
   if(!bytes.length)fail('EMPTY_SOURCE');
   return {p,bytes};
  });
