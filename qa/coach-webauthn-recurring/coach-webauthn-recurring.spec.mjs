@@ -592,7 +592,11 @@ async function certifyOfflineCoachAuthoring(page,context,cdp,evidence,pageErrors
       const gate=page.locator('[data-m26-coach-history-gate]').first();
       await expect(gate,'Unloaded history must have a visible recovery action').toBeVisible();
       await gate.locator('[data-m26-qa-coach-history-load]').click();
-      await expect(gate,'Selected archive must finish or fail explicitly').toHaveCount(0,{timeout:60_000});
+      // A visible failure is terminal, not a 60s ambiguous timeout. Do not
+      // accept it as successful hydration or weaken the real archive gate.
+      await expect.poll(async()=>await gate.count()===0?'ready':await gate.getAttribute('data-status'),
+        {timeout:60_000,message:'Selected archive must leave loading state'}).toMatch(/^(ready|error)$/u);
+      await expect(gate,'Selected archive must be fully verified; an explicit error is a failure').toHaveCount(0,{timeout:1000});
       expect(u38HistoryRequests,'Explicit Coach history must use real U38 RLS reads').toBeGreaterThan(0);
       evidence.secondWebAuthnFullHistoryPages=u38HistoryRequests;
     }

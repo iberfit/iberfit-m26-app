@@ -81,7 +81,7 @@ test('multi-role QA preparation remains fail-closed for PROD, unauthorized role 
  const application=readFileSync('src/m26/app/application.js','utf8');
  const guard=application.indexOf("if(requestedRole&&!authorizedRoles.includes(requestedRole))throw new Error('M26_ROLE_SWITCH_FORBIDDEN')");
  const prepare=application.indexOf('const hydratedWire=prepareQaClientEnvelopeForApplicationRole(snapshot,');
- const scope=application.indexOf('const scopedSnapshot=filterSnapshotForAssignmentScope(hydratedWire,');
+ const scope=application.indexOf('const scopedSnapshot=filterSnapshotForAssignmentScope(strictCoachArchive');
  assert.ok(guard>=0&&prepare>guard&&scope>prepare,'Authorize before QA reconstruction, and reconstruct before role projection');
 });
 
@@ -115,9 +115,10 @@ test('mixed unmarked entities are preserved and compacted ones restored',()=>{
 test('wire must be expanded only after size and identity verification and before state projection',()=>{
  const source=readFileSync('src/m26/production-state.js','utf8');
  const pos1=source.indexOf('const envelope=assertProductionSnapshot(rawSnapshot)');
- const pos2=source.indexOf('expandQaClientCanonicalBodyEnvelope(envelope)');
+ const coach=source.indexOf('const archiveEnvelope=expandQaCoachArchive(envelope)');
+ const pos2=source.indexOf('expandQaClientCanonicalBodyEnvelope(archiveEnvelope)');
  const pos3=source.indexOf('const rawCollections = reconcileCanonicalTrainingCollections(');
- assert.ok(pos1>=0&&pos2>pos1&&pos3>pos2);
+ assert.ok(pos1>=0&&coach>pos1&&pos2>coach&&pos3>pos2);
 });
 test('migration and rollback must be QA-only, hash guarded and default-off',()=>{
  const m=readFileSync('supabase/qa-migrations/20261102015500_p0_free_qa_client_body_envelope_dedup_v1.sql','utf8');
