@@ -71,8 +71,8 @@ test('fallback launcher PNGs existen en densidades Android estándar',()=>{
 
 test('manifests usan launcher y theme IBERFIT sin tocar servicios',()=>{
   for(const manifest of [phoneManifest,wearManifest]){
-    assert.match(manifest,/android:icon="@mipmap\/ic_launcher"/);
-    assert.match(manifest,/android:roundIcon="@mipmap\/ic_launcher"/);
+    assert.match(manifest,/android:icon="@mipmap\/ic_launcher_2027"/);
+    assert.match(manifest,/android:roundIcon="@mipmap\/ic_launcher_2027"/);
     assert.match(manifest,/android:theme="@style\/IBERFITNativeTheme"/);
   }
 
@@ -94,7 +94,7 @@ test('theme nativo consume tokens generados y no copia hex',()=>{
 
 test('shells técnicos muestran la marca pero conservan lógica',()=>{
   assert.match(phoneActivity,/import android\.widget\.ImageView/);
-  assert.match(phoneActivity,/R\.drawable\.iberfit_brand_mark/);
+  assert.match(phoneActivity,/R\.drawable\.iberfit_brand_mark_2027/);
   assert.match(phoneActivity,/addView\(brandMark\)/);
   assert.match(phoneActivity,/sendCommand\(\s*"start"/);
   assert.match(phoneActivity,/sendCommand\(\s*"pause"/);
@@ -102,7 +102,7 @@ test('shells técnicos muestran la marca pero conservan lógica',()=>{
   assert.match(phoneActivity,/sendCommand\(\s*"stop"/);
 
   assert.match(wearActivity,/import android\.widget\.ImageView/);
-  assert.match(wearActivity,/R\.drawable\.iberfit_brand_mark/);
+  assert.match(wearActivity,/R\.drawable\.iberfit_brand_mark_2027/);
   assert.match(wearActivity,/addView\(brandMark\)/);
   assert.match(wearActivity,/ensureHealthPermissions\(\)/);
 });
@@ -115,4 +115,28 @@ test('Brand Truth registra alineación nativa sin inventar monochrome',()=>{
   assert.equal(truth.propagation.nativeIdentity.launcherForeground,'official-asset-as-is');
   assert.equal(truth.propagation.nativeIdentity.monochrome,'deferred-until-approved-vector-master');
   assert.equal(truth.officialAsset.vectorMasterProven,false);
+});
+
+test('2027 native icon catalog uses exact approved bytes, density dimensions and no duplicate adaptive inset',()=>{
+  const candidate=JSON.parse(read('docs/product/brand/2027/native-pdf-candidate.json'));
+  assert.equal(candidate.android.nativeAssets.length,18);
+  for(const asset of candidate.android.nativeAssets){
+    const data=fs.readFileSync(asset.path);
+    assert.equal(crypto.createHash('sha1').update('blob '+data.length+'\0').update(data).digest('hex'),asset.gitBlobSha,asset.path);
+    if(asset.size!==null)assert.deepEqual(pngSize(asset.path),{width:asset.size,height:asset.size});
+  }
+  for(const res of modules){
+    const adaptive=read(`${res}/mipmap-anydpi-v26/ic_launcher_2027.xml`);
+    assert.match(adaptive,/@drawable\/iberfit_launcher_foreground_2027"/u);
+    assert.match(adaptive,/@drawable\/iberfit_launcher_background"/u);
+    assert.doesNotMatch(adaptive,/inset|tint|monochrome/iu);
+  }
+});
+test('2027 PDF vector artwork is byte-pinned and remains a candidate, not a claim of live issuer activation',()=>{
+  const candidate=JSON.parse(read('docs/product/brand/2027/native-pdf-candidate.json'));
+  assert.equal(candidate.pdf.status,'vector-assets-prepared-not-active-in-edge');
+  for(const asset of candidate.pdf.assets){
+    assert.equal(sha(asset.path),asset.sha256,asset.path);
+    assert.match(fs.readFileSync(asset.path).subarray(0,8).toString('ascii'),/^%PDF-/u);
+  }
 });

@@ -87,7 +87,7 @@ class PhoneMainActivity : Activity() {
         val brandMark =
             ImageView(this).apply {
                 setImageResource(
-                    R.drawable.iberfit_brand_mark
+                    R.drawable.iberfit_brand_mark_2027
                 )
                 adjustViewBounds =
                     true
