@@ -94,7 +94,7 @@ test('RC64.2A disabled runtime uses external critical CSS and does not fetch ful
   }
 
   assert.match(index,/data-static-auth-bootstrap="true"/u);
-  assert.match(index,/class="m26-auth-logo" src="\/public\/isotipo-iberfit\.png"/u);
+  assert.match(index,/class="m26-auth-logo" src="\/m26\/assets\/brand\/2027\/iberfit-firma-oscuro\.png"/u);
   assert.match(index,/data-auth-form="login" aria-label="Acceso a IBERFIT" hidden aria-hidden="true"/u);
   assert.match(index,/<button[\s\S]*?disabled[\s\S]*?aria-disabled="true"[\s\S]*?>[\s\S]*?Entrar[\s\S]*?<\/button>/u);
   assert.match(index,/Preparando acceso seguro…/u);
@@ -143,7 +143,7 @@ test('RC64.2A initial HTML starts in checking state and disabled runtime settles
   assert.match(index,/data-auth-form="login" aria-label="Acceso a IBERFIT" hidden aria-hidden="true"/u);
   assert.match(index,/type="submit"[\s\S]*?disabled[\s\S]*?aria-disabled="true"[\s\S]*?>[\s\S]*?Entrar/u);
   assert.match(index,/Preparando acceso seguro…/u);
-  assert.match(index,/class="m26-auth-logo" src="\/public\/isotipo-iberfit\.png"/u);
+  assert.match(index,/class="m26-auth-logo" src="\/m26\/assets\/brand\/2027\/iberfit-firma-oscuro\.png"/u);
   assert.doesNotMatch(index,/rel="preload" href="\/m26\/fonts\/inter-latin-wght-normal\.woff2"/u);
 
   const staticIndex=index.indexOf('data-static-auth-bootstrap="true"');

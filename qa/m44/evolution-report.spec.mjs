@@ -91,8 +91,8 @@ test('M44 official brand font assets and logo are loaded in the real DOM',async(
     '/m26/fonts/inter-latin-wght-normal.woff2',
     '/m26/fonts/source-serif-4-latin-wght-normal.woff2',
     '/public/isotipo-iberfit.png',
-    '/m26/assets/brand/norte/iberfit-isotipo-norte-dorado.svg',
-    '/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg',
+    '/m26/assets/brand/2027/iberfit-isotipo-dorado.svg',
+    '/m26/assets/brand/2027/iberfit-firma-oscuro.svg',
   ]){
     const response=await request.get(path);
     expect(response.status(),path).toBe(200);
@@ -110,7 +110,7 @@ test('M44 official brand font assets and logo are loaded in the real DOM',async(
   expect(proof.titleFont).toContain('Source Serif 4 Variable');
   expect(proof.bodyFont).toContain('Inter Variable');
   expect(proof.logoReady).toBe(true);
-  expect(proof.logoSource).toContain('/m26/assets/brand/norte/iberfit-firma-norte-oscuro.svg');
+  expect(proof.logoSource).toContain('/m26/assets/brand/2027/iberfit-firma-oscuro.svg');
   expect(proof.coverBackground).toBe('rgb(11, 19, 16)');
   expect(proof.serifLoaded).toBe(true);
   expect(proof.interLoaded).toBe(true);

@@ -46,7 +46,7 @@ test('login surface is premium, responsive, branded and safe on short viewports'
   assert.match(authCardRule,/border-radius:12px/u);
   assert.match(css,/PREAUTH PREMIUM DIGITAL V3/u);
   assert.match(css,/\.m26-auth-card\{[^}]*color-scheme:dark[^}]*linear-gradient\(155deg,rgba\(26,46,38,\.96\),rgba\(16,29,24,\.985\)\)[^}]*box-shadow:/u);
-  assert.match(css,/url\("\/m26\/assets\/brand\/norte\/iberfit-isotipo-norte-dorado\.svg"\)/u);
+  assert.match(css,/url\("\/m26\/assets\/brand\/2027\/iberfit-isotipo-dorado\.svg"\)/u);
   assert.doesNotMatch(css,/color-scheme:light/u);
   assert.doesNotMatch(css,/#fffdf8|#f8f4eb/iu);
   assert.match(css,/\.m26-auth-brand\{[^}]*justify-items:center/u);
@@ -62,8 +62,8 @@ test('login surface is premium, responsive, branded and safe on short viewports'
   const html=fs.readFileSync('public/m26/index.html','utf8');
   assert.equal([...html.matchAll(/<style\b/giu)].length,0);
   assert.match(html,/<link\b[^>]*rel="stylesheet"[^>]*href="\/m26\/preauth-critical\.css"[^>]*data-iberfit-preauth-critical[^>]*>/u);
-  assert.match(html,/class="m26-auth-logo" src="\/public\/isotipo-iberfit\.png"/u);
-  assert.match(html,/<img class="m26-auth-logo" src="\/public\/isotipo-iberfit\.png" srcset="\/m26\/assets\/brand\/norte\/iberfit-firma-norte-oscuro\.svg 1x" width="660" height="140" alt="IBERFIT">/u);
+  assert.match(html,/class="m26-auth-logo" src="\/m26\/assets\/brand\/2027\/iberfit-firma-oscuro\.png"/u);
+  assert.match(html,/<img class="m26-auth-logo" src="\/m26\/assets\/brand\/2027\/iberfit-firma-oscuro\.png" srcset="\/m26\/assets\/brand\/2027\/iberfit-firma-oscuro\.svg 1x" width="660" height="140" alt="IBERFIT">/u);
   assert.doesNotMatch(html,/<p class="m26-eyebrow">IBERFIT<\/p>/u);
   assert.match(html,/class="m26-auth-stage"/u);
   assert.match(html,/class="m26-auth-intro"/u);

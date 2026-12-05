@@ -478,7 +478,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .m26-library-details ol{margin:.25rem 0 .6rem;padding-left:1.15rem;color:var(--m26-muted);font-size:.76rem;line-height:1.5}
 .m26-library-details p{font-size:.75rem;line-height:1.45}
 .m26-exercise-media{position:relative;min-width:0;margin:0;overflow:hidden;border:1px solid rgba(228,205,152,.18);border-radius:1rem;background:rgba(247,241,228,.96)}
-.m26-exercise-media::after{content:"";position:absolute;right:.45rem;bottom:.45rem;width:clamp(1.15rem,3vw,1.65rem);aspect-ratio:1;background:url("/public/isotipo-iberfit.png") center/contain no-repeat;opacity:.72;pointer-events:none}
+.m26-exercise-media::after{content:"";position:absolute;right:.45rem;bottom:.45rem;width:clamp(1.15rem,3vw,1.65rem);aspect-ratio:1;background:url("/m26/assets/brand/2027/iberfit-isotipo-dorado.svg") center/contain no-repeat;opacity:.72;pointer-events:none}
 .m26-exercise-media-frames{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.35rem;padding:.45rem}
 .m26-exercise-media-frame{display:grid;align-content:start;min-width:0}
 .m26-exercise-media-image{display:block;width:100%;height:auto;max-height:min(48vh,28rem);object-fit:contain;border-radius:.7rem;background:#f7f1e4}
@@ -983,7 +983,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     16rem;
 
   background:
-    url('/public/isotipo-iberfit.png')
+    url('/m26/assets/brand/2027/iberfit-isotipo-dorado.svg')
     center / contain
     no-repeat;
 

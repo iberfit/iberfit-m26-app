@@ -91,10 +91,10 @@ test('photogrammetry markers are visually precise while keeping a generous hit t
 });
 
 
-test('SIGNATURE initial IRI cover selects exact Norte mark without overriding custom logo',()=>{
+test('SIGNATURE initial IRI cover selects exact 2027 mark without overriding custom logo',()=>{
  const html=buildIriReportHtml({draft:patriciaLikeDraft(),variant:'client'});
- assert.match(html,/class="cover-isotipo cover-norte-signature" src="\/public\/isotipo-iberfit\.png" srcset="\/m26\/assets\/brand\/norte\/iberfit-firma-norte-oscuro\.svg 1x"/u);
- assert.match(html,/class="cover-watermark" src="\/public\/isotipo-iberfit\.png" srcset="\/m26\/assets\/brand\/norte\/iberfit-isotipo-norte-dorado\.svg 1x"/u);
+ assert.match(html,/class="cover-isotipo cover-norte-signature" src="\/m26\/assets\/brand\/2027\/iberfit-firma-oscuro\.png" srcset="\/m26\/assets\/brand\/2027\/iberfit-firma-oscuro\.svg 1x"/u);
+ assert.match(html,/class="cover-watermark" src="\/m26\/assets\/brand\/2027\/iberfit-isotipo-dorado\.svg" srcset="\/m26\/assets\/brand\/2027\/iberfit-isotipo-dorado\.svg 1x"/u);
  assert.match(html,/Conocer cómo te mueves, qué capacidades tienes/u);
  const custom=buildIriReportHtml({draft:patriciaLikeDraft(),variant:'client',logoUrl:'/public/custom-logo.png'});
  assert.match(custom,/class="cover-isotipo" src="\/public\/custom-logo\.png" alt=/u);

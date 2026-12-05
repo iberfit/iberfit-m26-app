@@ -51,12 +51,12 @@ test('official isotipo resolves through the packaged deployment path across all 
  const roleCss=readFileSync(new URL('../src/m26/design/role-surfaces.css',import.meta.url),'utf8');
  const html=readFileSync(new URL('../public/m26/index.html',import.meta.url),'utf8');
  const build=readFileSync(new URL('../scripts/build_rc15_launch_candidate.mjs',import.meta.url),'utf8');
- const canonical='/public/isotipo-iberfit.png';
- assert.ok(html.includes('src="/public/isotipo-iberfit.png"'));
+ const canonical='/m26/assets/brand/2027/iberfit-isotipo-dorado.svg';
+ assert.ok(html.includes('src="/m26/assets/brand/2027/iberfit-firma-oscuro.png" srcset="/m26/assets/brand/2027/iberfit-firma-oscuro.svg 1x"'));
  assert.ok(build.includes("copy('public/isotipo-iberfit.png','public/isotipo-iberfit.png')"));
  const stylesheetRefs=[css,roleCss].flatMap(sheet=>
   sheet.split('url(').slice(1).map(part=>part.split(')')[0].replaceAll(/['"]/g,'').trim())
-   .filter(path=>path.endsWith('isotipo-iberfit.png'))
+   .filter(path=>/isotipo(?:-iberfit|-dorado|-norte-dorado)\.(?:png|svg)$/u.test(path))
  );
  assert.ok(stylesheetRefs.length>=4,'branded auth, shells and client/coach/admin hero regions');
  assert.ok(stylesheetRefs.every(ref=>ref===canonical),'all visible marks must use the same packaged original');
@@ -113,7 +113,7 @@ test('U94 original brand PNG and profile visual resolve in packaged app without 
  assert.equal(image.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
  assert.equal(image.readUInt32BE(16),173);
  assert.equal(image.readUInt32BE(20),192);
- assert.ok(shellCss.includes("url('/public/isotipo-iberfit.png')"));
+ assert.ok(shellCss.includes("url('/m26/assets/brand/2027/iberfit-isotipo-dorado.svg')"));
  assert.doesNotMatch(shellCss,/url\(['"]\/isotipo-iberfit\.png['"]\)/);
 });
 
@@ -126,7 +126,7 @@ test('U95 authenticated route blocks never fade to invisible while rendering or 
 
 test('U97 official branding remains visible in compact topbar and native on Retina',()=>{
  const shell=readFileSync(new URL('../src/m26/shell/shell-render.js',import.meta.url),'utf8');
- assert.match(shell,/class="m26-topbar-brand-mark" src="\/public\/isotipo-iberfit\.png"/);
+ assert.match(shell,/class="m26-topbar-brand-mark" src="\/m26\/assets\/brand\/2027\/iberfit-isotipo-dorado\.svg"/);
  const styles=readFileSync(new URL('../src/m26/design/adaptive-layout.css',import.meta.url),'utf8').split('U97 · Mobile IBERFIT identity')[1]||'';
  assert.match(styles,/\[data-m26-layout="compact-touch"\]/);
  assert.match(styles,/inline-size:34px;block-size:38px/);
@@ -293,10 +293,10 @@ test('U116 Retina 4K gallery shows authorized fictitious Admin body, not a denia
 });
 
 
-test('U96 independently checks original horizontal Norte signature and square mobile isotipo',()=>{
+test('U96 independently checks official horizontal 2027 signature and square mobile isotipo',()=>{
  const suite=readFileSync(new URL('../qa/device-experience/signature-u96-retina4k.spec.mjs',import.meta.url),'utf8');
- assert.match(suite,/iberfit-firma-norte-oscuro\.svg/u);
- assert.match(suite,/iberfit-isotipo-norte-dorado\.svg/u);
+ assert.match(suite,/iberfit-firma-oscuro\.svg/u);
+ assert.match(suite,/iberfit-isotipo-dorado\.svg/u);
  assert.match(suite,/isNorte\(mark,signaturePath\)/u);
  assert.match(suite,/isNorte\(mobileBrand,nortePath\)/u);
  assert.match(suite,/status\.mark\.width\/status\.mark\.height\)\.toBeCloseTo\(33\/7,1\)/u);

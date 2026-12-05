@@ -22,7 +22,7 @@ test('Premium Digital V3 uses the real IBERFIT mark without decorative forest im
   assert.match(css,/--iberfit-v3-text:#F5F5F0/u);
   assert.match(css,/--iberfit-v3-text-secondary:#BAC8C0/u);
   assert.match(css,/--iberfit-v3-gold:#C5A059/u);
-  assert.match(css,/url\('\/public\/isotipo-iberfit\.png'\)/u);
+  assert.match(css,/url\('\/m26\/assets\/brand\/2027\/iberfit-isotipo-dorado\.svg'\)/u);
   assert.match(css,/opacity:\.0(?:22|35)/u);
   assert.doesNotMatch(css,/url\([^)]*(?:forest|bosque|leaf|leaves|foliage|plant)/iu);
   assert.doesNotMatch(css,/background:\s*#fff(?:fff|df8|af0)?\b/iu);
@@ -51,7 +51,7 @@ test('preauth first paint is dark and continuous with the authenticated product'
   const manifest=JSON.parse(fs.readFileSync('public/m26/manifest.webmanifest','utf8'));
 
   assert.match(css,/PREAUTH PREMIUM DIGITAL V3/u);
-  assert.match(css,/background:url\("\/m26\/assets\/brand\/norte\/iberfit-isotipo-norte-dorado\.svg"\)/u);
+  assert.match(css,/background:url\("\/m26\/assets\/brand\/2027\/iberfit-isotipo-dorado\.svg"\)/u);
   assert.match(css,/color-scheme:dark/u);
   assert.doesNotMatch(css,/color-scheme:light/u);
   assert.doesNotMatch(css,/#fffdf8|#f8f4eb/iu);
