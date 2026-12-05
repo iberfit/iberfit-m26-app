@@ -965,7 +965,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       qaStage('rc64-hydrate-secondary-ready');
       const rawEnvironment=scopedSnapshot?.environment;const normalizedEnvironment=typeof rawEnvironment==='string'?{mode:rawEnvironment}:rawEnvironment&&typeof rawEnvironment==='object'&&!Array.isArray(rawEnvironment)?rawEnvironment:{};
       const appointments=mergeRc39ChangeRequests(scopedSnapshot?.data?.appointments||[],extensions.changeRequests||[]);
-      const enriched={...scopedSnapshot,user:{...(scopedSnapshot.user||{}),role:activeRole,authorizedRoles,roleChoiceConfirmed},data:{...(scopedSnapshot.data||{}),appointments,wearableConnections:wearableV44.connections||[],wearableDailySummaries:activeRole==='client'
+      const rawEnriched={...scopedSnapshot,user:{...(scopedSnapshot.user||{}),role:activeRole,authorizedRoles,roleChoiceConfirmed},data:{...(scopedSnapshot.data||{}),appointments,wearableConnections:wearableV44.connections||[],wearableDailySummaries:activeRole==='client'
         ?mergeV47DailyIntoClientProgress({
           existing:wearableV44.dailySummaries||[],
           dailyHealth:v47Daily?.dailyHealth||[],
@@ -979,13 +979,15 @@ export async function createM26Application({root=document.querySelector('#app'),
           ||JSON.stringify(latest.lastAck??null)!==ackLease)
           throw new Error('M26_COACH_HISTORY_CONCURRENT_CHANGE');
       }
-      qaStage('rc64-hydrate-store-start');
       // Only explicit, authenticated QA Coach archive demand uses the extra
       // lossless codec. The normal PROD and login paths keep their wire cap.
-      const committedSnapshot=coachHistoryDemand?compactQaCoachArchive(strictCoachArchive
-        ?compactQaCanonicalExecutionSummaries(enriched):enriched):enriched;
-      if(typeof store.hydrateFast==='function')store.hydrateFast(committedSnapshot);
-      else store.hydrate(committedSnapshot);
+      const enriched=coachHistoryDemand?compactQaCoachArchive(strictCoachArchive
+        ?compactQaCanonicalExecutionSummaries(rawEnriched):rawEnriched):rawEnriched;
+      requireOwner();
+      if(coachHistoryDemand)assertHistoryLease();
+      qaStage('rc64-hydrate-store-start');
+      if(typeof store.hydrateFast==='function')store.hydrateFast(enriched);
+      else store.hydrate(enriched);
       if(qaAtomicCoach)qaCoachHistory={
         status:coachHistoryDemand?'ready':'idle',
         clientId:coachHistoryDemand?requestedHistoryClient:null,
@@ -993,7 +995,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       if(roleChoiceConfirmed)writePreferredApplicationRole(session?.user?.id,activeRole);
       qaStage('rc64-hydrate-store-ready');
       qaStage('rc64-hydrate-ready');
-      return {snapshot:enriched,installed,runtimeRegistry};
+      return {snapshot:rawEnriched,installed,runtimeRegistry};
     }catch(error){
       // A selected client's optional archive must never evict an already
       // authenticated core or force a new password/passkey ceremony.

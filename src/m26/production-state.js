@@ -260,8 +260,9 @@ export function stateFromBootstrap(rawSnapshot, previous = createProductionState
   try{
     const envelope=assertProductionSnapshot(rawSnapshot);
     qaStage('rc64-state-wire-validated');
+    const archiveEnvelope=expandQaCoachArchive(envelope);
     snapshot=expandQaCanonicalExecutionSummaries(
-      expandQaClientCanonicalBodyEnvelope(expandQaCoachArchive(envelope)));
+      expandQaClientCanonicalBodyEnvelope(archiveEnvelope));
     qaStage('rc64-state-reconstruction-validated');
   }catch(error){
     switch(String(error?.message||'')){
