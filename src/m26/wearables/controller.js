@@ -27,7 +27,7 @@ import {createConnected360V46QaNativeChannel} from './v46-qa-native-channel.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable} from './v46-prod-native-channel.js';
 import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360FilterActivityRows,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
@@ -780,6 +780,27 @@ export function renderProductionWorkoutDays(document,rows,beforeStartedAt=null){
     group.append(heading,list);
     return group;
   });
+}
+
+// A local filter of the authorized page; no additional fetch, writes or stored health cache.
+export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
+  const content=document.createElement('section');
+  content.className='m26-activity-journal';
+  const list=document.createElement('div');
+  const render=filter=>list.replaceChildren(...renderProductionWorkoutDays(document,connected360FilterActivityRows(rows,filter),beforeStartedAt));
+  const labels=[...new Set(rows.map(row=>row.label))].sort((a,b)=>a.localeCompare(b,'es'));
+  if(labels.length>1){
+    const field=document.createElement('label');
+    field.className='m26-activity-filter';
+    const caption=document.createElement('span');caption.textContent='Filtrar actividades visibles';
+    const select=document.createElement('select');
+    const all=document.createElement('option');all.value='';all.textContent='Todas';select.append(all);
+    for(const label of labels){const option=document.createElement('option');option.value=label;option.textContent=label;select.append(option);}
+    select.addEventListener('change',()=>render(select.value));
+    field.append(caption,select);content.append(field);
+  }
+  render('');content.append(list);
+  return content;
 }
 
 export function createWearableController({
@@ -1627,7 +1648,7 @@ export function createWearableController({
               action.textContent='Ver mi actividad';
               children.push(heading,note,list,action);
             }else{
-              children.push(heading,note,...renderProductionWorkoutDays(document,timelineRows));
+              children.push(heading,note,...(combined?[renderActivityJournalPage(document,timelineRows)]:renderProductionWorkoutDays(document,timelineRows)));
               if(today){
                 const action=document.createElement('button');action.type='button';action.dataset.m26Area='actividad';
                 action.className='m26-activity-history-link';action.textContent='Ver todas mis actividades';children.push(action);
@@ -1679,7 +1700,7 @@ export function createWearableController({
               status.textContent=page.rows.length
                 ?'Página '+(previousCursors.length+1)+' · Actividades importadas de Health Connect; no equivalen a sesiones confirmadas.'
                 :'No hay más actividades autorizadas.';
-              const groups=renderProductionWorkoutDays(document,page.rows,cursor?.startedAt??null);
+              const groups=[renderActivityJournalPage(document,page.rows,cursor?.startedAt??null)];
               const controls=[];
               if(previousCursors.length)controls.push(makeAction('Anterior',()=>
                 renderActivityPage(previousCursors.at(-1),previousCursors.slice(0,-1))));
@@ -2736,6 +2757,27 @@ export function createWearableController({
         await syncPending();
       }else if(action==='prod-connected360-history'){
         await refreshProductionSummary(button.closest?.('[data-prod-connected360]'),{supersede:true});
+      }else if(action==='prod-connected360-sync-now'){
+        if(button.disabled||!productionSync||!productionNative)return;
+        const expected=qaClientIdentity(),epoch=nativeIdentityEpoch;
+        const note=button.closest?.('[data-m26-device-hub]')?.querySelector?.('[data-prod-connected360-sync-feedback]');
+        const current=()=>mounted&&button.isConnected&&epoch===nativeIdentityEpoch
+          &&expected.role==='client'&&assertWearableClientContinuity(expected,qaClientIdentity());
+        if(!isOnline()){if(note)note.textContent='Necesitas conexión para sincronizar tu actividad.';return;}
+        button.disabled=true;
+        if(note)note.textContent='Sincronizando tu actividad…';
+        try{
+          const result=await foregroundSync.trigger({force:true});
+          if(!current())return;
+          const receipt=Array.isArray(result)?result[0]:null;
+          if(note)note.textContent=receipt?.ok===true?'Sincronización automática completada.':
+            receipt?.skipped==='android-permission-required'?'Faltan permisos de lectura en Android. Pulsa Revisar permisos de Android.':
+            receipt?.skipped==='consent-required'?'Revisa tu autorización y vuelve a realizar la lectura si es necesario.':
+            receipt?.skipped==='no-recent-observations'?'No hay mediciones recientes disponibles. Comprueba que tu actividad aparece en Samsung Health y que se comparte con Health Connect.':
+            'No se pudo confirmar la sincronización. Puedes reintentar.';
+        }catch{
+          if(button.isConnected&&epoch===nativeIdentityEpoch&&note)note.textContent='No se pudo confirmar la sincronización. Puedes reintentar.';
+        }finally{if(button.isConnected&&epoch===nativeIdentityEpoch)button.disabled=false;}
       }else if(action==='prod-connected360-permissions'){
         if(!productionNative)throw new Error('M26_V46_PROD_NATIVE_REQUIRED');
         await reviewProductionHealthPermissions();

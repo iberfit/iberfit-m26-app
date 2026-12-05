@@ -611,3 +611,12 @@ test('Today shows all available imported rows of the current Santiago civil day,
   assert.ok(rows[0].orderAt>rows[1].orderAt);
   assert.equal(connected360TodayRows(input,{now:new Date('2026-12-06T03:05:00Z')}).length,0);
 });
+
+test('journal filter only selects authorized visible rows and preserves order',async()=>{
+  const {connected360FilterActivityRows}=await import('../src/m26/wearables/v46-production-summary.js');
+  const rows=[{label:'Carrera',orderAt:3},{label:'Ciclismo',orderAt:2},{label:'Carrera',orderAt:1}];
+  assert.deepEqual(connected360FilterActivityRows(rows,'Carrera'),[rows[0],rows[2]]);
+  assert.deepEqual(connected360FilterActivityRows(rows,''),rows);
+  assert.deepEqual(connected360FilterActivityRows(rows,'Natación'),[]);
+  assert.equal(connected360FilterActivityRows(rows,'Carrera').length,2);
+});

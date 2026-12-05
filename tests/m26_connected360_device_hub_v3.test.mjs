@@ -98,3 +98,13 @@ test('Android guided action preserves explicit consent and truthful empty state'
   assert.match(source,/No hay mediciones recientes disponibles/u);
   assert.match(source,/await productionSync\.authorize\(scopes\);[\s\S]*?productionNative\.requestPermissions\(scopes\);/u);
 });
+
+test('confirmed Android source gets a real sync action and collapsed help, browser cannot trigger native sync',()=>{
+  const connections=[{provider:'health_connect',status:'conectado',certifiedAutomatic:true,lastSyncedAt:'2026-12-05T18:00:00Z'}];
+  const native=renderClientDeviceHub({providers,connections,summary,productionNativeReady:true});
+  assert.match(native,/Última sincronización confirmada/u);
+  assert.match(native,/data-wearable-action="prod-connected360-sync-now"/u);
+  assert.match(native,/<details class="m26-samsung-guide-help">/u);
+  assert.doesNotMatch(renderClientDeviceHub({providers,connections,summary}),/data-wearable-action="prod-connected360-sync-now"/u);
+  assert.doesNotMatch(renderClientDeviceHub({providers,connections:[],summary,productionNativeReady:true}),/data-wearable-action="prod-connected360-sync-now"/u);
+});

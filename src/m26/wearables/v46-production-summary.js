@@ -134,6 +134,11 @@ export function connected360TodayRows(rows,{now=new Date()}={}){
   const today=localWorkoutDay(now.getTime());
   return Object.freeze(rows.filter(row=>row?.source==='imported'&&row.dayKey===today&&Number.isFinite(row.orderAt)&&row.orderAt<=now.getTime()).sort((a,b)=>b.orderAt-a.orderAt));
 }
+// Filter only the rows loaded and authorized on this page; never imply a server-wide search.
+export function connected360FilterActivityRows(rows,filter=''){
+  if(!Array.isArray(rows)||rows.length>30||typeof filter!=='string')return Object.freeze([]);
+  return Object.freeze(rows.filter(row=>filter===''||row?.label===filter));
+}
 // Group by the same Chilean civil date used for visible training timestamps.
 // A session spanning midnight belongs to its start day; never combine sessions.
 export function connected360WorkoutDays(rows,{beforeStartedAt=null}={}){
