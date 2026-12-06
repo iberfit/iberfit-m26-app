@@ -33,7 +33,8 @@ test('No-data, invalid and partial permissions never fabricate zeros or guessed 
 test('Activity describes received daily health truthfully without false disconnected badge',()=>{
   const html=renderClientDeviceHub(wearables);
   assert.match(html,/Datos de salud recibidos/u);
-  assert.match(html,/Tus datos, a la vista/u);
+  assert.match(html,/Tus dispositivos/u);
+  assert.match(html,/CONNECTED360 · IBERFIT/u);
   assert.match(html,/Pasos medios/u);
   assert.match(html,/Historial de datos y permisos/u);
   assert.doesNotMatch(html,/Sin dispositivo vinculado/u);

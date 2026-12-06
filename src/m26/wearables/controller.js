@@ -27,7 +27,7 @@ import {createConnected360V46QaNativeChannel} from './v46-qa-native-channel.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable} from './v46-prod-native-channel.js';
 import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360FilterActivityRows,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
@@ -782,6 +782,27 @@ export function renderProductionWorkoutDays(document,rows,beforeStartedAt=null){
   });
 }
 
+// A local filter of the authorized page; no additional fetch, writes or stored health cache.
+export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
+  const content=document.createElement('section');
+  content.className='m26-activity-journal';
+  const list=document.createElement('div');
+  const render=filter=>list.replaceChildren(...renderProductionWorkoutDays(document,connected360FilterActivityRows(rows,filter),beforeStartedAt));
+  const labels=[...new Set(rows.map(row=>row.label))].sort((a,b)=>a.localeCompare(b,'es'));
+  if(labels.length>1){
+    const field=document.createElement('label');
+    field.className='m26-activity-filter';
+    const caption=document.createElement('span');caption.textContent='Filtrar actividades visibles';
+    const select=document.createElement('select');
+    const all=document.createElement('option');all.value='';all.textContent='Todas';select.append(all);
+    for(const label of labels){const option=document.createElement('option');option.value=label;option.textContent=label;select.append(option);}
+    select.addEventListener('change',()=>render(select.value));
+    field.append(caption,select);content.append(field);
+  }
+  render('');content.append(list);
+  return content;
+}
+
 export function createWearableController({
   root,
   store,
@@ -1343,7 +1364,8 @@ export function createWearableController({
     refresh.type='button';
     refresh.dataset.wearableAction='prod-connected360-history';
     refresh.textContent='Consultar actividad guardada';
-    wrap.append(refresh,results,workoutHistory);
+    refresh.className=feed?'m26-activity-refresh':'m26-wearable-native-action';
+    wrap.append(results,workoutHistory,refresh);
   }
   function recentConfirmedTrainingRows(clientId,now){
     // Reuse the same reconciled ownership/confirmation truth as Progress.
@@ -1539,7 +1561,8 @@ export function createWearableController({
           const document=history.ownerDocument;
           const now=new Date();
           const allRows=connected360WorkoutHistory(response,{now});
-          const rows=feed?.dataset.prodConnected360Feed==='compact'?allRows.slice(0,3):allRows;
+          const today=feed?.dataset.prodConnected360Feed==='compact';
+          const rows=today?connected360TodayRows(allRows,{now}):allRows;
           const combined=feed?.dataset.prodConnected360Feed==='full';
           const timelineRows=combined?connected360RecentTimeline(rows,recentConfirmedTrainingRows(expected.clientId,now)):rows;
           if(feed){
@@ -1577,10 +1600,10 @@ export function createWearableController({
           if(timelineRows.length){
             const heading=document.createElement('h4');
             const evolution=feed?.dataset.prodConnected360Feed==='evolution';
-            heading.textContent=evolution?'Actividad deportiva complementaria':combined?'Tu actividad por días':'Últimos entrenamientos importados';
+            heading.textContent=today?'Actividad de hoy':evolution?'Actividad deportiva complementaria':combined?'Tu actividad por días':'Últimos entrenamientos importados';
             const note=document.createElement('p');
             note.textContent=feed?.dataset.prodConnected360Feed==='compact'
-              ?'Últimas actividades de los últimos 7 días. Fuente: Health Connect. No equivalen a sesiones confirmadas por tu Coach.'
+              ?'Actividades registradas hoy e importadas desde Health Connect.'
               :'Hasta 10 actividades de los últimos 7 días. Fuente: Health Connect. No equivalen a sesiones confirmadas por tu Coach.';
             if(combined)note.textContent='Últimos registros disponibles de 7 días: hasta 20 entrenamientos IBERFIT confirmados y 10 actividades importadas. Los registros de dos fuentes pueden corresponder a una misma sesión; no se suman ni modifican la adherencia. Los entrenamientos IBERFIT se muestran por fecha de finalización.';
             const list=document.createElement('ul');
@@ -1625,7 +1648,11 @@ export function createWearableController({
               action.textContent='Ver mi actividad';
               children.push(heading,note,list,action);
             }else{
-              children.push(heading,note,...renderProductionWorkoutDays(document,timelineRows));
+              children.push(heading,note,...(combined?[renderActivityJournalPage(document,timelineRows)]:renderProductionWorkoutDays(document,timelineRows)));
+              if(today){
+                const action=document.createElement('button');action.type='button';action.dataset.m26Area='actividad';
+                action.className='m26-activity-history-link';action.textContent='Ver todas mis actividades';children.push(action);
+              }
             }
           }
           // The server must explicitly advertise the V48 read model. Older
@@ -1637,6 +1664,7 @@ export function createWearableController({
             const action=document.createElement('button');
             action.type='button';
             action.textContent='Consultar historial de actividades importadas';
+            action.className='m26-activity-history-link';
             action.addEventListener('click',async()=>{
               if(!stillCurrent()||action.disabled)return;
               action.disabled=true;
@@ -1672,7 +1700,7 @@ export function createWearableController({
               status.textContent=page.rows.length
                 ?'Página '+(previousCursors.length+1)+' · Actividades importadas de Health Connect; no equivalen a sesiones confirmadas.'
                 :'No hay más actividades autorizadas.';
-              const groups=renderProductionWorkoutDays(document,page.rows,cursor?.startedAt??null);
+              const groups=[renderActivityJournalPage(document,page.rows,cursor?.startedAt??null)];
               const controls=[];
               if(previousCursors.length)controls.push(makeAction('Anterior',()=>
                 renderActivityPage(previousCursors.at(-1),previousCursors.slice(0,-1))));
@@ -1738,9 +1766,13 @@ export function createWearableController({
                 :'Sincronización automática completada. '+'Actualizando las mediciones disponibles…';
               void refreshProductionSummary(wrap,{supersede:true});
             }
-          }else if(result?.workoutHistoryPending===true){
+          }else{
             const note=root.querySelector?.('[data-prod-connected360-status]');
-            if(note)note.textContent='Recuperación del historial en curso. Quedan páginas por consultar.';
+            if(note){
+              if(result?.workoutHistoryPending===true)note.textContent='Recuperación del historial en curso. Quedan páginas por consultar.';
+              else if(result?.skipped==='android-permission-required')note.textContent='Faltan permisos de lectura en Android. Pulsa Revisar permisos de Android.';
+              else if(result?.skipped==='no-recent-observations')note.textContent='No hay mediciones recientes disponibles. Comprueba que tu actividad aparece en Samsung Health y que se comparte con Health Connect.';
+            }
           }
         }
       }catch(error){
@@ -2389,9 +2421,7 @@ export function createWearableController({
         wrap.dataset.prodConnected360='true';
         wrap.className='m26-wearable-native-connect';
         const intro=document.createElement('p');
-        intro.textContent='Conecta tus datos de actividad con Health Connect. Elige qué compartir. '+
-          'IBERFIT sincronizará al abrir la aplicación cuando haya conexión y permiso. '+
-          'Los datos proceden de fuentes de salud autorizadas; no se presupone que sean del reloj.';
+        intro.textContent='Elige los datos que quieres compartir. Para tus carreras y entrenamientos, selecciona Actividades y entrenamientos. Después confirma en Android; no tendrás que introducir cada actividad manualmente.';
         const consentArea=document.createElement('div');
         consentArea.dataset.prodConnected360Scopes='true';
         for(const [metric,copy] of [
@@ -2399,7 +2429,7 @@ export function createWearableController({
           ['sleepMinutes','Compartir mi duración de sueño'],
           ['restingHeartRate','Compartir mi frecuencia cardíaca en reposo'],
           ['generalHeartRate','Compartir mi frecuencia cardíaca general (no FC en reposo)'],
-          ['exerciseSessions','Compartir mis actividades y entrenamientos observados (lectura inicial de hasta 30 días)'],
+          ['exerciseSessions','Actividades y entrenamientos · hasta 30 días iniciales disponibles'],
         ]){
           const label=document.createElement('label');
           label.className='m26-wearable-qa-consent';
@@ -2412,16 +2442,22 @@ export function createWearableController({
         const permissions=document.createElement('button');
         permissions.type='button';
         permissions.dataset.wearableAction='prod-connected360-permissions';
-        permissions.textContent='Elegir permisos en Android';
+        permissions.textContent='Revisar permisos de Android';
+        permissions.disabled=true;
         const connect=document.createElement('button');
         connect.type='button';
         connect.dataset.wearableAction='prod-connected360-connect';
-        connect.textContent='Conectar mi actividad a IBERFIT';
+        connect.textContent='Conectar y autorizar';
+        connect.className='m26-primary-action';
+        connect.disabled=true;
+        let available=false;
+        const updateConnect=()=>{connect.disabled=!available||!consentArea.querySelector('input:checked')||connect.dataset.connecting==='true';};
+        consentArea.addEventListener('change',updateConnect);
         const note=document.createElement('p');
         note.dataset.prodConnected360Status='true';
         note.setAttribute('role','status');
         note.textContent='Verificando disponibilidad segura…';
-        wrap.append(intro,consentArea,permissions,connect,note);
+        wrap.append(intro,consentArea,connect,note,permissions);
         if(!feed)appendProductionHistory(wrap,{native:true});
         nativeCard.append(wrap);
         const generation=nativeIdentityEpoch;
@@ -2429,9 +2465,12 @@ export function createWearableController({
         void productionSync.availability().then(flags=>{
           if(generation!==nativeIdentityEpoch||!wrap.isConnected)return;
           const enabled=flags.serverEnabled===true;
-          connect.disabled=!enabled;
+          available=enabled;
+          wrap.dataset.prodConnected360Available=String(enabled);
+          permissions.disabled=!enabled;
+          updateConnect();
           note.textContent=enabled
-            ?'Listo para conectar con consentimiento independiente por categoría.'
+            ?'Selecciona las categorías que quieres compartir y pulsa Conectar y autorizar.'
             :'Integración nativa instalada; activación sanitaria pendiente de certificación.';
         }).catch(()=>{
           connect.disabled=true;
@@ -2718,9 +2757,30 @@ export function createWearableController({
         await syncPending();
       }else if(action==='prod-connected360-history'){
         await refreshProductionSummary(button.closest?.('[data-prod-connected360]'),{supersede:true});
+      }else if(action==='prod-connected360-sync-now'){
+        if(button.disabled||!productionSync||!productionNative)return;
+        const expected=qaClientIdentity(),epoch=nativeIdentityEpoch;
+        const note=button.closest?.('[data-m26-device-hub]')?.querySelector?.('[data-prod-connected360-sync-feedback]');
+        const current=()=>mounted&&button.isConnected&&epoch===nativeIdentityEpoch
+          &&expected.role==='client'&&assertWearableClientContinuity(expected,qaClientIdentity());
+        if(!isOnline()){if(note)note.textContent='Necesitas conexión para sincronizar tu actividad.';return;}
+        button.disabled=true;
+        if(note)note.textContent='Sincronizando tu actividad…';
+        try{
+          const result=await foregroundSync.trigger({force:true});
+          if(!current())return;
+          const receipt=Array.isArray(result)?result[0]:null;
+          if(note)note.textContent=receipt?.ok===true?'Sincronización automática completada.':
+            receipt?.skipped==='android-permission-required'?'Faltan permisos de lectura en Android. Pulsa Revisar permisos de Android.':
+            receipt?.skipped==='consent-required'?'Revisa tu autorización y vuelve a realizar la lectura si es necesario.':
+            receipt?.skipped==='no-recent-observations'?'No hay mediciones recientes disponibles. Comprueba que tu actividad aparece en Samsung Health y que se comparte con Health Connect.':
+            'No se pudo confirmar la sincronización. Puedes reintentar.';
+        }catch{
+          if(button.isConnected&&epoch===nativeIdentityEpoch&&note)note.textContent='No se pudo confirmar la sincronización. Puedes reintentar.';
+        }finally{if(button.isConnected&&epoch===nativeIdentityEpoch)button.disabled=false;}
       }else if(action==='prod-connected360-permissions'){
         if(!productionNative)throw new Error('M26_V46_PROD_NATIVE_REQUIRED');
-        productionNative.requestPermissions();
+        await reviewProductionHealthPermissions();
         setStatus(root,'Gestiona los permisos en Android y vuelve a IBERFIT.','info');
       }else if(action==='prod-connected360-connect'){
         if(!productionSync||!productionNative)
@@ -2729,19 +2789,24 @@ export function createWearableController({
         const scopes=[...(card?.querySelectorAll?.('[data-prod-connected360-scope]')||[])]
           .filter(item=>item.checked===true).map(item=>item.dataset.prodConnected360Scope);
         if(!scopes.length)throw new Error('M26_V46_PROD_EXPLICIT_CONSENT_REQUIRED');
+        if(card?.dataset.prodConnected360Available!=='true'||button.dataset.connecting==='true')return;
+        button.dataset.connecting='true';
         button.disabled=true;
         const note=card?.querySelector?.('[data-prod-connected360-status]');
         if(note)note.textContent='Registrando tu consentimiento para las categorías seleccionadas…';
         try{
           await startProductionHealthConnection(scopes);
-          if(note)note.textContent='Consentimiento guardado. Confirma los permisos de Android; al volver, IBERFIT sincronizará los datos disponibles.';
+          if(note)note.textContent='Permiso de IBERFIT guardado. Confirma los permisos de Android. La conexión se comprobará al regresar.';
           card?.querySelectorAll?.('[data-prod-connected360-scope]')?.forEach?.(item=>{
             item.checked=false;
           });
         }catch(error){
           if(note)note.textContent='No se pudo completar la conexión. Tu autorización existente se conserva; puedes reintentar.';
           throw error;
-        }finally{button.disabled=false;}
+        }finally{
+          delete button.dataset.connecting;
+          button.disabled=card?.dataset.prodConnected360Available!=='true'||!card?.querySelector('[data-prod-connected360-scope]:checked');
+        }
       }else if(action==='qa-apple-workouts-read'){
         const epoch=++appleReadEpoch,identityEpoch=nativeIdentityEpoch;
         const card=button.closest?.('[data-provider="apple_health"]');

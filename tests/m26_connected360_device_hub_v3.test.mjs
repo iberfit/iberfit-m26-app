@@ -76,3 +76,35 @@ test('the view model preserves confirmed import provenance without changing gran
   assert.equal(vm.connections[0].scopes.length,1);
   assert.equal(vm.summary.daysWithData,0);
 });
+
+test('Samsung guide separates web installation from real Android permissions',()=>{
+  const web=renderClientDeviceHub({providers,connections:[],summary:{daysWithData:0}});
+  const native=renderClientDeviceHub({providers,connections:[],summary:{daysWithData:0},productionNativeReady:true});
+  assert.match(web,/Estás en la versión web/u);
+  assert.match(web,/un acceso directo del navegador no puede leer/u);
+  assert.match(web,/Samsung Health, abre Ajustes → Health Connect/u);
+  assert.match(native,/Autoriza en IBERFIT/u);
+  assert.doesNotMatch(native,/Estás en la versión web/u);
+  assert.match(native,/Actividades y entrenamientos/u);
+  assert.doesNotMatch(native,/1 fuente vinculada/u);
+  assert.match(native,/depende de los permisos/u);
+});
+test('Android guided action preserves explicit consent and truthful empty state',()=>{
+  const source=read('src/m26/wearables/controller.js');
+  assert.match(source,/connect\.disabled=true;[\s\S]*?updateConnect=\(\)=>\{connect\.disabled=!available/u);
+  assert.match(source,/wrap\.append\(intro,consentArea,connect,note,permissions\)/u);
+  assert.match(source,/await reviewProductionHealthPermissions\(\);/u);
+  assert.match(source,/Faltan permisos de lectura en Android/u);
+  assert.match(source,/No hay mediciones recientes disponibles/u);
+  assert.match(source,/await productionSync\.authorize\(scopes\);[\s\S]*?productionNative\.requestPermissions\(scopes\);/u);
+});
+
+test('confirmed Android source gets a real sync action and collapsed help, browser cannot trigger native sync',()=>{
+  const connections=[{provider:'health_connect',status:'conectado',certifiedAutomatic:true,lastSyncedAt:'2026-12-05T18:00:00Z'}];
+  const native=renderClientDeviceHub({providers,connections,summary,productionNativeReady:true});
+  assert.match(native,/Última sincronización confirmada/u);
+  assert.match(native,/data-wearable-action="prod-connected360-sync-now"/u);
+  assert.match(native,/<details class="m26-samsung-guide-help">/u);
+  assert.doesNotMatch(renderClientDeviceHub({providers,connections,summary}),/data-wearable-action="prod-connected360-sync-now"/u);
+  assert.doesNotMatch(renderClientDeviceHub({providers,connections:[],summary,productionNativeReady:true}),/data-wearable-action="prod-connected360-sync-now"/u);
+});

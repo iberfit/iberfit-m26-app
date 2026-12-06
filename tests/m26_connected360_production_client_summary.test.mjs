@@ -137,7 +137,8 @@ test('visible Client Hoy and Actividad share the existing owner history without 
   assert.match(home,/data-prod-connected360-feed="compact" hidden/u);
   assert.match(routes,/vm\.role==='client'\?'<section class="m26-panel" data-prod-connected360-feed="full" hidden/u);
   assert.match(controller,/appendProductionHistory\(wrap,\{feed:true\}\);[\s\S]{0,100}void refreshProductionSummary\(wrap\)/u);
-  assert.match(controller,/prodConnected360Feed==='compact'\?allRows\.slice\(0,3\):allRows/u);
+  assert.match(controller,/const rows=today\?connected360TodayRows\(allRows,\{now\}\):allRows/u);
+  assert.match(routes,/renderClientTodayActivity\(\)/u);
   assert.match(controller,/if\(!feed\)appendProductionHistory\(wrap,\{native:true\}\)/u);
 });
 test('summary read coalesces replacements, bounds reuse, refreshes after receipt and never reuses another owner',async()=>{
@@ -313,8 +314,9 @@ test('a day crossing a page boundary is explicitly continued, never merged or dr
 });
 test('recent and paginated activity UI reuse the day renderer, preserving the separate Evolution overview',()=>{
   const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
-  assert.match(controller,/children\.push\(heading,note,\.\.\.renderProductionWorkoutDays\(document,timelineRows\)\)/u);
-  assert.match(controller,/renderProductionWorkoutDays\(document,page\.rows,cursor\?\.startedAt\?\?null\)/u);
+  assert.match(controller,/children\.push\(heading,note,\.\.\.\(combined\?\[renderActivityJournalPage\(document,timelineRows\)\]:renderProductionWorkoutDays\(document,timelineRows\)\)\)/u);
+  assert.match(controller,/renderActivityJournalPage\(document,page\.rows,cursor\?\.startedAt\?\?null\)/u);
+  assert.match(controller,/list\.replaceChildren\(\.\.\.renderProductionWorkoutDays\(document,connected360FilterActivityRows\(rows,filter\),beforeStartedAt\)\)/u);
   assert.match(controller,/group\.dataset\.prodConnected360Day=day\.dayKey/u);
   assert.match(controller,/connected360WorkoutMix\(rows\)/u);
 });
@@ -595,4 +597,38 @@ test('SIGNATURE activity metrics preserve source values, zero distance and estim
   assert.equal(connected360ActivityDisplayParts({source:'iberfit',dayDetail:'Finalizado 18:00'}),null);
   assert.equal(connected360ActivityDisplayParts({source:'imported',dayDetail:'09:00 · formato futuro'}),null);
   assert.equal(connected360ActivityDisplayParts({source:'imported',dayDetail:'99:00 · 5 km'}),null);
+});
+
+test('Today shows all available imported rows of the current Santiago civil day, not yesterday',async()=>{
+  const {connected360TodayRows}=await import('../src/m26/wearables/v46-production-summary.js');
+  const now=new Date('2026-12-05T19:00:00Z');
+  const input=connected360WorkoutHistory({...empty(),exerciseEvidence:[
+    {sport:'running',startedAt:'2026-12-05T02:30:00Z',endedAt:'2026-12-05T03:30:00Z'},
+    ...[6,8,10,12].map(h=>({sport:'running',startedAt:'2026-12-05T'+String(h).padStart(2,'0')+':00:00Z',endedAt:'2026-12-05T'+String(h).padStart(2,'0')+':30:00Z',distanceMeters:5000}))
+  ]},{now});
+  const rows=connected360TodayRows(input,{now});
+  assert.equal(rows.length,4);
+  assert.ok(rows.every(row=>row.dayKey==='2026-12-05'));
+  assert.ok(rows[0].orderAt>rows[1].orderAt);
+  assert.equal(connected360TodayRows(input,{now:new Date('2026-12-06T03:05:00Z')}).length,0);
+});
+
+test('journal filter only selects authorized visible rows and preserves order',async()=>{
+  const {connected360FilterActivityRows}=await import('../src/m26/wearables/v46-production-summary.js');
+  const rows=[{label:'Carrera',orderAt:3},{label:'Ciclismo',orderAt:2},{label:'Carrera',orderAt:1}];
+  assert.deepEqual(connected360FilterActivityRows(rows,'Carrera'),[rows[0],rows[2]]);
+  assert.deepEqual(connected360FilterActivityRows(rows,''),rows);
+  assert.deepEqual(connected360FilterActivityRows(rows,'Natación'),[]);
+  assert.equal(connected360FilterActivityRows(rows,'Carrera').length,2);
+});
+
+test('signed native automatic sync starts after authentication and resumes without a visit to device settings',()=>{
+  const app=readFileSync(new URL('../src/m26/app/application.js',import.meta.url),'utf8');
+  const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+  assert.match(app,/wearables\.mount\(\{syncInitial:false\}\);[\s\S]{0,700}wearables\.queueNativeInitialSync\(\)/u);
+  assert.match(controller,/queueNativeInitialSync:\(\)=>\{[\s\S]{0,200}requestForegroundSync\(\{force:true\}\)/u);
+  assert.match(controller,/function onForegroundVisibility\(\)\{[\s\S]{0,1200}foregroundSync\.invalidate\(\);[\s\S]{0,600}requestForegroundSync\(\);/u);
+  assert.match(controller,/function onPageShow\(\)\{[\s\S]{0,400}requestForegroundSync\(\);/u);
+  assert.match(controller,/function onOnline\(\)\{[\s\S]{0,1300}requestForegroundSync\(\{force:true\}\);/u);
+  assert.match(controller,/runPage:\(\)=>productionSync\.sync\(\{signal\}\)/u);
 });

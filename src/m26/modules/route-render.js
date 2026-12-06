@@ -10,7 +10,7 @@ import {finiteOptionalNumber} from '../domain/optional-number.js';
 import {formatSleepDuration} from '../wearables/duration-format.js';
 import {renderClientDeviceHub,deviceConfirmedStats} from '../wearables/device-hub.js';
 import {clientWearableActivation} from '../wearables/activation-experience.js';
-import {renderClientTodayHealth} from '../wearables/client-health-snapshot.js';
+import {renderClientTodayHealth,renderClientTodayActivity} from '../wearables/client-health-snapshot.js';
 import {renderClientDayContext} from '../experience/client-day-context.js';
 import {buildCoachSessionReviewCues} from '../intelligence/session-adjustment-cues.js';
 import {renderPeriodizationBoard,renderClientCycleGoal} from '../planning/periodization-workbench.js';
@@ -948,6 +948,7 @@ function renderClientHoyRoute(vm) {
     ${clientCompass}
     </section>
 
+    ${renderClientTodayActivity()}
     ${trainingSurface?renderAthleticClientEvidence(vm.clientProgressSummary):''}
     ${renderClientDayContext(vm.clientDayContext,{heroArea:primary.area})}
 
@@ -4042,7 +4043,7 @@ export function renderActivityRoute(vm){
   const dailyRecords=wearable.dailyRecords?.length?`<section class="m26-panel m26-wearable-history"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Expediente confirmado</p><h2>Últimos registros diarios</h2><p>Valores individuales normalizados; no son estimaciones reconstruidas desde promedios.</p></div>${badge(`${wearable.dailyRecords.length} registro${wearable.dailyRecords.length===1?'':'s'}`,'success')}</div><div class="m26-wearable-day-grid">${wearable.dailyRecords.map((item)=>wearableDailyRecordCard(item,vm.role)).join('')}</div></section>`:'';
   const deviceSummary=wearableHasData(wearableSummary)?`<section class="m26-panel m26-wearable-overview"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Datos de dispositivos</p><h2>Resumen de los últimos 7 días</h2><p>${escapeHtml(connectionCopy)}</p></div>${badge(wearableFreshnessLabel(wearableSummary.freshness),wearableSummary.freshness==='reciente'?'success':'neutral')}</div><div class="m26-stat-grid">${stat('Pasos medios',metricValue(wearableSummary.metrics.steps),`${wearableSummary.daysWithData} días con datos`)}${stat('Actividad',metricValue(wearableSummary.metrics.activeMinutes,' min'),'Promedio diario disponible')}${stat('Sueño objetivo',sleepHoursPerDay(wearableSummary.metrics.sleepMinutes),'Media diaria · dato de dispositivo, no percepción')}${stat('FC en reposo',metricValue(wearableSummary.metrics.restingHeartRate,' lpm'),`Calidad ${wearableSummary.quality}`)}</div><div class="m26-field-grid m26-wearable-secondary">${wearableMetric('VFC media',wearableSummary.metrics.hrvMs,' ms')}${wearableMetric('Energía activa',wearableSummary.metrics.activeEnergyKcal,' kcal')}${wearableMetric('Entrenamiento registrado',wearableSummary.metrics.workoutMinutes,' min')}${wearableMetric('Fuentes',wearableSummary.providers.join(', ')||'Sin fuentes')}</div>${renderDataTrustStrip(wearableSummaryTrust(wearableSummary),{role:vm.role})}<p class="m26-notice">IBERFIT muestra procedencia, fecha y calidad. No transforma estos datos en indicaciones clínicas ni aumenta cargas sin revisión del entrenador.</p></section>`:`<section class="m26-notice"><strong>Sin datos de dispositivos confirmados</strong><p>El registro de bienestar y las sesiones continúan funcionando sin conectar ningún dispositivo.</p>${renderDataTrustStrip(wearableSummaryTrust(wearableSummary),{role:vm.role})}</section>`;
   return `<div class="m26-route">
-    <section class="m26-route-intro"><div><p class="m26-eyebrow">Actividad y contexto</p><h2>${vm.role==='client'?'Tu actividad y bienestar':'Bienestar y hábitos'}</h2><p>${vm.role==='client'?'Tus datos de salud, bienestar y hábitos en un mismo lugar. Tú decides qué compartir.':'Registra cómo se siente la persona y los hábitos acordados. Los dispositivos son opcionales y nunca sustituyen la interpretación del entrenador.'}</p></div>${badge(last?'Último registro disponible':'Sin registro de bienestar','neutral')}</section>
+    <section class="m26-route-intro"><div><p class="m26-eyebrow">Actividad y contexto</p><h2>${vm.role==='client'?'Mis actividades':'Bienestar y hábitos'}</h2><p>${vm.role==='client'?'Tus entrenamientos y actividades, por fecha. Tu bienestar y tus dispositivos siguen disponibles aquí.':'Registra cómo se siente la persona y los hábitos acordados. Los dispositivos son opcionales y nunca sustituyen la interpretación del entrenador.'}</p></div>${badge(last?'Último registro disponible':'Sin registro de bienestar','neutral')}</section>
     ${vm.role==='client'?'<section class="m26-panel" data-prod-connected360-feed="full" hidden></section>':''}
     ${wearable.canControl?renderClientDeviceHub(wearable,{importer,deviceSummary,dailyRecords:dailyRecords+historicalRecords,connectionActions:wearableConnectionActions,coveragePanel:wearableCoveragePanel(wearable)}):''}
     ${capabilityNotice(vm.capabilities.checkins,'Los registros de bienestar')}

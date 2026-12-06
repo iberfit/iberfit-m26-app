@@ -20,11 +20,24 @@ export function deviceSourceChoice(item){
   const key=String(item?.key||'');
   const title=SOURCE_LABELS[key]||item?.label||'Otra fuente';
   const cloud=item?.mode==='server_oauth';
+  const samsungGuide=key==='health_connect'?(item?.certifiedAutomatic===true?'<details class="m26-samsung-guide-help"><summary>Ayuda de conexión Samsung</summary>'+renderSamsungConnectionGuide(nativeCompatible)+'</details>':renderSamsungConnectionGuide(nativeCompatible)):'';
   return `<article class="m26-device-choice m26-wearable-source" data-provider="${escapeHtml(key)}">
     <div><h3>${escapeHtml(title)}</h3>
-    <p>${nativeCompatible?'Compatible con el canal Android de IBERFIT. Requiere permisos de Health Connect y una autorización activa; la conexión todavía no está confirmada.':enabled?'Disponible: autoriza los datos en la pantalla oficial.':cloud?'Vinculación de cuenta aún no certificada.':'La conexión directa requiere una aplicación y permisos certificados.'}</p></div>
-    <span class="m26-device-availability ${enabled||nativeCompatible?'is-ready':'is-pending'}">${nativeCompatible?'Compatible · requiere autorización':enabled?'Disponible':'No disponible por ahora'}</span>
+    <p>${item?.certifiedAutomatic===true?'La actividad se ha sincronizado anteriormente con IBERFIT.':nativeCompatible?'Aplicación Android compatible detectada. Autoriza tu actividad para sincronizarla.':enabled?'Disponible: autoriza los datos en la pantalla oficial.':cloud?'Vinculación de cuenta aún no certificada.':'La conexión directa requiere una aplicación y permisos certificados.'}</p>${samsungGuide}</div>
+    <span class="m26-device-availability ${enabled||nativeCompatible?'is-ready':'is-pending'}">${item?.certifiedAutomatic===true?'Sincronización confirmada':nativeCompatible?'Compatible · requiere autorización':enabled?'Disponible':'No disponible por ahora'}</span>
   </article>`;
+}
+export function renderSamsungConnectionGuide(nativeReady=false){
+  return `<div class="m26-samsung-guide" data-m26-samsung-guide>
+    <p class="m26-samsung-guide-intro"><strong>Tu reloj, tu actividad.</strong> Registra una carrera con tu Galaxy Watch y consulta los datos disponibles en IBERFIT sin anotarlos a mano.</p>
+    ${nativeReady?'':'<p class="m26-samsung-guide-warning"><strong>Estás en la versión web.</strong> Necesitas la aplicación Android oficial de IBERFIT; un acceso directo del navegador no puede leer los datos de salud. Solicita la aplicación a tu entrenador si aún no la tienes.</p>'}
+    <ol class="m26-samsung-guide-steps">
+      <li><strong>Comprueba Samsung Health</strong><span>Tu entrenamiento debe aparecer en Samsung Health en el teléfono.</span></li>
+      <li><strong>Permite compartir la actividad</strong><span>En Samsung Health, abre Ajustes → Health Connect y permite escribir los entrenamientos. Abre Samsung Health después de conceder el permiso.</span></li>
+      <li><strong>${nativeReady?'Autoriza en IBERFIT':'Abre la aplicación Android de IBERFIT'}</strong><span>${nativeReady?'Selecciona Actividades y entrenamientos y confirma los permisos de Android abajo.':'Inicia sesión como Cliente, entra en Mi actividad y autoriza las categorías que quieres compartir.'}</span></li>
+    </ol>
+    <p class="m26-data-footnote">Una vez autorizada, la aplicación Android consulta los datos disponibles al abrirla o volver a ella. Comprueba que tu carrera aparece en Mi actividad. La sincronización depende de los permisos y de los datos que Samsung Health haya compartido.</p>
+  </div>`;
 }
 export function deviceConfirmedStats(summary){
   if(!summary||Number(summary.daysWithData||0)<=0)return '';
@@ -59,16 +72,20 @@ export function renderClientDeviceHub(wearable,{importer='',deviceSummary='',dai
     :Number(summary.daysWithData||0)>0?'Datos de salud recibidos · enlace automático no confirmado'
       :historicalDate?'Último dato '+historicalDate+' · enlace automático no confirmado':'Sin mediciones confirmadas';
   const primary=MAIN_SOURCES.map(key=>providers.find(item=>item.key===key)).filter(Boolean).map(item=>item.key==='health_connect'&&wearable?.productionNativeReady===true?{...item,productionNativeReady:true}:item);
+  const healthConnection=automatic.find(item=>item.provider==='health_connect'&&item.certifiedAutomatic===true);
+  if(healthConnection){const index=primary.findIndex(item=>item.key==='health_connect');if(index>=0)primary[index]={...primary[index],certifiedAutomatic:true};}
+  if(wearable?.productionNativeReady===true)primary.sort((a,b)=>Number(b.key==='health_connect')-Number(a.key==='health_connect'));
   const others=providers.filter(item=>item.key!=='normalized_file'&&!MAIN_SOURCES.includes(item.key));
   const directAvailable=wearable?.productionNativeReady===true||providers.some(item=>item.usableNow&&item.nativeReady);
   const stats=deviceConfirmedStats(summary);
   return `<section class="m26-device-hub" data-m26-device-hub aria-labelledby="m26-device-hub-heading">
     <header class="m26-device-hub-heading">
-      <div><p class="m26-eyebrow">TU ACTIVIDAD · IBERFIT</p>
-      <h2 id="m26-device-hub-heading">Tus datos, a la vista</h2>
-      <p>Lo que compartes con IBERFIT se muestra aquí sin buscar ajustes. Estas mediciones no sustituyen cómo te sientes ni cambian tu plan automáticamente.</p></div>
+      <div><p class="m26-eyebrow">CONNECTED360 · IBERFIT</p>
+      <h2 id="m26-device-hub-heading">Tus dispositivos</h2>
+      <p>Conecta tu reloj y controla qué datos compartes con IBERFIT.</p></div>
       <span class="m26-device-link-state" role="status">${escapeHtml(status)}</span>
     </header>
+    ${healthConnection?`<div class="m26-connected360-current"><strong>Health Connect</strong>${Number.isFinite(Date.parse(healthConnection.lastSyncedAt||''))?`<p>Última sincronización confirmada: <time datetime="${escapeHtml(healthConnection.lastSyncedAt)}">${escapeHtml(new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Santiago'}).format(new Date(healthConnection.lastSyncedAt)))}</time></p>`:''}${wearable?.productionNativeReady===true?'<button type="button" class="m26-primary-action" data-wearable-action="prod-connected360-sync-now">Sincronizar ahora</button><p role="status" aria-live="polite" data-prod-connected360-sync-feedback></p>':''}</div>`:''}
     ${stats||(historicalDate
       ?'<p class="m26-device-hub-empty">Hay mediciones anteriores del '+escapeHtml(historicalDate)+'. No hay datos de los últimos siete días: consulta el historial y revisa la conexión antes de interpretar tu estado actual.</p>'
       :'<p class="m26-device-hub-empty">Aquí verás tus pasos, sueño y recuperación cuando existan datos confirmados. No es obligatorio conectar nada.</p>')}
