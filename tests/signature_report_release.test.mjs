@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateSignatureMarker,verifyExactPaths,verifyBrand2027ExactPaths,verifyBrand2027AndroidVersion,assertBrand2027Rehearsal,BRAND2027_REHEARSAL,matchesPackage,assertSignatureReportLiveProof,EDGE_PATHS,CANDIDATE,PREVIOUS} from '../scripts/release/verify_signature_report_edges.mjs';
+import {validateBrand2027Continuation,verifyBrand2027ContinuationProtectedDelta,BRAND2027_LIVE_BASE,validateSignatureMarker,verifyExactPaths,verifyBrand2027ExactPaths,verifyBrand2027AndroidVersion,assertBrand2027Rehearsal,BRAND2027_REHEARSAL,matchesPackage,assertSignatureReportLiveProof,EDGE_PATHS,CANDIDATE,PREVIOUS} from '../scripts/release/verify_signature_report_edges.mjs';
 import {gitBlob} from '../scripts/ops/gx350_edge_scope.mjs';
 const marker={schema:'iberfit.production.release.v1',promote:true,target:'iberfit-m26-production',domain:'app.iberfit.cl',sourceBranch:'canary/rc74-4',frontendOnly:true,datedTrainingMode:'active',backendActivationProof:'verified-dated-sql-edge',sourceSha:CANDIDATE,expectedPreviousLiveSha:PREVIOUS,signatureReportEdgeActivation:true};
 const ctx={sourceSha:CANDIDATE,expectedPreviousLiveSha:PREVIOUS};
@@ -62,4 +62,19 @@ test('2027 Android retry permits exactly the monotonic phone version increment a
  for(const wrong of [prior,next.replace('265906','265907'),next.replace('26.59.6-phone','26.59.5-phone'),next.replace('minSdk = 26','minSdk = 27'),next+'// extra\n'])assert.throws(()=>verifyBrand2027AndroidVersion(prior,wrong),/BRAND2027_ANDROID_VERSION_DRIFT/u);
  assert.throws(()=>verifyBrand2027AndroidVersion(prior.replace('265905','265904'),next),/BRAND2027_ANDROID_BASE/u);
  assert.throws(()=>verifyBrand2027ExactPaths([...EDGE_PATHS],['native/android-host/wear-app/build.gradle.kts']),/BRAND2027_SOURCE_DRIFT/u);
+});
+
+test('2027 Pages continuation is distinct from Edge activation and is fail closed on protected tree changes',()=>{
+ const source='dba26142c6c12aacc4060a0045b6b7f8d20bcf75';
+ const m={...marker,sourceSha:source,expectedPreviousLiveSha:BRAND2027_LIVE_BASE,signatureReportEdgeActivation:false,brand2027ReportContinuation:true};
+ const context={sourceSha:source,expectedPreviousLiveSha:BRAND2027_LIVE_BASE};
+ assert.equal(validateBrand2027Continuation(m,context),true);
+ assert.equal(validateBrand2027Continuation({...m,brand2027ReportContinuation:undefined},context),false);
+ assert.equal(validateSignatureMarker(m,context),false);
+ for(const [key,value] of Object.entries({brand2027ReportContinuation:'true',frontendOnly:false,signatureReportEdgeActivation:true,brand2027ReportEdgeActivation:true,gx350BackendActivation:true,postGx350Continuation:true,postGx350StableFrontend:true,datedTrainingMode:'closed',expectedPreviousLiveSha:source,sourceSha:BRAND2027_LIVE_BASE})){
+  assert.throws(()=>validateBrand2027Continuation({...m,[key]:value},context),/BRAND2027_CONTINUATION_MARKER/u);
+ }
+ assert.equal(verifyBrand2027ContinuationProtectedDelta([]),true);
+ assert.equal(verifyBrand2027ContinuationProtectedDelta(['src/m26/wearables/controller.js']),true);
+ for(const path of ['supabase/release-procedures/x.sql','supabase/functions/other/index.ts','backend/a','scripts/auth/a','security/a'])assert.throws(()=>verifyBrand2027ContinuationProtectedDelta([path]),/BRAND2027_CONTINUATION_BACKEND_DRIFT/u);
 });
