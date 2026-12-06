@@ -586,6 +586,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     mode:authMode,
     noticeKind,
     mfa:mfaState,
+    deviceVerificationSupported:webAuthnSupported(),
     sessionRetryAvailable,
     sessionIdentity:session?.user||null,
     passwordFlow:recoverySession?.type==='invite'?'invite':'recovery',
@@ -2764,8 +2765,14 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
     });
     if(!['enroll-required','registration','challenge'].includes(mfaState.kind))return false;
     if(!webAuthnSupported()){
-      authMessage('Este navegador o dispositivo no permite el acceso seguro requerido para esta cuenta.','error');
-      throw new Error('M26_WEBAUTHN_UNSUPPORTED');
+      // Never begin enrollment or a challenge on an unsupported host.
+      // Keep the existing server-authorized second factor available.
+      loginBusy=false;
+      authMode=mfaDeviceMode();
+      authMessage(mfaState.emailOtpAvailable===true
+        ?'Puedes continuar con el código del correo asociado a tu cuenta.'
+        :'Abre app.iberfit.cl en un navegador compatible para completar la verificación segura.');
+      return false;
     }
     const currentUserId=session.user.id;
     const expectedRole=mfaState.privilegedRole||null;
