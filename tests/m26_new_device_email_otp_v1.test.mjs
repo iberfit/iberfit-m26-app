@@ -84,3 +84,38 @@ test('access-code emails use the premium IBERFIT V2 system and only the official
     assert.doesNotMatch(html,/iberfit-email-access-hero\.jpg/u);
   }
 });
+
+
+test('unsupported device never offers a dead WebAuthn action; email remains server-authorized',()=>{
+  for(const mode of ['mfa-required','mfa-challenge']){
+    for(const emailOtpAvailable of [true,false]){
+      const html=renderAccessUi({mode,backendReady:true,deviceVerificationSupported:false,mfa:{kind:mode==='mfa-challenge'?'challenge':'enroll-required',emailOtpAvailable}});
+      assert.doesNotMatch(html,/data-auth-action="mfa-continue-webauthn"/u);
+      assert.match(html,/data-auth-action="mfa-logout"/u);
+      if(emailOtpAvailable){
+        assert.match(html,/class="m26-primary-action m26-email-otp-action"\s+data-auth-action="mfa-send-email-code"/u);
+        assert.match(html,/correo asociado/u);
+      }else{
+        assert.doesNotMatch(html,/data-auth-action="mfa-send-email-code"/u);
+        assert.match(html,/Abre app\.iberfit\.cl directamente/u);
+      }
+    }
+  }
+  const busy=renderAccessUi({mode:'mfa-challenge',busy:true,deviceVerificationSupported:false,mfa:{emailOtpAvailable:true}});
+  assert.match(busy,/data-auth-action="mfa-send-email-code"\s+disabled aria-disabled="true"/u);
+  const source=read('src/m26/app/application.js');
+  assert.match(source,/deviceVerificationSupported:webAuthnSupported\(\)&&mfaState\?\.deviceVerificationUnavailable!==true/u);
+  assert.match(source,/if\(!webAuthnSupported\(\)\)\{[\s\S]*?authMode=mfaDeviceMode\(\);[\s\S]*?return false;/u);
+});
+
+import {webAuthnSupported} from '../src/m26/app/webauthn.js';
+test('insecure origins and missing native APIs cannot start WebAuthn',()=>{
+ const navigatorLike={credentials:{create(){},get(){}}};
+ const PublicKeyCredentialImpl=function(){};
+ assert.equal(webAuthnSupported({navigatorLike,PublicKeyCredentialImpl,secureContext:false}),false);
+ assert.equal(webAuthnSupported({navigatorLike,PublicKeyCredentialImpl,secureContext:true}),true);
+ assert.equal(webAuthnSupported({navigatorLike,PublicKeyCredentialImpl:null,secureContext:true}),false);
+ const html=renderAccessUi({mode:'mfa-challenge',mfa:{emailOtpAvailable:true,deviceVerificationUnavailable:true}});
+ assert.doesNotMatch(html,/data-auth-action="mfa-continue-webauthn"/u);
+ assert.match(html,/data-auth-action="mfa-send-email-code"/u);
+});

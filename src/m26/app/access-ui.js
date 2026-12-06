@@ -221,6 +221,7 @@ export function renderAccessUi({
   mode = 'login',
   noticeKind = 'status',
   mfa = null,
+  deviceVerificationSupported = true,
   host = '',
   sessionRetryAvailable = false,
   sessionIdentity = null,
@@ -303,10 +304,14 @@ export function renderAccessUi({
     : 'Acceso protegido por autenticación y permisos de cuenta.';
   const deviceRecoveryRecommended=mfa?.deviceRecoveryRecommended===true;
   const emailOtpAvailable=mfa?.emailOtpAvailable===true;
+  const deviceUnavailable=deviceVerificationSupported===false||mfa?.deviceVerificationUnavailable===true;
+  const unavailableCopy=emailOtpAvailable
+    ?'Este dispositivo no admite la verificación con clave de acceso. Confirma tu identidad con un código enviado al correo asociado a tu cuenta.'
+    :'Este navegador no admite la verificación segura de tu cuenta. Abre app.iberfit.cl directamente en un navegador compatible, como Chrome, Edge o Safari, y vuelve a identificarte.';
   const emailOtpAction=emailOtpAvailable
     ? `<button
           type="button"
-          class="m26-secondary-action m26-email-otp-action"
+          class="${deviceUnavailable?'m26-primary-action':'m26-secondary-action'} m26-email-otp-action"
           data-auth-action="mfa-send-email-code"
           ${disabled ? 'disabled aria-disabled="true"' : ''}
         >
@@ -390,7 +395,7 @@ export function renderAccessUi({
       <div class="m26-auth-copy">
         <p class="m26-auth-kicker">Verificación del dispositivo</p>
         <h1 id="m26-auth-title" tabindex="-1">Protege tu acceso</h1>
-        <p>${emailOtpAvailable
+        <p>${deviceUnavailable?unavailableCopy:emailOtpAvailable
           ?'Configura este dispositivo una sola vez. La confirmación se hará con Face ID, Touch ID, Windows Hello, PIN o la contraseña del propio dispositivo. Si estás entrando desde otro equipo, también puedes usar el correo asociado a tu cuenta.'
           :'Configura este dispositivo una sola vez. La confirmación se hará con Face ID, Touch ID, Windows Hello, PIN o la contraseña del propio dispositivo.'}</p>
       </div>
@@ -399,14 +404,14 @@ export function renderAccessUi({
       ${notice}
 
       <div class="m26-auth-actions">
-        <button
+        ${deviceUnavailable?'':`<button
           type="button"
           class="m26-primary-action"
           data-auth-action="mfa-continue-webauthn"
           ${disabled ? 'disabled aria-disabled="true"' : ''}
         >
           ${busy ? 'Configurando…' : 'Configurar este dispositivo'}
-        </button>
+        </button>`}
 
         ${emailOtpAction}
 
@@ -424,14 +429,14 @@ export function renderAccessUi({
         </button>
       </div>
 
-      <p class="m26-field-help m26-device-assurance">IBERFIT no recibe tu PIN, contraseña ni biometría. La verificación ocurre de forma nativa en este dispositivo, sin QR ni otro equipo.</p>
+      <p class="m26-field-help m26-device-assurance">${deviceUnavailable?'Tu cuenta sigue protegida. No necesitas borrar tus datos ni cambiar tu contraseña.':'IBERFIT no recibe tu PIN, contraseña ni biometría. La verificación ocurre de forma nativa en este dispositivo, sin QR ni otro equipo.'}</p>
     `;
   } else if (normalizedMode === 'mfa-challenge') {
     content = `
       <div class="m26-auth-copy">
         <p class="m26-auth-kicker">Verificación del dispositivo</p>
         <h1 id="m26-auth-title" tabindex="-1">Verifica que eres tú</h1>
-        <p>${deviceRecoveryRecommended
+        <p>${deviceUnavailable?unavailableCopy:deviceRecoveryRecommended
           ?'La verificación anterior no respondió. Reintenta la verificación o repara el acceso local. Por seguridad, un dispositivo nuevo solo puede añadirse después de verificar una credencial existente.'
           :emailOtpAvailable
             ?'Usa la seguridad nativa de este dispositivo para continuar. Si no es tu dispositivo habitual, puedes recibir un código en el correo asociado.'
@@ -442,14 +447,14 @@ export function renderAccessUi({
       ${notice}
 
       <div class="m26-auth-actions">
-        <button
+        ${deviceUnavailable?'':`<button
           type="button"
           class="m26-primary-action"
           data-auth-action="mfa-continue-webauthn"
           ${disabled ? 'disabled aria-disabled="true"' : ''}
         >
           ${busy ? 'Verificando…' : deviceRecoveryRecommended ? 'Reintentar verificación' : 'Verificar con este dispositivo'}
-        </button>
+        </button>`}
 
         ${emailOtpAction}
 

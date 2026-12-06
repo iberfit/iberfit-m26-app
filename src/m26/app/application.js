@@ -586,6 +586,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     mode:authMode,
     noticeKind,
     mfa:mfaState,
+    deviceVerificationSupported:webAuthnSupported()&&mfaState?.deviceVerificationUnavailable!==true,
     sessionRetryAvailable,
     sessionIdentity:session?.user||null,
     passwordFlow:recoverySession?.type==='invite'?'invite':'recovery',
@@ -2764,8 +2765,14 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
     });
     if(!['enroll-required','registration','challenge'].includes(mfaState.kind))return false;
     if(!webAuthnSupported()){
-      authMessage('Este navegador o dispositivo no permite el acceso seguro requerido para esta cuenta.','error');
-      throw new Error('M26_WEBAUTHN_UNSUPPORTED');
+      // Never begin enrollment or a challenge on an unsupported host.
+      // Keep the existing server-authorized second factor available.
+      loginBusy=false;
+      authMode=mfaDeviceMode();
+      authMessage(mfaState.emailOtpAvailable===true
+        ?'Puedes continuar con el código del correo asociado a tu cuenta.'
+        :'Abre app.iberfit.cl en un navegador compatible para completar la verificación segura.');
+      return false;
     }
     const currentUserId=session.user.id;
     const expectedRole=mfaState.privilegedRole||null;
@@ -2784,7 +2791,15 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
       authMessage(initialKind==='challenge'?'Abriendo la seguridad de este dispositivo…':'Abriendo la configuración segura del dispositivo…');
       const expectedType=initialKind==='challenge'?'request':'create';
       if(challenge.type!==expectedType)throw new Error('M26_WEBAUTHN_CHALLENGE_TYPE_MISMATCH');
-      const ceremony=await runWebAuthnCeremony(challenge,{friendlyName:'IBERFIT acceso seguro'});
+      let ceremony;
+      try{
+        ceremony=await runWebAuthnCeremony(challenge,{friendlyName:'IBERFIT acceso seguro'});
+      }catch(error){
+        if(mfaState&&/M26_WEBAUTHN_(?:UNSUPPORTED|SECURITY_ERROR)/u.test(String(error?.message||''))){
+          mfaState=Object.freeze({...mfaState,deviceVerificationUnavailable:true});
+        }
+        throw error;
+      }
       if(ceremony.type!==challenge.type)throw new Error('M26_WEBAUTHN_CEREMONY_TYPE_MISMATCH');
       authMessage('Comprobando la verificación segura…');
       const next=await boundedMfaBackend(()=>transport.verifyWebAuthn(
@@ -2829,7 +2844,11 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
         mfaState=Object.freeze({...mfaState,deviceRecoveryRecommended});
       }
       const emailFallback=mfaState?.emailOtpAvailable===true;
-      const message=backendTimeout
+      const message=mfaState?.deviceVerificationUnavailable===true
+        ?emailFallback
+          ?'Puedes continuar con el código del correo asociado a tu cuenta.'
+          :'Abre app.iberfit.cl en un navegador compatible para completar la verificación segura.'
+        :backendTimeout
         ?'La verificación segura tardó más de lo esperado. Tu cuenta sigue protegida. Inténtalo de nuevo; no necesitas volver a vincular este dispositivo.'
         :/M26_WEBAUTHN_TIMEOUT/u.test(code)
         ?emailFallback
