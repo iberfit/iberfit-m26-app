@@ -214,8 +214,10 @@ test('invalid civil dates and rolled-over 24h timestamps are never rendered as o
 test('workout mean heart rate is optional, sample-backed and never inferred from daily pulse',()=>{
   const now=new Date('2026-10-13T12:00:00Z');
   const row={sport:'running',startedAt:'2026-10-12T10:00:00Z',endedAt:'2026-10-12T10:30:00Z',linkedToTraining:false};
-  const display=patch=>connected360WorkoutHistory({...empty(),exerciseEvidence:[{...row,...patch}]},{now})[0].detail;
+  const display=patch=>connected360WorkoutHistory({...empty(),exerciseEvidence:[{...row,authorizationState:'current',...patch}]},{now})[0].detail;
   assert.match(display({avgBpm:148,heartRateSamples:120}),/FC media 148 lpm/u);
+  for(const authorizationState of [undefined,null,'unknown','retained','unrecognized'])
+    assert.doesNotMatch(display({authorizationState,avgBpm:148,heartRateSamples:120}),/FC media/u);
   for(const patch of [{avgBpm:148},{avgBpm:148,heartRateSamples:0},{avgBpm:'148',heartRateSamples:120},{avgBpm:241,heartRateSamples:120},{heartRateSamples:120,minBpm:100,maxBpm:190},{avgBpm:0,heartRateSamples:120}])
     assert.doesNotMatch(display(patch),/FC media/u);
 });
@@ -239,7 +241,7 @@ const pageNow=new Date('2026-10-13T12:00:00Z');
 const pageRow=(n,startedAt='2026-10-12T10:00:00.000000Z')=>({
   id:'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),
   sport:'running',startedAt,endedAt:'2026-10-12T10:30:00.000000Z',
-  distanceMeters:5000,avgBpm:148,heartRateSamples:120,linkedToTraining:false,
+  distanceMeters:5000,avgBpm:148,heartRateSamples:120,linkedToTraining:false,authorizationState:'current',
 });
 const pageDto=(exerciseEvidence,nextCursor=null)=>({
   ok:true,schema:'iberfit.connected360.activity-page.v1',provider:'health_connect',exerciseEvidence,nextCursor,
@@ -478,7 +480,7 @@ test('retained and legacy activity stays visible without producing current devic
     const rows=connected360WorkoutHistory({...empty(),exerciseEvidence:evidence.map(row=>({...row,authorizationState}))},{now});
     assert.equal(rows.length,5);
     assert.equal(connected360ActivityContinuity(rows,{now}),null);
-    if(authorizationState==='retained')assert.ok(rows.every(row=>row.measurements.averageBpm===null));
+    assert.ok(rows.every(row=>row.measurements.averageBpm===null));
   }
   const rows=connected360WorkoutHistory({...empty(),exerciseEvidence:evidence.map(row=>({...row,authorizationState:'current'}))},{now});
   assert.equal(connected360ActivityContinuity(rows,{now}).days,5);
@@ -631,4 +633,16 @@ test('signed native automatic sync starts after authentication and resumes witho
   assert.match(controller,/function onPageShow\(\)\{[\s\S]{0,400}requestForegroundSync\(\);/u);
   assert.match(controller,/function onOnline\(\)\{[\s\S]{0,1300}requestForegroundSync\(\{force:true\}\);/u);
   assert.match(controller,/runPage:\(\)=>productionSync\.sync\(\{signal\}\)/u);
+});
+
+
+test('longitudinal navigation restores keyboard focus, preserves live status and uses touch-sized controls',()=>{
+  const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../src/m26/design/role-surfaces.css',import.meta.url),'utf8');
+  const history=controller.slice(controller.indexOf('async function renderActivityPage(cursor,previousCursors)'),controller.indexOf('async function autoSyncNativeProviders'));
+  assert.match(history,/heading\.tabIndex=-1/u);
+  assert.match(history,/history\.replaceChildren\(heading,status\);\s*heading\.focus\?\.\(\);/u);
+  assert.match(history,/history\.append\(\.\.\.groups,makeControls\(\.\.\.controls\)\)/u);
+  assert.match(history,/status\.setAttribute\('role','status'\)/u);
+  assert.match(css,/\.m26-activity-history-navigation>button\{min-height:44px/u);
 });
