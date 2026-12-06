@@ -304,7 +304,7 @@ export function renderAccessUi({
     : 'Acceso protegido por autenticación y permisos de cuenta.';
   const deviceRecoveryRecommended=mfa?.deviceRecoveryRecommended===true;
   const emailOtpAvailable=mfa?.emailOtpAvailable===true;
-  const deviceUnavailable=deviceVerificationSupported===false;
+  const deviceUnavailable=deviceVerificationSupported===false||mfa?.deviceVerificationUnavailable===true;
   const unavailableCopy=emailOtpAvailable
     ?'Este dispositivo no admite la verificación con clave de acceso. Confirma tu identidad con un código enviado al correo asociado a tu cuenta.'
     :'Este navegador no admite la verificación segura de tu cuenta. Abre app.iberfit.cl directamente en un navegador compatible, como Chrome, Edge o Safari, y vuelve a identificarte.';
