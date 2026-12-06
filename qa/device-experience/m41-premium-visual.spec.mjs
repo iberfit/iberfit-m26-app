@@ -88,9 +88,12 @@ test('M41 premium surfaces stay distinct, accessible and device-safe across real
 // records. This is visual/interaction evidence, not a hosted authorization or device test.
 test('Connected360 populated longitudinal journal remains usable across device sizes',async({page},testInfo)=>{
   await mkdir(OUT,{recursive:true});
-  const response=await page.goto(TASKS[0].path,{waitUntil:'domcontentloaded'});
+  const response=await page.goto('/qa/visual/signature-route-shell.fixture.html?role=client&body=real',{waitUntil:'domcontentloaded'});
   expect(response?.ok()).toBeTruthy();
-  for(const href of SOURCE_STYLES)await page.addStyleTag({url:href});
+  await page.waitForFunction(()=>Boolean(globalThis.__IBERFIT_SIGNATURE_ROUTE_QA__));
+  await page.evaluate(()=>globalThis.__IBERFIT_SIGNATURE_ROUTE_QA__.navigate('actividad'));
+  const feed=page.locator('[data-prod-connected360-feed="full"]');
+  await expect(feed).toHaveCount(1);
   await page.evaluate(async()=>{
     const {connected360WorkoutHistory,connected360RecentTimeline}=await import('/src/m26/wearables/v46-production-summary.js');
     const {renderActivityJournalPage}=await import('/src/m26/wearables/controller.js');
@@ -104,15 +107,12 @@ test('Connected360 populated longitudinal journal remains usable across device s
         avgBpm:148,heartRateSamples:120,authorizationState:i===1?'retained':'current'};
     });
     const rows=connected360RecentTimeline(connected360WorkoutHistory({ok:true,provider:'health_connect',exerciseEvidence},{now}),[]);
-    const host=document.createElement('section');
-    host.className='m26-panel';
-    host.dataset.prodConnected360Feed='full';
+    const host=document.querySelector('[data-prod-connected360-feed="full"]');
+    if(!host)throw Error('CONNECTED360_VISUAL_CLIENT_ROUTE_MISSING');
+    host.hidden=false;
     host.dataset.testConnected360Journal='true';
     const title=document.createElement('h2');title.textContent='Mi actividad';
-    host.append(title,renderActivityJournalPage(document,rows));
-    const route=document.querySelector('.m26-main');
-    if(!route)throw Error('CONNECTED360_VISUAL_CLIENT_ROUTE_MISSING');
-    route.append(host);
+    host.replaceChildren(title,renderActivityJournalPage(document,rows));
     await document.fonts?.ready;
   });
   const journal=page.locator('[data-test-connected360-journal]');
@@ -136,6 +136,12 @@ test('Connected360 populated longitudinal journal remains usable across device s
   expect(layout.pageWidth).toBeLessThanOrEqual(layout.viewport+2);
   expect(layout.filterHeight).toBeGreaterThanOrEqual(44);
   expect(layout.overflows).toBe(false);
-  await journal.scrollIntoViewIfNeeded();
-  await captureEvidenceScreenshot(page,{path:OUT+'/'+testInfo.project.name+'-connected360-populated.png',animations:'disabled',caret:'hide',fullPage:true});
+  const entries=journal.locator('.m26-activity-entry');
+  const captureAt=async(entry,suffix)=>{
+    await entry.evaluate(node=>node.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+    await expect(entry).toBeInViewport({ratio:.5});
+    await captureEvidenceScreenshot(page,{path:OUT+'/'+testInfo.project.name+'-connected360-'+suffix+'.png',animations:'disabled',caret:'hide'});
+  };
+  await captureAt(entries.first(),'populated-first');
+  await captureAt(entries.last(),'populated-last');
 });
