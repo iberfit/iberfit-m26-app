@@ -258,6 +258,87 @@ psql_synthetic -f /repo/supabase/migrations/20261103114500_connected360_v47_boun
 psql_synthetic -f /repo/supabase/migrations/20261111131000_connected360_v47_last_seven_owner_history.sql
 psql_synthetic -f /repo/qa/sql/connected360-release-chain/baseline_fingerprints.sql
 restore_copy gx_v46_restored baseline
+# Focused V48-only activation with legacy V46 running, on restored synthetic
+# PROD baseline. Never close the existing service to install a read model.
+# All data and DDL here roll back, including the simulated active switch.
+v48_active_legacy_proof(){
+  [[ "$PGDATABASE" == gx_v46_restored ]] || return 65
+  local before after
+  before="$(fixture_digest)"
+  schema_snapshot "$work/v48-active-before.sql"
+  {
+    cat <<'SQL'
+BEGIN;
+UPDATE public.m26_wearable_v46_release_control_prod SET enabled=true WHERE id;
+SELECT gx_test.actor('10000000-0000-4000-8000-000000000001');
+SET ROLE authenticated;
+DO $test$
+DECLARE
+ g uuid;
+ p jsonb;
+ t timestamptz := date_trunc('second',now())-interval '1 day';
+BEGIN
+ g:=(public.m26_wearable_v47_authorize_prod_v1(NULL,0,ARRAY['exerciseSessions','generalHeartRate'])->>'grantId')::uuid;
+ PERFORM gx_test.assert(g IS NOT NULL,'legacy grant');
+ FOR batch IN 0..1 LOOP
+  SELECT jsonb_build_object('schema','iberfit.connected360.v46.ingest.v1','exerciseEvidence',
+   jsonb_agg(jsonb_build_object('observationKey',lpad(i::text,64,'0'),'sport','running',
+    'startedAt',t-(i/2)*interval '1 hour','endedAt',t-(i/2)*interval '1 hour'+interval '30 minutes',
+    'acquiredAt',date_trunc('second',now()),'distanceMeters',5000,'heartRateSamples',100,'avgBpm',145)))
+   INTO p FROM generate_series(batch*20+1,least(batch*20+20,25)) i;
+  PERFORM gx_test.assert((public.m26_wearable_v46_import_prod_v1(g,p)->>'inserted')::int=CASE WHEN batch=0 THEN 20 ELSE 5 END,'legacy writer before install');
+ END LOOP;
+ PERFORM gx_test.assert(jsonb_array_length(public.m26_wearable_v46_my_summary_prod_v1()->'exerciseEvidence')=10,'legacy bounded summary before install');
+ PERFORM set_config('gx_test.v48_active_grant',g::text,true);
+END
+$test$;
+RESET ROLE;
+SQL
+    # Exact candidate body, remove only the outer transaction boundary.
+    sed ' /^BEGIN;$/d; /^COMMIT;$/d' supabase/release-procedures/connected360_v48_owner_activity_history_v1.sql
+    cat <<'SQL'
+SELECT gx_test.assert((SELECT enabled FROM public.m26_wearable_v46_release_control_prod WHERE id),'legacy switch untouched');
+SET ROLE authenticated;
+DO $test$
+DECLARE a jsonb; b jsonb; c jsonb; g uuid:=current_setting('gx_test.v48_active_grant')::uuid;
+BEGIN
+ a:=public.m26_wearable_v48_my_activity_page_prod_v1(NULL,NULL);
+ b:=public.m26_wearable_v48_my_activity_page_prod_v1((a#>>'{nextCursor,startedAt}')::timestamptz,(a#>>'{nextCursor,id}')::uuid);
+ PERFORM gx_test.assert(jsonb_array_length(a->'exerciseEvidence')=20 AND jsonb_array_length(b->'exerciseEvidence')=5 AND b->'nextCursor'='null'::jsonb,'V48 20+5 terminal pagination');
+ PERFORM gx_test.assert((SELECT count(DISTINCT row->>'id')=25 FROM jsonb_array_elements((a->'exerciseEvidence')||(b->'exerciseEvidence')) row),'V48 unique IDs including tied dates');
+ PERFORM gx_test.assert(NOT EXISTS(SELECT 1 FROM jsonb_array_elements((a->'exerciseEvidence')||(b->'exerciseEvidence')) row WHERE row->>'authorizationState'<>'current' OR (row->>'avgBpm')::numeric IS DISTINCT FROM 145::numeric),'V48 current grant HR');
+ PERFORM gx_test.assert(jsonb_array_length(public.m26_wearable_v46_my_summary_prod_v1()->'exerciseEvidence')=10 AND public.m26_wearable_v46_my_summary_prod_v1()->>'activityHistoryAvailable'='true','legacy summary survives install');
+ c:=jsonb_build_object('schema','iberfit.connected360.v46.ingest.v1','exerciseEvidence',jsonb_build_array(jsonb_build_object('observationKey',repeat('f',64),'sport','walking','startedAt',now()-interval '2 hours','endedAt',now()-interval '1 hour','acquiredAt',now(),'distanceMeters',3000)));
+ PERFORM gx_test.assert(public.m26_wearable_v46_import_prod_v1(g,c)->>'inserted'='1','legacy writer survives install');
+END
+$test$;
+RESET ROLE;
+SELECT gx_test.actor('10000000-0000-4000-8000-000000000003');
+SET ROLE authenticated;
+SELECT gx_test.assert(jsonb_array_length(public.m26_wearable_v48_my_activity_page_prod_v1(NULL,NULL)->'exerciseEvidence')=0,'foreign owner cannot read active history');
+RESET ROLE;
+SELECT gx_test.actor('10000000-0000-4000-8000-000000000001');
+INSERT INTO public.m26_wearable_revocation_events_v2(owner_user_id,client_id,provider)
+ VALUES('10000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','health_connect');
+SET ROLE authenticated;
+SELECT gx_test.assert(jsonb_array_length(public.m26_wearable_v48_my_activity_page_prod_v1(NULL,NULL)->'exerciseEvidence')=20,'retained history remains readable');
+SELECT gx_test.assert(NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.m26_wearable_v48_my_activity_page_prod_v1(NULL,NULL)->'exerciseEvidence') row WHERE row->>'authorizationState'<>'retained' OR row->>'avgBpm' IS NOT NULL OR row->>'heartRateSamples' IS NOT NULL),'revoked grant redacts HR');
+RESET ROLE;
+SQL
+    sed ' /^BEGIN;$/d; /^COMMIT;$/d' supabase/release-procedures/connected360_v48_owner_activity_history_v1.rollback.sql
+    cat <<'SQL'
+SELECT gx_test.assert((SELECT enabled FROM public.m26_wearable_v46_release_control_prod WHERE id),'legacy switch untouched by inverse');
+SELECT gx_test.assert(md5(pg_get_functiondef('public.m26_wearable_v46_my_summary_prod_v1()'::regprocedure))='6dbbb0b2fb17b97fb10cdfb4a158dd33','exact legacy summary inverse');
+SELECT gx_test.assert(to_regprocedure('public.m26_wearable_v48_my_activity_page_prod_v1(timestamptz,uuid)') IS NULL,'V48 inverse removes new route');
+ROLLBACK;
+SQL
+  } | psql_synthetic
+  after="$(fixture_digest)"
+  schema_snapshot "$work/v48-active-after.sql"
+  [[ "$before" == "$after" ]] && cmp -s "$work/v48-active-before.sql" "$work/v48-active-after.sql" || return 65
+  echo 'CONNECTED360_V48_ACTIVE_LEGACY_25_ROWS_AND_EXACT_INVERSE_SUCCESS'
+}
+v48_active_legacy_proof
 run_provider_candidate(){
 # Recheck exact hosted fingerprints after restoration, then install on copy.
 psql_synthetic -f /repo/qa/sql/connected360-release-chain/baseline_fingerprints.sql
