@@ -1679,10 +1679,18 @@ export function createWearableController({
             if(!stillCurrent()||!history.isConnected)return;
             const heading=document.createElement('h4');
             heading.textContent='Historial de actividad importada';
+            heading.tabIndex=-1;
             const status=document.createElement('p');
             status.setAttribute('role','status');
             status.textContent='Consultando actividades…';
             history.replaceChildren(heading,status);
+            heading.focus?.();
+            const makeControls=(...buttons)=>{
+              const group=document.createElement('div');
+              group.className='m26-activity-history-navigation';
+              group.append(...buttons);
+              return group;
+            };
             const makeAction=(label,handler)=>{
               const button=document.createElement('button');
               button.type='button';button.textContent=label;
@@ -1707,13 +1715,13 @@ export function createWearableController({
               if(page.nextCursor)controls.push(makeAction('Siguiente',()=>
                 renderActivityPage(page.nextCursor,[...previousCursors,cursor])));
               controls.push(makeAction('Volver al resumen',()=>refreshProductionSummary(wrap,{supersede:true})));
-              history.replaceChildren(heading,status,...groups,...controls);
+              history.append(...groups,makeControls(...controls));
             }catch{
               if(!stillCurrent()||!history.isConnected)return;
               status.textContent='No se pudo consultar el historial autorizado. Puedes reintentar.';
-              history.replaceChildren(heading,status,
+              history.append(makeControls(
                 makeAction('Reintentar',()=>renderActivityPage(cursor,previousCursors)),
-                makeAction('Volver al resumen',()=>refreshProductionSummary(wrap,{supersede:true})));
+                makeAction('Volver al resumen',()=>refreshProductionSummary(wrap,{supersede:true}))));
             }
           }
         }

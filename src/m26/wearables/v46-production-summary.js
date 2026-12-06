@@ -62,9 +62,9 @@ export function connected360WorkoutHistory(p,{now=new Date()}={}){
     const d=row.distanceMeters, distance=typeof d==='number'&&Number.isFinite(d)&&d>=0&&d<=500000
       ?decimal.format(d>=1000?d/1000:d)+(d>=1000?' km':' m'):null;
     // The existing summary does not yet expose avgBpm. Accept it only from
-    // the owner-scoped server DTO with positive observed sample coverage.
+    // the owner-scoped server DTO with a current grant and positive observed sample coverage.
     const authorizationState=['current','retained'].includes(row.authorizationState)?row.authorizationState:'unknown';
-    const average=authorizationState==='retained'?null:bpm(row.avgBpm);
+    const average=authorizationState==='current'?bpm(row.avgBpm):null;
     const averageLabel=average!==null&&Number.isSafeInteger(row.heartRateSamples)&&row.heartRateSamples>0&&row.heartRateSamples<=200000
       ?'FC media '+decimal.format(average)+' lpm':null;
     const elapsedPaceSecondsPerKm=observedElapsedRunningPaceSeconds(row.sport,end-start,d);
