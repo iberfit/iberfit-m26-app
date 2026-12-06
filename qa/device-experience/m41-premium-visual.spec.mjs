@@ -82,3 +82,66 @@ test('M41 premium surfaces stay distinct, accessible and device-safe across real
   expect(proof.scrollWidth).toBeLessThanOrEqual(proof.viewport+2);
   await writeFile(OUT+'/'+testInfo.project.name+'.json',JSON.stringify({schema:'iberfit.m41.visual-contract.v1',project:testInfo.project.name,synthetic:true,roles:evidence,paperAA:true},null,2)+'\n');
 });
+
+
+// Exercise the actual production renderer and stylesheet with synthetic, owner-scoped
+// records. This is visual/interaction evidence, not a hosted authorization or device test.
+test('Connected360 populated longitudinal journal remains usable across device sizes',async({page},testInfo)=>{
+  await mkdir(OUT,{recursive:true});
+  const response=await page.goto('/qa/visual/signature-route-shell.fixture.html?role=client&body=real',{waitUntil:'domcontentloaded'});
+  expect(response?.ok()).toBeTruthy();
+  await page.waitForFunction(()=>Boolean(globalThis.__IBERFIT_SIGNATURE_ROUTE_QA__));
+  await page.evaluate(()=>globalThis.__IBERFIT_SIGNATURE_ROUTE_QA__.navigate('actividad'));
+  const feed=page.locator('[data-prod-connected360-feed="full"]');
+  await expect(feed).toHaveCount(1);
+  await page.evaluate(async()=>{
+    const {connected360WorkoutHistory,connected360RecentTimeline}=await import('/src/m26/wearables/v46-production-summary.js');
+    const {renderActivityJournalPage}=await import('/src/m26/wearables/controller.js');
+    const now=new Date('2026-12-06T18:00:00Z');
+    const sports=['running','cycling','swimming','strength','walking'];
+    const exerciseEvidence=Array.from({length:10},(_,i)=>{
+      const start=new Date(Date.UTC(2026,11,5-Math.floor(i/2),15-i%2*2));
+      return {sport:sports[i%sports.length],startedAt:start.toISOString(),
+        endedAt:new Date(start.getTime()+1800000).toISOString(),
+        distanceMeters:i%5===3?null:i%5===2?1000:5000,
+        avgBpm:148,heartRateSamples:120,authorizationState:i===1?'retained':'current'};
+    });
+    const rows=connected360RecentTimeline(connected360WorkoutHistory({ok:true,provider:'health_connect',exerciseEvidence},{now}),[]);
+    const host=document.querySelector('[data-prod-connected360-feed="full"]');
+    if(!host)throw Error('CONNECTED360_VISUAL_CLIENT_ROUTE_MISSING');
+    host.hidden=false;
+    host.dataset.testConnected360Journal='true';
+    const title=document.createElement('h2');title.textContent='Mi actividad';
+    host.replaceChildren(title,renderActivityJournalPage(document,rows));
+    await document.fonts?.ready;
+  });
+  const journal=page.locator('[data-test-connected360-journal]');
+  await expect(journal.locator('.m26-activity-entry')).toHaveCount(10);
+  await expect(journal.locator('.m26-activity-day')).toHaveCount(5);
+  await expect(journal.locator('.m26-activity-entry-retained')).toHaveCount(1);
+  await expect(journal.locator('.m26-activity-entry').filter({hasText:'Registro conservado de una autorización anterior'})).not.toContainText('FC media');
+  await expect(journal.locator('.m26-activity-entry').filter({hasText:'Carrera'}).first()).toContainText('FC media');
+  await expect(journal.locator('.m26-activity-entry').filter({hasText:'Natación'}).first()).toContainText('min/100 m');
+  const select=journal.locator('select');
+  await select.selectOption('Carrera');
+  await expect(journal.locator('.m26-activity-entry')).toHaveCount(2);
+  await select.selectOption('');
+  await expect(journal.locator('.m26-activity-entry')).toHaveCount(10);
+  const layout=await journal.evaluate(node=>({
+    pageWidth:document.documentElement.scrollWidth,
+    viewport:document.documentElement.clientWidth,
+    filterHeight:node.querySelector('select').getBoundingClientRect().height,
+    overflows:[...node.querySelectorAll('.m26-activity-entry,.m26-activity-metrics')].some(el=>el.scrollWidth>el.clientWidth+2),
+  }));
+  expect(layout.pageWidth).toBeLessThanOrEqual(layout.viewport+2);
+  expect(layout.filterHeight).toBeGreaterThanOrEqual(44);
+  expect(layout.overflows).toBe(false);
+  const entries=journal.locator('.m26-activity-entry');
+  const captureAt=async(entry,suffix)=>{
+    await entry.evaluate(node=>node.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+    await expect(entry).toBeInViewport({ratio:.5});
+    await captureEvidenceScreenshot(page,{path:OUT+'/'+testInfo.project.name+'-connected360-'+suffix+'.png',animations:'disabled',caret:'hide'});
+  };
+  await captureAt(entries.first(),'populated-first');
+  await captureAt(entries.last(),'populated-last');
+});
