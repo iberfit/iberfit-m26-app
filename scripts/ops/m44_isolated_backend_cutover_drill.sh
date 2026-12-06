@@ -38,7 +38,8 @@ out="$work/backend-drill-private"
 mkdir -m 700 -p "$out"
 test -d "$out" || fail PRIVATE_LOG_DIR_REQUIRED
 # All commands in this script point at the *same local* 127.0.0.1:5432.
-db(){ docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT \
+# Preserve stdin for the rollback-only SQL pipeline (Docker otherwise discards it).
+db(){ docker run --interactive --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT \
  -e PGUSER -e PGDATABASE \
  -v "$work:/backup:ro" \
  -v "$PWD/supabase/release-procedures:/release:ro" \
@@ -527,6 +528,21 @@ ROLLBACK;
 \echo M44_V48_LOCAL_TRANSACTION_ROLLED_BACK
 SQL
   } | db psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate >"$out/v48-proof-private.log" 2>&1; then
+    # SQLSTATE only; never disclose restored data or private error details.
+    grep -E '^ERROR:  [0-9A-Z]{5}
+  fi
+  grep -Fxq M44_V48_LOCAL_TRANSACTION_ROLLED_BACK "$out/v48-proof-private.log" || fail V48_ROLLBACK_MARKER_MISSING
+  [[ "$(v48_schema_digest)" == "$v48_before" ]] || fail V48_RESTORED_SCHEMA_DRIFT
+  echo 'M44_V48_ACTIVE_LEGACY_REAL_OWNER_ACL_INSTALL_INVERSE_VERIFIED_ONLY'
+else
+  # Later releases are not forced through an obsolete V46 installer.
+  # Existing recovery checks still run; do not claim a V48 proof on drift.
+  echo 'M44_V48_LEGACY_BASELINE_NOT_APPLICABLE_NO_NEW_PROOF'
+fi
+# In the active lane, no U72 schema rollback is claimed; all restored roles,
+# RLS, dated functions and their real grants must match the protected source.
+echo M44_HOSTED_AUTH_VAULT_EDGE_RUNTIME_NOT_CERTIFIED
+ "$out/v48-proof-private.log" | tail -n 1 || true
     echo 'M44_V48_RESTORED_CANDIDATE_NOT_CERTIFIED'
     fail V48_RESTORED_PROOF
   fi
