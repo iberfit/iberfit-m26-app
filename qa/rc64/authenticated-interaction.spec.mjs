@@ -163,6 +163,7 @@ test('authenticated Client-only QA keeps inputs textarea selects and mobile More
   const failedAllowedResponses=[];
   // Responses remain in memory only: never persist headers, JWTs or bodies.
   const assuranceResponses=[];
+  let v48BootstrapResponse=null;
   const pageErrors=[];
   await installCurrentSourceQaNetworkPolicy(context,{
     readOnlyRpcs:READ_ONLY_RPCS,
@@ -185,6 +186,7 @@ test('authenticated Client-only QA keeps inputs textarea selects and mobile More
   page.on('console',(message)=>{if(message.type()==='error')consoleErrors.push(String(message.text()||'').slice(0,400));});
   // A 4xx/5xx response on an allowlisted read is always a real failure, even if Chromium shows a generic console resource warning.
   page.on('response',(response)=>{
+    if(response.status()===200&&response.url()===SUPABASE_ORIGIN+'/rest/v1/rpc/iberfit_bootstrap_v26')v48BootstrapResponse=response;
     const assurance=isQaPrivilegedAssuranceResponse(response);
     if(assurance&&(response.status()===200||response.status()===401)){
       assuranceResponses.push(response);
@@ -308,6 +310,64 @@ test('authenticated Client-only QA keeps inputs textarea selects and mobile More
     }).toBe(true);
   }
   traceAuthNetwork=false;
+  // One existing synthetic Client B session; no additional sign-in, no writes
+  // and no storage or logging of bearer tokens, identifiers or activity payloads.
+  // This probes the hosted API, not the synthetic visual fixture. A deliberately
+  // disabled QA release is evidence of denial only, never of live history.
+  if(testInfo.project.name==='auth-interaction-desktop-chromium'){
+    expect(Boolean(v48BootstrapResponse),'V48 requires a real QA bootstrap').toBe(true);
+    const bearer=await v48BootstrapResponse.request().headerValue('authorization');
+    expect(/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u.test(bearer||''),'V48 requires the existing QA session').toBe(true);
+    const path=SUPABASE_ORIGIN+'/rest/v1/rpc/m26_wearable_v48_my_activity_page_prod_v1';
+    const key=process.env.M26_SUPABASE_PUBLISHABLE_KEY;
+    const read=async(payload,authenticated)=>{
+      const response=await fetch(path,{method:'POST',redirect:'error',cache:'no-store',
+        signal:AbortSignal.timeout(8000),headers:{apikey:key,'content-type':'application/json',
+          ...(authenticated?{authorization:bearer}:{})},body:JSON.stringify(payload)});
+      return {status:response.status,body:await response.json().catch(()=>null)};
+    };
+    const denied=result=>[401,403].includes(result.status)&&result.body?.code==='42501';
+    const first={p_before_started_at:null,p_before_id:null};
+    const anon=await read(first,false);
+    expect(denied(anon),'V48 anonymous execution must be denied').toBe(true);
+    const invalid=await read({p_before_started_at:'2026-01-01T00:00:00Z',p_before_id:null},true);
+    expect(denied(invalid)&&invalid.body?.message==='M26_V48_ACTIVITY_FORBIDDEN',
+      'V48 incomplete cursor must fail closed before querying history').toBe(true);
+    const current=await read(first,true);
+    if(denied(current)){
+      expect(current.body?.message==='M26_V48_ACTIVITY_DISABLED','Only the deliberate release fence is an accepted denial').toBe(true);
+      console.log('CONNECTED360_V48_HOSTED_QA=AUTHENTICATED_RELEASE_CLOSED;ANON_DENIED;CURSOR_DENIED;POSITIVE_HISTORY_NOT_CERTIFIED');
+    }else{
+      const checkPage=result=>{
+        expect(result.status,'V48 owner read HTTP status').toBe(200);
+        const data=result.body;
+        expect(data?.ok===true&&data?.schema==='iberfit.connected360.activity-page.v1'&&data?.provider==='health_connect','V48 owner page envelope').toBe(true);
+        const rows=data.exerciseEvidence;
+        expect(Array.isArray(rows)&&rows.length<=20,'V48 page bound').toBe(true);
+        const allowed=new Set(['id','sport','startedAt','endedAt','distanceMeters','heartRateSamples','avgBpm','authorizationState','linkedToTraining']);
+        expect(rows.every(row=>Object.keys(row).every(k=>allowed.has(k))&&row.linkedToTraining===false
+          &&['current','retained'].includes(row.authorizationState)
+          &&(row.authorizationState==='current'||(row.avgBpm==null&&row.heartRateSamples==null))
+          &&(row.avgBpm==null||row.heartRateSamples>0)),'V48 minimal projection and consent').toBe(true);
+        expect(new Set(rows.map(row=>row.id)).size===rows.length,'V48 no repeated page IDs').toBe(true);
+        expect(rows.every((row,i)=>i===0||rows[i-1].startedAt>row.startedAt||
+          (rows[i-1].startedAt===row.startedAt&&rows[i-1].id>row.id)),'V48 chronological order').toBe(true);
+        const cursor=data.nextCursor;
+        expect(cursor===null||(rows.length===20&&cursor?.id===rows.at(-1)?.id&&cursor?.startedAt===rows.at(-1)?.startedAt),
+          'V48 cursor must equal final row').toBe(true);
+        return data;
+      };
+      const data=checkPage(current);
+      if(data.nextCursor){
+        const next=checkPage(await read({p_before_started_at:data.nextCursor.startedAt,p_before_id:data.nextCursor.id},true));
+        const seen=new Set(data.exerciseEvidence.map(row=>row.id));
+        expect(next.exerciseEvidence.every(row=>!seen.has(row.id)),'V48 pages cannot repeat IDs').toBe(true);
+      }
+      console.log('CONNECTED360_V48_HOSTED_QA=AUTHENTICATED_READ;ANON_DENIED;CURSOR_DENIED;'+
+        (data.exerciseEvidence.length?'OWNER_PAGE_POPULATED':'OWNER_PAGE_EMPTY')+
+        (data.nextCursor?';SECOND_PAGE_CHECKED':';SECOND_PAGE_NOT_AVAILABLE'));
+    }
+  }
   const authNetworkWaterfall=authRequestRecords
     .filter((record)=>record.result!=='pending')
     .map((record)=>Object.freeze({
