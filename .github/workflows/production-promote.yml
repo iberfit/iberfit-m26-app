@@ -359,6 +359,14 @@ jobs:
           fs.writeFileSync(path.join(root,'_headers'),headers,'utf8');
           NODE
 
+      - name: Install exact production Android credential association
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .tmp/rc64-current-surface/.well-known
+          cp public/.well-known/assetlinks.json .tmp/rc64-current-surface/.well-known/assetlinks.json
+          cmp public/.well-known/assetlinks.json .tmp/rc64-current-surface/.well-known/assetlinks.json
+
       - name: Verify deployable production surface fail-closed
         shell: bash
         run: |
@@ -611,6 +619,13 @@ jobs:
           M26_VERIFY_ATTEMPTS='30' \
           M26_VERIFY_DELAY_MS='4000' \
           node scripts/verify_production_surface.mjs
+
+      - name: Verify live Android credential association
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 4 --retry-all-errors --header 'Cache-Control: no-cache' "https://app.iberfit.cl/.well-known/assetlinks.json" -o /tmp/iberfit-assetlinks-live.json
+          cmp public/.well-known/assetlinks.json /tmp/iberfit-assetlinks-live.json
 
       - name: Verify Hosted Auth email assets on app.iberfit.cl
         shell: bash

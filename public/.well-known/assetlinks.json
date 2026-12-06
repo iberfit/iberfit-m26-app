@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "cl.iberfit.m26",
+      "sha256_cert_fingerprints": [
+        "41:ED:D4:61:6B:A9:A7:AE:E5:C4:6B:77:47:CC:32:4A:FC:0D:2C:9D:64:40:B3:6A:3E:E4:53:40:79:54:A1:E4"
+      ]
+    }
+  }
+]

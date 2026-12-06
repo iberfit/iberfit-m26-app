@@ -22,6 +22,7 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import cl.iberfit.healthconnect.IberfitHealthConnectReader
 import kotlinx.coroutines.CoroutineScope
@@ -150,6 +151,17 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
             javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(false)
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        }
+        // Only the official production host is associated with the signed APK.
+        // Unsupported WebViews retain the existing server-authorized email MFA.
+        if (production && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
+            try {
+                WebSettingsCompat.setWebAuthenticationSupport(
+                    view.settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP
+                )
+            } catch (_: UnsupportedOperationException) {
+                // Older provider: do not block opening the app.
+            }
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
         WebView.setWebContentsDebuggingEnabled(false)
