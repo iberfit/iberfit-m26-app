@@ -380,7 +380,7 @@ test('M44 local Docker helper forwards rollback SQL stdin instead of returning e
   'docker(){',
   '  local interactive=false',
   '  for arg in "$@"; do [[ "$arg" != --interactive ]] || interactive=true; done',
-  '  [[ "$interactive" == true ]] || return 0',
+  '  [[ "$interactive" == true ]] || { cat >/dev/null; return 0; }',
   '  cat',
   '}',
   helper,
