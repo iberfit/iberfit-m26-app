@@ -5,6 +5,8 @@
 # GX350 Canary manifest identity correction: renew the exact release gates.
 # IBERFIT M1/M44 final source attestation 2026-11-22: retrigger unchanged, protected Canary CI, QA, WebAuthn, Device and release gates on exact source SHA. No permission, step, SQL or deployment policy change.
 # M1/M44 2026-11-22 final QA date-only correction: protected exact-SHA Canary source reattestation; no workflow execution semantics, permissions, SQL or release authorization changed.
+# Connected360: refresh the protected exact-source gates and M44 recovery for
+# the 2027 Pages-only continuation; no job logic or backend authority changes.
 name: IBERFIT Production Promotion
 
 on:

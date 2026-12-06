@@ -53,8 +53,39 @@ export function assertBrand2027Rehearsal(run,jobs,artifacts){
  if(!Array.isArray(artifacts?.artifacts)||!artifacts.artifacts.some(x=>x.id===e.artifactId&&x.name===e.artifactName&&x.digest===e.artifactDigest&&x.expired===false))fail('BRAND2027_REHEARSAL_ARTIFACT');
  return true;
 }
+// First successfully published 2027 report Edge+Pages source, independently
+// observed in production and attested by promotion run 47568087351.
+// Continuation never authorizes report deployment or any backend mutation.
+export const BRAND2027_LIVE_BASE='37de4412974c4b47c1c111ffa6a39c199a9464b4';
+const PROTECTED_PREFIXES=['supabase/','backend/','scripts/auth/','security/'];
+export function validateBrand2027Continuation(m,{sourceSha,expectedPreviousLiveSha}={}){
+ if(m?.brand2027ReportContinuation===undefined)return false;
+ if(m.brand2027ReportContinuation!==true||m.schema!=='iberfit.production.release.v1'||m.promote!==true||
+ m.target!=='iberfit-m26-production'||m.domain!=='app.iberfit.cl'||m.sourceBranch!=='canary/rc74-4'||
+ m.frontendOnly!==true||m.datedTrainingMode!=='active'||m.backendActivationProof!=='verified-dated-sql-edge'||
+ !SHA.test(sourceSha||'')||!SHA.test(expectedPreviousLiveSha||'')||m.sourceSha!==sourceSha||
+ m.expectedPreviousLiveSha!==expectedPreviousLiveSha||sourceSha===expectedPreviousLiveSha||
+ ['signatureReportEdgeActivation','brand2027ReportEdgeActivation','gx350BackendActivation','postGx350StableFrontend','postGx350Continuation'].some(k=>m[k]!==undefined&&m[k]!==false))fail('BRAND2027_CONTINUATION_MARKER');
+ return true;
+}
+export function verifyBrand2027ContinuationProtectedDelta(paths){
+ if(!Array.isArray(paths)||paths.some(p=>typeof p!=='string'||PROTECTED_PREFIXES.some(prefix=>p.startsWith(prefix))))fail('BRAND2027_CONTINUATION_BACKEND_DRIFT');
+ return true;
+}
 export function verifySignatureReportScope({sourceSha,expectedPreviousLiveSha}={}){
  const m=JSON.parse(readFileSync('.iberfit/production-release.json','utf8'));
+ if(validateBrand2027Continuation(m,{sourceSha,expectedPreviousLiveSha})){
+  // The exact live predecessor and candidate must descend from the certified
+  // 2027 backend baseline. No net protected-file changes in either tree.
+  git(['merge-base','--is-ancestor',BRAND2027_LIVE_BASE,expectedPreviousLiveSha]);
+  git(['merge-base','--is-ancestor',expectedPreviousLiveSha,sourceSha]);
+  verifyBrand2027ContinuationProtectedDelta(diff(BRAND2027_LIVE_BASE,expectedPreviousLiveSha));
+  verifyBrand2027ContinuationProtectedDelta(diff(BRAND2027_LIVE_BASE,sourceSha));
+  // Attest the already live report packages via verifySignatureReportLive.
+  // Empty path exemption and separate marker: no report activation run.
+  brand2027Packages();
+  return Object.freeze({paths:Object.freeze([]),sourceSha,brand2027:true,continuation:true,backendMutationsAuthorized:false});
+ }
  if(!validateSignatureMarker(m,{sourceSha,expectedPreviousLiveSha}))return null;
  if(m.brand2027ReportEdgeActivation===true){
   if(PREVIOUS!==BRAND2027_PREVIOUS)fail('BRAND2027_PREVIOUS');
