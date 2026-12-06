@@ -450,6 +450,94 @@ after_coach="$(db psql -X -t -A -v ON_ERROR_STOP=1 -c \
 after="$(db psql -X -t -A -v ON_ERROR_STOP=1 -c "$count_query" 2>"$out/count-after.log")" ||
  fail RESTORED_COUNTS_FAILED
 [[ "$before" == "$after" ]] || fail CUSTOMER_OR_AUTH_TABLE_COUNT_DRIFT
+# V48 is additive and must preserve the active legacy Android service.
+# Reuse the genuine restored owner/ACL database, not hosted QA or PROD.
+# No personal rows are selected or printed. This is not release authorization.
+v48_state="$(db psql -X -q -t -A -v ON_ERROR_STOP=1 -c "SELECT CASE
+ WHEN md5(pg_get_functiondef('public.m26_wearable_v46_my_summary_prod_v1()'::regprocedure))='6dbbb0b2fb17b97fb10cdfb4a158dd33'
+ AND to_regprocedure('public.m26_wearable_v48_my_activity_page_prod_v1(timestamptz,uuid)') IS NULL
+ THEN 'legacy'
+ WHEN md5(pg_get_functiondef('public.m26_wearable_v46_my_summary_prod_v1()'::regprocedure))='74ce2bde4cb3edef05b2be6e6ed0d071'
+ AND to_regprocedure('public.m26_wearable_v48_my_activity_page_prod_v1(timestamptz,uuid)') IS NOT NULL
+ THEN 'installed'
+ ELSE 'other' END;" 2>"$out/v48-state-private.log")" || fail V48_STATE_READ_FAILED
+if [[ "$v48_state" == legacy ]]; then
+  # Every SQL statement, including the exact candidate and inverse, executes
+  # in ONE local transaction; a failed psql connection rolls it back.
+  # Compare the original restored schema including ACL, owner and definitions.
+  v48_schema_digest(){
+    db pg_dump --schema-only --format=plain 2>"$out/v48-dump-private.log" |
+      sed '/^\\restrict /d;/^\\unrestrict /d' | sha256sum | cut -d ' ' -f 1
+  }
+  v48_before="$(v48_schema_digest)" || fail V48_SCHEMA_READ_FAILED
+  [[ "$v48_before" =~ ^[0-9a-f]{64}$ ]] || fail V48_SCHEMA_DIGEST_INVALID
+  if ! {
+    cat <<'SQL'
+BEGIN;
+SET LOCAL lock_timeout='3s';
+SET LOCAL statement_timeout='30s';
+SET LOCAL ROLE postgres;
+DO $guard$ BEGIN
+ IF current_database()<>'iberfit_recovery_acl_test'
+ OR current_user<>'postgres'
+ OR current_setting('server_version_num')::int NOT BETWEEN 170000 AND 179999
+ OR (SELECT value#>>'{}' FROM public.iberfit_system_settings WHERE key='environment') IS DISTINCT FROM 'PRODUCTION'
+ OR (SELECT enabled FROM public.m26_wearable_v46_release_control_prod WHERE id) IS DISTINCT FROM true
+ THEN RAISE EXCEPTION 'V48_RESTORED_BASELINE_DENIED'; END IF;
+END $guard$;
+CREATE TEMP TABLE v48_original_gate ON COMMIT DROP AS
+ SELECT to_jsonb(t) AS body FROM public.m26_wearable_v46_release_control_prod t;
+CREATE TEMP TABLE v48_original_acl ON COMMIT DROP AS
+ SELECT p.oid,p.proowner,p.proacl FROM pg_proc p
+ WHERE p.oid IN ('public.m26_wearable_v46_my_summary_prod_v1()'::regprocedure,
+ 'public.m26_wearable_v46_import_prod_v1(uuid,jsonb)'::regprocedure,
+ 'public.m26_wearable_v47_authorize_prod_v1(uuid,bigint,text[])'::regprocedure);
+SQL
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' supabase/release-procedures/connected360_v48_owner_activity_history_v1.sql
+    cat <<'SQL'
+DO $verify$ BEGIN
+ IF (SELECT to_jsonb(t) FROM public.m26_wearable_v46_release_control_prod t) IS DISTINCT FROM (SELECT body FROM v48_original_gate)
+ OR EXISTS(SELECT 1 FROM v48_original_acl b LEFT JOIN pg_proc p ON p.oid=b.oid WHERE p.oid IS NULL OR p.proowner IS DISTINCT FROM b.proowner OR p.proacl IS DISTINCT FROM b.proacl)
+ OR has_function_privilege('anon','public.m26_wearable_v48_my_activity_page_prod_v1(timestamptz,uuid)','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.m26_wearable_v48_my_activity_page_prod_v1(timestamptz,uuid)','EXECUTE')
+ OR has_table_privilege('authenticated','public.m26_wearable_exercise_evidence_v46','SELECT,INSERT,UPDATE,DELETE')
+ OR NOT EXISTS(SELECT 1 FROM pg_class WHERE oid='public.m26_wearable_exercise_evidence_v46'::regclass AND relrowsecurity AND relforcerowsecurity)
+ THEN RAISE EXCEPTION 'V48_RESTORED_INSTALL_BOUNDARY'; END IF;
+END $verify$;
+SET LOCAL ROLE authenticated;
+DO $deny$ BEGIN
+ BEGIN
+  PERFORM public.m26_wearable_v48_my_activity_page_prod_v1(NULL,NULL);
+  RAISE EXCEPTION 'V48_RESTORED_NO_SESSION_ACCEPTED';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $deny$;
+SET LOCAL ROLE postgres;
+SQL
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' supabase/release-procedures/connected360_v48_owner_activity_history_v1.rollback.sql
+    cat <<'SQL'
+DO $inverse$ BEGIN
+ IF (SELECT to_jsonb(t) FROM public.m26_wearable_v46_release_control_prod t) IS DISTINCT FROM (SELECT body FROM v48_original_gate)
+ OR md5(pg_get_functiondef('public.m26_wearable_v46_my_summary_prod_v1()'::regprocedure)) IS DISTINCT FROM '6dbbb0b2fb17b97fb10cdfb4a158dd33'
+ OR to_regprocedure('public.m26_wearable_v48_my_activity_page_prod_v1(timestamptz,uuid)') IS NOT NULL
+ OR EXISTS(SELECT 1 FROM v48_original_acl b LEFT JOIN pg_proc p ON p.oid=b.oid WHERE p.oid IS NULL OR p.proowner IS DISTINCT FROM b.proowner OR p.proacl IS DISTINCT FROM b.proacl)
+ THEN RAISE EXCEPTION 'V48_RESTORED_INVERSE_BOUNDARY'; END IF;
+END $inverse$;
+ROLLBACK;
+\echo M44_V48_LOCAL_TRANSACTION_ROLLED_BACK
+SQL
+  } | db psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate >"$out/v48-proof-private.log" 2>&1; then
+    echo 'M44_V48_RESTORED_CANDIDATE_NOT_CERTIFIED'
+    fail V48_RESTORED_PROOF
+  fi
+  grep -Fxq M44_V48_LOCAL_TRANSACTION_ROLLED_BACK "$out/v48-proof-private.log" || fail V48_ROLLBACK_MARKER_MISSING
+  [[ "$(v48_schema_digest)" == "$v48_before" ]] || fail V48_RESTORED_SCHEMA_DRIFT
+  echo 'M44_V48_ACTIVE_LEGACY_REAL_OWNER_ACL_INSTALL_INVERSE_VERIFIED_ONLY'
+else
+  # Later releases are not forced through an obsolete V46 installer.
+  # Existing recovery checks still run; do not claim a V48 proof on drift.
+  echo 'M44_V48_LEGACY_BASELINE_NOT_APPLICABLE_NO_NEW_PROOF'
+fi
 # In the active lane, no U72 schema rollback is claimed; all restored roles,
 # RLS, dated functions and their real grants must match the protected source.
 echo M44_HOSTED_AUTH_VAULT_EDGE_RUNTIME_NOT_CERTIFIED

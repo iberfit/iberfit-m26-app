@@ -351,3 +351,19 @@ test('active source retains U72 schema and allows only guarded U60 grant reversa
  const parsed=spawnSync('bash',['-n',file],{encoding:'utf8',timeout:5000});
  assert.equal(parsed.status,0,parsed.stderr);
 });
+
+
+test('V48 real restored owner/ACL proof is rollback-only with legacy service active',()=>{
+ const start=s.indexOf('# V48 is additive');
+ const finish=s.indexOf('# In the active lane',start);
+ assert.ok(start>0&&finish>start);
+ const proof=s.slice(start,finish);
+ for(const marker of ['BEGIN;', 'SET LOCAL ROLE postgres;', 'SET LOCAL ROLE authenticated;', 'V48_RESTORED_BASELINE_DENIED',
+ 'connected360_v48_owner_activity_history_v1.sql','connected360_v48_owner_activity_history_v1.rollback.sql',
+ 'v48_original_gate','v48_original_acl','V48_RESTORED_NO_SESSION_ACCEPTED','ROLLBACK;',
+ 'M44_V48_LOCAL_TRANSACTION_ROLLED_BACK','M44_V48_ACTIVE_LEGACY_REAL_OWNER_ACL_INSTALL_INVERSE_VERIFIED_ONLY',
+ 'V48_RESTORED_SCHEMA_DRIFT'])assert.ok(proof.includes(marker),marker);
+ assert.doesNotMatch(proof,/UPDATE\s+public\.m26_wearable_v46_release_control_prod|DROP\s+CONSTRAINT/i);
+ assert.ok(proof.indexOf('connected360_v48_owner_activity_history_v1.sql')<proof.indexOf('connected360_v48_owner_activity_history_v1.rollback.sql'));
+ assert.equal(spawnSync('bash',['-n',file],{encoding:'utf8'}).status,0);
+});
