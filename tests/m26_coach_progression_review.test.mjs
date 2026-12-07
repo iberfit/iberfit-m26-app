@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildExercisePerformanceMemory} from '../src/m26/engagement/exercise-performance-engine-core.js';
-import {coachProgressionReview} from '../src/m26/workflows/coach-progression-review.js';
+import {coachProgressionReview,bestComparableStrengthExposure} from '../src/m26/workflows/coach-progression-review.js';
 
 function memory(records){
  return buildExercisePerformanceMemory({collections:{sessionExecutions:records.map((row,i)=>({
@@ -48,4 +48,23 @@ test('Coach review rejects different recorded equipment or side despite equivale
 test('Coach progression never treats a mismatched older context as corroboration',()=>{
  const m=memory([{reps:8,rpe:8,extra:{equipmentId:'machine-a'}},{reps:10,rpe:7.5,extra:{equipmentId:'machine-b'}},{reps:12,rpe:7,extra:{equipmentId:'machine-b'}}]);
  assert.notEqual(coachProgressionReview(m,strength)?.kind,'progress-review');
+});
+
+const context={variantId:'standard',equipmentId:'machine-a',loadBasis:'total',side:'bilateral',loadUnit:'kg'};
+test('MASTERY best reference measures reps at the same observed load and context',()=>{
+ const m=memory([{reps:13,rpe:8,extra:context},{reps:8,rpe:7,extra:context},{reps:10,rpe:7,extra:context}]);
+ const best=bestComparableStrengthExposure(m,strength);
+ assert.equal(best.totalReps,26);assert.equal(best.load,20);
+ assert.equal(best.sets,2);assert.equal(best.unit,'kg');assert.equal(best.pointsUsed,3);
+ assert.equal(best.completedAt,m.history[2].completedAt);
+ assert.equal(best.averageRpe,8);assert.ok(Object.isFrozen(best));
+});
+test('MASTERY reference excludes incompatible loads, equipment, owner and insufficient context',()=>{
+ const m=memory([{reps:99,rpe:8,extra:{...context,equipmentId:'other'}},
+ {reps:50,rpe:8,load:'25 kg',extra:context},{reps:12,rpe:7,extra:context},{reps:10,rpe:7,extra:context}]);
+ assert.equal(bestComparableStrengthExposure(m,strength)?.totalReps,24);
+ const foreign={...m.history[1],clientId:'foreign'};
+ assert.equal(bestComparableStrengthExposure({...m,history:[m.latest,foreign]},strength),null);
+ assert.equal(bestComparableStrengthExposure(memory([{reps:10,rpe:7},{reps:12,rpe:7}]),strength),null);
+ assert.equal(bestComparableStrengthExposure(m,{measurementProfile:'endurance'}),null);
 });

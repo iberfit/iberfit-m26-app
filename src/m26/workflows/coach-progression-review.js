@@ -59,3 +59,35 @@ export function coachProgressionReview(memory,exercise={}){
  }
  return null;
 }
+
+// Descriptive best observed repetition total at the latest recorded load.
+// Require known context and equivalent complete observed exposures; never
+// infer equipment, calculate a new load, or treat a bounded sample as a PR.
+export function bestComparableStrengthExposure(memory,exercise={}){
+ if(exerciseMeasurementProfile(exercise).kind!=='strength'||memory?.source!=='sessionExecutions.results'||
+    !memory.clientId||!memory.exerciseId||!memory.latest||!Array.isArray(memory.history))return null;
+ const latest=memory.latest,reference=equivalentExposure(latest);
+ const fields=['variantId','equipmentId','loadBasis','side'];
+ const valid=exposure=>Boolean(exposure?.clientId===memory.clientId&&exposure.exerciseId===memory.exerciseId&&
+   typeof exposure.executionId==='string'&&exposure.executionId.trim()&&
+   typeof exposure.completedAt==='string'&&Number.isFinite(Date.parse(exposure.completedAt))&&
+   exposure.sets?.every(row=>row.exerciseId===memory.exerciseId&&fields.every(field=>
+      typeof row.observedContext?.[field]==='string'&&row.observedContext[field].trim())));
+ if(!reference||!valid(latest))return null;
+ const latestAt=Date.parse(latest.completedAt),seen=new Set();
+ let best=null,count=0;
+ for(const item of [latest,...memory.history.slice(0,500)]){
+  const observed=equivalentExposure(item);
+  if(!observed||!valid(item)||Date.parse(item.completedAt)>latestAt||
+     observed.count!==reference.count||observed.unit!==reference.unit||observed.load!==reference.load||
+     !performanceContextsComparable(latest,item)||seen.has(item.executionId))continue;
+  seen.add(item.executionId);
+  const totalReps=item.sets.reduce((sum,row)=>sum+row.reps,0);
+  count++;
+  if(!best||totalReps>best.totalReps||
+     (totalReps===best.totalReps&&Date.parse(item.completedAt)>Date.parse(best.completedAt)))
+   best={completedAt:item.completedAt,totalReps,averageRpe:item.averageRpe??null};
+ }
+ if(count<2||!best)return null;
+ return Object.freeze({...best,sets:reference.count,load:reference.load,unit:reference.unit,pointsUsed:count});
+}

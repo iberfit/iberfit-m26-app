@@ -1,6 +1,6 @@
 import { currentExerciseSubstitutionScope,executionStructureUndoState,currentStep,nextExecutionStep,executionResultForStep,skippedSetForStep,hasNextExecutionStep,previousSetDraftValues,plannedSetDraftValues } from './session-execution.js';
 import {exerciseMemoryDraftSuggestion,validateSessionDraft} from './session-builder.js';
-import {coachProgressionReview} from './coach-progression-review.js';
+import {coachProgressionReview,bestComparableStrengthExposure} from './coach-progression-review.js';
 import { executionElapsedMs,formatDuration,restRemainingSeconds,restCountdownProgress } from './session-timer.js';
 import {renderExerciseMedia,renderExerciseMediaCredit} from '../library/exercise-media-ui.js';
 import {exerciseDisplayName} from '../exercises/names.js';
@@ -610,6 +610,25 @@ function renderHistoricalExerciseNotes(memory,{clientId,exerciseId,role}={}){
   const date=exerciseMemoryDate({latest:reference});
   return `<details class="m26-session-options m26-wide" data-coach-historical-exercise-notes><summary>Últimas notas registradas del ejercicio · ${e(date)}</summary><p>Referencia histórica de series confirmadas. Revisa si sigue siendo aplicable; no se copia al entrenamiento actual.</p><ul>${reference.notes.map(row=>`<li><strong>Serie ${e(row.setNumber)}</strong><p>${e(row.text)}</p></li>`).join('')}</ul></details>`;
 }
+// Reject conflicting explicit ownership before exposing any historical values
+// or creating reference actions. Legacy ownerless summaries remain supported.
+export function scopedSessionExerciseMemory(memory,clientId,exerciseId){
+  if(!memory||!clientId||!exerciseId)return null;
+  const canonical=memory.source==='sessionExecutions.results';
+  const valid=item=>Boolean(item&&
+    (item.clientId==null?!canonical:item.clientId===clientId)&&
+    (item.exerciseId==null?!canonical:item.exerciseId===exerciseId));
+  if(!valid(memory)||[memory.latest,memory.previous].filter(Boolean).some(item=>!valid(item)))return null;
+  if(Array.isArray(memory.history)&&memory.history.some(item=>!valid(item)))return null;
+  return memory;
+}
+function renderBestComparableStrength(memory,exercise,role){
+  if(role!=='coach')return '';
+  const best=bestComparableStrengthExposure(memory,exercise);
+  if(!best)return '';
+  const effort=Number.isFinite(best.averageRpe)?' · RPE '+e(best.averageRpe):'';
+  return `<div class="m26-field m26-wide" data-coach-best-comparable-strength><span>Mejor referencia comparable a la misma carga</span><strong>${e(best.totalReps)} reps · ${e(best.sets)} series · ${e(best.load)} ${e(best.unit)}${effort}</strong><small>${e(exerciseMemoryDate({latest:best}))} · ${e(best.pointsUsed)} <span>exposiciones comparables revisadas</span></small></div>`;
+}
 function renderExerciseMemoryInline(memory,{blockId,exerciseId,clientId,group=false,role,exercise={}}={}){
   const latest=memory?.latest;
   if(!latest)return '';
@@ -662,6 +681,7 @@ function renderExerciseMemoryInline(memory,{blockId,exerciseId,clientId,group=fa
       <span>Cambio vs. anterior</span>
       <strong>${e(exerciseMemoryChange(memory))}</strong>
     </div>
+    ${renderBestComparableStrength(memory,exercise,role)}
     ${renderCoachProgressionEvidence(review)}
     ${renderHistoricalExerciseNotes(memory,{clientId,exerciseId,role})}
   </div>`;
@@ -727,6 +747,7 @@ function renderExerciseMemorySession(memory,{role,exercise}={}){
       </div>
     </div>
 
+    ${renderBestComparableStrength(memory,exercise,role)}
     ${role==='coach'?renderCoachProgressionEvidence(coachProgressionReview(memory,exercise)):''}
     <small>
       Referencia histórica. No modifica automáticamente la carga ni la prescripción actual.
@@ -736,7 +757,7 @@ function renderExerciseMemorySession(memory,{role,exercise}={}){
 function exerciseEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks,clientId){
   const exercise=catalog.get(block.exerciseId)||{id:block.exerciseId,name_es:block.name||block.exerciseId,pattern:''};
   const visual=renderExerciseMedia({manifest:mediaMap,exercise,role,compact:true,fallback:true});
-  const memory=exerciseMemoryFor?.(block.exerciseId)||null;
+  const memory=scopedSessionExerciseMemory(exerciseMemoryFor?.(block.exerciseId),clientId,block.exerciseId);
   const name=exerciseDisplayName(exercise);
   return `<article class="m26-builder-block m26-builder-editor" data-block-id="${e(block.id)}" tabindex="-1">
     <header>
@@ -769,7 +790,7 @@ function groupExerciseEditor(group,exerciseId,catalog,mediaMap,role,exerciseMemo
   const exercise=catalog.get(exerciseId)||{id:exerciseId,name_es:exerciseId,pattern:''};
   const p=group.prescriptions?.[exerciseId]||{};
   const visual=renderExerciseMedia({manifest:mediaMap,exercise,role,compact:true,fallback:true});
-  const memory=exerciseMemoryFor?.(exerciseId)||null;
+  const memory=scopedSessionExerciseMemory(exerciseMemoryFor?.(exerciseId),clientId,exerciseId);
   return `<section class="m26-group-prescription">
     <div class="m26-group-prescription-heading">${visual}<h4>${e(exerciseDisplayName(exercise))}</h4></div>
     ${renderExerciseMemoryInline(memory,{blockId:group.id,exerciseId,clientId,group:true,role,exercise:{...exercise,measurementProfile:p.measurementProfile}})}
@@ -1905,7 +1926,7 @@ const previousSetReuse=previousSet
   ?`<div class="m26-field-grid" data-session-previous-set><div class="m26-field"><span>Serie anterior</span><strong>${e(previousSetSummary(previousSet))}</strong><div class="m26-session-repeat-actions"><button type="button" data-session-action="reuse-previous-set" aria-label="Usar los datos de la serie anterior y revisarlos antes de confirmar">Usar y revisar</button>${isCoach&&!executionProfile.cardio?`<button type="button" class="m26-session-fast-action" data-session-action="repeat-previous-set" data-rest-seconds="${e(planned.restSeconds??60)}" data-rpe-value="${e(previousSet.rpe||'')}" aria-label="Confirmar que el esfuerzo real de esta serie fue RPE ${e(previousSet.rpe||'sin indicar')} y repetir el trabajo anterior">Repetir y completar</button>`:''}</div>${isCoach?'<small class="m26-session-repeat-note">Si el esfuerzo fue igual, confirma RPE anterior en un toque. Si cambió, indica el RPE real antes de repetir. No copia notas ni RIR. Si registraste un contexto de carga o lateralidad, usa y revisa la referencia antes de confirmar.</small>':''}</div></div>`
   :'';
 const currentExerciseHistory=renderCurrentExerciseHistory(execution,step);
-const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
+const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerciseId),execution.clientId,step.exerciseId);
   const totals=executionTotals(execution);
   const progress=Math.max(
     0,

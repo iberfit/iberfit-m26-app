@@ -1,4 +1,6 @@
 export const SESSION_SURFACE_ROWS=Object.freeze([
+["Mejor referencia comparable a la misma carga","Best comparable reference at the same load","Meilleure référence comparable à la même charge","Melhor referência comparável com a mesma carga"],
+["exposiciones comparables revisadas","comparable exposures reviewed","expositions comparables examinées","exposições comparáveis revistas"],
 ["Otros patrones · revisar con Coach","Other movement patterns · review with coach","Autres mouvements · à revoir avec le coach","Outros padrões · rever com o treinador"],
 ["Últimas notas registradas del ejercicio ·","Latest recorded exercise notes ·","Dernières notes enregistrées de l’exercice ·","Últimas notas registadas do exercício ·"],
 ["Referencia histórica de series confirmadas. Revisa si sigue siendo aplicable; no se copia al entrenamiento actual.","Historical reference from confirmed sets. Check whether it still applies; it is not copied into the current workout.","Référence historique de séries confirmées. Vérifiez si elle reste pertinente ; elle n’est pas copiée dans l’entraînement actuel.","Referência histórica de séries confirmadas. Verifique se ainda se aplica; não é copiada para o treino atual."],

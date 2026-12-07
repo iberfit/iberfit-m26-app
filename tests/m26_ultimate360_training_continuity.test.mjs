@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createExerciseCatalog} from '../src/m26/exercises/catalog.js';
 import {createSessionDraft,addCatalogExercise} from '../src/m26/workflows/session-builder.js';
 import {createExecution,startExecution} from '../src/m26/workflows/session-execution.js';
-import {historicalExerciseNotes,renderGuidedExecution,renderSessionBuilder} from '../src/m26/workflows/session-ui.js';
+import {historicalExerciseNotes,renderGuidedExecution,renderSessionBuilder,scopedSessionExerciseMemory} from '../src/m26/workflows/session-ui.js';
 import {buildExercisePerformanceMemory} from '../src/m26/engagement/exercise-performance-engine-core.js';
 const catalog=createExerciseCatalog([{id:'sq',name_es:'Sentadilla',pattern:'sentadilla',equipment:'mancuernas',difficulty:'inicial',intent:'fuerza'}]);
 const context={clientId:'c',exerciseId:'sq'};
@@ -41,4 +41,28 @@ test('Coach sees escaped historical notes in builder and live workout, never on 
  }
  assert.doesNotMatch(client,/data-coach-historical-exercise-notes|Banco 4/);
  assert.equal(execution.activeSetDraft,undefined);
+});
+
+test('MASTERY workout memory rejects foreign client or exercise before rendering reference actions',()=>{
+ const m=memory();
+ assert.equal(scopedSessionExerciseMemory(m,'c','sq'),m);
+ assert.equal(scopedSessionExerciseMemory({...m,clientId:'foreign'},'c','sq'),null);
+ assert.equal(scopedSessionExerciseMemory({...m,latest:{...m.latest,exerciseId:'foreign'}},'c','sq'),null);
+ assert.equal(scopedSessionExerciseMemory({...m,history:[...m.history,{...m.latest,clientId:'foreign'}]},'c','sq'),null);
+ const draft=createSessionDraft({clientId:'c'});
+ addCatalogExercise(draft,'sq',catalog,{sets:2,reps:'10'});
+ const execution=createExecution({session:draft,clientId:'c',executionId:'live'});
+ startExecution(execution,{actor:{role:'coach',id:'coach'}});
+ const exerciseMemoryFor=()=>({...m,clientId:'foreign'});
+ for(const html of [
+   renderSessionBuilder({draft,catalog,role:'coach',exerciseMemoryFor}),
+   renderGuidedExecution({execution,session:draft,catalog,role:'coach',exerciseMemoryFor})
+ ]){
+   assert.doesNotMatch(html,/data-exercise-memory="(?:builder|session)"|data-coach-historical-exercise-notes|data-coach-best-comparable-strength|data-session-action="reuse-exercise-memory"/u);
+ }
+});
+test('MASTERY legacy unscoped reference remains available, canonical ownership is required',()=>{
+ const legacy={latest:{sets:[{reps:10}]}};
+ assert.equal(scopedSessionExerciseMemory(legacy,'c','sq'),legacy);
+ assert.equal(scopedSessionExerciseMemory({...legacy,source:'sessionExecutions.results'},'c','sq'),null);
 });
