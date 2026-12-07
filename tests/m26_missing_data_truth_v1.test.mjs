@@ -75,8 +75,9 @@ test('chart and longitudinal layers omit absent values but retain real zero',()=
     chartReferenceAttributes({d28:{average:null},comparison:null,professional:false}),
     '',
   );
+  assert.equal(chartReferenceAttributes({d28:{average:0},comparison:null,professional:false}),'','no provenance must not imply a comparable reference');
   assert.match(
-    chartReferenceAttributes({d28:{average:0},comparison:null,professional:false}),
+    chartReferenceAttributes({d28:{key:'steps',average:0,daysWithData:1,providers:['health_connect']},comparison:null,professional:false}),
     /data-reference-value="0"/u,
   );
 });

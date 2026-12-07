@@ -54,7 +54,7 @@ test('signed Android gets an own first-run offer, even after web onboarding was 
   const key=connected360InvitationKey({userId:'native-owner-a',role:'client',native:true});
   assert.notEqual(key,connected360InvitationKey({userId:'native-owner-a',role:'client'}));
   f.controller.mount();await flush();
-  assert.match(f.dialog()?.html||'',/Conecta tu actividad al empezar/u);
+  assert.match(f.dialog()?.html||'',/Tu actividad, sin anotarla a mano/u);
   assert.match(f.dialog()?.html||'',/data-m26-connected360-native-scope="sleepMinutes"/u);
   assert.doesNotMatch(f.dialog()?.html||'',/Ver opciones de vinculación/u);
   assert.match(f.dialog()?.html||'',/aria-modal="false"/u);

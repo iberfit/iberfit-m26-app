@@ -319,7 +319,7 @@ test('recent and paginated activity UI reuse the day renderer, preserving the se
   assert.match(controller,/children\.push\(heading,note,\.\.\.\(combined\?\[renderActivityJournalPage\(document,timelineRows\)\]:renderProductionWorkoutDays\(document,timelineRows\)\)\)/u);
   assert.match(controller,/renderActivityJournalPage\(document,page\.rows,cursor\?\.startedAt\?\?null\)/u);
   assert.match(controller,/const visible=connected360FilterActivityRows\(rows,filter,source\)/u);
-  assert.match(controller,/list\.replaceChildren\(\.\.\.renderProductionWorkoutDays\(document,visible,beforeStartedAt\)\)/u);
+  assert.match(controller,/const groups=renderProductionWorkoutDays\(document,visible,beforeStartedAt\);\s*list\.replaceChildren\(\.\.\.groups\)/u);
   assert.match(controller,/group\.dataset\.prodConnected360Day=day\.dayKey/u);
   assert.match(controller,/connected360WorkoutMix\(rows\)/u);
 });
@@ -574,7 +574,7 @@ test('SIGNATURE activity chronology renders semantic dates, distinct origins and
   assert.match(renderer,/titleRow\.dataset\.activityClock='observed'/u);
   assert.match(renderer,/Registro conservado de una autorización anterior/u);
   assert.doesNotMatch(renderer,/innerHTML|insertAdjacentHTML|\bfetch\(|\.rpc\(|localStorage/u);
-  const css=readFileSync(new URL('../src/m26/design/role-surfaces.css',import.meta.url),'utf8').split('/* SIGNATURE · Connected360 chronology:')[1];
+  const css=readFileSync(new URL('../src/m26/design/role-surfaces.css',import.meta.url),'utf8').split('/* SIGNATURE · Connected360 chronology:')[1]?.split('/* SIGNATURE · lazy, schematic muscle atlas')[0];
   assert.ok(css);
   assert.match(css,/overflow-wrap:anywhere/u);
   assert.match(css,/forced-colors:active/u);

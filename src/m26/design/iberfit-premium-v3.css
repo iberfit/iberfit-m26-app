@@ -5084,3 +5084,33 @@
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-home-compass-actions button:focus-visible{outline:2px solid Highlight;outline-offset:2px}
 }
 /* END SIGNATURE FINAL EXPRESSION */
+
+/* Signature · Editorial role headings, real semantic surfaces only.
+ * Quiet typography and spacing; no new panels, actions or images. */
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-greeting h2{
+ font-family:var(--iberfit-font-family-editorial,Georgia,serif);
+ font-size:clamp(2rem,4.2vw,3.4rem);
+ font-weight:500;line-height:1.08;letter-spacing:-.035em;text-wrap:balance;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3 .m26-client-home-greeting p{
+ max-inline-size:56ch;line-height:1.6;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-copy h2{
+ font-family:var(--iberfit-font-family-ui,system-ui,sans-serif);
+ font-weight:620;font-size:clamp(1.7rem,2.7vw,2.5rem);line-height:1.15;letter-spacing:-.032em;
+}
+.m26-shell[data-m26-role="admin"] .m26-workspace .m26-main .m26-admin-hero :is(h1,h2){
+ font-family:var(--iberfit-font-family-ui,system-ui,sans-serif);
+ font-weight:650;font-size:clamp(1.65rem,2.6vw,2.45rem);line-height:1.14;letter-spacing:-.03em;
+}
+.m26-shell[data-m26-role="client"] .m26-main .m26-route-intro :is(h2,h3){
+ text-wrap:balance;line-height:1.2;
+}
+.m26-shell[data-m26-role] .m26-main :is(.m26-route-intro,.m26-admin-hero)>div{
+ min-inline-size:0;
+}
+@media(max-width:390px){
+ .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-greeting h2{font-size:clamp(1.8rem,7.4vw,2.15rem)}
+ .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-copy h2,
+ .m26-shell[data-m26-role="admin"] .m26-workspace .m26-main .m26-admin-hero :is(h1,h2){font-size:clamp(1.5rem,6.3vw,1.85rem)}
+}

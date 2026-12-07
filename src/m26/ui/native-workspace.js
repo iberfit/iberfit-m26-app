@@ -80,7 +80,7 @@ function enhanceAdminIntake(root,viewModel){
     if(!control.getAttribute?.('aria-label'))control.setAttribute?.('aria-label',textLabel(control));
   }
   const submit=form.querySelector?.('button[type="submit"]');
-  if(submit)submit.textContent='Guardar lead';
+  if(submit)submit.textContent='Guardar contacto';
   const canonicalDisclosure=form.closest?.('[data-admin-lead-disclosure]');
   if(canonicalDisclosure){
     form.hidden=false;

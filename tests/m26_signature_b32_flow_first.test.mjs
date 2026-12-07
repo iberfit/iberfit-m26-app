@@ -74,7 +74,8 @@ test('UX03 planning focus prioritizes recovery, not a second start',()=>{
   const html=renderRc39Route(client('planificacion',[fresh,active]));
   assert.match(html,/data-signature-planning-focus="resume"/u);
   assert.doesNotMatch(html,/data-signature-planning-focus="ready"/u);
-  assert.doesNotMatch(html,/data-workflow-action="start-published-session" data-entity-id="active"/u);
+  assert.match(html,/data-workflow-action="start-published-session" data-entity-id="active">Continuar entrenamiento<\/button>/u);
+  assert.doesNotMatch(html,/data-workflow-action="start-published-session" data-entity-id="active">(?:Preparar entrenamiento|Comenzar)/u);
   assert.match(html,/Tu planificación de un vistazo/u);
   assert.match(html,/para iniciar o recuperar/u);
 });

@@ -449,6 +449,7 @@
     outline-offset: 3px;
     box-shadow: none;
   }
+  .m26-client-bottom-nav-menu button:focus-visible {outline-offset:-3px;}
 }
 
 @media print {

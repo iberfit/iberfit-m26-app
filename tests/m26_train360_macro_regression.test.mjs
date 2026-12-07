@@ -190,7 +190,8 @@ test('repetición rápida exige el RPE observado de la serie nueva y conserva la
   assert.match(execution,/\('distanceKm' in values\?\{distanceKm:values\.distanceKm\}:\{\}\)/);
   assert.doesNotMatch(execution,/recordSet\(execution,session,\{\.\.\.values,actor\}\)/);
   assert.match(controller,/rpe:payload\.rpe,rir:payload\.rir,actor/);
-  assert.match(controller,/repeat\.disabled=!\(hasObservedRpe\|\|priorValid\)/);
+  assert.match(controller,/const effort=coachRepeatEffortState\(currentRpe,priorRpe\)/);
+  assert.match(controller,/repeat\.disabled=!compatible\|\|!effort\.valid/);
   assert.match(ui,/data-session-action="repeat-previous-set"[^>]*data-rpe-value/);
   assert.match(ui,/confirma RPE anterior en un toque/);
 });

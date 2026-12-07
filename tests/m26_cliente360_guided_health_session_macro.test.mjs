@@ -34,7 +34,8 @@ test('Activity describes received daily health truthfully without false disconne
   const html=renderClientDeviceHub(wearables);
   assert.match(html,/Datos de salud recibidos/u);
   assert.match(html,/Tus dispositivos/u);
-  assert.match(html,/CONNECTED360 · IBERFIT/u);
+  assert.match(html,/Tu actividad · IBERFIT/u);
+  assert.doesNotMatch(html,/CONNECTED360 · IBERFIT/u);
   assert.match(html,/Pasos medios/u);
   assert.match(html,/Historial de datos y permisos/u);
   assert.doesNotMatch(html,/Sin dispositivo vinculado/u);

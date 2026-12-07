@@ -275,7 +275,7 @@ test('RC59.4 UI consume agregado longitudinal y no consulta sensores ni wearable
   assert.match(routeRender,/renderLongitudinalDataExperience/u);
   assert.match(
     routeRender,
-    /renderLongitudinalDataExperience\(vm\.longitudinal,\{role:vm\.role\}\)/u
+    /renderLongitudinalDataExperience\(vm\.longitudinal,\{role:vm\.role,decisionPlacement:clientRole\?'none':undefined\}\)/u
   );
 });
 
