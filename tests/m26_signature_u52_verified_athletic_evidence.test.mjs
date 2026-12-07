@@ -77,3 +77,24 @@ test('U56 high-density SVG keeps five honest grid lines and last confirmed obser
  assert.match(h,/text-anchor="end">180<\/text>/u);
  assert.doesNotMatch(h,/linearGradient|filter="url|iriBaseline/u);
 });
+
+test('SIGNATURE ELITE chart retains exact zero readings and accessible chronological data without hover',()=>{
+ const base={completedSessions:3,volumeDelta:20,checkins:0};
+ const points=[
+  {date:'2026-10-21T12:00:00.000Z',volume:200},
+  {date:'2026-10-22T12:00:00.000Z',volume:0},
+  {date:'2026-10-28T12:00:00.000Z',volume:360},
+ ];
+ const h=renderAthleticClientEvidence({...base,comparableVolumeSeries:points});
+ assert.match(h,/data-verified-volume-chart/u);
+ assert.match(h,/0 kg × repeticiones/u);
+ assert.match(h,/<details class="m26-athletic-chart-readings" data-verified-volume-readings>/u);
+ assert.match(h,/<th scope="col">Fecha y hora<\/th>/u);
+ assert.match(h,/<time datetime="2026-10-22T12:00:00.000Z">[^<]+ · 09:00<\/time><\/td><td>0<\/td>/u);
+ assert.equal((h.match(/<tbody><tr>|<\/tr><tr>/gu)||[]).length,3);
+ assert.doesNotMatch(renderAthleticClientEvidence({...base,comparableVolumeSeries:points.map(p=>({...p,date:points[0].date}))}),/data-verified-volume-chart/u);
+ const css=readFileSync('src/m26/design/iberfit-premium-v3.css','utf8');
+ assert.match(css,/\.m26-athletic-chart-readings>summary\{\s*min-height:44px/u);
+ assert.match(css,/\.m26-athletic-chart-readings>summary:focus-visible\{\s*outline:2px/u);
+ assert.match(css,/\.m26-athletic-chart-readings table\{\s*width:100%;table-layout:fixed/u);
+});

@@ -30,19 +30,22 @@ function comparableVolumeChart(summary){
    return {time,volume,date:Number.isFinite(time)?dateLabel(p.date):''};
  });
  if(series.some(p=>!Number.isFinite(p.time)||typeof p.volume!=='number'||
-    !Number.isFinite(p.volume)||p.volume<=0)||series.some((p,i)=>i&&p.time<series[i-1].time))return '';
+    !Number.isFinite(p.volume)||p.volume<0)||series.some((p,i)=>i&&p.time<series[i-1].time))return '';
  const max=Math.max(...series.map(p=>p.volume));
  if(!(max>0))return '';
  const origin=series[0].time,last=series[series.length-1].time;
+ if(last<=origin)return '';
  const x0=38,x1=346,y0=141,y1=22;
- const points=series.map((p,i)=>({
+ const points=series.map(p=>({
    ...p,
-   x:Number((x0+(last>origin?(p.time-origin)/(last-origin):i/(series.length-1))*(x1-x0)).toFixed(2)),
+   x:Number((x0+(p.time-origin)/(last-origin)*(x1-x0)).toFixed(2)),
    y:Number((y0-(p.volume/max)*(y0-y1)).toFixed(2)),
  }));
  const line=points.map(p=>`${p.x},${p.y}`).join(' ');
  const area=`${x0},${y0} ${line} ${points[points.length-1].x},${y0}`;
  const dots=points.map((p,i)=>`${i===points.length-1?`<circle class="m26-athletic-chart-last-halo" cx="${p.x}" cy="${p.y}" r="8"/>`:''}<circle class="m26-athletic-chart-dot" cx="${p.x}" cy="${p.y}" r="${i===points.length-1?4.5:3}"><title>${esc(p.date)}: ${esc(p.volume)} kg × repeticiones</title></circle>`).join('');
+ const timeFormat=new Intl.DateTimeFormat('es-CL',{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'America/Santiago'});
+ const readings=points.map(p=>`<tr><td><time datetime="${esc(new Date(p.time).toISOString())}">${esc(p.date)} · ${esc(timeFormat.format(p.time))}</time></td><td>${esc(p.volume)}</td></tr>`).join('');
  return `<figure class="m26-athletic-chart" data-verified-volume-chart>
    <figcaption><div><span class="m26-athletic-chart-kicker">FUERZA · REGISTROS COMPARABLES</span><strong>Volumen por sesión</strong></div><span class="m26-athletic-chart-last">Último <strong>${esc(Number(points[points.length-1].volume.toFixed(1)))}</strong> kg·rep</span><small>${series.length} ejecuciones confirmadas</small></figcaption>
    <svg viewBox="0 0 370 180" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Volumen confirmado, de ${esc(points[0].volume)} a ${esc(points[points.length-1].volume)} kg por repeticiones, con ${series.length} sesiones comparables" focusable="false">
@@ -61,6 +64,10 @@ function comparableVolumeChart(summary){
     <text class="m26-athletic-chart-date" x="${x1}" y="169" text-anchor="end">${esc(points[points.length-1].date)}</text>
    </svg>
    <small class="m26-athletic-chart-source">Carga registrada × repeticiones · kg·rep · escala desde cero. Solo ejercicios y variantes comparables.</small>
+   <details class="m26-athletic-chart-readings" data-verified-volume-readings>
+     <summary>Ver registros de la gráfica <span aria-hidden="true">(${points.length})</span></summary>
+     <table aria-label="Volumen por sesión"><thead><tr><th scope="col">Fecha y hora</th><th scope="col">kg·rep</th></tr></thead><tbody>${readings}</tbody></table>
+   </details>
   </figure>`;
 }
 

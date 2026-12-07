@@ -2151,6 +2151,34 @@
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-source{
   display:block;color:#B8C7B8;font-size:.73rem;line-height:1.48;
 }
+/* SIGNATURE ELITE · exact readings remain available without hover or zoom. */
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-readings{
+  min-width:0;margin-top:.75rem;border-top:1px solid var(--iberfit-color-border-strong);color:var(--iberfit-color-text-primary);
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-readings>summary{
+  min-height:44px;padding:.65rem .15rem;box-sizing:border-box;cursor:pointer;
+  font-size:.85rem;line-height:1.5;font-weight:650;overflow-wrap:anywhere;touch-action:manipulation;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-readings>summary:focus-visible{
+  outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-readings table{
+  width:100%;table-layout:fixed;border-collapse:collapse;font-size:.83rem;line-height:1.5;font-variant-numeric:tabular-nums;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-readings :is(th,td){
+  padding:.5rem .15rem;border-bottom:1px solid var(--iberfit-color-border);text-align:start;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-readings th{
+  color:var(--iberfit-color-text-secondary);font-weight:600;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-readings :is(th,td):last-child{
+  width:34%;text-align:end;
+}
+@media(forced-colors:active){
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-readings,
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-readings :is(th,td){border-color:CanvasText;color:CanvasText}
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-readings>summary:focus-visible{outline-color:Highlight}
+}
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-wellbeing{
   border-top:1px solid rgba(210,191,146,.18);padding-top:.85rem;
 }
