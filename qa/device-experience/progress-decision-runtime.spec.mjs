@@ -60,10 +60,20 @@ test('Client Progress decision evidence mounts above collapsed longitudinal deta
     precedesDetail:true,
   });
 
-  await expect(
-    decision.locator('[data-progress-baseline="iri"]'),
-    'Confirmed synthetic IRI baseline must remain visible as a separate starting point',
-  ).toBeVisible();
+  // UX05A keeps the diagnosis separate from the evolution decision, in the
+  // existing complete-detail disclosure. Verify it is unique and reachable.
+  await expect(decision.locator('[data-progress-baseline="iri"],[data-iri-baseline]')).toHaveCount(0);
+  const baseline=page.locator('[data-iri-baseline]');
+  await expect(baseline).toHaveCount(1);
+  await expect(detail.locator('[data-iri-baseline]')).toHaveCount(1);
+  const detailSummary=detail.locator(':scope > summary');
+  await detailSummary.click();
+  await expect(baseline,'Confirmed initial diagnosis must be reachable as a separate starting point').toBeVisible();
+  await expect(baseline).toContainText('Diagnóstico IRI inicial');
+  await expect(baseline).toContainText('Punto de partida confirmado');
+  await detailSummary.click();
+  await expect(detail).not.toHaveAttribute('open','');
+  await expect(decision).toBeVisible();
   await expect(
     decision,
     'Client summary must not expose insufficient-data filler cards',
@@ -140,9 +150,10 @@ test('SIGNATURE Connected360 real day renderer keeps source, metrics and long la
   await expect(page.locator('.m26-activity-entry-heading')).toHaveCount(3);
   await expect(page.locator('[data-activity-clock="observed"] .m26-activity-entry-detail')).toHaveText(['09:00','08:00']);
   await expect(page.locator('[data-activity-origin="confirmed"] .m26-activity-entry-detail')).toHaveText('Finalizado 18:00');
-  await expect(page.locator('.m26-activity-metrics').first().locator('dt')).toHaveText(['Duración activa','Duración total','Distancia','Ritmo activo estimado']);
-  await expect(page.locator('.m26-activity-metrics').last().locator('dt')).toHaveText(['Duración total','Distancia','Ritmo total estimado']);
-  await expect(page.locator('.m26-activity-metrics').last().locator('dd').last()).toHaveText('3:00 min/100 m');
+  await expect(page.locator('.m26-activity-metrics').first().locator('dt')).toHaveText(['Distancia','Ritmo activo estimado','Duración activa','Duración total']);
+  await expect(page.locator('.m26-activity-metrics').last().locator('dt')).toHaveText(['Distancia','Ritmo total estimado','Duración total']);
+  await expect(page.locator('.m26-activity-metrics').first().locator('dd')).toHaveText(['5 km','6:24 min/km','32 min','45 min']);
+  await expect(page.locator('.m26-activity-metrics').last().locator('dd')).toHaveText(['1000 m','3:00 min/100 m','30 min']);
   const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth-innerWidth,clipped:[...document.querySelectorAll('.m26-activity-entry,.m26-activity-metrics dd')].some(el=>el.scrollWidth>el.clientWidth+1)}));
   expect(layout.overflow).toBeLessThanOrEqual(1);
   expect(layout.clipped).toBe(false);
