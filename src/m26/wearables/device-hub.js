@@ -80,12 +80,13 @@ export function renderClientDeviceHub(wearable,{importer='',deviceSummary='',dai
   const stats=deviceConfirmedStats(summary);
   return `<section class="m26-device-hub" data-m26-device-hub aria-labelledby="m26-device-hub-heading">
     <header class="m26-device-hub-heading">
-      <div><p class="m26-eyebrow">CONNECTED360 · IBERFIT</p>
+      <div><p class="m26-eyebrow">Tu actividad · IBERFIT</p>
       <h2 id="m26-device-hub-heading">Tus dispositivos</h2>
       <p>Conecta tu reloj y controla qué datos compartes con IBERFIT.</p></div>
       <span class="m26-device-link-state" role="status">${escapeHtml(status)}</span>
     </header>
-    ${healthConnection?`<div class="m26-connected360-current"><strong>Health Connect</strong>${Number.isFinite(Date.parse(healthConnection.lastSyncedAt||''))?`<p>Última sincronización confirmada: <time datetime="${escapeHtml(healthConnection.lastSyncedAt)}">${escapeHtml(new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Santiago'}).format(new Date(healthConnection.lastSyncedAt)))}</time></p>`:''}${wearable?.productionNativeReady===true?'<button type="button" class="m26-primary-action" data-wearable-action="prod-connected360-sync-now">Sincronizar ahora</button><p role="status" aria-live="polite" data-prod-connected360-sync-feedback></p>':''}</div>`:''}
+    ${healthConnection?`<div class="m26-connected360-current"><strong>Health Connect</strong><p>La actividad se actualiza al abrir IBERFIT cuando el teléfono y los permisos lo permiten. No necesitas volver a conectar el reloj para cada entrenamiento.</p>${Number.isFinite(Date.parse(healthConnection.lastSyncedAt||''))?`<p>Última sincronización confirmada: <time datetime="${escapeHtml(healthConnection.lastSyncedAt)}">${escapeHtml(new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Santiago'}).format(new Date(healthConnection.lastSyncedAt)))}</time></p>`:''}${wearable?.productionNativeReady===true?'<button type="button" class="m26-primary-action" data-wearable-action="prod-connected360-sync-now">Sincronizar ahora</button><p role="status" aria-live="polite" data-prod-connected360-sync-feedback></p>':''}</div>`:''}
+    <div data-m26-coach-sharing-host></div>
     ${stats||(historicalDate
       ?'<p class="m26-device-hub-empty">Hay mediciones anteriores del '+escapeHtml(historicalDate)+'. No hay datos de los últimos siete días: consulta el historial y revisa la conexión antes de interpretar tu estado actual.</p>'
       :'<p class="m26-device-hub-empty">Aquí verás tus pasos, sueño y recuperación cuando existan datos confirmados. No es obligatorio conectar nada.</p>')}

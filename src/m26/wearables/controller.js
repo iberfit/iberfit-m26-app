@@ -425,6 +425,8 @@ export function mountConnected360CoachSharingPanel(wrap,{provider,clientId,still
     const status=document.createElement('p');status.setAttribute('role','status');
     const content=document.createElement('div');
     const open=document.createElement('button');open.type='button';open.textContent=detail?"Gestionar permiso de entrenamientos individuales":longitudinal?"Gestionar permisos de tendencias":'Gestionar permisos del entrenador';
+    panel.className='m26-panel m26-panel-soft';
+    open.className='m26-primary-action';
     panel.append(title,description,open,status,content);wrap.append(panel);
     let busy=false,retired=false,controller=null;
     const active=()=>!retired&&stillCurrent()&&panel.isConnected&&(!apple||transport.connected360AppleCandidateAvailable?.()===true)&&(!detail||apple||transport.connected360AndroidDetailCandidateAvailable?.()===true);
@@ -1590,9 +1592,21 @@ export function createWearableController({
     const refresh=wrap.querySelector?.('[data-wearable-action="prod-connected360-history"]');
     if(refresh?.disabled&&!supersede)return;
     const requestEpoch=++productionSummaryEpoch;
-    wrap.querySelector?.('[data-prod-connected360-coach-sharing]')?.remove();
     const identityEpoch=nativeIdentityEpoch;
     const feed=wrap.closest?.('[data-prod-connected360-feed]')||null;
+    const sharingHost=wrap.closest?.('[data-m26-device-hub]')?.querySelector?.('[data-m26-coach-sharing-host]')
+      ||(feed?.dataset.prodConnected360Feed==='full'?root.querySelector?.('[data-m26-coach-sharing-host]'):null);
+    // The full activity feed used to exclude the only production consent UI.
+    // Mount in the visible device hub, with the same owner-scoped response and
+    // lifetime. Never mount a sharing action on Today or Evolution feeds.
+    const sharingTarget=sharingHost||(!feed?wrap:null);
+    if(sharingTarget){
+      for(const item of coachSharingPanels){
+        if(item.provider==='health_connect'&&item.panel?.dataset?.prodConnected360CoachSharing==='true'){
+          item.retire();coachSharingPanels.delete(item);
+        }
+      }
+    }
     const expected=qaClientIdentity();
     if(expected.role!=='client'||!expected.ownerId||!expected.clientId)return;
     const stillOwner=()=>{
@@ -1621,10 +1635,10 @@ export function createWearableController({
         target.textContent=formatConnected360ProductionSummary(response,{nativeAvailable:Boolean(productionSync)});
         // No owner consent surface or request until the server explicitly
         // advertises the certified recipient/read/write capability.
-        if(!feed&&response.coachConsentAvailable===true
+        if(sharingTarget?.isConnected&&response.coachConsentAvailable===true
           &&typeof transport.connected360ProductionCoachRecipients==='function'
           &&typeof transport.setConnected360ProductionCoachConsent==='function'){
-          appendCoachSharing(wrap,{clientId:expected.clientId,stillCurrent});
+          appendCoachSharing(sharingTarget,{clientId:expected.clientId,stillCurrent});
         }
         const history=wrap.querySelector?.('[data-prod-connected360-workouts]');
         if(history){

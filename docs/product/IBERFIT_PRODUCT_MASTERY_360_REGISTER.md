@@ -113,3 +113,6 @@ RC39 Client planning identifies recovery, ready, paused, review using canonical 
 
 ## UX03B — Calendar and history continuity
 Extend calendar to independent dates and dated/undated mixtures in Planning, preserve date-only values and Santiago projection of instants, expose undated navigation and selected state, add link to existing confirmed history and disclose its 12-record cap. No new data request, authorization, schema or deployment. Calendar model/history and source checks executed; full renderer/controller test suite and devices pending.
+
+## UX04A — Mi actividad and trainer access
+Native first authorization copy distinguishes recurring foreground sync from independent professional permission, respects revoked/paused source on reinstall, removes internal naming from device hub. Repair full activity feed exclusion of existing production coach consent panel; reuse server flag and current owner lease in visible host, no new reads or writes on mount. Tests prepared, isolated checks only. Remaining: authenticated permission journey and individual/longitudinal provider scope certification; no deployment.

@@ -108,3 +108,11 @@ test('confirmed Android source gets a real sync action and collapsed help, brows
   assert.doesNotMatch(renderClientDeviceHub({providers,connections,summary}),/data-wearable-action="prod-connected360-sync-now"/u);
   assert.doesNotMatch(renderClientDeviceHub({providers,connections:[],summary,productionNativeReady:true}),/data-wearable-action="prod-connected360-sync-now"/u);
 });
+
+test('UX04A Spanish device hub has a visible separate consent host and no internal product name',()=>{
+ const html=renderClientDeviceHub({providers,connections:[],summary:{daysWithData:0}});
+ assert.match(html,/Tu actividad · IBERFIT/u);
+ assert.doesNotMatch(html,/>[^<]*Connected\s?360/iu);
+ assert.ok(html.indexOf('data-m26-coach-sharing-host')<html.indexOf('data-m26-device-link-picker'));
+ assert.doesNotMatch(html,/data-prod-connected360-coach-sharing/u,'server capability must mount the actual consent action');
+});

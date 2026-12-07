@@ -22,6 +22,12 @@ const NATIVE_SCOPES=Object.freeze([
 ]);
 const FINAL=new Set(['chosen','dismissed','suppressed']);
 const ACTIVE=new Set(['active','connected','conectado']);
+const INACTIVE_BY_CHOICE=new Set(['revoked','revocado','paused','pausado']);
+function nativeSourceOptedOut(connections,capabilities){
+  return capabilities.nativeReady===true&&Array.isArray(connections)&&connections.some(item=>
+    String(item?.provider||item?.source||'').toLowerCase()==='health_connect'&&
+    INACTIVE_BY_CHOICE.has(clean(item?.status||item?.state,32).toLowerCase()));
+}
 const STYLE_ID='data-m26-connected360-style';
 const STYLE=[
   '[data-m26-connected360-invitation]{position:fixed;z-index:1180;right:clamp(12px,2.5vw,32px);bottom:max(16px,env(safe-area-inset-bottom));width:min(435px,calc(100vw - 24px));max-height:min(78vh,680px);overflow:auto;background:#f6f0e4;color:#18362a;border:1px solid rgba(165,127,65,.48);border-radius:18px;padding:clamp(19px,3vw,29px);box-shadow:0 18px 66px rgba(7,27,20,.30);box-sizing:border-box}',
@@ -98,6 +104,9 @@ export function connected360InvitationDecision({role='',userId='',recorded=null,
     return Object.freeze({show:false,status:'connected'});
   const current=FINAL.has(recorded?.status)?recorded.status:'pending';
   if(FINAL.has(current))return Object.freeze({show:false,status:current});
+  // The server-side source decision survives reinstall and local storage loss.
+  // Do not solicit fresh consent for a deliberately paused/revoked source.
+  if(nativeSourceOptedOut(connections,capabilities))return Object.freeze({show:false,status:'suppressed'});
   const ready=Boolean(capabilities.importReady||capabilities.direct?.length);
   return Object.freeze({show:ready&&['completed','skipped'].includes(guideStatus),status:'pending',nativeReady:Boolean(capabilities.direct?.length)});
 }
@@ -108,13 +117,14 @@ export function connected360InvitationMarkup(capabilities,language='es'){
     const choices=NATIVE_SCOPES.map(([id,label])=>'<label><input type="checkbox" data-m26-connected360-native-scope="'+id+'"><span>'+t(label)+'</span></label>').join('');
     return '<section data-m26-connected360-invitation data-m26-connected360-native role="dialog" aria-modal="false" aria-labelledby="m26-connected360-heading" aria-describedby="m26-connected360-desc">'
       +'<span class="m26-connected360-eyebrow">'+t('Tu salud, integrada en IBERFIT')+'</span>'
-      +'<h2 id="m26-connected360-heading">'+t('Conecta tu actividad al empezar')+'</h2>'
-      +'<p id="m26-connected360-desc">'+t('IBERFIT puede leer los datos disponibles de Health Connect y mostrarlos en tu evolución. Elige qué compartir y confirma los permisos de Android. Después, se sincronizarán al abrir la aplicación.')+'</p>'
-      +'<p class="m26-connected360-provider">'+t('Health Connect · Android')+'</p>'
+      +'<h2 id="m26-connected360-heading">'+t('Tu actividad, sin anotarla a mano')+'</h2>'
+      +'<p id="m26-connected360-desc">'+t('Elige los datos de tu reloj o teléfono que quieres incorporar y confirma los permisos de Android. Después, IBERFIT consultará los datos disponibles automáticamente al abrir la aplicación, mientras mantengas los permisos.')+'</p>'
+      +'<p class="m26-connected360-provider">'+t('Android y Samsung · Health Connect')+'</p>'
       +'<fieldset class="m26-connected360-scopes"><legend>'+t('¿Qué datos quieres compartir?')+'</legend>'+choices+'</fieldset>'
       +'<p data-m26-connected360-status role="status" aria-live="polite">'+t('Elige al menos una categoría para continuar.')+'</p>'
       +'<div class="m26-connected360-actions"><button type="button" data-m26-connected360-action="start">'+t('Conectar y autorizar')+'</button>'
       +'<button type="button" data-m26-connected360-action="later">'+t('Ahora no')+'</button></div>'
+      +'<p class="m26-connected360-privacy">'+t('Puedes compartir después tu actividad con tu entrenador mediante un permiso independiente en Mi actividad. Conectar tu dispositivo no le da acceso automáticamente.')+'</p>'
       +'<p class="m26-connected360-privacy">'+t('Opcional. No accederemos a datos sin tu consentimiento y el permiso de Android. Después podrás pausar, cambiar o revocar permisos desde Dispositivos y Ajustes. La procedencia exacta del reloj no está verificada.')+'</p></section>';
   }
   const description=direct
@@ -203,7 +213,7 @@ export function createClientWearableInvitationController({root,identityProvider=
     // receives a single recovery offer if prior onboarding was auto-suppressed
     // or a previous permission attempt was acknowledged but data is stale.
     const linked=verifiedLinkedSource(connections,capabilities);
-    const campaign=Boolean(campaignKey&&!linked&&state
+    const campaign=Boolean(campaignKey&&!linked&&!nativeSourceOptedOut(connections,capabilities)&&state
       &&['chosen','suppressed'].includes(state.status)
       &&!['chosen','dismissed'].includes(record(campaignKey)?.status)
       &&['completed','skipped'].includes(welcome));

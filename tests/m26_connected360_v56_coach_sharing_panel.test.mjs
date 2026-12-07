@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {mountConnected360CoachSharingPanel,mountConnected360AppleTrendsPanel,mountConnected360AppleCoachDetailPanel,mountConnected360AndroidCoachDetailPanel} from '../src/m26/wearables/controller.js';
 const clientId='11111111-1111-4111-8111-111111111111',coachId='22222222-2222-4222-8222-222222222222',assignmentId='33333333-3333-4333-8333-333333333333';
 class Node{
@@ -164,4 +165,12 @@ test('V60 detail consent and view do not inherit Apple or weekly permissions',as
  root.find('Consultar entrenamientos individuales').click();await flush();assert.ok(root.find('No se pudieron consultar los entrenamientos autorizados. Comprueba el permiso específico y vuelve a intentarlo.'));
  page={provider:'health_connect',purpose,coverage:'partial',rows:[{provider:'health_connect',authorizationState:'current',dayKey:'2026-11-28',dayLabel:'28 noviembre',label:'Natación',dayDetail:'10:00 · 1000 m'}],nextCursor:null};
  root.find('Consultar entrenamientos individuales').click();await flush();assert.ok(root.find('Natación'));panel.retire();
+});
+
+test('UX04A full activity feed mounts the existing authorized trainer controls outside the collapsed device picker',()=>{
+ const source=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+ assert.match(source,/feed\?\.dataset\.prodConnected360Feed==='full'\?root\.querySelector\?\.\('\[data-m26-coach-sharing-host\]'\)/u);
+ assert.match(source,/if\(sharingTarget\?\.isConnected&&response\.coachConsentAvailable===true/u);
+ assert.match(source,/appendCoachSharing\(sharingTarget,\{clientId:expected.clientId,stillCurrent\}\)/u);
+ assert.match(source,/item\.retire\(\);coachSharingPanels\.delete\(item\)/u);
 });
