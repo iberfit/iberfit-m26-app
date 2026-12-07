@@ -3767,7 +3767,12 @@ m26-echart[data-density="compact"]{
   min-height:58px;
   padding:.85rem 1rem;
   cursor:pointer;
+  touch-action:manipulation;
   list-style:none;
+}
+.m26-shell[data-m26-role="client"] .m26-client-progress-detail>summary:focus-visible{
+  outline:2px solid var(--iberfit-color-accent-strong,#C5A059);
+  outline-offset:-3px;
 }
 .m26-shell[data-m26-role="client"] .m26-client-progress-detail>summary::-webkit-details-marker{
   display:none;
