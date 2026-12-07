@@ -335,7 +335,7 @@ test('UX01 Today prioritizes actual imported activity immediately after the real
   assert.equal((html.match(/class="m26-today-action is-primary"/gu)||[]).length,1);
 });
 test('UX01 desktop activity takes a full row only when populated, preserving DOM order',()=>{
-  const source=css.split('/* U100 · Desktop editorial hierarchy')[1]?.split('/* SIGNATURE U104')[0]||'';
+  const source=fs.readFileSync('src/m26/design/iberfit-premium-v3.css','utf8').split('/* U100 · Desktop editorial hierarchy')[1]?.split('/* SIGNATURE U104')[0]||'';
   assert.match(source,/\.m26-today-activity\[hidden\]\{\s*display:none;/u);
   assert.match(source,/\.m26-today-activity\{\s*grid-column:1\/-1;/u);
   assert.doesNotMatch(source,/grid-row:2;/u);
