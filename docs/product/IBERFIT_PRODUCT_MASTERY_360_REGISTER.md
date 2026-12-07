@@ -107,3 +107,6 @@ Explicit objective placeholders replace default cardio RPE 7; observed RPE requi
 
 ## UX02C — Preparation, sport-specific transitions and closeout
 Move sole ready start after summary and pre-start warnings, before full roadmap. Reuse canonical sport prescription for next-step preview, preserve strength references, display feedback/privacy/review context before entry. No changed action/controller/domain or persisted values. Three regression cases prepared; exact helper and source checks passed, full render/browser/physical acceptance pending. Continue UX03 without PR.
+
+## UX03A — Planning focus and truthful scope
+RC39 Client planning identifies recovery, ready, paused, review using canonical permissions; removes misleading weekly label on full collection, clarifies executable count and empty state. No added start action or capability change. Existing calendar and appointments retained. Regression cases prepared, exact model and source checks executed; full Node/CI/browser pending. No PR or production mutation.

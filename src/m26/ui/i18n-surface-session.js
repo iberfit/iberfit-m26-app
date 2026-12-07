@@ -1,4 +1,11 @@
 export const SESSION_SURFACE_ROWS=Object.freeze([
+["Tu planificación de un vistazo","Your plan at a glance","Votre plan en un coup d’œil","O seu plano em resumo"],
+["Tu plan IBERFIT","Your IBERFIT plan","Votre plan IBERFIT","O seu plano IBERFIT"],
+["Aún no hay sesiones publicadas en tu plan. Cuando tu Coach las publique, aparecerán aquí.","No sessions have been published in your plan yet. They will appear here when your coach publishes them.","Aucune séance n’a encore été publiée dans votre plan. Elles apparaîtront ici lorsque votre coach les publiera.","Ainda não há sessões publicadas no seu plano. Quando o seu treinador as publicar, aparecerão aqui."],
+["Recupera el entrenamiento que ya habías iniciado y revisa su estado antes de continuar.","Recover the workout you already started and review its status before continuing.","Reprenez l’entraînement déjà commencé et vérifiez son état avant de continuer.","Recupere o treino que já tinha iniciado e reveja o seu estado antes de continuar."],
+["Recuperar entrenamiento","Recover workout","Reprendre l’entraînement","Recuperar treino"],
+["Puedes consultar tu planificación y tus registros, pero no iniciar otra sesión mientras el servicio esté en pausa.","You can review your plan and records, but cannot start another session while the service is paused.","Vous pouvez consulter votre plan et vos données, mais pas démarrer une nouvelle séance tant que le service est suspendu.","Pode consultar o seu plano e registos, mas não iniciar outra sessão enquanto o serviço estiver em pausa."],
+["para iniciar o recuperar","to start or recover","à démarrer ou reprendre","para iniciar ou recuperar"],
 ["Esfuerzo real (RPE)","Actual effort (RPE)","Effort réel (RPE)","Esforço real (RPE)"],
 ["Repeticiones en reserva (RIR)","Reps in reserve (RIR)","Répétitions en réserve (RIR)","Repetições em reserva (RIR)"],
 ["¿Cuántas repeticiones más podrías haber hecho con buena técnica? Si no lo sabes, déjalo vacío.","How many more reps could you have done with good technique? If unsure, leave it blank.","Combien de répétitions supplémentaires auriez-vous pu faire avec une bonne technique ? En cas de doute, laissez vide.","Quantas repetições adicionais conseguiria fazer com boa técnica? Se não souber, deixe em branco."],

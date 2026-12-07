@@ -462,6 +462,14 @@ function renderTraining360DecisionSummary(vm,{coach=false}={}){
     ${next?`<p>${escape(next.label)}: ${escape(next.reason)}</p>`:''}
   </aside>`;
 }
+// Planning is a published collection, not a weekly measurement window.
+export function clientPlanningFocusModel(items=[],{serviceActive=true,contractModality=null}={}){
+  const actionable=item=>serviceActive!==false&&clientSessionActionable(item)&&
+    experienceFor(item,'client',contractModality).clientLiveWorkout;
+  const ordered=prioritizeClientPublishedSessions(items,{serviceActive,contractModality});
+  const item=ordered.find(actionable)||null;
+  return Object.freeze({kind:serviceActive===false?'paused':item?(clientCanResumeProjection(item)?'resume':'ready'):'review',item});
+}
 function renderClientPlanning(vm){
   const items=vm.rc39?.planningItems||[];
   // Client-only appointments were scoped by ownership, publication and time in the view model.
@@ -482,10 +490,14 @@ function renderClientPlanning(vm){
   const actionable=(item)=>vm.serviceActive!==false&&clientSessionActionable(item)&&
     experienceFor(item,'client',contractModality).clientLiveWorkout;
   const prioritizedItems=prioritizeClientPublishedSessions(items,{serviceActive:vm.serviceActive!==false,contractModality});
-  const readyItems=prioritizedItems.filter(actionable);
+  const focusModel=clientPlanningFocusModel(prioritizedItems,{serviceActive:vm.serviceActive!==false,contractModality});
   const nearestAppointment=clientAppointments[0]||null;
-  const focus=readyItems[0]
-    ?`<section class="m26-signature-task-focus is-ready" data-signature-planning-focus="ready" aria-label="Siguiente acción de entrenamiento"><div><p class="m26-eyebrow">Listo para ti</p><h3>${escape(readyItems[0].title)}</h3><p>Tu Coach ha publicado una sesión que puedes revisar y realizar en la aplicación.</p></div><button type="button" class="m26-primary-action" data-m26-area="sesion">Ver entrenamiento</button></section>`
+  const focus=focusModel.kind==='resume'
+    ?`<section class="m26-signature-task-focus is-ready" data-signature-planning-focus="resume" aria-label="Siguiente acción de entrenamiento"><div><p class="m26-eyebrow">Entrenamiento en curso</p><h3>${escape(focusModel.item.title)}</h3><p>Recupera el entrenamiento que ya habías iniciado y revisa su estado antes de continuar.</p></div><button type="button" class="m26-primary-action" data-m26-area="sesion">Recuperar entrenamiento</button></section>`
+    :focusModel.kind==='ready'
+      ?`<section class="m26-signature-task-focus is-ready" data-signature-planning-focus="ready" aria-label="Siguiente acción de entrenamiento"><div><p class="m26-eyebrow">Listo para ti</p><h3>${escape(focusModel.item.title)}</h3><p>Tu Coach ha publicado una sesión que puedes revisar y realizar en la aplicación.</p></div><button type="button" class="m26-primary-action" data-m26-area="sesion">Ver entrenamiento</button></section>`
+    :focusModel.kind==='paused'
+      ?'<section class="m26-signature-task-focus" data-signature-planning-focus="paused" aria-label="Siguiente acción de entrenamiento"><div><p class="m26-eyebrow">Tu entrenamiento</p><h3>Entrenamiento en pausa</h3><p>Puedes consultar tu planificación y tus registros, pero no iniciar otra sesión mientras el servicio esté en pausa.</p></div><button type="button" class="m26-rc39-button" data-m26-area="sesion">Ver mis sesiones</button></section>'
     :nearestAppointment
       ?`<section class="m26-signature-task-focus" data-signature-planning-focus="appointment" aria-label="Próxima cita confirmada"><div><p class="m26-eyebrow">Lo próximo</p><h3>${escape(nearestAppointment.title||'Tu próxima cita')}</h3><p>${escape(nearestAppointment.dateLabel||'Consulta la fecha en tu agenda')}. Tu Coach dirige las sesiones supervisadas.</p></div><a class="m26-rc39-button" href="#m26-client-next-appointment">Consultar cita</a></section>`
       :'';
@@ -503,15 +515,15 @@ function renderClientPlanning(vm){
     :'';
   const overview=`<section class="m30-planning-overview${hasPublished?'':' is-pending'}" data-m30-planning-overview data-m30-planning-state="${hasPublished?'published':'pending'}" aria-label="Resumen de tu planificación">
     <div class="m30-planning-overview-copy">
-      <p class="m26-eyebrow">Tu semana de un vistazo</p>
+      <p class="m26-eyebrow">Tu planificación de un vistazo</p>
       <h3>${hasPublished?escape(sessionCountLabel):'Planificación pendiente'}</h3>
-      <p>${hasPublished?'Cada sesión mantiene su modalidad real, permisos de ejecución y contexto. IBERFIT no convierte una sesión supervisada en autónoma.':'Tu semana aún no está publicada. Cuando tu Coach la confirme, verás aquí las sesiones presenciales y las que puedas realizar en la aplicación.'}</p>
+      <p>${hasPublished?'Cada sesión mantiene su modalidad real, permisos de ejecución y contexto. IBERFIT no convierte una sesión supervisada en autónoma.':'Aún no hay sesiones publicadas en tu plan. Cuando tu Coach las publique, aparecerán aquí.'}</p>
       ${hasPublished?'':`<div class="m30-planning-pending-actions"><button type="button" data-m26-area="actividad">Registrar cómo estoy</button><button type="button" data-m26-area="progreso">Ver mi evolución</button></div>`}
     </div>
     ${hasPublished?`<div class="m30-planning-overview-metrics" aria-label="Sesiones publicadas por modalidad">
       <div><span>Total</span><strong>${escape(distinctSessionCount)}</strong><small>sesiones</small></div>
       <div><span>Con Coach</span><strong>${escape(supervised)}</strong><small>supervisadas</small></div>
-      <div><span>En app</span><strong>${escape(appExecutable)}</strong><small>entrenamiento guiado</small></div>
+      <div><span>En app</span><strong>${escape(appExecutable)}</strong><small>para iniciar o recuperar</small></div>
     </div>`:''}
   </section>`;
   const training360Summary=renderTraining360DecisionSummary(vm);
@@ -524,7 +536,7 @@ function renderClientPlanning(vm){
   const planningIntro=hasPublished
     ?'Consulta tus sesiones publicadas, cuándo realizarlas y cuáles puedes iniciar desde la aplicación.'
     :'Aquí tendrás tus sesiones y próximas citas cuando estén confirmadas.';
-  return `<div class="m26-route m26-rc39-planning" data-m27-session-surface="planning"><section class="m26-route-intro"><div><p class="m26-eyebrow">Tu semana IBERFIT</p><h2>${escape(planningTitle)}</h2><p>${escape(planningIntro)}</p></div>${hasPublished?statusBadge(sessionCountShort,'neutral'):''}</section>${focus}${overview}${training360Summary}${nextAppointmentPanel}${hasPublished?`<section class="m26-rc39-week">${cards}</section>`:''}</div>`;
+  return `<div class="m26-route m26-rc39-planning" data-m27-session-surface="planning"><section class="m26-route-intro"><div><p class="m26-eyebrow">Tu plan IBERFIT</p><h2>${escape(planningTitle)}</h2><p>${escape(planningIntro)}</p></div>${hasPublished?statusBadge(sessionCountShort,'neutral'):''}</section>${focus}${overview}${training360Summary}${nextAppointmentPanel}${hasPublished?`<section class="m26-rc39-week">${cards}</section>`:''}</div>`;
 }
 function renderCoachToday(vm){
   const items=vm.rc39?.sessionProjections||[];

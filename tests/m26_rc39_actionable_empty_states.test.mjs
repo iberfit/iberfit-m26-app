@@ -27,7 +27,7 @@ test('Sesiones vacías del Cliente ofrecen continuidad útil sin inventar un ent
 
 test('Planificación pendiente conserva el estado real y ofrece acciones válidas mientras el Coach publica',()=>{
   const html=renderRc39Route(emptyVm('planificacion'));
-  assert.match(html,/Tu semana aún no está publicada/);
+  assert.match(html,/Aún no hay sesiones publicadas en tu plan/);
   assert.match(html,/Planificación pendiente/);
   assert.match(html,/data-m26-area="actividad"[^>]*>Registrar cómo estoy</);
   assert.match(html,/data-m26-area="progreso"[^>]*>Ver mi evolución</);
@@ -46,7 +46,7 @@ test('SIGNATURE empty planning removes decorative zero metrics but keeps real ne
   const html=renderRc39Route(emptyVm('planificacion'));
   assert.match(html,/data-m30-planning-state="pending"/u);
   assert.match(html,/class="m30-planning-overview is-pending"/u);
-  assert.match(html,/Tu semana aún no está publicada/u);
+  assert.match(html,/Aún no hay sesiones publicadas en tu plan/u);
   assert.doesNotMatch(html,/>Por publicar</u,'pending overview already communicates status; avoid a giant redundant badge');
   assert.doesNotMatch(html,/class="m30-planning-overview-metrics"/u);
   assert.doesNotMatch(html,/<section class="m26-rc39-week">/u);
@@ -74,7 +74,7 @@ test('SIGNATURE planning keeps human copy when contract modality is not defined'
   const html=renderRc39Route(vm);
   assert.match(html,/>Tu planificación<\/h2>/u);
   assert.doesNotMatch(html,/Planificación · Sin modalidad/u);
-  assert.match(html,/Tu semana aún no está publicada/u);
+  assert.match(html,/Aún no hay sesiones publicadas en tu plan/u);
 });
 
 test('SIGNATURE Client Sessions has one warm empty state with real navigation, never an inferred workout',()=>{
