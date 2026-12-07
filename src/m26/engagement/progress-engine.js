@@ -255,13 +255,29 @@ export function buildPlanExecutionSummary(state,clientId,{now=new Date(),days=28
   const window=progressWindow({now,days,civilPeriod});
   const expectedClient=String(clientId);
   const sessions=new Map();
-
+  // A live plan is only a descriptive fallback for legacy executions.
+  // Reconcile its identity and revisions before looking up any execution.
+  // Never attribute ownerless or contradictory records to the selected client.
+  const aliases=(rows,keys)=>rows.flatMap(row=>keys.map(key=>row[key])).filter(v=>v!==null&&v!==undefined&&v!=='');
   for(const original of collection(state,'sessions')){
-    const session=unwrap(original)||{};
-    const scopedClient=String(clientIdOf(session)||clientIdOf(original)||'');
-    if(scopedClient&&scopedClient!==expectedClient)continue;
-    const id=String(first(session,'id','sessionId','session_id')||first(original,'id','sessionId','session_id')||'').trim();
-    if(id)sessions.set(id,session);
+    if(!original||typeof original!=='object'||Array.isArray(original))continue;
+    const parts=[original,...(original.body&&typeof original.body==='object'&&!Array.isArray(original.body)?[original.body]:[])];
+    const owners=aliases(parts,['clientId','client_id','clienteId','cliente_id']);
+    if(!owners.length||owners.some(v=>v!==expectedClient))continue;
+    const ids=aliases(parts,['id','sessionId','session_id']);
+    const id=ids[0];
+    if(typeof id!=='string'||!id.trim()||ids.some(v=>v!==id))continue;
+    const session=unwrap(original);
+    const revisions=aliases(parts,['revision','remoteRevision','remote_revision']).map(v=>evidenceNumber(v,{min:0,integer:true}));
+    const revision=revisions.length?revisions[0]:0;
+    if(revision===null||revisions.some(v=>v!==revision))continue;
+    const shapeAliases=aliases(parts,['blocks']);
+    const signature=stableEvidenceJson([session.blocks,first(session,'title','name','nombre'),statusOf(session),first(session,'syncStatus','sync_status'),first(session,'serverConfirmed','server_confirmed')]);
+    const denied=parts.some(part=>['draft','borrador','deleted','eliminado','eliminada','archived','archivado','archivada','cancelled','cancelado','cancelada','pending','pendiente','rejected','rechazado','rechazada','conflict','conflicto'].includes(statusOf(part))||['syncStatus','sync_status'].some(k=>part[k]!=null&&part[k]!==''&&part[k]!=='clean')||['serverConfirmed','server_confirmed'].some(k=>part[k]===false));
+    const invalid=denied||shapeAliases.some(v=>stableEvidenceJson(v)!==stableEvidenceJson(shapeAliases[0]));
+    const prior=sessions.get(id);
+    if(!prior||revision>prior.revision)sessions.set(id,{session,revision,signature,invalid});
+    else if(revision===prior.revision&&(prior.signature!==signature||invalid))prior.invalid=true;
   }
 
   const completed=confirmedSessionExecutionsForClient(
@@ -277,7 +293,8 @@ export function buildPlanExecutionSummary(state,clientId,{now=new Date(),days=28
   for(const original of completed){
     const execution=unwrap(original);
     const sessionId=String(first(execution,'sessionId','session_id')||'').trim();
-    const session=sessionId?sessions.get(sessionId):null;
+    const candidate=sessionId?sessions.get(sessionId):null;
+    const session=candidate&&!candidate.invalid?candidate.session:null;
     const historical=readOriginalExecutionPrescription(original);
     if(historical.kind==='invalid'){unmatchedExecutions+=1;continue;}
     const planSnapshot=historical.snapshot;
@@ -309,8 +326,9 @@ export function buildPlanExecutionSummary(state,clientId,{now=new Date(),days=28
     rows.push(Object.freeze({
       executionId:String(first(execution,'id','executionId','execution_id')||''),
       sessionId,
-      sessionTitle:String(first(planSnapshot,'title','name','nombre')||first(session,'title','name','nombre')||first(execution,'title','sessionTitle','session_title')||'Sesión IBERFIT').trim().slice(0,120),
-      completedAt:(civilPeriod?sessionExecutionCompletionDate(execution):dateOf(execution))||null,
+      sessionTitle:String((planSnapshot?first(planSnapshot,'title','name','nombre'):first(session,'title','name','nombre'))||first(execution,'title','sessionTitle','session_title')||'Sesión IBERFIT').trim().slice(0,120),
+      completedAt:sessionExecutionCompletionDate(execution)||null,
+      prescriptionSource:planSnapshot?'original-snapshot':'current-plan-reference',
       plannedExercises:shape.plannedExercises,
       plannedSets:shape.plannedSets,
       recordedSets,
@@ -355,6 +373,8 @@ export function buildPlanExecutionSummary(state,clientId,{now=new Date(),days=28
     comparedSessions,
     unmatchedExecutions,
     quality:planExecutionQuality(comparedSessions),
+    originalPrescriptionSessions:rows.filter(row=>row.prescriptionSource==='original-snapshot').length,
+    currentPlanReferenceSessions:rows.filter(row=>row.prescriptionSource==='current-plan-reference').length,
     ...totals,
     latest:rows[0]||null,
     sessions:Object.freeze(rows),

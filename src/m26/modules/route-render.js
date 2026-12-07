@@ -3716,6 +3716,8 @@ function renderPlanExecutionPanel(plan){
     </div>
     <div class="m26-field-grid">
       ${field('Última sesión comparable',latestCopy)}
+      ${latest?.prescriptionSource?field('Origen de la comparación',latest.prescriptionSource==='original-snapshot'?'Prescripción original conservada':'Plan actual · referencia descriptiva'):''}
+      ${plan.currentPlanReferenceSessions?field('Sesiones sin prescripción original conservada',plan.currentPlanReferenceSessions):''}
       ${field('Previstas / registradas / omitidas',latest?`${latest.plannedSets} / ${latest.recordedSets} / ${latest.skippedSets}`:'Sin dato')}
       ${field('Sesiones con todas las series originales registradas',plan.asPlannedSessions||0)}
       ${field('Sesiones con ajustes explícitos',plan.explicitlyAdjustedSessions??plan.adjustedSessions??0)}
