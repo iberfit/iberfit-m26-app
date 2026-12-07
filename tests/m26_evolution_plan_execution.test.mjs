@@ -218,3 +218,39 @@ test('el IRI permanece como baseline separado de la evolución cotidiana y conse
   assert.match(html,/seguimiento longitudinal se construyen fuera del IRI/u);
   assert.doesNotMatch(html,/data-iri-milestones|Hitos IRI comparables|Diagnóstico y reevaluación IRI|Evolución IRI 2\.0/u);
 });
+
+test('Legacy plan references require a unique owned plan and reconcile revisions before comparison',()=>{
+ const state=sampleState();
+ const plan=state.collections.sessions[0];
+ const run=sessions=>buildPlanExecutionSummary({...state,collections:{...state.collections,sessions}},'c1',{now:NOW});
+ for(const sessions of [
+   [{...plan,clientId:undefined}],
+   [{...plan,client_id:'other'}],
+   [{...plan,body:{clientId:'other'}}],
+   [{...plan,revision:2},{...plan,revision:2,blocks:[{id:'x',type:'exercise',exerciseId:'row',sets:9}]}],
+   [{...plan,revision:1},{...plan,revision:2,status:'archived'}],
+ ]){
+   const summary=run(sessions);
+   assert.equal(summary.comparedSessions,0);
+   assert.equal(summary.unmatchedExecutions,3);
+ }
+ const latest={...plan,revision:2,title:'Referencia actual',blocks:[{id:'x',type:'exercise',exerciseId:'row',sets:4}]};
+ for(const sessions of [[plan,latest],[latest,plan]]){
+   const summary=run(sessions);
+   assert.equal(summary.plannedSets,8);
+   assert.equal(summary.currentPlanReferenceSessions,2);
+   assert.equal(summary.originalPrescriptionSessions,0);
+   assert.equal(summary.asPlannedSessions,0);
+   assert.equal(summary.latest.prescriptionSource,'current-plan-reference');
+ }
+});
+test('A frozen prescription never borrows the current plan title; chronology uses actual completion',()=>{
+ const {execution,snapshot}=frozenCoverageFixture();
+ const state={collections:{sessions:[{id:'s1',clientId:'c1',title:'Título posterior',blocks:snapshot.blocks}],sessionExecutions:[{...execution,completedAt:undefined,localClosedAt:'2026-09-11T11:00:00Z',createdAt:'2026-09-01T11:00:00Z'}]}};
+ const plan=buildPlanExecutionSummary(state,'c1',{now:NOW});
+ assert.equal(plan.originalPrescriptionSessions,1);
+ assert.equal(plan.currentPlanReferenceSessions,0);
+ assert.equal(plan.latest.prescriptionSource,'original-snapshot');
+ assert.equal(plan.latest.sessionTitle,'Sesión IBERFIT');
+ assert.equal(plan.latest.completedAt,'2026-09-11T11:00:00Z');
+});

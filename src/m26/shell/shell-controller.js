@@ -15,6 +15,7 @@ import {buildAdaptiveSessionContext} from '../intelligence/adaptive-context.js';
 import {buildSessionEntryDecision} from '../intelligence/session-entry-policy.js';
 import {revalidatePendingSessionEntry} from '../intelligence/session-entry-intent.js';
 import {createRouteViewModel} from '../modules/route-view-model.js';
+import {coachPriorityTaskKey} from '../experience/coach-cockpit.js';
 import {runRouteViewTransition} from '../experience/route-view-transitions.js';
 import {schedulePriorityNavigation} from './navigation.js';
 import {adminClientContextArea} from '../admin/navigation.js';
@@ -96,6 +97,21 @@ function enhanceCoachPriorityCard(card,item){
   }
 }
 
+export function matchCoachPriorityTasks(cards,items){
+  const byKey=new Map();
+  for(const item of (Array.isArray(items)?items:[])){
+    const key=coachPriorityTaskKey(item);
+    if(!key)continue;
+    // Ambiguity must retain the original safe client-record action, not guess.
+    byKey.set(key,byKey.has(key)?null:item);
+  }
+  return Array.from(cards||[],card=>{
+    const key=card?.getAttribute?.('data-coach-priority-task');
+    const item=byKey.get(key);
+    const renderedOwner=card?.querySelector?.('[data-m26-select-client]')?.getAttribute?.('data-m26-select-client');
+    return item&&String(item.clientId)===renderedOwner?item:null;
+  });
+}
 export function enhanceCoachActionCenter({root,shellVm,state,coachCockpit}={}){
   // The application supplies the cockpit built while rendering this SAME frame.
   // Fallback remains for standalone consumers of this helper; never rebuild
@@ -117,14 +133,17 @@ export function enhanceCoachActionCenter({root,shellVm,state,coachCockpit}={}){
     title.id=ACTION_CENTER_TITLE_ID;
     setCoachActionText(title,coachActionText('coach.actionCenter.title'));
   }
-  setCoachActionText(
-    heading?.querySelector?.('.m26-badge'),
-    coachActionText('coach.actionCenter.summary',{count:Number(cockpit.attentionCount||0)})
-  );
+  if(Number.isSafeInteger(cockpit.attentionCount)&&cockpit.attentionCount>0){
+    setCoachActionText(
+      heading?.querySelector?.('.m26-badge'),
+      coachActionText('coach.actionCenter.summary',{count:cockpit.attentionCount})
+    );
+  }
 
-  const items=Array.isArray(cockpit.items)?cockpit.items.slice(0,6):[];
+  const items=Array.isArray(cockpit.items)?cockpit.items:[];
   const cards=[...(panel.querySelectorAll?.(ACTION_CENTER_CARD_SELECTOR)||[])];
-  cards.forEach((card,index)=>enhanceCoachPriorityCard(card,items[index]));
+  const matches=matchCoachPriorityTasks(cards,items);
+  cards.forEach((card,index)=>{if(matches[index])enhanceCoachPriorityCard(card,matches[index]);});
 
   if(!items.length){
     const empty=panel.querySelector?.('.m26-empty');

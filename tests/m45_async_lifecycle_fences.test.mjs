@@ -469,7 +469,7 @@ test('M45 a rendering fault after a confirmed send cannot invite duplicate submi
   };
   const root={
     ownerDocument:{defaultView:null,activeElement:null},
-    querySelector(){return null;},
+    querySelector(selector){return selector==='[data-communication-role]'?{dataset:{communicationRole:'coach',communicationIdentity:'account-A'}}:null;},
     querySelectorAll(sel){return sel==='[data-communication-form="message-send"]'?[form]:[];},
     addEventListener(name,cb){handlers.set(name,cb);},
     removeEventListener(name){handlers.delete(name);},
@@ -564,7 +564,7 @@ test('M45 Coach sees a clear pending message when trying another thread during a
   const second=compose('thread-b','Mensaje B');
   const root={
     ownerDocument:{defaultView:null,activeElement:null},
-    querySelector(){return null;},
+    querySelector(selector){return selector==='[data-communication-role]'?{dataset:{communicationRole:'coach',communicationIdentity:'account-A'}}:null;},
     querySelectorAll(selector){return selector==='[data-communication-form="message-send"]'
       ?[first.form,second.form]:[];},
     addEventListener(name,fn){events.set(name,fn);},

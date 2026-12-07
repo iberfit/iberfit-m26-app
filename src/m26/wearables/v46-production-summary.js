@@ -44,6 +44,14 @@ function observedElapsedSwimPaceSeconds(sport,ms,meters){
   const pace=Math.round(ms/(10*meters));
   return Number.isSafeInteger(pace)&&pace>=15&&pace<=1200?pace:null;
 }
+// Speed is descriptive: the time basis is explicit, never inferred moving time.
+function observedCyclingSpeedKmh(sport,seconds,meters){
+  if(sport!=='cycling'||typeof seconds!=='number'||!Number.isFinite(seconds)||seconds<=0||
+    typeof meters!=='number'||!Number.isFinite(meters)||meters<100||meters>500000)return null;
+  const speed=meters/seconds*3.6;
+  if(speed<0.1||speed>140)return null;
+  return Math.round(speed*10)/10;
+}
 function formatPace(secondsPerKm){
   return Math.floor(secondsPerKm/60)+':'+String(secondsPerKm%60).padStart(2,'0');
 }
@@ -69,13 +77,16 @@ export function connected360WorkoutHistory(p,{now=new Date()}={}){
       ?'FC media '+decimal.format(average)+' lpm':null;
     const elapsedPaceSecondsPerKm=observedElapsedRunningPaceSeconds(row.sport,end-start,d);
     const elapsedPaceSecondsPer100m=observedElapsedSwimPaceSeconds(row.sport,end-start,d);
+    const elapsedSpeedKmh=observedCyclingSpeedKmh(row.sport,(end-start)/1000,d);
     const metrics=[observedDuration(end-start),distance,averageLabel,
+      elapsedSpeedKmh===null?null:'Velocidad total estimada '+decimal.format(elapsedSpeedKmh)+' km/h',
       elapsedPaceSecondsPerKm===null?null:'Ritmo total estimado '+formatPace(elapsedPaceSecondsPerKm)+' min/km',
       elapsedPaceSecondsPer100m===null?null:'Ritmo total estimado '+formatPace(elapsedPaceSecondsPer100m)+' min/100 m'].filter(Boolean);
     rows.push({start,orderAt:start,source:'imported',authorizationState,label:WORKOUT_SPORTS[row.sport],
       measurements:Object.freeze({elapsedSeconds:(end-start)/1000,
         distanceMeters:distance===null?null:d,averageBpm:averageLabel===null?null:average,
-        elapsedPaceSecondsPerKm,...(row.sport==='swimming'?{elapsedPaceSecondsPer100m}:{})}),
+        elapsedPaceSecondsPerKm,...(row.sport==='swimming'?{elapsedPaceSecondsPer100m}:{}),
+        ...(row.sport==='cycling'?{elapsedSpeedKmh}:{})}),
       dayKey:localWorkoutDay(start),dayLabel:workoutDayLabel.format(start),
       dayDetail:[workoutTime.format(start),...metrics].join(' · '),
       detail:[workoutDate.format(start),...metrics].join(' · ')});
@@ -90,7 +101,7 @@ export function connected360ActivityDisplayParts(row){
   if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(time)||!parts.length)return null;
   const metrics=[];
   for(const part of parts){
-    const labelled=part.match(/^(Duración activa|Duración total|FC media|Ritmo activo estimado|Ritmo total estimado) (.+)$/u);
+    const labelled=part.match(/^(Duración activa|Duración total|FC media|Ritmo activo estimado|Ritmo total estimado|Velocidad activa estimada|Velocidad total estimada) (.+)$/u);
     if(labelled){metrics.push({label:labelled[1],value:labelled[2]});continue;}
     if(/^\d+(?:[.,]\d+)? (?:km|m)$/u.test(part)){
       metrics.push({label:'Distancia',value:part});continue;
@@ -324,6 +335,8 @@ export function connected360WorkoutMix(rows){
     ['activeSeconds','Duración activa registrada',0.001,86400,v=>observedDuration(v*1000)],
     ['activePaceSecondsPerKm','Ritmo activo estimado',60,3600,v=>formatPace(v)+' min/km'],
     ['activePaceSecondsPer100m','Ritmo activo estimado',15,1200,v=>formatPace(v)+' min/100 m'],
+    ['elapsedSpeedKmh','Velocidad total estimada',0.1,140,v=>decimal.format(v)+' km/h'],
+    ['activeSpeedKmh','Velocidad activa estimada',0.1,140,v=>decimal.format(v)+' km/h'],
   ];
   for(const row of rows){
     if(!allowed.has(row?.label)||typeof row.detail!=='string'||!row.detail)return Object.freeze([]);
@@ -332,7 +345,8 @@ export function connected360WorkoutMix(rows){
     const group=sports.get(row.label);group.days.add(row.dayKey);
     for(const [key,label,min,max,format] of fields){
       if(key.startsWith('active')&&row.provider!=='apple_health')continue;
-      if(row.provider==='apple_health'&&(key.startsWith('elapsedPace')||key==='averageBpm'))continue;
+      if(row.provider==='apple_health'&&(key.startsWith('elapsedPace')||key==='elapsedSpeedKmh'||key==='averageBpm'))continue;
+      if(['elapsedSpeedKmh','activeSpeedKmh'].includes(key)&&row.label!=='Ciclismo')continue;
       const value=row.measurements?.[key];
       if(typeof value!=='number'||!Number.isFinite(value)||value<min||value>max)continue;
       if(['elapsedPaceSecondsPerKm','activePaceSecondsPerKm'].includes(key)&&(!['Carrera','Carrera por intervalos'].includes(row.label)||!Number.isSafeInteger(value)))continue;
@@ -447,12 +461,15 @@ function formatAppleObservedActivity(row,now,fail){
   const unit=row.sport==='swimming'?100:row.sport==='running'?1000:null;
   const pace=unit&&active!==null&&distance!==null&&distance>=100?Math.round(active*unit/distance):null;
   const validPace=Number.isSafeInteger(pace)&&pace>=(unit===100?15:60)&&pace<=(unit===100?1200:3600)?pace:null;
+  const activeSpeedKmh=observedCyclingSpeedKmh(row.sport,active,distance);
   const details=[active===null?null:'Duración activa '+observedDuration(active*1000),'Duración total '+observedDuration(end-start),
+   activeSpeedKmh===null?null:'Velocidad activa estimada '+decimal.format(activeSpeedKmh)+' km/h',
    distance===null?null:decimal.format(distance>=1000?distance/1000:distance)+(distance>=1000?' km':' m'),
    validPace===null?null:'Ritmo activo estimado '+formatPace(validPace)+(unit===100?' min/100 m':' min/km')].filter(Boolean);
   return Object.freeze({source:'imported',provider:'apple_health',orderAt:start,label:WORKOUT_SPORTS[row.sport],authorizationState:row.authorizationState,
    measurements:Object.freeze({elapsedSeconds:elapsed,activeSeconds:active,distanceMeters:distance,
-    ...(unit===100?{activePaceSecondsPer100m:validPace}:unit===1000?{activePaceSecondsPerKm:validPace}:{})}),
+    ...(unit===100?{activePaceSecondsPer100m:validPace}:unit===1000?{activePaceSecondsPerKm:validPace}:{}),
+    ...(row.sport==='cycling'?{activeSpeedKmh}:{})}),
    dayKey:localWorkoutDay(start),dayLabel:workoutDayLabel.format(start),
    dayDetail:[workoutTime.format(start),...details].join(' · '),detail:[workoutDate.format(start),...details].join(' · ')});
  }

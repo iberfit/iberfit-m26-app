@@ -48,7 +48,7 @@ export function createSessionForegroundRefreshCoordinator({
     throw new Error('M26_AUTH_FOREGROUND_RETRY_INTERVAL_INVALID');
 
   const canAttempt=()=>{
-    if(destroyed||isBusy?.()===true||!safeVisibility(documentLike))return false;
+    if(destroyed||isBusy?.()===true||!safeVisibility(documentLike)||scope?.navigator?.onLine===false)return false;
     const current=getSession?.();
     return Boolean(current?.token);
   };
@@ -71,7 +71,7 @@ export function createSessionForegroundRefreshCoordinator({
 
     const pending=Promise.resolve()
       .then(()=>{
-        if(destroyed||!stillOwnsSession(getSession?.(),ownerLease))return false;
+        if(!canAttempt()||!stillOwnsSession(getSession?.(),ownerLease))return false;
         return refreshSession();
       })
       .then((result)=>{

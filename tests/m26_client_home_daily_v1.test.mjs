@@ -40,20 +40,20 @@ test('Client Home starts with one dominant daily action and no generic KPI grid'
 test('Client Home promotes an executable confirmed session without ambiguity',()=>{
   const html=renderHoyRoute(vm({
     appointments:[{
-      id:'a1',
+      id:'a1',clientId:'c1',
       sessionId:'s1',
       statusRaw:'confirmada',
       title:'Fuerza y potencia',
       dateLabel:'18:00',
       modality:'Presencial',
     }],
-    upcoming:[{id:'a1',sessionId:'s1',statusRaw:'confirmada',title:'Fuerza y potencia',dateLabel:'18:00',modality:'Presencial'}],
+    upcoming:[{id:'a1',clientId:'c1',sessionId:'s1',statusRaw:'confirmada',title:'Fuerza y potencia',dateLabel:'18:00',modality:'Presencial'}],
     rc39:{sessionProjections:[{
-      id:'s1',
+      id:'s1',clientId:'c1',
       visible:true,
       canClientExecute:true,
       canClientStart:true,
-      session:{title:'Fuerza y potencia',blocks:[{id:'b1',exerciseId:'squat',name:'Sentadilla'}]},
+      appointmentId:'a1',session:{title:'Fuerza y potencia',blocks:[{id:'b1',exerciseId:'squat',name:'Sentadilla'}]},
     }]},
   }));
   assert.match(
@@ -68,7 +68,7 @@ test('Client Home promotes an executable confirmed session without ambiguity',()
 test('Client Home opens sessions when training exists but no linked runnable appointment exists',()=>{
   const html=renderHoyRoute(vm({
     rc39:{sessionProjections:[{
-      id:'s1',
+      id:'s1',clientId:'c1',
       visible:true,
       canClientExecute:true,
       canClientStart:true,
@@ -181,20 +181,20 @@ test('Client Home keeps status-only initial IRI provisional until confirmed',()=
 test('Client Home does not duplicate the primary runnable session in the agenda',()=>{
   const html=renderHoyRoute(vm({
     appointments:[{
-      id:'a1',
+      id:'a1',clientId:'c1',
       sessionId:'s1',
       statusRaw:'confirmada',
       title:'Fuerza y potencia',
       dateLabel:'18:00',
       modality:'Presencial',
     }],
-    upcoming:[{id:'a1',sessionId:'s1',statusRaw:'confirmada',title:'Fuerza y potencia',dateLabel:'18:00',modality:'Presencial'}],
+    upcoming:[{id:'a1',clientId:'c1',sessionId:'s1',statusRaw:'confirmada',title:'Fuerza y potencia',dateLabel:'18:00',modality:'Presencial'}],
     rc39:{sessionProjections:[{
-      id:'s1',
+      id:'s1',clientId:'c1',
       visible:true,
       canClientExecute:true,
       canClientStart:true,
-      session:{title:'Fuerza y potencia',blocks:[{id:'b1',exerciseId:'squat',name:'Sentadilla'}]},
+      appointmentId:'a1',session:{title:'Fuerza y potencia',blocks:[{id:'b1',exerciseId:'squat',name:'Sentadilla'}]},
     }]},
   }));
   assert.match(html,/Entrenar ahora/u);

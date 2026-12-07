@@ -16,7 +16,7 @@ function preparation(){
     reviewRequired:true,reviewReasons:[],
     evidence:{exerciseMemories:0},decisions:{openCount:0,open:[]},
     deviceContext:{status:'recent',metrics:{sleepMinutes:400}},
-    wellbeingShift:{available:true,signals:[{key:'sleep',delta:-2.5}]},
+    wellbeingShift:{available:true,signals:[{key:'sleep',direction:'lower',recent:3,previous:5.5,delta:-2.5}]},
     safety:{coachConfirmationRequired:true,note:'No hay ajustes automáticos.'},
   };
 }
@@ -116,4 +116,11 @@ test('Executive concierge is not an automatic travel plan, booking, or medical r
   assert.match(clientServicePrompt('hotel').draft,/confirmes/iu);
   assert.match(clientServicePrompt('jetlag').draft,/generales de descanso/iu);
   assert.match(clientServicePrompt('recuperacion').draft,/decidas tú/iu);
+});
+
+test('Coach review excludes improvement and incomplete or contradictory trend evidence',()=>{
+  for(const signal of [{key:'sleep',direction:'higher',recent:6,previous:3,delta:3},{key:'sleep',delta:-2.5},{key:'stress',direction:'higher',recent:8,previous:7,delta:3}]){
+    const prep=preparation();prep.wellbeingShift.signals=[signal];
+    assert.equal(buildCoachSessionReviewCues(prep).items.some(item=>item.kind==='trend'),false);
+  }
 });

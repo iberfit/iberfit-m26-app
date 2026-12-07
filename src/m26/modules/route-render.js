@@ -1,4 +1,5 @@
 import {renderCommunicationRoute} from '../communication/route-render.js';
+import {coachPriorityTaskKey} from '../experience/coach-cockpit.js';
 import {areaAllowedForRole} from '../shell/navigation.js';
 import {buildCoachFollowUpPlan} from '../engagement/adherence-engine.js';
 import {renderAdminRoute} from '../admin/route-render.js';
@@ -197,7 +198,7 @@ function coachPriorityCard(item={}) {
           ?'pending'
           :'neutral';
 
-  return `<article class="m26-list-card m26-coach-priority-card">
+  return `<article class="m26-list-card m26-coach-priority-card" data-coach-priority-task="${escapeHtml(coachPriorityTaskKey(item)||'')}">
     <div>
       <p class="m26-eyebrow">${escapeHtml(item.stageLabel||'Seguimiento')}</p>
       <h3>${escapeHtml(item.clientName||'Cliente')}</h3>
@@ -511,13 +512,13 @@ function renderCoachHoyRoute(vm) {
 
     </div>
 
-    ${attentionCount?`      <section class="m26-panel m26-panel-soft m26-coach-home-section m26-coach-home-attention">
+    ${allAttentionItems.length?`      <section class="m26-panel m26-panel-soft m26-coach-home-section m26-coach-home-attention">
         <div class="m26-panel-heading">
           <div>
             <p class="m26-eyebrow">Atención de cartera</p>
             <h2>Atención</h2>
           </div>
-          ${badge(attentionStatus,attentionCount?'warning':'success')}
+          ${badge(attentionCount?attentionStatus:countLabel(cockpit?.infoCount||0,'seguimiento','seguimientos'),attentionCount?'warning':'neutral')}
         </div>
         ${attentionBody}
         ${(cockpit?.items?.length||0)>4?'<button type="button" class="m26-text-action" data-m26-area="clientes">Gestionar cartera completa</button>':''}
@@ -674,37 +675,49 @@ function renderClientHoyRoute(vm) {
   const serviceActive=trainingSurface&&client?.serviceActive!==false;
   const name=client?.name||'IBERFIT';
   const communicationAvailable=vm?.clientGuide?.communicationAvailable!==false;
-  const appointments=Array.isArray(vm.appointments)?vm.appointments:[];
-  const upcoming=Array.isArray(vm.upcoming)?vm.upcoming:[];
+  const owner=String(client?.id||'').trim();
+  const owned=item=>Boolean(owner&&String(item?.clientId||'').trim()===owner);
+  const appointments=Array.isArray(vm.appointments)?vm.appointments.filter(owned):[];
+  const upcoming=Array.isArray(vm.upcoming)?vm.upcoming.filter(owned):[];
   const projections=trainingSurface&&Array.isArray(vm.rc39?.sessionProjections)
-    ?vm.rc39.sessionProjections.filter((item)=>item?.visible===true)
+    ?vm.rc39.sessionProjections.filter((item)=>owned(item)&&item?.visible===true)
     :[];
-  const executableIds=new Set(
-    (serviceActive?projections:[])
-      .filter((item)=>item?.canClientStart===true)
-      .map((item)=>String(item.id||'').trim())
-      .filter(Boolean)
-  );
+  const projectionId=item=>String(item?.id||'').trim();
+  const canStartProjection=item=>Boolean(serviceActive&&projectionId(item)&&item?.canClientStart===true);
+  const executableIds=new Set(projections.filter(canStartProjection).map(projectionId));
+  const startProjectionForAppointment=item=>{
+    const sessionId=String(item?.sessionId||'').trim();
+    const appointmentId=String(item?.id||'').trim();
+    if(!sessionId||!appointmentId)return null;
+    const matches=projections.filter(projection=>
+      projectionId(projection)===sessionId&&
+      String(projection.appointmentId||'').trim()===appointmentId);
+    return matches.length===1&&canStartProjection(matches[0])?matches[0]:null;
+  };
 
-  const upcomingAppointmentIds=new Set(upcoming.map(item=>String(item?.id||'').trim()).filter(Boolean));
+  const confirmedAppointment=item=>['confirmada','confirmado','confirmed'].includes(String(item?.statusRaw||'').trim().toLowerCase());
+  const consistentUpcomingAppointment=item=>{
+    const id=String(item?.id||'').trim(),sessionId=String(item?.sessionId||'').trim();
+    if(!id||!sessionId||!confirmedAppointment(item))return false;
+    const matches=upcoming.filter(row=>String(row?.id||'').trim()===id);
+    const todayMatches=appointments.filter(row=>String(row?.id||'').trim()===id);
+    return matches.length===1&&todayMatches.length===1&&
+      confirmedAppointment(matches[0])&&String(matches[0].sessionId||'').trim()===sessionId;
+  };
   const linkedAppointmentSessionIds=new Set([...appointments,...upcoming].map(item=>String(item?.sessionId||'').trim()).filter(Boolean));
   // Historical confirmed appointments never become an immediate workout.
   const runnable=appointments.find((item)=>{
-    if(!upcomingAppointmentIds.has(String(item?.id||'').trim()))return false;
-    const status=String(item?.statusRaw||'').trim().toLowerCase();
-    const sessionId=String(item?.sessionId||'').trim();
-    return Boolean(sessionId)&&
-      ['confirmada','confirmado','confirmed'].includes(status)&&
-      executableIds.has(sessionId);
+    return consistentUpcomingAppointment(item)&&Boolean(startProjectionForAppointment(item));
   })||null;
 
   const standaloneGuided=serviceActive?projections.find((item)=>{
     const id=String(item?.id||'').trim();
-    return executableIds.has(id)&&!item.appointmentId&&!linkedAppointmentSessionIds.has(id);
+    return canStartProjection(item)&&!item.appointmentId&&!linkedAppointmentSessionIds.has(id)&&
+      projections.filter(row=>projectionId(row)===id).length===1;
   }):null;
   const firstProjection=projections[0]||null;
   // A past appointment from today's historical list is not an upcoming booking.
-  const nextAppointment=upcoming[0]||null;
+  const nextAppointment=upcoming.find(confirmedAppointment)||null;
   const planName=client?.cycle?.name||null;
   const iriLabel=client?.iri?.confirmed
     ?client.iri.processLabel||client.iri.coverageLabel||'Confirmado'
@@ -738,9 +751,9 @@ function renderClientHoyRoute(vm) {
   const challengeGuideEventKey=challenge
     ?guideEventToken('challenge',challenge.id||null,challenge.title||null,challenge.target??null)
     :'';
-  const challengeProgress=challenge&&Number.isFinite(Number(challenge.progress))
-    ?Math.max(0,Math.min(100,Number(challenge.progress)))
-    :null;
+  const measuredChallengeProgress=finiteOptionalNumber(challenge?.progress);
+  const challengeProgress=measuredChallengeProgress!==null&&measuredChallengeProgress>=0&&measuredChallengeProgress<=100
+    ?measuredChallengeProgress:null;
   const challengeCurrent=challenge?.current===null||challenge?.current===undefined
     ?'—'
     :`${challenge.current} ${challenge.unit||''}`.trim();
@@ -807,7 +820,7 @@ function renderClientHoyRoute(vm) {
     primary={
       area:'sesion',
       eyebrow:'Tu sesión de hoy',
-      title:runnable.title||firstProjection?.session?.title||'Entrenamiento IBERFIT',
+      title:runnable.title||startProjectionForAppointment(runnable)?.title||'Entrenamiento IBERFIT',
       detail:[runnable.dateLabel,runnable.modality].filter(Boolean).join(' · ')||'Preparada para comenzar',
       markup:`<button type="button" class="m26-today-action is-primary" data-workflow-action="start-published-session" data-entity-id="${escapeHtml(runnable.sessionId)}">
         <span aria-hidden="true">▶</span>
@@ -835,6 +848,14 @@ function renderClientHoyRoute(vm) {
         <small>${executableIds.size===0?'Tus sesiones se pueden consultar. El inicio se habilitará cuando estén listas.':`Tienes ${executableIds.size} entrenamiento${executableIds.size===1?'':'s'} listo${executableIds.size===1?'':'s'} para iniciar.`}</small>
       </button>`,
     };
+  }else if(vm.clientDayContext?.wellbeing?.status==='today'){
+    primary={
+      area:'progreso',
+      eyebrow:'Tu seguimiento',
+      title:'Tu bienestar está registrado',
+      detail:'Consulta lo que has conseguido y tus próximos pasos.',
+      markup:'<button type="button" class="m26-today-action is-primary" data-m26-area="progreso"><span aria-hidden="true">↗</span><strong>Ver mi evolución</strong><small>Consulta tus registros y tu progreso confirmado.</small></button>',
+    };
   }else{
     primary={
       area:'actividad',
@@ -850,16 +871,20 @@ function renderClientHoyRoute(vm) {
   }
 
   // Reuse only an authorized full-visibility published session snapshot.
-  const structureId=String(runnable?.sessionId||standaloneGuided?.id||'').trim();
-  const publishedStructure=structureId
-    ?renderClientPublishedStructure(projections.find(item=>String(item?.id||'').trim()===structureId),client?.id)
+  const structureProjection=runnable?startProjectionForAppointment(runnable):standaloneGuided;
+  const publishedStructure=structureProjection
+    ?renderClientPublishedStructure(structureProjection,client?.id)
     :'';
 
-  const agendaItems=appointments
-    .filter((item)=>!runnable||String(item?.id||'').trim()!==String(runnable?.id||'').trim())
+  const agendaItems=upcoming
+    .filter((item)=>String(item?.id||'').trim()&&
+      ['confirmada','confirmado','confirmed'].includes(String(item?.statusRaw||'').trim().toLowerCase())&&
+      (!runnable||String(item.id).trim()!==String(runnable.id).trim()))
     .slice(0,2);
+  const todayAppointmentIds=new Set(appointments.map(item=>String(item?.id||'').trim()).filter(Boolean));
   const appointmentMarkup=agendaItems.map((item)=>appointmentCard(item,{
-    canStartSession:serviceActive&&upcomingAppointmentIds.has(String(item?.id||'').trim())&&executableIds.has(String(item?.sessionId||'').trim()),
+    canStartSession:serviceActive&&todayAppointmentIds.has(String(item?.id||'').trim())&&
+      consistentUpcomingAppointment(item)&&Boolean(startProjectionForAppointment(item)),
   })).join('');
   const iriCompleted=client?.iri?.confirmed===true;
   const iriPending=Boolean(client?.iri&&!iriCompleted);
@@ -944,7 +969,7 @@ function renderClientHoyRoute(vm) {
       </section>
     </section>
 
-    ${trainingSurface?renderClientWeekRail(upcoming):''}
+    ${trainingSurface?renderClientWeekRail(upcoming,vm.rc39?.generatedAt||new Date()):''}
     ${clientCompass}
     </section>
 
@@ -3508,7 +3533,7 @@ export function renderExpedienteRoute(vm) {
       <div class="m26-profile-brand-lockup">
         <div class="m26-profile-brand-orb">
           <img
-            src="/isotipo-iberfit.png"
+            src="/m26/assets/brand/2027/iberfit-isotipo-dorado.svg"
             alt="IBERFIT"
             class="m26-profile-brand-logo"
           >
@@ -3696,6 +3721,8 @@ function renderPlanExecutionPanel(plan){
     </div>
     <div class="m26-field-grid">
       ${field('Última sesión comparable',latestCopy)}
+      ${latest?.prescriptionSource?field('Origen de la comparación',latest.prescriptionSource==='original-snapshot'?'Prescripción original conservada':'Plan actual · referencia descriptiva'):''}
+      ${plan.currentPlanReferenceSessions?field('Sesiones sin prescripción original conservada',plan.currentPlanReferenceSessions):''}
       ${field('Previstas / registradas / omitidas',latest?`${latest.plannedSets} / ${latest.recordedSets} / ${latest.skippedSets}`:'Sin dato')}
       ${field('Sesiones con todas las series originales registradas',plan.asPlannedSessions||0)}
       ${field('Sesiones con ajustes explícitos',plan.explicitlyAdjustedSessions??plan.adjustedSessions??0)}
@@ -4440,7 +4467,7 @@ export function renderIriRoute(vm) {
   steps.push(iriStep(4,'fuerza','Fuerza por patrones','Cada variante se registra como un protocolo distinto. No se mezclan baremos incompatibles.',`${protocolGrid('fuerza')}<label class="m26-skip"><input type="checkbox" name="strengthSkipped"> No realizada</label><p class="m26-skip-help">Al marcarla se desactivan las pruebas y pasa a ser obligatorio indicar el motivo. El borrador se conserva. El IRI puede confirmarse cuando existan al menos dos dominios objetivos completos.</p><div class="m26-test-cards"><section><h4>Tren inferior</h4><label class="m26-skip"><input type="checkbox" name="lowerBodySkipped"> No realizado</label>${iriTextarea('Motivo','lowerBodySkipReason',{placeholder:'Ej. dolor, seguridad o ausencia de una variante válida.'})}<h4>Silla 30 segundos</h4><div class="m26-field-grid">${iriInput('Repeticiones válidas','chairStand30s',{type:'number',min:0,max:100})}${iriInput('Altura de silla (cm)','chairHeightCm',{type:'number',min:30,max:70,step:.1})}<label class="m26-consent"><input type="checkbox" name="chairStandValid"> Ejecución válida</label>${iriTextarea('Observaciones','chairStandNotes')}</div><p class="m26-norm-result" data-iri-norm="chairStand30s" role="status">Introduce un resultado válido para interpretar.</p></section><section><h4>Sentadilla libre · 60 s</h4><p>Alternativa de campo para tren inferior. Es un punto de partida reproducible y no hereda los baremos del Chair Stand.</p><div class="m26-field-grid">${iriInput('Repeticiones válidas','squat60Repetitions',{type:'number',min:0,max:200})}${iriInput('Criterio de profundidad','squat60DepthCriterion',{help:'Ej.: paralelo visual, pliegue de cadera a nivel de rodilla o toque a una referencia.'})}${iriInput('Base / colocación de pies','squat60Stance')}<label class="m26-consent"><input type="checkbox" name="squat60Valid"> Ejecución válida durante 60 s</label>${iriTextarea('Observaciones','squat60Notes')}</div></section><section><h4>Empuje</h4><label class="m26-skip"><input type="checkbox" name="pushSkipped"> No realizado</label><div class="m26-field-grid">${iriTextarea('Motivo','pushSkipReason')}${iriSelect('Variante','pushVariant',[['','Seleccionar'],['standard','Flexión estándar'],['incline','Flexión inclinada'],['knees','Apoyo de rodillas']])}${iriInput('Duración si fue cronometrada (s)','pushDurationSeconds',{type:'number',min:1,max:600})}${iriInput('Repeticiones válidas','pushUps',{type:'number',min:0,max:200})}${iriInput('Altura de apoyo (cm)','pushSupportHeightCm',{type:'number',min:0,max:180,step:.1})}<label class="m26-consent"><input type="checkbox" name="pushValid"> Ejecución válida</label>${iriTextarea('Observaciones','pushNotes')}</div><p class="m26-norm-result" data-iri-norm="pushUps" role="status">Introduce un resultado válido para interpretar.</p></section><section><h4>Tracción TRX</h4><label class="m26-skip"><input type="checkbox" name="trxSkipped"> No realizada</label><div class="m26-field-grid">${iriTextarea('Motivo','trxSkipReason')}${iriInput('Repeticiones válidas','trxRowRepetitions',{type:'number',min:0,max:200})}${iriInput('Duración si fue cronometrada (s)','trxDurationSeconds',{type:'number',min:1,max:600})}${iriInput('Altura de asas (cm)','trxHandleHeightCm',{type:'number',min:0,max:250,step:.1})}${iriInput('Talones al anclaje vertical (cm)','trxHeelDistanceCm',{type:'number',min:0,max:300,step:.1})}${iriInput('Ángulo corporal aprox. (°)','trxBodyAngleDeg',{type:'number',min:0,max:90,step:1,help:'Opcional; si puedes medirlo con el móvil mejora la reproducibilidad.'})}${iriInput('Posición / marca de pies','trxPosition',{help:'Ej.: talones sobre marca a 110 cm de la vertical del anclaje.'})}<label class="m26-consent"><input type="checkbox" name="trxValid"> Ejecución válida</label>${iriTextarea('Observaciones','trxNotes')}</div></section><section><h4>Tronco</h4><label class="m26-skip"><input type="checkbox" name="coreSkipped"> No realizado</label><div class="m26-field-grid">${iriTextarea('Motivo','coreSkipReason')}${iriInput('Plancha frontal (s)','frontPlankSeconds',{type:'number',min:0,max:1800})}${iriInput('Plancha lateral izquierda (s)','sidePlankLeftSeconds',{type:'number',min:0,max:1800})}${iriInput('Plancha lateral derecha (s)','sidePlankRightSeconds',{type:'number',min:0,max:1800})}${iriInput('Calidad técnica','coreQuality')}${iriInput('Dolor','corePain')}</div></section><section><h4>Cadena posterior · opcional</h4><div class="m26-field-grid">${iriSelect('Protocolo','posteriorChainProtocol',[['','No realizado'],['sorensen-standard','Biering–Sørensen estándar'],['sorensen-45','Sørensen modificado 45°'],['ito','Ito separado']])}${iriInput('Tiempo (s)','posteriorChainSeconds',{type:'number',min:0,max:1800})}<label class="m26-consent"><input type="checkbox" name="posteriorEquipmentCompatible"> Equipo compatible con el protocolo registrado</label>${iriTextarea('Motivo de no realización','posteriorNotPerformedReason')}${iriInput('Dolor','posteriorChainPain')}</div></section></div><div class="m26-field-grid">${iriTextarea('Motivo de no realización de fuerza','strengthSkipReason')}${iriTextarea('Observaciones generales','strengthNotes')}</div>`));
   steps.push(iriStep(5,'cardio','Capacidad de esfuerzo','Elige el protocolo según el objetivo, la persona y el material disponible. 1MSTS y YMCA miden constructos relacionados pero no son intercambiables.',`${protocolGrid('cardio')}${iriMeasureFlow(['Elegir protocolo','Registrar configuración','Ejecutar y medir','Comprobar recuperación'])}<label class="m26-skip"><input type="checkbox" name="cardioSkipped"> No realizada</label><p class="m26-skip-help">Mantén el mismo protocolo y configuración en futuras comparaciones. No se aplican baremos de un protocolo a otro.</p><div class="m26-cardio-hero"><div><span>Protocolo seleccionado</span><strong data-iri-cardio-title>Selecciona una prueba</strong><small data-iri-cardio-subtitle>IBERFIT mostrará únicamente los campos que corresponden al protocolo.</small></div><div data-iri-timer="cardio" aria-live="polite"><strong>00:00</strong><span data-iri-cardio-timer-copy>El temporizador se configura al elegir la prueba.</span><div class="m26-timer-actions"><button type="button" data-iri-timer-action="start">Iniciar</button><button type="button" data-iri-timer-action="pause">Pausar</button><button type="button" data-iri-timer-action="reset">Reiniciar</button></div></div></div><div class="m26-field-grid">${iriSelect('Protocolo','cardioProtocol',[['','Seleccionar según objetivo'],['1msts-standard','1MSTS · 60 s · capacidad funcional'],['ymca-3min-standard','YMCA Step Test · 3 min · fitness cardiorrespiratorio'],['treadmill-3min-field','Cinta · 3 min · recuperación individual'],['iberfit-3min-adapted','Histórico IBERFIT adaptado · sólo continuidad']],{required:true})}<section class="m26-wide m26-cardio-protocol-fields" data-iri-cardio-panel="1msts-standard"><h4>1MSTS · Sit-to-Stand de 1 minuto</h4><p>Referencia funcional reproducible. Para compararla con valores chilenos, utiliza una silla de 43–46 cm y conserva la configuración.</p><div class="m26-field-grid">${iriInput('Altura de silla (cm)','cardioChairHeightCm',{type:'number',min:30,max:70,step:.1})}${iriInput('Repeticiones completas','oneMinuteSitToStandRepetitions',{type:'number',min:0,max:120})}</div><p class="m26-norm-result" data-iri-norm="oneMinuteSitToStandRepetitions" role="status">Completa un 1MSTS válido para interpretar.</p></section><section class="m26-wide m26-cardio-protocol-fields" data-iri-cardio-panel="step"><h4 data-iri-cardio-step-title>Step test · 3 minutos</h4><p data-iri-cardio-step-copy>El YMCA exige 30,5 cm, 96 bpm y 180 s; los registros adaptados históricos no comparten sus baremos.</p><div class="m26-field-grid">${iriInput('Altura del escalón (cm)','stepHeightCm',{type:'number',min:30.5,max:30.5,step:.1,value:30.5,readonly:true})}${iriInput('Cadencia (pulsos/min)','cadenceBpm',{type:'number',min:96,max:96,value:96,readonly:true})}</div></section><section class="m26-wide m26-cardio-protocol-fields" data-iri-cardio-panel="treadmill-3min-field"><h4>Cinta · 3 minutos · perfil de recuperación</h4><p>Registra la carga real utilizada. Es un punto de partida individual reproducible; no se aplican puntos de corte de otras pruebas de esfuerzo.</p><div class="m26-field-grid">${iriInput('Velocidad (km/h)','treadmillSpeedKmh',{type:'number',min:.5,max:30,step:.1})}${iriInput('Inclinación (%)','treadmillInclinePercent',{type:'number',min:0,max:30,step:.1})}${iriSelect('Modo','treadmillLocomotionMode',[['','Seleccionar'],['walk','Caminar'],['jog','Trote suave'],['run','Correr']])}${iriSelect('Método de FC','cardioHrMethod',[['','Seleccionar'],['chest-strap','Banda pectoral'],['watch','Reloj/sensor óptico'],['treadmill','Sensor de la cinta'],['manual','Manual'],['other','Otro']])}${iriSelect('Recuperación tras parar','cardioRecoveryMode',[['','Seleccionar'],['standing-passive','De pie · pasiva'],['walking-active','Caminando · activa'],['seated-passive','Sentado · pasiva'],['other-documented','Otra · documentada']])}</div></section>${iriInput('Duración (s)','cardioDurationSeconds',{type:'number',min:60,max:180,readonly:true})}${iriInput('FC reposo · opcional','restingHr',{type:'number',min:30,max:220})}${iriInput('FC final','stepFinalHr',{type:'number',min:30,max:240})}${iriInput('FC al minuto','stepOneMinuteHr',{type:'number',min:30,max:240})}${iriInput('FC a los 2 minutos · opcional','twoMinuteHr',{type:'number',min:30,max:220})}${iriInput('HRR 1 min · calculada','deltaFcPreview',{readonly:true})}${iriInput('HRR 2 min · calculada','deltaFc2Preview',{readonly:true})}${iriInput('RPE final (0–10)','cardioRpe',{type:'number',min:0,max:10,step:.1})}<label class="m26-consent"><input type="checkbox" name="cardioValid"> Protocolo completado con criterios válidos</label>${iriTextarea('Configuración exacta','cardioConfiguration',{placeholder:'Silla/escalón/cinta, calzado, superficie, velocidad, inclinación, recuperación y cualquier condición que deba repetirse.'})}${iriTextarea('Motivo de adaptación','cardioAdaptationReason',{placeholder:'Déjalo vacío si se realizó exactamente el protocolo estándar.'})}${iriTextarea('Síntomas','cardioSymptoms')}${iriTextarea('Motivo de finalización','cardioStopReason')}${iriTextarea('Motivo de no realización','cardioSkipReason')}${iriTextarea('Observaciones','cardioNotes')}</div>`));
   steps.push(iriStep(6,'fotografia','Fotogrametría · opcional','Cuatro vistas privadas para documentar medidas geométricas reproducibles. No condiciona la validez del IRI; si existen capturas consentidas, se integran automáticamente en el informe correspondiente.',`<div data-iri-photogrammetry-host><div class="m26-photo-loading" role="status">Preparando fotogrametría privada…</div></div>`));
-  steps.push(iriStep(7,'revision','Diagnóstico y entrega','Separa datos objetivos, interpretación profesional y próximos pasos.',`<section class="m26-iri-decision-desk"><header class="m26-iri-decision-heading"><div><p class="m26-eyebrow">Mesa de decisión</p><h4>De la evidencia al plan</h4><p>Revisa cobertura, comparabilidad y prioridades antes de emitir cualquier documento.</p></div></header><section class="m26-comparability" data-iri-comparability role="status" aria-live="polite">La comparabilidad se comprobará al registrar la configuración de cada prueba.</section><section class="m26-panel m26-panel-soft m26-wide" data-iri-score-summary><p>Calculando puntuación funcional con los baremos compatibles…</p></section><div class="m26-review-summary"><div><span>Completitud</span><strong data-iri-computed="completion">0%</strong></div><div><span>Recuperación FC</span><strong data-iri-computed="delta">—</strong></div><div><span>Documento cliente</span><strong>Dinámico según evidencias</strong></div><div><span>Documento interno</span><strong>Expediente técnico + anexos</strong></div></div><div class="m26-field-grid">${iriTextarea('Fortalezas','diagnosisStrengths',{max:1000,placeholder:'Una por línea',required:true})}${iriTextarea('Prioridades','diagnosisPriorities',{max:1000,placeholder:'Una por línea',required:true})}${iriStructuredPriorityEditor()}${iriTextarea('Interpretación del Coach','coachInterpretation',{max:2200,required:true})}${iriTextarea('Implicaciones para el entrenamiento','trainingImplications',{max:2200})}${iriTextarea('Plan inicial','initialPlan',{max:2200,required:true})}${iriInput('Frecuencia recomendada','recommendedFrequency')}${iriInput('Fecha de reevaluación','reevaluationDate',{type:'date'})}<label class="m26-wide m26-consent"><input type="checkbox" name="normContextAccepted" required> He verificado la fecha de nacimiento y el sexo utilizados para los baremos y confirmo que corresponden a esta persona.</label><label class="m26-wide m26-consent"><input type="checkbox" name="reviewAccepted" required> He revisado el contenido, los protocolos, las limitaciones y la coherencia del diagnóstico.</label></div><section class="m26-report-choice"><article><img src="/public/isotipo-iberfit.png" alt=""><div><h4>Versión Cliente</h4><p>Resumen visual, comprensible y accionable.</p></div><button type="button" data-workflow-action="generate-client-iri-report"${iriConfirmed?'':' disabled aria-disabled="true" title="Confirma primero la evaluación IRI"'}>Generar PDF Cliente</button><button type="button" class="m26-primary-action" data-workflow-action="issue-client-iri-report"${iriConfirmed?'':' disabled aria-disabled="true" title="Confirma primero la evaluación IRI"'}>Emitir y archivar Cliente</button></article><article><img src="/public/isotipo-iberfit.png" alt=""><div><h4>Versión Coach / Admin</h4><p>Datos completos, protocolos, validez y trazabilidad.</p></div><button type="button" data-workflow-action="generate-coach-iri-report"${iriConfirmed?'':' disabled aria-disabled="true" title="Confirma primero la evaluación IRI"'}>Generar PDF interno</button><button type="button" data-workflow-action="issue-coach-iri-report"${iriConfirmed?'':' disabled aria-disabled="true" title="Confirma primero la evaluación IRI"'}>Emitir y archivar interno</button></article></section>${iriConfirmed?'':'<p class="m26-notice is-warning">Los informes se habilitan únicamente después de confirmar y verificar la evaluación en el expediente.</p>'}</section>`));
+  steps.push(iriStep(7,'revision','Diagnóstico y entrega','Separa datos objetivos, interpretación profesional y próximos pasos.',`<section class="m26-iri-decision-desk"><header class="m26-iri-decision-heading"><div><p class="m26-eyebrow">Mesa de decisión</p><h4>De la evidencia al plan</h4><p>Revisa cobertura, comparabilidad y prioridades antes de emitir cualquier documento.</p></div></header><section class="m26-comparability" data-iri-comparability role="status" aria-live="polite">La comparabilidad se comprobará al registrar la configuración de cada prueba.</section><section class="m26-panel m26-panel-soft m26-wide" data-iri-score-summary><p>Calculando puntuación funcional con los baremos compatibles…</p></section><div class="m26-review-summary"><div><span>Completitud</span><strong data-iri-computed="completion">0%</strong></div><div><span>Recuperación FC</span><strong data-iri-computed="delta">—</strong></div><div><span>Documento cliente</span><strong>Dinámico según evidencias</strong></div><div><span>Documento interno</span><strong>Expediente técnico + anexos</strong></div></div><div class="m26-field-grid">${iriTextarea('Fortalezas','diagnosisStrengths',{max:1000,placeholder:'Una por línea',required:true})}${iriTextarea('Prioridades','diagnosisPriorities',{max:1000,placeholder:'Una por línea',required:true})}${iriStructuredPriorityEditor()}${iriTextarea('Interpretación del Coach','coachInterpretation',{max:2200,required:true})}${iriTextarea('Implicaciones para el entrenamiento','trainingImplications',{max:2200})}${iriTextarea('Plan inicial','initialPlan',{max:2200,required:true})}${iriInput('Frecuencia recomendada','recommendedFrequency')}${iriInput('Fecha de reevaluación','reevaluationDate',{type:'date'})}<label class="m26-wide m26-consent"><input type="checkbox" name="normContextAccepted" required> He verificado la fecha de nacimiento y el sexo utilizados para los baremos y confirmo que corresponden a esta persona.</label><label class="m26-wide m26-consent"><input type="checkbox" name="reviewAccepted" required> He revisado el contenido, los protocolos, las limitaciones y la coherencia del diagnóstico.</label></div><section class="m26-report-choice"><article><img src="/m26/assets/brand/2027/iberfit-isotipo-dorado.svg" alt=""><div><h4>Versión Cliente</h4><p>Resumen visual, comprensible y accionable.</p></div><button type="button" data-workflow-action="generate-client-iri-report"${iriConfirmed?'':' disabled aria-disabled="true" title="Confirma primero la evaluación IRI"'}>Generar PDF Cliente</button><button type="button" class="m26-primary-action" data-workflow-action="issue-client-iri-report"${iriConfirmed?'':' disabled aria-disabled="true" title="Confirma primero la evaluación IRI"'}>Emitir y archivar Cliente</button></article><article><img src="/m26/assets/brand/2027/iberfit-isotipo-dorado.svg" alt=""><div><h4>Versión Coach / Admin</h4><p>Datos completos, protocolos, validez y trazabilidad.</p></div><button type="button" data-workflow-action="generate-coach-iri-report"${iriConfirmed?'':' disabled aria-disabled="true" title="Confirma primero la evaluación IRI"'}>Generar PDF interno</button><button type="button" data-workflow-action="issue-coach-iri-report"${iriConfirmed?'':' disabled aria-disabled="true" title="Confirma primero la evaluación IRI"'}>Emitir y archivar interno</button></article></section>${iriConfirmed?'':'<p class="m26-notice is-warning">Los informes se habilitan únicamente después de confirmar y verificar la evaluación en el expediente.</p>'}</section>`));
   const editor=vm.canEdit?`<form class="m26-panel m26-iri-wizard m26-iri-assessment-workspace" data-workflow-form="iri" data-iri-step-index="0"><input type="hidden" name="entityId" value="${escapeHtml(current.id||'')}"><input type="hidden" name="canonicalClientRevision" value="${escapeHtml(vm.canonicalClientRevision??0)}"><input type="hidden" name="canonicalProfileRevision" value="${escapeHtml(vm.canonicalProfileRevision??0)}"><nav class="m26-stepper" aria-label="Etapas del Diagnóstico IRI">${['Expediente','Entrevista','Composición','Movilidad','Fuerza','Cardio','Fotografía','Revisión'].map((labelText,index)=>`<button type="button" data-iri-step-jump="${index}" data-iri-step-label="${escapeHtml(labelText)}"${index===0?' class="is-active"':''} aria-current="${index===0?'step':'false'}"><span>${index+1}</span><small>${labelText}</small></button>`).join('')}</nav><section class="m26-notice is-warning m26-iri-remote-conflict" data-iri-remote-conflict hidden role="alert" aria-live="assertive"><div><strong>Cambios en otro dispositivo</strong><p data-iri-remote-conflict-copy>IBERFIT ha detectado dos borradores distintos y no sobrescribirá ninguno automáticamente.</p></div><div class="m26-inline-actions"><button type="button" data-iri-remote-conflict-action="keep-local">Usar este dispositivo</button><button type="button" data-iri-remote-conflict-action="use-remote">Recuperar respaldo remoto</button></div></section><div class="m26-progress-track"><i data-iri-progress data-progress-step="1"></i></div><section class="m26-iri-setup" data-iri-setup><button type="button" class="m26-iri-setup-toggle" data-iri-setup-toggle disabled aria-disabled="true" aria-expanded="false" aria-controls="m26-iri-setup-content">Preparación rápida de terreno</button><div id="m26-iri-setup-content" data-iri-setup-content hidden><p>Aplica sólo la configuración de la prueba. Ajusta alturas, apoyos, tiempo y carga al material real.</p><div class="m26-timer-actions"><button type="button" data-iri-setup-preset="floor">Sin banco · colchoneta</button><button type="button" data-iri-setup-preset="knees">Empuje con rodillas</button><button type="button" data-iri-setup-preset="trx">TRX · 100 cm · 60 s</button><button type="button" data-iri-setup-preset="treadmill">Cinta · 3 min</button></div><p data-iri-preset-status role="status" aria-live="polite"></p></div></section>${steps.join('')}<div class="m26-wizard-actions"><button type="button" data-workflow-action="iri-prev" disabled aria-disabled="true">Anterior</button><button type="button" data-workflow-action="save-iri-draft">Guardar borrador</button><button type="button" class="m26-primary-action" data-workflow-action="iri-next">Validar y continuar</button><button type="submit" class="m26-primary-action" data-workflow-action="complete-iri" hidden${current.id?'':' disabled aria-disabled="true"'}>Confirmar evaluación IRI</button></div>${current.id?'':'<p class="m26-notice is-warning">El expediente debe devolver una entidad IRI remota antes de poder confirmar. El borrador y los informes internos pueden prepararse igualmente.</p>'}${workflowStatus('iri')}</form>`:'';
   const domainCards=summary?`<div class="m26-domain-grid">${iriDomainState('Movilidad',summary.domains.mobility,summary.domainScores?.mobility?.score10)}${iriDomainState('Fuerza funcional',summary.domains.strength,summary.domainScores?.strength?.score10)}${iriDomainState('Capacidad funcional',summary.domains.cardio,summary.domainScores?.cardio?.score10)}</div>`:emptyState('Sin evaluación confirmada','Los datos ausentes se mantienen como “Sin registro”.');
   return `<div class="m26-route m26-iri-route m26-iri-workspace">

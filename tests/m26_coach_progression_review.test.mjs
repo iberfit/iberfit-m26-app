@@ -33,3 +33,19 @@ test('progress requires three comparable exposures and real effort',()=>{
  const noLoad=memory([{reps:10,rpe:7,load:''},{reps:10,rpe:7,load:''}]);
  assert.equal(coachProgressionReview(noLoad,strength),null);
 });
+
+test('Coach review exposes measured evidence without inventing missing context',()=>{
+ const m=memory([{reps:8,rpe:8},{reps:10,rpe:7.5},{reps:12,rpe:7}]);
+ const review=coachProgressionReview(m,strength);
+ assert.equal(review.kind,'progress-review');
+ assert.deepEqual(review.facts,{sets:2,load:20,unit:'kg',previous:{totalReps:20,averageRpe:7.5},latest:{totalReps:24,averageRpe:7},explicitContext:false,pointsUsed:3});
+ assert.ok(Object.isFrozen(review.facts.latest));
+});
+test('Coach review rejects different recorded equipment or side despite equivalent numeric load',()=>{
+ const m=memory([{reps:10,rpe:7,extra:{equipmentId:'machine-a',side:'left'}},{reps:10,rpe:7,extra:{equipmentId:'machine-b',side:'right'}}]);
+ assert.equal(coachProgressionReview(m,strength),null);
+});
+test('Coach progression never treats a mismatched older context as corroboration',()=>{
+ const m=memory([{reps:8,rpe:8,extra:{equipmentId:'machine-a'}},{reps:10,rpe:7.5,extra:{equipmentId:'machine-b'}},{reps:12,rpe:7,extra:{equipmentId:'machine-b'}}]);
+ assert.notEqual(coachProgressionReview(m,strength)?.kind,'progress-review');
+});

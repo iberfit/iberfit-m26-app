@@ -182,7 +182,7 @@ export function createExecutionRecoveryStore({storage=createBrowserKeyValueStore
   const ttl=finiteInteger(ttlDays,{min:1,max:365})??30;
   const ownerPrefix=`${prefix}${owner}:`;const key=(executionId)=>{const id=cleanId(executionId);if(!id)throw new Error('M26_RECOVERY_EXECUTION_ID_INVALID');return `${ownerPrefix}${id}`;};
   const currentMs=()=>{const ms=parseDate(now());if(ms===null)throw new Error('M26_RECOVERY_NOW_INVALID');return ms;};
-  const expired=(snapshot,at=currentMs())=>{const saved=parseDate(snapshot?.savedAt);return saved===null||saved<at-ttl*DAY_MS||saved>at+5*60*1000;};
+  const expired=(snapshot,at=currentMs())=>{const saved=parseDate(snapshot?.savedAt);return saved===null||saved<at-ttl*DAY_MS;};
   async function save(context){const at=currentMs(),snapshot=createExecutionSnapshot({...context,ownerId:owner,savedAt:new Date(at)});await storage.set(key(snapshot.execution.id),snapshot);return clone(snapshot);}
   // Prefix scans must never select or remove a snapshot belonging to a different owner or execution.
   const matchesKey=(storageKey,snapshot)=>snapshot?.ownerId===owner&&Boolean(cleanId(snapshot.execution?.id))&&key(snapshot.execution.id)===storageKey;
@@ -271,10 +271,15 @@ export function createExecutionRecoveryCoordinator({store,commandBus,isOnline=()
     }
     return out.sort((a,b)=>(parseDate(b?.savedAt)||0)-(parseDate(a?.savedAt)||0));
   }
-  async function reconcileActiveContext(syncResult){
-    let context;
-    try{context=getActiveContext?.()||null;}catch(error){try{onReconcileError(error);}catch{}return false;}
-    if(!context?.execution||!context?.session)return false;
+  function activeContext(){
+    try{return getActiveContext?.()||null;}
+    catch(error){try{onReconcileError(error);}catch{}return null;}
+  }
+  function contextStillActive(context,execution){
+    return Boolean(context&&execution&&activeContext()===context&&context.execution===execution);
+  }
+  async function reconcileActiveContext(syncResult,context,execution){
+    if(!context?.session||!contextStillActive(context,execution))return false;
     const completionOperationId=cleanId(context.execution.id);
     const durableCompletionPending=arrSyncIds(context.execution.pendingOperationIds).includes(completionOperationId)&&typeof commandBus?.recoverExecutionCompletion==='function';
     if(durableCompletionPending){
@@ -287,6 +292,7 @@ export function createExecutionRecoveryCoordinator({store,commandBus,isOnline=()
           dirty:true,
         });
         const recovered=await overlayDurableCompletion(checkpoint);
+        if(!contextStillActive(context,execution))return false;
         if(applyRecoveredCompletion(context,recovered)){
           const completionResult=(Array.isArray(syncResult?.results)?syncResult.results:[]).find((item)=>syncOperationId(item)===completionOperationId);
           const confirmedRevision=syncRevision(completionResult);
@@ -297,7 +303,8 @@ export function createExecutionRecoveryCoordinator({store,commandBus,isOnline=()
         try{onReconcileError(error);}catch{}
       }
     }
-    const nextExecution=clone(context.execution);
+    if(!contextStillActive(context,execution))return false;
+    const nextExecution=clone(execution);
     const reconciliation=reconcileExecutionSyncResult(nextExecution,syncResult);
     if(!reconciliation.changed)return false;
     try{
@@ -311,8 +318,12 @@ export function createExecutionRecoveryCoordinator({store,commandBus,isOnline=()
             dirty:false,
           });
         }
-        Object.assign(context.execution,nextExecution);
+        if(!contextStillActive(context,execution))return false;
+        // Reconcile only acknowledged operation metadata, not an old full copy.
+        reconcileExecutionSyncResult(execution,syncResult);
+        if(!SETTLED.has(execution.status)||execution.syncStatus!=='clean')return true;
         if(durableCompletionPending&&typeof commandBus?.settleExecutionCompletion==='function')await commandBus.settleExecutionCompletion(nextExecution.id);
+        if(!contextStillActive(context,execution)||!SETTLED.has(execution.status)||execution.syncStatus!=='clean')return true;
         await store.remove(nextExecution.id);
         return true;
       }
@@ -323,7 +334,22 @@ export function createExecutionRecoveryCoordinator({store,commandBus,isOnline=()
         sessionRevision:finiteInteger(context.sessionRevision??context.session?.revision??0,{min:0})??0,
         dirty:nextExecution.syncStatus!=='clean',
       });
-      Object.assign(context.execution,nextExecution);
+      if(!contextStillActive(context,execution))return false;
+      // The user may have recorded more work while the checkpoint was written.
+      // Merge the ACK into the live object rather than replacing its results,
+      // events, timers, draft fields or pending IDs with the older snapshot.
+      const liveReconciliation=reconcileExecutionSyncResult(execution,syncResult);
+      if(liveReconciliation.changed&&(!localEvidenceIsIncluded(execution,nextExecution)||!localEvidenceIsIncluded(nextExecution,execution))){
+        // The durable copy was created before the await. Persist the merged
+        // state as well, using the existing store and preserving new work.
+        await store.save({
+          execution,
+          session:context.session,
+          appointmentId:context.appointmentId||null,
+          sessionRevision:finiteInteger(context.sessionRevision??context.session?.revision??0,{min:0})??0,
+          dirty:execution.syncStatus!=='clean',
+        });
+      }
       return true;
     }catch(error){
       try{onReconcileError(error);}catch{}
@@ -351,8 +377,10 @@ export function createExecutionRecoveryCoordinator({store,commandBus,isOnline=()
     async synchronize(){
       if(!isOnline())return {online:false,attempted:0,results:[]};
       if(!commandBus?.flushPending)return {online:true,attempted:0,results:[]};
+      const context=activeContext();
+      const execution=context?.execution;
       const result=await commandBus.flushPending();
-      await reconcileActiveContext(result);
+      await reconcileActiveContext(result,context,execution);
       return result;
     },
   });

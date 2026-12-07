@@ -420,45 +420,36 @@ function settleDisabledAuthShell(){
   return true;
 }
 
-function controllerReloadOnce(){
-  try{
-    if(globalThis.sessionStorage?.getItem?.(BOOTSTRAP_UPDATE_RELOAD_KEY)==='1')return false;
-    globalThis.sessionStorage?.setItem?.(BOOTSTRAP_UPDATE_RELOAD_KEY,'1');
-  }catch{}
-  globalThis.location?.reload?.();
-  return true;
-}
-
-let pendingPwaActivationWorker=null;
-function activateWaitingWorkerAtColdStart(registration){
-  const waiting=registration?.waiting;
-  if(!waiting||!globalThis.navigator?.serviceWorker?.controller)return false;
-  if(pendingPwaActivationWorker===waiting)return true;
-  pendingPwaActivationWorker=waiting;
-  const onControllerChange=()=>controllerReloadOnce();
-  globalThis.navigator.serviceWorker.addEventListener?.('controllerchange',onControllerChange,{once:true});
-  waiting.postMessage?.({type:'SKIP_WAITING'});
-  return true;
-}
-
 async function prepareInstalledPwaUpdate(){
   const sw=globalThis.navigator?.serviceWorker;
   if(!sw?.register)return null;
   const registration=await sw.register(IBERFIT_CANONICAL_SW,{scope:'/',updateViaCache:'none'});
-  const armInstalling=()=>{
-    const installing=registration.installing;
-    if(!installing?.addEventListener)return;
-    const activateInstalled=()=>{
-      if(installing.state==='installed')activateWaitingWorkerAtColdStart(registration);
-    };
-    installing.addEventListener('statechange',activateInstalled);
-    // The browser can reach 'installed' before updatefound's listener attaches.
-    activateInstalled();
+  // Download and install new versions automatically. Do not force activation
+  // or reload on controllerchange: another tab may have unsaved training,
+  // a pending command or an authentication ceremony. The browser's normal
+  // service-worker lifecycle activates the release when its old clients close.
+  const publishWaiting=()=>{
+    const waiting=Boolean(registration.waiting);
+    globalThis.__IBERFIT_M26_PWA_WAITING__=waiting;
+    for(const node of globalThis.document?.querySelectorAll?.('[data-m26-pwa-waiting]')||[]){
+      node.hidden=!waiting;
+    }
   };
-  registration.addEventListener?.('updatefound',armInstalling);
-  armInstalling();
-  activateWaitingWorkerAtColdStart(registration);
-  void registration.update?.().catch(()=>{});
+  const observed=new WeakSet();
+  const observeInstalling=()=>{
+    const worker=registration.installing;
+    if(worker&&!observed.has(worker)){
+      observed.add(worker);
+      worker.addEventListener?.('statechange',publishWaiting);
+    }
+    publishWaiting();
+  };
+  registration.addEventListener?.('updatefound',observeInstalling);
+  sw.addEventListener?.('controllerchange',publishWaiting);
+  observeInstalling();
+  // Keep the update check outside the critical launch path, catching both
+  // synchronous browser errors and rejected update promises.
+  void Promise.resolve().then(()=>registration.update?.()).catch(()=>{});
   return registration;
 }
 

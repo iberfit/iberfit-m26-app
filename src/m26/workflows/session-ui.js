@@ -242,7 +242,9 @@ function liveTelemetryStrip(execution,catalog){
 const SESSION_REASON_PRESETS=Object.freeze(['Equipo no disponible','Molestia','Fatiga','Ajuste técnico']);
 function coachReasonPresets(target,isCoach){
   if(!isCoach)return '';
-  return `<div class="m26-session-reason-presets" data-session-reason-presets="${e(target)}" role="group" aria-label="Motivos rápidos">${SESSION_REASON_PRESETS.map((reason)=>`<button type="button" data-session-reason-preset-target="${e(target)}" data-session-reason-preset-value="${e(reason)}">${e(reason)}</button>`).join('')}</div>`;
+  const reasons=target==='substitute'?[...SESSION_REASON_PRESETS,'Dificultad técnica']:SESSION_REASON_PRESETS;
+  const contexts={'Equipo no disponible':'equipment','Dificultad técnica':'difficulty','Molestia':'discomfort','Fatiga':'fatigue'};
+  return `<div class="m26-session-reason-presets" data-session-reason-presets="${e(target)}" role="group" aria-label="Motivos rápidos">${reasons.map((reason)=>`<button type="button" data-session-reason-preset-target="${e(target)}" data-session-reason-preset-value="${e(reason)}"${target==='substitute'?` data-session-alternative-context="${contexts[reason]||'default'}"`:''}>${e(reason)}</button>`).join('')}</div>`;
 }
 function liveAddExerciseOptions(catalog,currentExercise={}){
   const currentId=String(currentExercise?.id||'').trim();
@@ -284,7 +286,24 @@ function alternativeOptions(catalog,currentExercise={},selectedId=null){
   const group=(label,items)=>items.length?`<optgroup label="${e(label)}">${items.map(option).join('')}</optgroup>`:'';
   return `<option value=""${selectedId?'':' selected'}>Sin alternativa fijada</option>${selected?group(compatible(selected)?'Alternativa actual':'Alternativa actual · revisar prescripción',[selected]):''}${group('Mismo patrón y material',preferred)}${group(equipment?'Mismo patrón · otro material':'Mismo patrón',secondary)}${group('Otros patrones · revisar con Coach',otherPatterns)}`;
 }
-function liveAlternativeOptions(catalog,currentExercise={},plannedAlternativeId=null,allowOtherPatterns=false){
+// Use documented catalogue attributes, not inferred medical suitability.
+export function rankLiveAlternatives(items,source={},preference='default'){
+  const normalize=value=>String(value||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/gu,'');
+  const levels={inicial:1,principiante:1,basico:1,intermedio:2,avanzado:3};
+  const intent=normalize(source.intent);
+  const muscles=new Set((Array.isArray(source.primary_muscles)?source.primary_muscles:[]).map(normalize).filter(Boolean));
+  const overlap=item=>new Set((Array.isArray(item.primary_muscles)?item.primary_muscles:[]).map(normalize).filter(value=>muscles.has(value))).size;
+  const difficulty=item=>Object.hasOwn(levels,normalize(item.difficulty))?levels[normalize(item.difficulty)]:Infinity;
+  const sameIntent=item=>Boolean(intent&&normalize(item.intent)===intent);
+  return [...items].sort((a,b)=>{
+    if(preference==='difficulty'){
+      const left=difficulty(a),right=difficulty(b);
+      if(left!==right)return left<right?-1:1;
+    }
+    return Number(sameIntent(b))-Number(sameIntent(a))||overlap(b)-overlap(a);
+  });
+}
+export function liveAlternativeOptions(catalog,currentExercise={},plannedAlternativeId=null,allowOtherPatterns=false,{preference='default',retainId=null}={}){
   const currentId=String(currentExercise?.id||'').trim();
   const pattern=String(currentExercise?.pattern||'').trim();
   const equipment=String(currentExercise?.equipment||'').trim();
@@ -294,19 +313,32 @@ function liveAlternativeOptions(catalog,currentExercise={},plannedAlternativeId=
   const sameEquipment=equipment?candidates.filter((item)=>String(item.equipment||'').trim()===equipment):[];
   const sameIds=new Set(sameEquipment.map((item)=>item.id));
   const otherEquipment=candidates.filter((item)=>!sameIds.has(item.id));
-  const preferred=sameEquipment.slice(0,6);
-  const secondary=otherEquipment.slice(0,6);
+  const take=items=>{
+    const ranked=rankLiveAlternatives(items,currentExercise,preference);
+    const selected=ranked.slice(0,6);
+    const retained=ranked.find(item=>item.id===retainId);
+    if(retained&&!selected.some(item=>item.id===retained.id))selected.splice(5,1,retained);
+    return selected;
+  };
+  const preferred=take(sameEquipment);
+  const secondary=take(otherEquipment);
   // Only the Coach can consider a different movement pattern, and only as
   // a last resort when the catalogue has no matching-pattern alternative.
   const otherPatterns=allowOtherPatterns&&preferred.length===0&&secondary.length===0
-    ?catalog.search('').filter(item=>compatible(item)&&item.id!==plannedId).slice(0,6)
+    ?take(catalog.search('').filter(item=>compatible(item)&&item.id!==plannedId))
     :[];
   const visibleIds=new Set([...preferred,...secondary].map((item)=>item.id));
   const plannedRecord=plannedId&&plannedId!==currentId&&!visibleIds.has(plannedId)?catalog.get(plannedId):null;
   const planned=plannedRecord&&compatible(plannedRecord)?plannedRecord:null;
   const option=(item)=>`<option value="${e(item.id)}"${item.id===plannedId?' selected':''}>${e(alternativeLabel(item))}</option>`;
   const group=(label,items)=>items.length?`<optgroup label="${e(label)}">${items.map(option).join('')}</optgroup>`:'';
-  const markup=`${planned?group('Alternativa planificada',[planned]):''}${group('Mismo patrón y material',preferred)}${group(equipment?'Mismo patrón · otro material':'Mismo patrón',secondary)}${group('Otros patrones · revisar con Coach',otherPatterns)}`;
+  const planGroup=planned?group('Alternativa planificada',[planned]):'';
+  const sameGroup=group('Mismo patrón y material',preferred);
+  const otherGroup=group(equipment?'Mismo patrón · otro material':'Mismo patrón',secondary);
+  const fallbackGroup=group('Otros patrones · revisar con Coach',otherPatterns);
+  const markup=preference==='equipment'&&equipment
+    ?otherGroup+planGroup+sameGroup+fallbackGroup
+    :planGroup+sameGroup+otherGroup+fallbackGroup;
   return Object.freeze({markup,count:preferred.length+secondary.length+otherPatterns.length+(planned?1:0),incompatiblePlanned:Boolean(plannedRecord&&!planned)});
 }
 function blockField({blockId,exerciseId='',field,label,value,type='text',min='',max='',step='',maxLength='',placeholder=''}){const guidance=field==='targetRpe'?renderGuidanceTrigger('training-load',{label:'Ayuda sobre carga, RPE y RIR'}):'';return `<label><span class="m26-guidance-inline">${e(label)}${guidance}</span><input type="${e(type)}" value="${e(value)}" data-session-block-field="${e(field)}" data-block-id="${e(blockId)}"${exerciseId?` data-exercise-id="${e(exerciseId)}"`:''}${min!==''?` min="${e(min)}"`:''}${max!==''?` max="${e(max)}"`:''}${step!==''?` step="${e(step)}"`:''}${maxLength!==''?` maxlength="${e(maxLength)}"`:''}${placeholder?` placeholder="${e(placeholder)}"`:''}></label>`;}
@@ -548,7 +580,37 @@ function exerciseMemoryChange(memory){
   return `${sign}${delta.value}${unit}${percent}`;
 }
 
-function renderExerciseMemoryInline(memory,{blockId,exerciseId,group=false,role,exercise={}}={}){
+function renderCoachProgressionEvidence(review){
+  if(!review?.facts)return '';
+  const {facts}=review;
+  return `<div class="m26-field m26-wide" data-coach-progression-review="${e(review.kind)}"><span>Apoyo a la decisión</span><strong>${e(review.label)}</strong><small>${e(review.detail)}</small><details data-coach-progression-evidence><summary>Ver evidencia de la recomendación</summary><div class="m26-field-grid"><div class="m26-field"><span>Exposición anterior</span><strong>${e(facts.previous.totalReps)} reps · RPE ${e(facts.previous.averageRpe)}</strong></div><div class="m26-field"><span>Última exposición</span><strong>${e(facts.latest.totalReps)} reps · RPE ${e(facts.latest.averageRpe)}</strong></div><div class="m26-field"><span>Series y carga por exposición</span><strong>${e(facts.sets)} · ${e(facts.load)} ${e(facts.unit)}</strong></div><div class="m26-field"><span>Exposiciones consideradas</span><strong>${e(facts.pointsUsed)}</strong></div></div>${facts.explicitContext?'':'<small>Parte del contexto no está registrado. Confirma equipo, variante, lateralidad y base de carga antes de ajustar.</small>'}<small>La decisión final y cualquier cambio de prescripción corresponden al Coach.</small></details></div>`;
+}
+// Historical set notes are already part of the confirmed performance memory.
+ // They are NOT editable persistent private notes and are never copied into a draft.
+export function historicalExerciseNotes(memory,{clientId,exerciseId}={}){
+  if(!clientId||!exerciseId||memory?.clientId!==clientId||memory?.exerciseId!==exerciseId||
+     memory.source!=='sessionExecutions.results')return null;
+  for(const exposure of (Array.isArray(memory.history)?memory.history:[])){
+    if(exposure?.clientId!==clientId||exposure?.exerciseId!==exerciseId||
+       !exposure.executionId||!exposure.completedAt||
+       !Number.isFinite(new Date(exposure.completedAt).getTime()))continue;
+    const notes=(Array.isArray(exposure.sets)?exposure.sets:[]).flatMap(row=>{
+      if(row?.exerciseId!==exerciseId||!Number.isSafeInteger(row.setNumber)||row.setNumber<1||
+         typeof row.notes!=='string'||!row.notes.trim())return [];
+      return [Object.freeze({setNumber:row.setNumber,text:row.notes.trim().slice(0,1000)})];
+    });
+    if(notes.length)return Object.freeze({completedAt:exposure.completedAt,notes:Object.freeze(notes)});
+  }
+  return null;
+}
+function renderHistoricalExerciseNotes(memory,{clientId,exerciseId,role}={}){
+  if(role!=='coach')return '';
+  const reference=historicalExerciseNotes(memory,{clientId,exerciseId});
+  if(!reference)return '';
+  const date=exerciseMemoryDate({latest:reference});
+  return `<details class="m26-session-options m26-wide" data-coach-historical-exercise-notes><summary>Últimas notas registradas del ejercicio · ${e(date)}</summary><p>Referencia histórica de series confirmadas. Revisa si sigue siendo aplicable; no se copia al entrenamiento actual.</p><ul>${reference.notes.map(row=>`<li><strong>Serie ${e(row.setNumber)}</strong><p>${e(row.text)}</p></li>`).join('')}</ul></details>`;
+}
+function renderExerciseMemoryInline(memory,{blockId,exerciseId,clientId,group=false,role,exercise={}}={}){
   const latest=memory?.latest;
   if(!latest)return '';
   const load=
@@ -600,11 +662,12 @@ function renderExerciseMemoryInline(memory,{blockId,exerciseId,group=false,role,
       <span>Cambio vs. anterior</span>
       <strong>${e(exerciseMemoryChange(memory))}</strong>
     </div>
-    ${review?`<div class="m26-field m26-wide" data-coach-progression-review="${e(review.kind)}"><span>Apoyo a la decisión</span><strong>${e(review.label)}</strong><small>${e(review.detail)}</small></div>`:''}
+    ${renderCoachProgressionEvidence(review)}
+    ${renderHistoricalExerciseNotes(memory,{clientId,exerciseId,role})}
   </div>`;
 }
 
-function renderExerciseMemorySession(memory){
+function renderExerciseMemorySession(memory,{role,exercise}={}){
   const latest=memory?.latest;
 
   if(!latest){
@@ -664,12 +727,13 @@ function renderExerciseMemorySession(memory){
       </div>
     </div>
 
+    ${role==='coach'?renderCoachProgressionEvidence(coachProgressionReview(memory,exercise)):''}
     <small>
       Referencia histórica. No modifica automáticamente la carga ni la prescripción actual.
     </small>
   </section>`;
 }
-function exerciseEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks){
+function exerciseEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks,clientId){
   const exercise=catalog.get(block.exerciseId)||{id:block.exerciseId,name_es:block.name||block.exerciseId,pattern:''};
   const visual=renderExerciseMedia({manifest:mediaMap,exercise,role,compact:true,fallback:true});
   const memory=exerciseMemoryFor?.(block.exerciseId)||null;
@@ -686,7 +750,7 @@ function exerciseEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,tota
         <button type="button" data-session-action="remove-block" data-block-id="${e(block.id)}">Eliminar</button>
       </div>
     </header>
-    ${renderExerciseMemoryInline(memory,{blockId:block.id,exerciseId:block.exerciseId,role,exercise:{...exercise,measurementProfile:block.measurementProfile}})}
+    ${renderExerciseMemoryInline(memory,{blockId:block.id,exerciseId:block.exerciseId,clientId,role,exercise:{...exercise,measurementProfile:block.measurementProfile}})}
     <div class="m26-field-grid m26-builder-core-prescription">
       ${prescriptionWorkFields(block.id,'',exercise,block)}
     </div>
@@ -701,14 +765,14 @@ function exerciseEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,tota
     </details>
   </article>`;
 }
-function groupExerciseEditor(group,exerciseId,catalog,mediaMap,role,exerciseMemoryFor){
+function groupExerciseEditor(group,exerciseId,catalog,mediaMap,role,exerciseMemoryFor,clientId){
   const exercise=catalog.get(exerciseId)||{id:exerciseId,name_es:exerciseId,pattern:''};
   const p=group.prescriptions?.[exerciseId]||{};
   const visual=renderExerciseMedia({manifest:mediaMap,exercise,role,compact:true,fallback:true});
   const memory=exerciseMemoryFor?.(exerciseId)||null;
   return `<section class="m26-group-prescription">
     <div class="m26-group-prescription-heading">${visual}<h4>${e(exerciseDisplayName(exercise))}</h4></div>
-    ${renderExerciseMemoryInline(memory,{blockId:group.id,exerciseId,group:true,role,exercise:{...exercise,measurementProfile:p.measurementProfile}})}
+    ${renderExerciseMemoryInline(memory,{blockId:group.id,exerciseId,clientId,group:true,role,exercise:{...exercise,measurementProfile:p.measurementProfile}})}
     <div class="m26-field-grid m26-builder-core-prescription">
       ${prescriptionWorkFields(group.id,exerciseId,exercise,p,true)}
     </div>
@@ -723,8 +787,8 @@ function groupExerciseEditor(group,exerciseId,catalog,mediaMap,role,exerciseMemo
     </details>
   </section>`;
 }
-function groupEditor(group,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks){
-  const exercises=(group.exerciseIds||[]).map((id)=>groupExerciseEditor(group,id,catalog,mediaMap,role,exerciseMemoryFor)).join('')||'<p class="m26-empty-copy">Selecciona ejercicios desde la biblioteca.</p>';
+function groupEditor(group,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks,clientId){
+  const exercises=(group.exerciseIds||[]).map((id)=>groupExerciseEditor(group,id,catalog,mediaMap,role,exerciseMemoryFor,clientId)).join('')||'<p class="m26-empty-copy">Selecciona ejercicios desde la biblioteca.</p>';
   return `<article class="m26-builder-block m26-builder-editor" data-block-id="${e(group.id)}" tabindex="-1">
     <header>
       <span>${index+1}</span>
@@ -884,7 +948,7 @@ export function renderSessionBuilder({draft,catalog,query='',filters={},libraryV
   const activeGroupLimit=activeGroup?.type==='biserie'?2:activeGroup?.type==='triserie'?3:activeGroup?12:0;
   const activeGroupTargetMarkup=activeGroup?`<div class="m26-builder-group-target" data-session-active-group-target role="status" aria-live="polite"><span><small>Añadiendo al grupo activo</small><strong>${e(groupName(activeGroup.type))} · ${e(activeGroup.exerciseIds.length)}/${e(activeGroupLimit)} ejercicios</strong></span><button type="button" data-session-action="close-group">Cerrar grupo</button></div>`:'';
   const totalBlocks=(draft.blocks||[]).length;
-  const blocks=(draft.blocks||[]).map((block,index)=>block.type==='exercise'?exerciseEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks):groupEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks)).join('')||`<div class="m26-builder-program-empty" data-session-builder-empty><strong>Empieza por el primer ejercicio</strong><p>Busca en la biblioteca y construye el orden de la sesión. La revisión será necesaria antes de publicar.</p><button type="button" data-session-jump="library">Buscar ejercicios</button></div>`;
+  const blocks=(draft.blocks||[]).map((block,index)=>block.type==='exercise'?exerciseEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks,draft.clientId):groupEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks,draft.clientId)).join('')||`<div class="m26-builder-program-empty" data-session-builder-empty><strong>Empieza por el primer ejercicio</strong><p>Busca en la biblioteca y construye el orden de la sesión. La revisión será necesaria antes de publicar.</p><button type="button" data-session-jump="library">Buscar ejercicios</button></div>`;
   // SIGNATURE B13 · Coach navigation on long sessions. Existing read-only
   // focus handler scrolls to the real editor; this never changes a draft.
   const blockIndex=draft.previewAccepted||totalBlocks<2?'':`<details class="m26-builder-block-index" data-session-builder-block-index data-session-disclosure-key="block-index">
@@ -1805,6 +1869,7 @@ const durationObservationField=`<label data-session-field-priority="${isTimedStr
 const strengthObservationFields=isTimedStrength
   ?`${durationObservationField}${repetitionObservationField}`
   :`${repetitionObservationField}${durationObservationField}`;
+const quickAdjustment=(field,label,minus,plus,amount)=>`<div class="m26-session-quick-adjust" role="group" aria-label="${e(label)}"><button type="button" data-session-action="adjust-set-draft" data-adjust-field="${field}" data-adjust-direction="-1" aria-label="${e(minus)}" disabled aria-disabled="true">−${amount}</button><button type="button" data-session-action="adjust-set-draft" data-adjust-field="${field}" data-adjust-direction="1" aria-label="${e(plus)}" disabled aria-disabled="true">+${amount}</button></div>`;
 const setEntryFields=executionProfile.cardio
   ?cardioSetEntryFields(executionProfile,planned,isCoach)
   :executionProfile.kind==='carry'?carrySetEntryFields(planned,isCoach)
@@ -1812,8 +1877,10 @@ const setEntryFields=executionProfile.cardio
   ?`<div class="m26-session-coach-set-fields" data-session-coach-set-fields>
       <div class="m26-session-coach-work-fields" data-session-entry-group="work">
         ${strengthObservationFields}
+        ${executionProfile.kind==='strength'?quickAdjustment('reps','Ajuste rápido de repeticiones','Restar una repetición','Añadir una repetición','1'):''}
       </div>
       <label class="m26-session-coach-load-field" data-session-field-priority="primary" data-session-entry-group="load">Carga<input type="text" maxlength="80" enterkeyhint="next" data-set-field="load"></label>
+      ${executionProfile.kind==='strength'?quickAdjustment('load','Ajuste rápido de carga','Restar media unidad de carga','Añadir media unidad de carga','½'):''}
       <div class="m26-session-coach-effort-fields" data-session-entry-group="effort">
         <div class="m26-session-coach-effort-pair">
           <label data-session-field-priority="primary">RPE<input type="number" min="1" max="10" step="0.5" inputmode="decimal" enterkeyhint="done" data-set-field="rpe" data-session-enter-complete required placeholder="${e(explicitRpe===null?'RPE real':`Objetivo ${explicitRpe}`)}"></label>
@@ -1835,7 +1902,7 @@ const plannedSetReuse=plannedSetPreset
   ?`<div class="m26-field-grid" data-session-planned-set><div class="m26-field"><span>Punto de partida</span><strong>${e(previousSetSummary(plannedSetPreset))}</strong><div class="m26-session-repeat-actions"><button type="button" data-session-action="reuse-planned-set" aria-label="Usar el objetivo planificado como borrador y revisarlo antes de confirmar">Usar objetivo y revisar</button></div><small class="m26-session-repeat-note">Solo completa el borrador · confirma después lo que realmente se hizo.</small></div></div>`
   :'';
 const previousSetReuse=previousSet
-  ?`<div class="m26-field-grid" data-session-previous-set><div class="m26-field"><span>Serie anterior</span><strong>${e(previousSetSummary(previousSet))}</strong><div class="m26-session-repeat-actions"><button type="button" data-session-action="reuse-previous-set" aria-label="Usar los datos de la serie anterior y revisarlos antes de confirmar">Usar y revisar</button>${isCoach&&!executionProfile.cardio?`<button type="button" class="m26-session-fast-action" data-session-action="repeat-previous-set" data-rest-seconds="${e(planned.restSeconds??60)}" data-rpe-value="${e(previousSet.rpe||'')}" aria-label="Confirmar que el esfuerzo real de esta serie fue RPE ${e(previousSet.rpe||'sin indicar')} y repetir el trabajo anterior">Repetir y completar</button>`:''}</div>${isCoach?'<small class="m26-session-repeat-note">Si el esfuerzo fue igual, confirma RPE anterior en un toque. Si cambió, indica el RPE real antes de repetir. No copia notas ni RIR.</small>':''}</div></div>`
+  ?`<div class="m26-field-grid" data-session-previous-set><div class="m26-field"><span>Serie anterior</span><strong>${e(previousSetSummary(previousSet))}</strong><div class="m26-session-repeat-actions"><button type="button" data-session-action="reuse-previous-set" aria-label="Usar los datos de la serie anterior y revisarlos antes de confirmar">Usar y revisar</button>${isCoach&&!executionProfile.cardio?`<button type="button" class="m26-session-fast-action" data-session-action="repeat-previous-set" data-rest-seconds="${e(planned.restSeconds??60)}" data-rpe-value="${e(previousSet.rpe||'')}" aria-label="Confirmar que el esfuerzo real de esta serie fue RPE ${e(previousSet.rpe||'sin indicar')} y repetir el trabajo anterior">Repetir y completar</button>`:''}</div>${isCoach?'<small class="m26-session-repeat-note">Si el esfuerzo fue igual, confirma RPE anterior en un toque. Si cambió, indica el RPE real antes de repetir. No copia notas ni RIR. Si registraste un contexto de carga o lateralidad, usa y revisa la referencia antes de confirmar.</small>':''}</div></div>`
   :'';
 const currentExerciseHistory=renderCurrentExerciseHistory(execution,step);
 const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
@@ -2051,6 +2118,7 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
     </div>
 
     ${touchFocus}
+    ${renderHistoricalExerciseNotes(exerciseMemory,{clientId:execution.clientId,exerciseId:step.exerciseId,role})}
 
     <div class="m26-session-live-workbench is-${restActive?'rest':'active'}">
       ${clientMotion}
@@ -2070,7 +2138,7 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
         <details class="m26-session-live-secondary-context" data-session-live-secondary-context>
           <summary>Historial, datos y ajustes</summary>
           <div class="m26-session-live-secondary-body">
-            ${renderExerciseMemorySession(exerciseMemory)}
+            ${renderExerciseMemorySession(exerciseMemory,{role,exercise:ex})}
             ${currentExerciseHistory}
             <section class="m26-panel m26-panel-soft m26-session-live-options">
               <h3>Ajustes de sesión</h3>
@@ -2081,6 +2149,7 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
             ${liveAlternatives.incompatiblePlanned?`<small class="m26-field-help" role="status">${isCoach?'La alternativa prevista necesita una prescripción diferente. Añade el ejercicio con su propio objetivo.':'La alternativa prevista requiere otro objetivo. Consulta con tu Coach.'}</small>`:''}
              <label>Motivo de sustitución<input maxlength="500" data-session-substitute-reason></label>
             ${coachReasonPresets('substitute',isCoach)}
+            ${isCoach?`<div data-session-alternative-guidance role="status"><small data-alternative-guidance="default">Revisa el material, la intención y la carga antes de confirmar.</small><small data-alternative-guidance="equipment" hidden>Se muestra primero el mismo patrón con otro material, si está disponible. Confirma que el material realmente está disponible.</small><small data-alternative-guidance="difficulty" hidden>Menor dificultad técnica registrada primero dentro de cada grupo. Revisa la exigencia real y la prescripción.</small><small data-alternative-guidance="discomfort" hidden>No hay una alternativa segura garantizada por el catálogo. Valora la molestia antes de continuar o sustituir.</small><small data-alternative-guidance="fatigue" hidden>Valora el esfuerzo y la recuperación antes de cambiar el ejercicio. La dificultad técnica no mide la fatiga.</small></div>`:'<small>Si aparece dolor o molestia, no fuerces el movimiento. Consulta con tu Coach antes de continuar.</small>'}
             <button type="button" data-session-action="substitute" data-from-exercise-id="${e(step.exerciseId)}" ${substitutionDisabled?`disabled aria-disabled="true" title="${e(substitutionTitle)}"`:''}>${e(substitutionActionLabel)}</button>
             <label>Motivo para omitir el resto del ejercicio<input maxlength="500" data-session-skip-exercise-reason></label>
             ${coachReasonPresets('skip-exercise',isCoach)}

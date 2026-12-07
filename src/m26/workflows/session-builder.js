@@ -94,7 +94,10 @@ export function exerciseMemoryDraftSuggestion(memory){
     :hasObservedQuantity(reference?.seconds)
       ?`${reference.seconds} s`
       :'';
-  const plannedLoad=optionalText(latest.lastLoad?.raw??reference?.load?.raw??'', '',80);
+  // Reuse one observed set, never combine work from a newer set with
+  // a different set's last known load. Legacy summaries without set rows
+  // may still supply their explicit load-only reference.
+  const plannedLoad=optionalText(reference?reference.load?.raw:rows.length?null:latest.lastLoad?.raw, '',80);
   if(!sets&&!reps&&!plannedLoad)return null;
   return Object.freeze({sets,reps,plannedLoad});
 }
@@ -103,6 +106,15 @@ export function applyExerciseMemorySuggestion(draft,{blockId,exerciseId=null,mem
   if(!suggestion)throw new Error('M26_SESSION_MEMORY_REFERENCE_UNAVAILABLE');
   const block=draft?.blocks?.find((item)=>item.id===blockId);
   if(!block)throw new Error('M26_SESSION_BLOCK_MISSING');
+  // A supplied memory may only seed its own client and exercise. The UI's
+  // explicit reference payload retains its existing block-level validation.
+  if(memory){
+    const owner=String(memory.clientId??'').trim();
+    const target=String(exerciseId??(block.type==='exercise'?block.exerciseId:'')??'').trim();
+    const sourceExercise=String(memory.exerciseId??'').trim();
+    if((owner&&owner!==String(draft.clientId??'').trim())||
+       (sourceExercise&&sourceExercise!==target))throw new Error('M26_SESSION_MEMORY_REFERENCE_MISMATCH');
+  }
   if(block.type==='exercise'){
     if(exerciseId&&block.exerciseId!==exerciseId)throw new Error('M26_SESSION_MEMORY_REFERENCE_MISMATCH');
     if(suggestion.sets)block.sets=suggestion.sets;

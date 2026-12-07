@@ -13,8 +13,9 @@ test('P0 installed access checks the canonical service worker before authenticat
   assert.ok(runtimeBootIndex>fullAppIndex);
   assert.match(source,/register\(IBERFIT_CANONICAL_SW,\{scope:'\/',updateViaCache:'none'\}\)/u);
   assert.match(source,/registration\.update\?\.\(\)/u);
-  assert.match(source,/waiting\.postMessage\?\.\(\{type:'SKIP_WAITING'\}\)/u);
-  assert.match(source,/controllerchange/u);
+  assert.doesNotMatch(source,/waiting\.postMessage\?\.\(\{type:'SKIP_WAITING'\}\)/u);
+  assert.match(source,/sw\.addEventListener\?\.\('controllerchange',publishWaiting\)/u);
+  assert.match(source,/registration\.addEventListener\?\.\('updatefound',observeInstalling\)/u);
 });
 
 test('P0 bootstrap never leaves the installed app as a dead disabled login screen',()=>{
@@ -53,12 +54,14 @@ test('P0 optional stylesheet failure degrades presentation instead of killing au
   assert.match(block,/M26_STYLE_RECOVERY_ACTIVE/u);
 });
 
-test('P0 reload guard prevents service-worker activation loops and is removed after successful boot',()=>{
+test('P0 natural activation cannot cause a reload loop and retires legacy reload guards',()=>{
   assert.match(source,/BOOTSTRAP_UPDATE_RELOAD_KEY='m26:bootstrap-update-reload-v1'/u);
-  assert.match(source,/getItem\?\.\(BOOTSTRAP_UPDATE_RELOAD_KEY\)==='1'/u);
-  assert.match(source,/setItem\?\.\(BOOTSTRAP_UPDATE_RELOAD_KEY,'1'\)/u);
   assert.match(source,/clearBootstrapReloadGuard\(\);/u);
-  assert.match(source,/globalThis\.location\?\.reload\?\.\(\)/u);
+  const start=source.indexOf('async function prepareInstalledPwaUpdate()');
+  const end=source.indexOf('function warmReleaseCacheInBackground()',start);
+  assert.ok(start>=0&&end>start);
+  assert.doesNotMatch(source.slice(start,end),/location\??\.reload|postMessage\s*\(|SKIP_WAITING/u);
+  assert.match(source,/globalThis\.location\?\.reload\?\.\(\)/u,'explicit bootstrap repair remains possible');
 });
 
 

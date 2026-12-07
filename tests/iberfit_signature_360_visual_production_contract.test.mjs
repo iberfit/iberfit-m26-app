@@ -160,7 +160,7 @@ test('Signature360 appointment states remain localized in ES/EN/FR/PT',()=>{
 
 test('Signature360 Client Hoy does not invent appointments when calendar is empty',()=>{
   const vm={role:'client',kind:'hoy',serviceKind:'training',
-    clients:[{name:'Cliente de prueba'}],appointments:[],upcoming:[],
+    clients:[{id:'client-fixture',name:'Cliente de prueba'}],appointments:[],upcoming:[],
     rc39:{sessionProjections:[]},clientGuide:{communicationAvailable:false}};
   const empty=renderRouteView(vm);
   assert.match(empty,/<button type="button" data-m26-area="sesion" aria-label="Ver mis sesiones">/);
@@ -169,7 +169,7 @@ test('Signature360 Client Hoy does not invent appointments when calendar is empt
   assert.doesNotMatch(empty,/Tu Coach la añadirá aquí/,'do not fabricate a future Coach booking');
   assert.match(empty,/data-m26-area="sesion" aria-label="Ver mis sesiones"/,'existing Client session destination remains available without a fictitious booking');
   const upcomingAppointment={
-    id:'appointment-confirmed',dateLabel:'17 oct · 11:00',title:'Sesión presencial',statusRaw:'confirmada',
+    id:'appointment-confirmed',clientId:'client-fixture',dateLabel:'17 oct · 11:00',title:'Sesión presencial',statusRaw:'confirmada',
   };
   const withAppointment=renderRouteView({...vm,appointments:[upcomingAppointment],upcoming:[upcomingAppointment]});
   assert.match(withAppointment,/<button type="button" data-m26-area="planificacion" aria-label="Ver próxima cita en tu plan">\s*<span>Próxima cita<\/span>/);
@@ -188,13 +188,13 @@ test('Signature360 Client Hoy does not invent appointments when calendar is empt
 
 test('Signature360 Client Hoy never claims plan publication or IRI self-completion without evidence',()=>{
   const base={role:'client',kind:'hoy',serviceKind:'training',
-    clients:[{name:'Cliente QA',serviceActive:true,iri:{confirmed:false,processLabel:'En proceso'}}],
+    clients:[{id:'client-fixture',name:'Cliente QA',serviceActive:true,iri:{confirmed:false,processLabel:'En proceso'}}],
     appointments:[],upcoming:[],rc39:{sessionProjections:[]},clientGuide:{communicationAvailable:false}};
   const pending=renderRouteView(base);
   assert.match(pending,/Tu Coach lo publicará cuando esté listo/);
   assert.match(pending,/Consulta el estado de tu evaluación/);
   assert.doesNotMatch(pending,/Completa tu punto de partida/,'Client should not receive a false IRI self-completion promise');
-  const published=renderRouteView({...base,rc39:{sessionProjections:[{id:'published-session',visible:true,canClientStart:false,session:{title:'Sesión confirmada',blocks:[]}}]}});
+  const published=renderRouteView({...base,rc39:{sessionProjections:[{id:'published-session',clientId:'client-fixture',visible:true,canClientStart:false,session:{title:'Sesión confirmada',blocks:[]}}]}});
   assert.match(published,/Sesiones disponibles/,'published sessions are not an unpublished plan');
   assert.match(published,/Consulta las sesiones publicadas/);
   assert.doesNotMatch(published,/Tu Coach lo publicará cuando esté listo/,'do not call published sessions still in preparation');
@@ -276,9 +276,9 @@ test('Signature360 Client Plan shows only confirmed upcoming appointments belong
 
 test('Signature360 Client Hoy uses upcoming appointments rather than historical today records',()=>{
   const vm={role:'client',kind:'hoy',serviceKind:'training',
-    clients:[{name:'Cliente QA',serviceActive:true}],
-    appointments:[{id:'earlier',title:'Cita de esta mañana',dateLabel:'Hoy 08:00',statusRaw:'confirmada'}],
-    upcoming:[{id:'later',title:'Cita de mañana',dateLabel:'Mañana 10:00',statusRaw:'confirmada'}],
+    clients:[{id:'client-fixture',name:'Cliente QA',serviceActive:true}],
+    appointments:[{id:'earlier',clientId:'client-fixture',title:'Cita de esta mañana',dateLabel:'Hoy 08:00',statusRaw:'confirmada'}],
+    upcoming:[{id:'later',clientId:'client-fixture',title:'Cita de mañana',dateLabel:'Mañana 10:00',statusRaw:'confirmada'}],
     rc39:{sessionProjections:[]},clientGuide:{communicationAvailable:false}};
   const html=renderRouteView(vm);
   assert.match(html,/<span>Próxima cita<\/span>\s*<strong>Mañana 10:00<\/strong>/);

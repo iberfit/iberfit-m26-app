@@ -5,8 +5,8 @@ import {renderHoyRoute,renderPlanningRoute,renderProgressRoute} from '../src/m26
 import {renderRc39Route} from '../src/m26/rc39/route-render.js';
 import {clientSessionProjection} from '../src/m26/rc39/session-policy.js';
 const client=(other={})=>({id:'c1',name:'Cliente QA',serviceActive:true,cycle:{name:'Plan activo'},iri:{confirmed:true},...other});
-const appt=(id,sessionId)=>({id,sessionId,statusRaw:'confirmada',status:'Confirmada',title:'Entrenamiento',dateLabel:'18:00',modality:'Presencial'});
-const proj=(id,other={})=>({id,visible:true,canClientStart:true,session:{title:'Fuerza guiada'},...other});
+const appt=(id,sessionId)=>({id,clientId:'c1',sessionId,statusRaw:'confirmada',status:'Confirmada',title:'Entrenamiento',dateLabel:'18:00',modality:'Presencial'});
+const proj=(id,other={})=>({id,clientId:'c1',visible:true,canClientStart:true,session:{title:'Fuerza guiada'},...other});
 const today=(other={})=>({role:'client',serviceKind:'training',clients:[client()],appointments:[],upcoming:[],rc39:{sessionProjections:[]},operations:{},...other});
 const count=(html,s)=>html.split(s).length-1;
 test('B2 older confirmed appointment cannot start from Client Today',()=>{
@@ -15,7 +15,7 @@ test('B2 older confirmed appointment cannot start from Client Today',()=>{
  assert.match(h,/data-client-home-training-state="published"/u);
 });
 test('B2 genuine upcoming confirmed appointment retains exact one canonical start',()=>{
- const a=appt('next','s1');const h=renderHoyRoute(today({appointments:[a],upcoming:[a],rc39:{sessionProjections:[proj('s1')]}}));
+ const a=appt('next','s1');const h=renderHoyRoute(today({appointments:[a],upcoming:[a],rc39:{sessionProjections:[proj('s1',{appointmentId:'next'})]}}));
  assert.equal(count(h,'data-workflow-action="start-published-session"'),1);
  assert.match(h,/data-entity-id="s1"/u);
  assert.match(h,/data-client-home-training-state="start-ready"/u);
@@ -33,7 +33,7 @@ test('B2 independent guided workout still starts without any appointment',()=>{
  assert.match(h,/data-workflow-action="start-published-session" data-entity-id="free"/u);
 });
 test('B2 paused training never starts even when cached upcoming confirmed',()=>{
- const a=appt('next','s1');const h=renderHoyRoute(today({clients:[client({serviceActive:false})],appointments:[a],upcoming:[a],rc39:{sessionProjections:[proj('s1')]}}));
+ const a=appt('next','s1');const h=renderHoyRoute(today({clients:[client({serviceActive:false})],appointments:[a],upcoming:[a],rc39:{sessionProjections:[proj('s1',{appointmentId:'next'})]}}));
  assert.doesNotMatch(h,/data-workflow-action="start-published-session"/u);
  assert.match(h,/Entrenamiento en pausa/u);
 });
@@ -96,4 +96,36 @@ test('B2 canonical Client Plan counts genuinely startable guided sessions, never
  assert.match(view,/<span>En app<\/span><strong>0<\/strong>/u);
  const paused=renderRc39Route({...model,serviceActive:false,rc39:{planningItems:[projection]}});
  assert.match(paused,/<span>En app<\/span><strong>0<\/strong>/u);
+});
+
+
+test('ULTIMATE Hoy never borrows a start permission from a different appointment or owner',()=>{
+ const a=appt('next','s1');
+ const projections=[proj('s1',{appointmentId:'next',canClientStart:false}),proj('s1',{appointmentId:'other',canClientStart:true})];
+ const model=today({appointments:[a],upcoming:[a],rc39:{sessionProjections:projections}});
+ assert.doesNotMatch(renderHoyRoute(model),/data-workflow-action="start-published-session"/u);
+ const denied=renderHoyRoute(today({appointments:[{...a,clientId:'foreign'}],upcoming:[{...a,clientId:'foreign'}],rc39:{sessionProjections:[proj('s1',{clientId:'foreign',appointmentId:'next',title:'Private foreign title'})]}}));
+ assert.doesNotMatch(denied,/data-workflow-action="start-published-session"|Private foreign title/u);
+ const unscoped=renderHoyRoute(today({rc39:{sessionProjections:[proj('s1',{clientId:undefined})]}}));
+ assert.doesNotMatch(unscoped,/data-workflow-action="start-published-session"/u);
+});
+
+test('ULTIMATE Today reconciles both appointment views and never chooses a conflicting direct start',()=>{
+ const a=appt('next','s1'),p=proj('s1',{appointmentId:'next'});
+ for(const model of [
+   today({appointments:[a],upcoming:[{...a,statusRaw:'cancelada'}],rc39:{sessionProjections:[p]}}),
+   today({appointments:[a],upcoming:[{...a,sessionId:'s2'}],rc39:{sessionProjections:[p]}}),
+   today({appointments:[a,{...a,statusRaw:'cancelada'}],upcoming:[a],rc39:{sessionProjections:[p]}}),
+   today({appointments:[a],upcoming:[a],rc39:{sessionProjections:[p,{...p,canClientStart:false}]}}),
+   today({rc39:{sessionProjections:[proj('free'),proj('free',{canClientStart:false})]}}),
+ ]){
+   assert.doesNotMatch(renderHoyRoute(model),/data-workflow-action="start-published-session"/u);
+ }
+ const h=renderHoyRoute(today({appointments:[a],upcoming:[a],rc39:{sessionProjections:[p]}}));
+ assert.equal(count(h,'data-workflow-action="start-published-session"'),1);
+});
+test('ULTIMATE Today does not present a canceled appointment as the next confirmed booking',()=>{
+ const h=renderHoyRoute(today({upcoming:[{...appt('cancel','s1'),statusRaw:'cancelada',title:'Cita cancelada privada'}]}));
+ assert.match(h,/Sin cita programada/u);
+ assert.doesNotMatch(h,/Cita cancelada privada/u);
 });

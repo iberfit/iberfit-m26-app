@@ -6,7 +6,7 @@ function clientVM(overrides={}){
   return {
     role:'client',
     serviceKind:'none',
-    clients:[{name:'Cliente de prueba',serviceActive:false,iri:{confirmed:true},nextAction:{area:'iri',label:'Ver informe IRI'}}],
+    clients:[{id:'client-fixture',name:'Cliente de prueba',serviceActive:false,iri:{confirmed:true},nextAction:{area:'iri',label:'Ver informe IRI'}}],
     appointments:[],upcoming:[],
     rc39:{sessionProjections:[]},
     operations:{pending:0,conflicts:0,rejected:0},
@@ -33,7 +33,7 @@ test('M42 Solo IRI: no hidden training session, no plan/retos and the only prima
 
 test('M42 Solo IRI: a genuine upcoming appointment is visible without Coach-only navigation',()=>{
   const html=renderHoyRoute(clientVM({
-    upcoming:[{id:'iri-appointment',title:'Cita de evaluación IRI',dateLabel:'Mañana',statusRaw:'confirmada'}]
+    upcoming:[{id:'iri-appointment',clientId:'client-fixture',title:'Cita de evaluación IRI',dateLabel:'Mañana',statusRaw:'confirmada'}]
   }));
   assert.match(html,/m26-client-home-appointment/);
   assert.match(html,/Cita de evaluación IRI/);
@@ -66,8 +66,8 @@ test('M42 active training without published sessions: preserve existing wellbein
 test('M42 legitimate published autonomous training retains exact canonical start action',()=>{
   const html=renderHoyRoute(clientVM({
     serviceKind:'training',
-    clients:[{name:'Cliente',serviceActive:true,iri:{confirmed:true}}],
-    rc39:{sessionProjections:[{id:'published-1',visible:true,canClientStart:true,session:{title:'Carrera continua'}}]}
+    clients:[{id:'client-fixture',name:'Cliente',serviceActive:true,iri:{confirmed:true}}],
+    rc39:{sessionProjections:[{id:'published-1',clientId:'client-fixture',visible:true,canClientStart:true,session:{title:'Carrera continua'}}]}
   }));
   assert.match(html,/data-workflow-action="start-published-session" data-entity-id="published-1"/);
   assert.match(html,/Carrera continua/);

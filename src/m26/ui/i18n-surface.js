@@ -5,6 +5,14 @@ import {iberfitExtraSurfaceTranslate} from './i18n-surface-extra.js';
 // Static, deterministic surface catalogue. Spanish is the canonical source text;
 // EN/FR/PT values are committed with the application and never generated at runtime.
 const ROWS=Object.freeze([
+ ["Medición no disponible","Measurement unavailable","Mesure indisponible","Medição indisponível"],
+ ["Degradación observada","Degradation observed","Dégradation observée","Degradação observada"],
+ ["Sin conexión de red","No network connection","Pas de connexion réseau","Sem ligação à rede"],
+ ["Red disponible (según el navegador)","Network available (as reported by the browser)","Réseau disponible (selon le navigateur)","Rede disponível (segundo o navegador)"],
+ ["Conexión no determinada","Connection status undetermined","État de connexion indéterminé","Estado da ligação indeterminado"],
+ ["Observaciones técnicas locales","Local technical observations","Observations techniques locales","Observações técnicas locais"],
+ ["Datos en memoria, sin envío adicional. Los eventos observados no identifican por sí solos la causa de un fallo.","Data held in memory, with no additional transmission. The observed events do not identify the cause of a failure on their own.","Données conservées en mémoire, sans envoi supplémentaire. Les événements observés ne permettent pas, à eux seuls, d’identifier la cause d’une défaillance.","Dados em memória, sem envio adicional. Os eventos observados não identificam, por si só, a causa de uma falha."],
+ ["La variante, el equipo, el lado o la unidad no coinciden con la serie anterior. Usa «Usar y revisar», comprueba el contexto y confirma la serie manualmente.","The variation, equipment, side or unit differs from the previous set. Choose «Use and review», check the context and confirm the set manually.","La variante, le matériel, le côté ou l’unité diffère de la série précédente. Choisissez « Utiliser et vérifier », vérifiez le contexte et confirmez la série manuellement.","A variante, o equipamento, o lado ou a unidade não coincide com a série anterior. Escolha «Usar e rever», verifique o contexto e confirme a série manualmente."],
  ["Anterior","Previous","Précédent","Anterior"],
  ["Siguiente","Next","Suivant","Seguinte"],
  ["· continuación","· continued","· suite","· continuação"],

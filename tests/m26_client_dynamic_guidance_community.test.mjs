@@ -318,7 +318,7 @@ test('Completed challenge stays discoverable without occupying a full dashboard 
 test('Plan and session moments on Today are driven by real availability',()=>{
   const base={
     role:'client',
-    clients:[{name:'Cliente',iri:null,nextAction:null}],
+    clients:[{id:'client-fixture',name:'Cliente',iri:null,nextAction:null}],
     appointments:[],
     upcoming:[],
     operations:{},
@@ -329,7 +329,7 @@ test('Plan and session moments on Today are driven by real availability',()=>{
 
   const planOnly=renderHoyRoute({
     ...base,
-    clients:[{name:'Cliente',iri:null,nextAction:null,cycle:{id:'cycle-private-1',revision:3,updatedAt:'2026-09-14T10:00:00Z',name:'Fuerza base',status:'Confirmado'}}],
+    clients:[{id:'client-fixture',name:'Cliente',iri:null,nextAction:null,cycle:{id:'cycle-private-1',revision:3,updatedAt:'2026-09-14T10:00:00Z',name:'Fuerza base',status:'Confirmado'}}],
     rc39:{sessionProjections:[]},
   });
   assert.match(planOnly,/data-m26-client-guide="plan-entry"/u);
@@ -340,7 +340,7 @@ test('Plan and session moments on Today are driven by real availability',()=>{
   const withSession=renderHoyRoute({
     ...base,
     rc39:{sessionProjections:[{
-      id:'S1',
+      id:'S1',clientId:'client-fixture',
       visible:true,
       canClientExecute:false,
       session:{title:'Sesión',revision:2,updatedAt:'2026-09-14T11:00:00Z',blocks:[]},
@@ -563,4 +563,15 @@ test('Hoy guía a Progreso cuando existe evolución real y mantiene la alerta de
   const guide=read('src/m26/onboarding/client-contextual-guide.js');
   assert.match(guide,/id:'client-moment-progress-ready'[\s\S]*?priority:80[\s\S]*?area:'hoy'[\s\S]*?actionArea:'progreso'/u);
   assert.match(guide,/sin mezclar el Diagnóstico IRI inicial con tu evolución/u);
+});
+
+test('Client challenge keeps absent or invalid progress distinct from measured zero',()=>{
+ const base={role:'client',clients:[{id:'c1',name:'Cliente',serviceActive:true}],appointments:[],upcoming:[],rc39:{sessionProjections:[]},operations:{}};
+ for(const progress of [null,undefined,'',false,-1,101,'invalid']){
+   const html=renderHoyRoute({...base,challengePreview:{id:'r1',title:'Reto de prueba',progress,target:10}});
+   assert.match(html,/Reto de prueba/u);
+   assert.doesNotMatch(html,/<progress max="100"/u);
+ }
+ const html=renderHoyRoute({...base,challengePreview:{id:'r1',title:'Reto de prueba',progress:0,current:0,target:10}});
+ assert.match(html,/<progress max="100" value="0"/u);
 });

@@ -517,7 +517,8 @@ test('Expediente presenta IRI por dominios, contacto y acciones contextuales', (
   assert.equal(vm.summary.iri.coverageCount, 0);
   assert.equal(vm.coachCockpit.totalClients, 1);
   assert.match(html, /Expediente del cliente/);
-  assert.match(html, /src="\/isotipo-iberfit\.png"/);
+  assert.match(html, /src="\/m26\/assets\/brand\/2027\/iberfit-isotipo-dorado\.svg"/);
+  assert.doesNotMatch(html, /src="\/(?:public\/)?isotipo-iberfit\.png"/);
   assert.match(html, /m26-profile-hero-premium/);
   assert.match(html, /data-m26-expediente/);
   assert.match(html, /m26-expediente-detail/);

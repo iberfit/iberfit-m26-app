@@ -94,3 +94,43 @@ test('U51 rejects nonatomic storage and missing owner-unlocked AES key',async()=
    /U51_KEY_UNAVAILABLE/);
  assert.equal(store.data.size,0);
 });
+
+test('U51 confirms the exact encrypted snapshot and target even when callers mutate both',async()=>{
+ const store=makeStore(),k=await key();
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const vault=createEncryptedOccurrenceWorkoutCheckpoint({
+  ownerId:OWNER,store,keyProvider:async()=>{await gate;return k;},cryptoImpl:webcrypto,
+ });
+ const target={...scope},original=snapshot(),expected=structuredClone(original);
+ const writing=vault.writeCheckpoint(target,original);
+ original.execution.results['base:squat:1'].reps=99;
+ target.clientId=OTHER;
+ release();
+ const etag=await writing;
+ assert.deepEqual((await vault.readCheckpoint(scope)).snapshot,expected);
+ assert.equal(await vault.readCheckpoint(target),null);
+ const readingTarget={...scope};
+ const reading=vault.readCheckpoint(readingTarget);
+ readingTarget.occurrenceId=OTHER;
+ assert.equal((await reading).etag,etag);
+ const clearingTarget={...scope};
+ const clearing=vault.clearCheckpoint(clearingTarget,etag);
+ clearingTarget.clientId=OTHER;
+ await clearing;
+ assert.equal(await vault.readCheckpoint(scope),null);
+});
+test('U51 successful CAS without durable readback is still rejected',async()=>{
+ const store=makeStore(),k=await key();
+ const vault=build({...store,putIfAbsent:async()=>true},k);
+ await assert.rejects(vault.writeCheckpoint(scope,snapshot()),/U51_PERSISTENCE_UNVERIFIED/);
+ assert.equal(store.data.size,0);
+});
+test('U51 stale deletion cannot remove a newer checkpoint',async()=>{
+ const store=makeStore(),k=await key(),vault=build(store,k);
+ const old=await vault.writeCheckpoint(scope,snapshot());
+ const next={...snapshot(),sequence:2};
+ const etag=await vault.writeCheckpoint(scope,next,old);
+ await assert.rejects(vault.clearCheckpoint(scope,old),/U51_CHECKPOINT_CAS_CONFLICT/);
+ assert.deepEqual(await vault.readCheckpoint(scope),{snapshot:next,etag});
+});

@@ -17,7 +17,7 @@ test('U50 shows optional real avatar and three actionable routes without inventi
  assert.equal(h.split('data-workflow-action="start-published-session"').length-1,0);
 });
 test('U50 compass never authorizes a start; only canonical ready session does',()=>{
- const p={id:'s1',visible:true,canClientStart:true,session:{title:'Entreno QA'}};
+ const p={id:'s1',clientId:'d3b09ac0-93e4-4ba8-ae12-998d105ee5c3',visible:true,canClientStart:true,session:{title:'Entreno QA'}};
  const h=renderHoyRoute(base({rc39:{sessionProjections:[p]}}));
  assert.equal(h.split('data-workflow-action="start-published-session"').length-1,1);
  assert.ok(h.includes('data-entity-id="s1"'));

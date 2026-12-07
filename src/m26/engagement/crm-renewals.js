@@ -30,7 +30,15 @@ function dateOf(record){return value(record,'occurredAt','occurred_at','complete
 function safeDate(input){return typeof input==='string'||input instanceof Date?parseDateValue(input):null;}
 function isoDate(input){const date=safeDate(input);return date?date.toISOString():null;}
 function collection(state,key){return arr(state?.collections?.[key]);}
-function forClient(state,key,clientId){return collection(state,key).filter((record)=>clientIdOf(record)===clientId);}
+function forClient(state,key,clientId){
+  const keys=['clientId','client_id','clienteId','cliente_id'];
+  return collection(state,key).filter(record=>{
+    if(clientIdOf(record)!==clientId)return false;
+    const owners=[record,bodyOf(record)].flatMap(part=>keys.map(key=>part?.[key]))
+      .filter(owner=>owner!==undefined&&owner!==null&&owner!=='');
+    return owners.every(owner=>typeof owner==='string'&&owner.trim()===clientId);
+  });
+}
 function byNewest(a,b){return (safeDate(dateOf(b))?.getTime()||0)-(safeDate(dateOf(a))?.getTime()||0);}
 function latest(records){return [...records].sort(byNewest)[0]||null;}
 function deepFreeze(value,seen=new WeakSet()){
@@ -159,8 +167,17 @@ export function buildCrmRenewalSummary(state,clientId,{now=new Date(),upcomingDa
 
   const planEvidence=explicitField(evidenceRecords,['commercialPlan','commercial_plan','servicePlan','service_plan','membershipPlan','membership_plan','planName','plan_name','plan']);
   const commercialStatusEvidence=explicitField(evidenceRecords,['commercialStatus','commercial_status','subscriptionStatus','subscription_status','membershipStatus','membership_status']);
-  const renewalStatusEvidence=explicitField(evidenceRecords,['renewalStatus','renewal_status']);
-  const renewalDateEvidence=explicitField(evidenceRecords,['renewalDate','renewal_date','renewAt','renew_at','nextRenewalAt','next_renewal_at','nextRenewalDate','next_renewal_date']);
+  // The first authoritative renewal-bearing row defines this renewal. Do not
+  // attach a prior contract's completed status to a newer renewal date, or
+  // attach an old due date to a newer explicit status. Other commercial facts
+  // retain their existing precedence and legacy fallback independently.
+  const renewalStatusKeys=['renewalStatus','renewal_status'];
+  const renewalDateKeys=['renewalDate','renewal_date','renewAt','renew_at','nextRenewalAt','next_renewal_at','nextRenewalDate','next_renewal_date'];
+  const renewalRecord=evidenceRecords.find(item=>
+    value(item.record,...renewalStatusKeys)!==null||value(item.record,...renewalDateKeys)!==null);
+  const renewalEvidence=renewalRecord?[renewalRecord]:[];
+  const renewalStatusEvidence=explicitField(renewalEvidence,renewalStatusKeys);
+  const renewalDateEvidence=explicitField(renewalEvidence,renewalDateKeys);
   const cycleStartEvidence=explicitField(evidenceRecords,['commercialCycleStart','commercial_cycle_start','contractStartAt','contract_start_at','serviceStartAt','service_start_at','membershipStartAt','membership_start_at']);
   const cycleEndEvidence=explicitField(evidenceRecords,['commercialCycleEnd','commercial_cycle_end','contractEndAt','contract_end_at','serviceEndAt','service_end_at','membershipEndAt','membership_end_at']);
   const clientStatusRaw=client?value(client,'clientStatus','client_status','status','estado'):null;

@@ -93,7 +93,8 @@ export function createEncryptedOccurrenceJournal({
     catch{fail('PLAINTEXT_INVALID');}
     if(record?.version!==VERSION||record.scope!==scope||
       !record.command||record.command.clientId!==clientId||
-      record.command.entityId!==occurrenceId)
+      record.command.entityId!==occurrenceId||
+      !UUID.test(String(record.command.operationId||'')))
       fail('RECORD_SCOPE_MISMATCH');
     return {command:structuredClone(record.command),ciphertext:stored};
   };
@@ -108,6 +109,11 @@ export function createEncryptedOccurrenceJournal({
       version:VERSION,scope,command,
     }));
     if(plain.byteLength>MAX_PLAINTEXT_BYTES)fail('PLAINTEXT_TOO_LARGE');
+    // Verify the exact serialized payload, not the caller's mutable object.
+    // Capture before the first asynchronous boundary (key retrieval).
+    const expectedCommand=JSON.parse(decoder.decode(plain)).command;
+    if(expectedCommand?.clientId!==clientId||expectedCommand?.entityId!==occurrenceId||
+      !UUID.test(String(expectedCommand?.operationId||'')))fail('COMMAND_SCOPE_MISMATCH');
     const key=await secretKey(keyProvider);
     const iv=cryptoImpl.getRandomValues(new Uint8Array(12));
     const encrypted=await cryptoImpl.subtle.encrypt({
@@ -121,8 +127,9 @@ export function createEncryptedOccurrenceJournal({
     });
     if(await store.putIfAbsent(storageName,ciphertext)!==true)
       fail('PENDING_EXISTS');
-    const persisted=await readPending(scope);
-    if(JSON.stringify(persisted)!==JSON.stringify(command))
+    const persisted=await readRecord(scope);
+    if(persisted?.ciphertext!==ciphertext||
+      JSON.stringify(persisted.command)!==JSON.stringify(expectedCommand))
       fail('PERSISTENCE_UNVERIFIED');
   };
   const clearPending=async(value,operationId)=>{

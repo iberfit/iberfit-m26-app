@@ -103,7 +103,7 @@ test('P0 auth bootstrap does not flash the signed-out form and reveals it only i
   assert.ok(failureStart>=0&&failureEnd>failureStart);
   assert.match(app.slice(failureStart,failureEnd),/enableMinimalAuthShell\(\{reveal:true\}\)/u);
   const installStart=app.indexOf('function installMinimalAuthBootstrap');
-  const installEnd=app.indexOf('function controllerReloadOnce',installStart);
+  const installEnd=app.indexOf('function settleDisabledAuthShell',installStart);
   assert.ok(installStart>=0&&installEnd>installStart);
   assert.match(app.slice(installStart,installEnd),/enableMinimalAuthShell\(\{reveal:false\}\)/u);
 });

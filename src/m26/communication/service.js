@@ -54,8 +54,9 @@ export function createCommunicationService({transport,getToken,getState,getRole,
       const scope=String(getIdentity()?.id||'').trim();
       if(!scope)throw new Error('M26_NOTIFICATION_PREFERENCE_SCOPE_REQUIRED');
       if(!preferences||typeof preferences!=='object'||Array.isArray(preferences))throw new Error('M26_NOTIFICATION_PREFERENCES_REQUIRED');
+      if(NOTIFICATION_PREFERENCE_KEYS.some(key=>typeof preferences[key]!=='boolean'))
+        throw new Error('M26_NOTIFICATION_PREFERENCE_INVALID');
       for(const key of NOTIFICATION_PREFERENCE_KEYS){
-        if(typeof preferences[key]!=='boolean')throw new Error('M26_NOTIFICATION_PREFERENCE_INVALID');
         updateIberfitExperiencePreference(scope,`notifications.${key}`,preferences[key]);
       }
       return true;
@@ -126,6 +127,7 @@ export function createCommunicationService({transport,getToken,getState,getRole,
       const role=String(getRole()||'').toLowerCase();
       const state=getState();
       const identityScope=String(getIdentity()?.id||'');
+      if(!identityScope.trim())return Promise.reject(new Error('M45_COMMUNICATION_ACTOR_REQUIRED'));
       const sameIdentity=()=>String(getRole()||'').toLowerCase()===role&&
         String(getIdentity()?.id||'')===identityScope;
       const command=createCommunicationCommand(input,state,role);
@@ -138,7 +140,9 @@ export function createCommunicationService({transport,getToken,getState,getRole,
         if(current.signature!==signature)return Promise.reject(new Error('M26_COMMUNICATION_OPERATION_ID_COLLISION'));
         return current.promise;
       }
-      const promise=(async()=>{
+      // Publish the in-flight promise before calling any injected dependency.
+      const promise=Promise.resolve().then(async()=>{
+        if(!sameIdentity())throw new Error('M45_COMMUNICATION_ACTOR_CHANGED');
         const token=await getToken();
         if(!sameIdentity())throw new Error('M45_COMMUNICATION_ACTOR_CHANGED');
         const response=await transport.execute(token,command,{application:role});
@@ -149,11 +153,17 @@ export function createCommunicationService({transport,getToken,getState,getRole,
           try{await refreshState({reason:'communication-ack',response});}
           catch{syncPending=true;}
         }
-        if(command.type==='MESSAGE_SEND'&&typeof transport.webPushDispatchKick==='function'){
-          void transport.webPushDispatchKick(token,command.operationId).catch(()=>null);
+        syncPending=syncPending||!sameIdentity();
+        if(command.type==='MESSAGE_SEND'&&sameIdentity()){
+          // Push is best-effort. Even a synchronous failure or non-Promise
+          // implementation must not turn a remote ACK into a failed send.
+          try{
+            if(typeof transport.webPushDispatchKick==='function')
+              void Promise.resolve(transport.webPushDispatchKick(token,command.operationId)).catch(()=>null);
+          }catch{}
         }
         return Object.freeze({ok:true,command,response,syncPending});
-      })().finally(()=>inFlight.delete(operationKey));
+      }).finally(()=>inFlight.delete(operationKey));
       inFlight.set(operationKey,{signature,promise});
       return promise;
     },

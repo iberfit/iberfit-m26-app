@@ -52,3 +52,34 @@ test('GX25 weekly frequency, partial weeks and future dates retain distinct sema
  assert.equal(buildPeriodizationSnapshot(state(),id,{cycle:{...cycle,weeklyFrequency:'0x2'}}).weeklyFrequency,null);
  assert.equal(buildPeriodizationSnapshot(state(),id,{cycle:{...cycle,clientId:'other',body:cycle}}),null);
 });
+
+test('Periodization rejects conflicting cycle owners or dates and does not invent a frequency',()=>{
+ const now=new Date('2026-10-10T15:00:00Z');
+ for(const altered of [{...cycle,client_id:'other'},{...cycle,body:{...cycle,cliente_id:'other'}},{...cycle,start_date:'2026-10-02'},{...cycle,body:{...cycle,endDate:'2026-11-24'}}]){
+   assert.equal(buildPeriodizationSnapshot(state(),id,{cycle:altered,now}),null);
+ }
+ const consistent=buildPeriodizationSnapshot(state(),id,{cycle:{...cycle,client_id:id,weekly_frequency:'2',body:{...cycle}},now});
+ assert.equal(consistent.weeklyFrequency,2);
+ const contradictory=buildPeriodizationSnapshot(state(),id,{cycle:{...cycle,weekly_frequency:3},now});
+ assert.equal(contradictory.weeklyFrequency,null);
+ assert.equal(contradictory.weeks[0].agreedFrequency,null);
+ assert.equal(contradictory.completed,2);
+});
+test('Periodization excludes conflicting measured repetitions and RPE without removing confirmed executions',()=>{
+ const s=state();
+ s.collections.sessionExecutions=[
+   execution('e1','2026-10-02T14:00:00Z',{results:{one:{reps:10,actualReps:12,load:'20 kg'}},feedback:{sessionRpe:7,session_rpe:9}}),
+   execution('e2','2026-10-03T14:00:00Z',{results:{one:{reps:10,actual_reps:'10',load:'20 kg'}},feedback:{sessionRpe:'6,5',session_rpe:6.5}}),
+ ];
+ const snap=buildPeriodizationSnapshot(s,id,{cycle,now:new Date('2026-10-04T15:00:00Z')});
+ const week=snap.weeks[0];
+ assert.equal(week.completed,2);
+ assert.equal(week.strengthVolume,200);
+ assert.equal(week.strengthSets,1);
+ assert.equal(week.observedSets,2);
+ assert.equal(week.strengthCoverage,'partial');
+ assert.equal(week.rpe,6.5);
+ assert.equal(week.rpeSamples,1);
+ assert.match(renderPeriodizationBoard(snap,{role:'coach'}),/1 de 2 sesiones con RPE/u);
+ assert.doesNotMatch(renderPeriodizationBoard(snap,{role:'client'}),/sesiones con RPE/u);
+});

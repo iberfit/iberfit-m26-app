@@ -51,6 +51,8 @@ export function createEncryptedOccurrenceWorkoutCheckpoint({
   };
   async function readCheckpoint(target){
     const scope=scopeKey(target);
+    // Capture the normalized target before the first await.
+    const [,clientId,occurrenceId]=scope.split('|');
     const etag=await store.get(await location(scope));
     if(etag==null)return null;
     if(typeof etag!=='string'||etag.length>MAX_BYTES*2)
@@ -70,20 +72,29 @@ export function createEncryptedOccurrenceWorkoutCheckpoint({
     catch{fail('PLAINTEXT_INVALID');}
     if(payload?.v!==VERSION||payload.scope!==scope||
       payload.snapshot?.kind!=='iberfit.occurrence-workout-draft.v1'||
-      uid(payload.snapshot.clientId)!==uid(target.clientId)||
-      uid(payload.snapshot.occurrenceId)!==uid(target.occurrenceId))
+      uid(payload.snapshot.clientId)!==clientId||
+      uid(payload.snapshot.occurrenceId)!==occurrenceId)
       fail('CHECKPOINT_SCOPE_MISMATCH');
     return Object.freeze({snapshot:structuredClone(payload.snapshot),etag});
   }
   async function writeCheckpoint(target,snapshot,expectedEtag=null){
     const scope=scopeKey(target);
+    const [,clientId,occurrenceId]=scope.split('|');
+    const capturedTarget={clientId,occurrenceId};
     if(!snapshot||typeof snapshot!=='object'||Array.isArray(snapshot)||
       snapshot.kind!=='iberfit.occurrence-workout-draft.v1'||
-      uid(snapshot.clientId)!==uid(target.clientId)||
-      uid(snapshot.occurrenceId)!==uid(target.occurrenceId))
+      uid(snapshot.clientId)!==clientId||
+      uid(snapshot.occurrenceId)!==occurrenceId)
       fail('CHECKPOINT_SCOPE_MISMATCH');
     const plain=encoder.encode(JSON.stringify({v:VERSION,scope,snapshot}));
     if(plain.byteLength>MAX_BYTES)fail('PLAINTEXT_TOO_LARGE');
+    // Match exactly what was encrypted, even if the caller edits the next set
+    // while the key provider or IndexedDB transaction is pending.
+    const capturedSnapshot=JSON.parse(decoder.decode(plain)).snapshot;
+    if(capturedSnapshot?.kind!=='iberfit.occurrence-workout-draft.v1'||
+      uid(capturedSnapshot.clientId)!==clientId||
+      uid(capturedSnapshot.occurrenceId)!==occurrenceId)
+      fail('CHECKPOINT_SCOPE_MISMATCH');
     const iv=cryptoImpl.getRandomValues(new Uint8Array(12));
     const encrypted=await cryptoImpl.subtle.encrypt({
       name:'AES-GCM',iv,additionalData:encoder.encode('U51|'+scope),
@@ -94,19 +105,20 @@ export function createEncryptedOccurrenceWorkoutCheckpoint({
       ?await store.putIfAbsent(name,ciphertext)
       :await store.replaceIfEqual(name,expectedEtag,ciphertext);
     if(won!==true)fail('CHECKPOINT_CAS_CONFLICT');
-    const confirmed=await readCheckpoint(target);
+    const confirmed=await readCheckpoint(capturedTarget);
     if(confirmed?.etag!==ciphertext||
-      JSON.stringify(confirmed.snapshot)!==JSON.stringify(snapshot))
+      JSON.stringify(confirmed.snapshot)!==JSON.stringify(capturedSnapshot))
       fail('PERSISTENCE_UNVERIFIED');
     return ciphertext;
   }
   async function clearCheckpoint(target,expectedEtag){
     const scope=scopeKey(target);
+    const [,clientId,occurrenceId]=scope.split('|');
     if(typeof expectedEtag!=='string'||!expectedEtag)
       fail('CHECKPOINT_ETAG_REQUIRED');
     if(await store.deleteIfEqual(await location(scope),expectedEtag)!==true)
       fail('CHECKPOINT_CAS_CONFLICT');
-    if(await readCheckpoint(target)!==null)fail('DELETION_UNVERIFIED');
+    if(await readCheckpoint({clientId,occurrenceId})!==null)fail('DELETION_UNVERIFIED');
   }
   return Object.freeze({
     capability:'encrypted-owner-bound-cas',

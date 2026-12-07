@@ -46,10 +46,15 @@ export function createQualityRuntimeObservability({
   limit=DEFAULT_LIMIT,
   PerformanceObserverImpl=scope?.PerformanceObserver,
 }={}){
-  const cap=Math.max(1,Math.min(128,Number(limit)||DEFAULT_LIMIT));
+  const cap=Math.max(1,Math.min(128,Math.trunc(Number(limit)||DEFAULT_LIMIT)));
   const diagnostics=[];
   const observers=[];
   let started=false;
+  let generation=0;
+  const previouslyObserved=new Set();
+  const activeObservers=new Set();
+  let errorDiagnostics=0;
+  let degradedDiagnostics=0;
   let fcpMs=null;
   let lcpMs=null;
   let cls=0;
@@ -63,6 +68,8 @@ export function createQualityRuntimeObservability({
   let securityPolicyViolationCount=0;
 
   function pushDiagnostic(detail){
+    if(detail?.severity==='degraded')degradedDiagnostics+=1;
+    else errorDiagnostics+=1;
     diagnostics.push(safeDiagnostic(detail));
     if(diagnostics.length>cap)diagnostics.splice(0,diagnostics.length-cap);
   }
@@ -110,12 +117,20 @@ export function createQualityRuntimeObservability({
 
   function observe(type,callback,options={}){
     if(typeof PerformanceObserverImpl!=='function')return false;
+    let observer;
+    const observerGeneration=generation;
     try{
-      const observer=new PerformanceObserverImpl((list)=>callback(list?.getEntries?.()||[]));
-      observer.observe({type,buffered:true,...options});
+      observer=new PerformanceObserverImpl((list)=>{
+        if(!started||observerGeneration!==generation)return;
+        callback(list?.getEntries?.()||[]);
+      });
+      observer.observe({type,buffered:!previouslyObserved.has(type),...options});
+      previouslyObserved.add(type);
+      activeObservers.add(type);
       observers.push(observer);
       return true;
     }catch{
+      try{observer?.disconnect?.();}catch{}
       return false;
     }
   }
@@ -136,6 +151,7 @@ export function createQualityRuntimeObservability({
   function start(){
     if(started)return api;
     started=true;
+    generation+=1;
     scope?.addEventListener?.('m26:diagnostic',boundedDiagnostic);
     scope?.addEventListener?.('error',captureRuntimeError,true);
     scope?.addEventListener?.('unhandledrejection',captureUnhandledRejection);
@@ -221,6 +237,12 @@ export function createQualityRuntimeObservability({
         unhandledRejectionCount,
         securityPolicyViolationCount,
       },
+      health:{
+        active:started&&typeof scope?.addEventListener==='function',
+        errorDiagnostics,
+        degradedDiagnostics,
+        observerTypes:[...activeObservers],
+      },
       diagnostics:[...diagnostics],
     });
   }
@@ -238,6 +260,8 @@ export function createQualityRuntimeObservability({
         captureSecurityPolicyViolation
       );
       started=false;
+      generation+=1;
+      activeObservers.clear();
     }
     for(const observer of observers.splice(0)){
       try{observer?.disconnect?.();}catch{}
@@ -250,4 +274,21 @@ export function createQualityRuntimeObservability({
 
 export function installQualityRuntimeObservability(options={}){
   return createQualityRuntimeObservability(options).start();
+}
+
+// Local observations only: never infer server availability or export raw details.
+export function readLocalSystemHealth(scope=globalThis){
+  let connection='unknown';
+  try{
+    if(scope?.navigator?.onLine===false)connection='offline';
+    else if(scope?.navigator?.onLine===true)connection='online';
+  }catch{}
+  const unavailable=()=>Object.freeze({scope:'local-device',state:'unavailable',connection,errors:null,degraded:null});
+  try{
+    const snapshot=scope?.__IBERFIT_M26_QUALITY_OBSERVABILITY__?.snapshot?.();
+    if(snapshot?.schemaVersion!==QUALITY_RUNTIME_OBSERVABILITY_SCHEMA_VERSION||snapshot.health?.active!==true)return unavailable();
+    const {errorDiagnostics:errors,degradedDiagnostics:degraded}=snapshot.health;
+    if(!Number.isSafeInteger(errors)||errors<0||!Number.isSafeInteger(degraded)||degraded<0)return unavailable();
+    return Object.freeze({scope:'local-device',state:errors>0?'attention':degraded>0?'degraded':'no-observed-incidents',connection,errors,degraded});
+  }catch{return unavailable();}
 }

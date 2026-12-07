@@ -88,14 +88,10 @@ test('P0 root launch stays release-pinned while update recovery remains bounded'
   assert.doesNotMatch(rootSw,/PREVIOUS_SHELL/u);
 });
 
-test('P0 a newly activated release can force already-installed windows onto its own shell',()=>{
-  assert.match(sw,/let refreshClientsOnActivate=false;/u);
-  assert.match(sw,/async function refreshInstalledClients\(\)/u);
-  assert.match(sw,/self\.clients\.matchAll\(\{type:'window',includeUncontrolled:true\}\)/u);
-  assert.match(sw,/client\.postMessage\?\.\(\{type:'IBERFIT_RELEASE_ACTIVATED',version:VERSION\}\)/u);
-  assert.match(sw,/await client\.navigate\(url\.href\)/u);
-  assert.match(sw,/refreshClientsOnActivate=true;[\s\S]{0,180}?self\.skipWaiting\(\)/u);
-  assert.match(sw,/\.then\(\(\)=>refreshClientsOnActivate\?refreshInstalledClients\(\):undefined\)/u);
+test('P0 a waiting release cannot interrupt another installed window or its unsaved work',()=>{
+  assert.match(sw,/if\(event\.data\?\.type==='SKIP_WAITING'\)return;/u);
+  assert.doesNotMatch(sw,/self\.skipWaiting\(|client\.navigate\(|refreshInstalledClients\(/u);
+  assert.match(sw,/\.then\(\(\)=>self\.clients\.claim\(\)\)/u);
 });
 
 test('P0 no-store production runtime requests a bounded worker refresh without destructive cache or account repair',()=>{

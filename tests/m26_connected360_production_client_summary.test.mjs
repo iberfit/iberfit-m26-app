@@ -646,3 +646,36 @@ test('longitudinal navigation restores keyboard focus, preserves live status and
   assert.match(history,/status\.setAttribute\('role','status'\)/u);
   assert.match(css,/\.m26-activity-history-navigation>button\{min-height:44px/u);
 });
+
+test('Connected360 candidate Today retains all loaded activities and Evolution bounds Android recent observations',async()=>{
+ const {connected360RecentOwnerRows,connected360TodayRows}=await import('../src/m26/wearables/v46-production-summary.js');
+ const now=new Date('2026-12-05T23:00:00Z');
+ const rows=Array.from({length:20},(_,i)=>({
+   source:'imported',provider:'health_connect',authorizationState:'current',label:'Carrera',
+   orderAt:Date.parse('2026-12-05T06:00:00Z')+i*1800000,dayKey:'2026-12-05',
+   dayLabel:'5 de diciembre',dayDetail:'Actividad',detail:'Actividad'
+ }));
+ assert.equal(connected360TodayRows(rows,{now}).length,20);
+ const recent=connected360RecentOwnerRows(rows,{now,provider:'health_connect'});
+ assert.equal(recent.length,10);
+ assert.equal(connected360WorkoutMix(recent)[0].observedDays,1);
+ const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+ assert.match(controller,/mode==='compact'\?connected360TodayRows\(page\.rows,\{now:at\}\):recent/u);
+ assert.match(controller,/mode==='compact'\?connected360TodayRows\(view\.rows,\{now:at\}\):view\.rows/u);
+ assert.match(controller,/connected360RecentOwnerRows\(page\.rows,\{now:at,limit:10,provider:'health_connect'\}\)/u);
+});
+test('Cycling Evolution preserves observed speed ranges with distinct elapsed and active time bases',()=>{
+ const now=new Date('2026-11-28T18:00:00Z');
+ const rows=connected360WorkoutHistory({...empty(),exerciseEvidence:[27,28].map((day,i)=>({
+   sport:'cycling',startedAt:'2026-11-'+day+'T12:00:00Z',endedAt:'2026-11-'+day+'T13:00:00Z',distanceMeters:20000+i*10000
+ }))},{now});
+ const range=connected360WorkoutMix(rows)[0].ranges.find(r=>r.key==='elapsedSpeedKmh');
+ assert.equal(range.min,20);assert.equal(range.max,30);assert.equal(range.observedDays,2);
+ assert.equal(connected360WorkoutMix(rows.slice(0,1))[0].ranges.some(r=>r.key==='elapsedSpeedKmh'),false);
+ const apple=rows.map((r,i)=>({...r,provider:'apple_health',measurements:{...r.measurements,activeSpeedKmh:24+i*4}}));
+ const ranges=connected360WorkoutMix(apple)[0].ranges;
+ assert.equal(ranges.some(r=>r.key==='elapsedSpeedKmh'),false);
+ assert.equal(ranges.find(r=>r.key==='activeSpeedKmh').observedDays,2);
+ const running=rows.map(r=>({...r,label:'Carrera'}));
+ assert.equal(connected360WorkoutMix(running)[0].ranges.some(r=>r.key==='elapsedSpeedKmh'),false);
+});

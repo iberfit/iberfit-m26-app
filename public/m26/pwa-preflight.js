@@ -1,32 +1,4 @@
-(()=>{
-  const sw=globalThis.navigator?.serviceWorker;
-  if(!sw?.controller||typeof sw.getRegistration!=='function')return;
-
-  void sw.getRegistration('/').then((registration)=>{
-    if(!registration)return;
-
-    const activateWaiting=()=>{
-      if(!registration.waiting||!sw.controller)return false;
-      registration.waiting.postMessage?.({type:'SKIP_WAITING'});
-      return true;
-    };
-
-    const armInstalling=()=>{
-      const installing=registration.installing;
-      if(!installing)return false;
-      if(installing.state==='installed')return activateWaiting();
-
-      const onStateChange=()=>{
-        if(installing.state!=='installed')return;
-        installing.removeEventListener?.('statechange',onStateChange);
-        activateWaiting();
-      };
-      installing.addEventListener?.('statechange',onStateChange);
-      return true;
-    };
-
-    registration.addEventListener?.('updatefound',armInstalling);
-    armInstalling();
-    activateWaiting();
-  }).catch(()=>{});
-})();
+// A waiting release must not replace a running document. This classic script
+// remains a compatible entry point for cached HTML; app.js performs the normal
+// registration/update check. The browser activates the waiting worker when no
+// clients of the previous worker remain. Never request SKIP_WAITING here.

@@ -572,6 +572,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     return completed;
   }
   function invalidateAuthAttempt(){
+    mfaOperationGeneration+=1;
     currentAuthAttemptId=null;
     authWatchdog.invalidate();
   }
@@ -693,6 +694,18 @@ export async function createM26Application({root=document.querySelector('#app'),
       hydrationSessionLeases.set(value,lease);
     }
     return lease;
+  }
+  // Fence MFA operations by opaque authenticated owner and attempt generation.
+  // A legitimate token refresh preserves the lease; a new login never does.
+  let mfaOperationGeneration=0;
+  function beginMfaOperation(){
+    const lease=hydrationLeaseFor(session);
+    if(!lease)throw new Error('M26_AUTH_REQUIRED');
+    const generation=++mfaOperationGeneration;
+    const current=()=>generation===mfaOperationGeneration&&hydrationLeaseFor(session)===lease;
+    return Object.freeze({current,assertCurrent(){
+      if(!current())throw new Error('M26_AUTH_ATTEMPT_SUPERSEDED');
+    }});
   }
   async function refreshSessionIfNeeded(){
     const ownerSession=session;
@@ -1662,10 +1675,13 @@ export async function createM26Application({root=document.querySelector('#app'),
   }
   async function setupAuthenticated(){
     const authAttemptId=currentAuthAttemptId;
+    const setupOwner=hydrationLeaseFor(session);
     const ensureCurrentSetup=()=>{
-      if(authAttemptId!==null&&!authWatchdog.isCurrent(authAttemptId))
+      if(!setupOwner||hydrationLeaseFor(session)!==setupOwner||
+        (authAttemptId!==null&&!authWatchdog.isCurrent(authAttemptId)))
         throw new Error('M26_AUTH_ATTEMPT_SUPERSEDED');
     };
+    ensureCurrentSetup();
     qaStage('rc64-setup-start');
     destroyControllers();sessionUi=null;
     // The catalog is independent from the authenticated snapshot. Start it in
@@ -1770,7 +1786,15 @@ export async function createM26Application({root=document.querySelector('#app'),
     adminService=createAdminCommandService({transport:adminTransport,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},getAdminState:()=>store.getState().admin,getSessionLease:()=>store.getSessionActorSnapshot().identity?.role==='admin'?hydrationLeaseFor(session):null,isOnline:()=>navigator.onLine!==false,refreshState:hydrate,onRefreshError:(error)=>reportDiagnostic('admin-refresh-after-ack',error)});
     communicationService=createCommunicationService({transport:communicationTransport,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},getState:()=>store.getState().communication,getIdentity:()=>store.getState().identity,getRole:()=>store.getSessionActorSnapshot().identity?.role,isOnline:()=>navigator.onLine!==false,refreshState:hydrate});
     qaStage('rc64-setup-services-ready');
-    recoveryStore=createExecutionRecoveryStore({ownerId});recoveryCoordinator=createExecutionRecoveryCoordinator({store:recoveryStore,commandBus,isOnline:()=>navigator.onLine!==false,getActiveContext:()=>sessionUi,onReconcileError:(error)=>reportDiagnostic('session-recovery-reconcile',error)});
+    recoveryStore=createExecutionRecoveryStore({ownerId});
+    const scopedRecoveryStore=recoveryStore;
+    const scopedRecoveryCurrent=()=>recoveryStore===scopedRecoveryStore
+      &&session?.user?.id===ownerId;
+    recoveryCoordinator=createExecutionRecoveryCoordinator({
+      store:scopedRecoveryStore,commandBus,isOnline:()=>navigator.onLine!==false,
+      getActiveContext:()=>scopedRecoveryCurrent()?sessionUi:null,
+      onReconcileError:(error)=>{if(scopedRecoveryCurrent())reportDiagnostic('session-recovery-reconcile',error);},
+    });
     iriExternalReports=createIriExternalReportController({root,store,runtime,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},isOnline:()=>navigator.onLine!==false});
     iriPhotogrammetry=createIriPhotogrammetryController({root,store,runtime,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},isOnline:()=>navigator.onLine!==false,onDiagnostic:(code,error)=>reportDiagnostic(code,error)});
     iriReportGovernance=createIriReportGovernanceService({runtime});
@@ -2052,11 +2076,28 @@ export async function createM26Application({root=document.querySelector('#app'),
         wearables.queueNativeInitialSync();
       qaStage('rc64-wearables-post-login-mount-ready');
 
+      const syncRepository=operationRepository;
+      const syncStore=store;
+      const syncOwner=session?.user?.id;
+      const syncCoordinator=recoveryCoordinator;
+      let syncRole=null;
+      const syncIsCurrent=()=>Boolean(syncOwner&&session?.user?.id===syncOwner
+        &&activeApplicationRole===syncRole&&mountGeneration===progressiveControllerMountGeneration
+        &&operationRepository===syncRepository&&store===syncStore);
       const sync=createConnectivitySync({
-        coordinator:recoveryCoordinator,
+        coordinator:{synchronize:()=>{
+          // A legitimate role change does not rebuild these controllers.
+          // Capture the role per sync, not once at mount.
+          syncRole=activeApplicationRole;
+          return syncCoordinator.synchronize();
+        }},
         onResult:async()=>{
-          await refreshVerificationState({repository:operationRepository,store});
-          render();
+          if(!syncIsCurrent())return;
+          await refreshVerificationState({repository:syncRepository,store:syncStore,isCurrent:syncIsCurrent});
+          if(syncIsCurrent())render();
+        },
+        onError:(error,{phase}={})=>{
+          if(syncIsCurrent())reportSoftDiagnostic(phase==='observer'?'connectivity-sync-observer':'connectivity-sync',error);
         },
       });
       connectivityStop=sync.start({emitInitial:false,reconcileInitial:true});
@@ -2476,6 +2517,7 @@ function onAuthClick(event) {
   }
 
   if(action==='mfa-back-device'){
+    if(loginBusy)return;
     authMode=mfaDeviceMode();
     authMessage();
     return;
@@ -2686,19 +2728,24 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
   async function requestMfaEmailCode({resend=false}={}){
     if(mfaState?.emailOtpAvailable!==true)throw new Error('M26_EMAIL_OTP_CHANNEL_NOT_READY');
     if(loginBusy||!session?.token||!mfaState)return false;
+    const operation=beginMfaOperation();
     loginBusy=true;
     authMessage('Preparando tu código de acceso IBERFIT…');
     try{
       await refreshSessionIfNeeded();
+      operation.assertCurrent();
       const user=await transport.authUser(session.token);
+      operation.assertCurrent();
       if(user.id!==session.user.id)throw new Error('M26_MFA_IDENTITY_MISMATCH');
       await transport.requestEmailOtp(user.email);
+      operation.assertCurrent();
       mfaState=Object.freeze({...mfaState,email:user.email});
       authMode='mfa-email-code';
       loginBusy=false;
       authMessage(resend?'Código reenviado. Revisa el correo asociado a tu cuenta.':'Código enviado. Revisa el correo asociado a tu cuenta.');
       return true;
     }catch(error){
+      if(!operation.current())return false;
       authMode=emailOtpRequestFailureMode({
         resend,
         mfaState,
@@ -2708,12 +2755,13 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
       authMessage(emailOtpFailureMessage(error),'error');
       throw error;
     }finally{
-      loginBusy=false;
+      if(operation.current())loginBusy=false;
     }
   }
 
   async function verifyMfaEmailCode(otp){
     if(loginBusy||!session?.token||!mfaState?.email)return false;
+    const operation=beginMfaOperation();
     loginBusy=true;
     authMode='mfa-email-code';
     authMessage('Verificando el código y protegiendo tu sesión…');
@@ -2721,12 +2769,16 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
     let assuranceVerified=false;
     try{
       await refreshSessionIfNeeded();
+      operation.assertCurrent();
       transientSession=await transport.verifyEmailOtp(mfaState.email,otp);
+      operation.assertCurrent();
       emailOtpSession=transientSession;
       if(transientSession.user.id!==session.user.id)throw new Error('M26_EMAIL_OTP_IDENTITY_MISMATCH');
       const verified=await transport.finalizeEmailAssurance(session.token,transientSession.token);
+      operation.assertCurrent();
       if(verified.user.id!==session.user.id)throw new Error('M26_EMAIL_ASSURANCE_IDENTITY_MISMATCH');
       const assurance=await transport.authAssuranceContext(session.token);
+      operation.assertCurrent();
       if(
         assurance.privileged!==true||
         assurance.iberfitAssurance!=='verified'
@@ -2734,13 +2786,22 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
 
       assuranceVerified=true;
       mfaState=null;
-      authMode='login';
+      authMode='post-mfa-loading';
+      sessionRetryAvailable=false;
+      beginAuthAttempt('post-mfa-setup');
+      authMessage('Verificación segura confirmada. Cargando IBERFIT…','success');
       store.reset();
       qaStage('rc64-login-setup-start');
-      await setupAuthenticated();
+      await withAuthOperationTimeout(
+        ()=>{operation.assertCurrent();return setupAuthenticated();},
+        {timeoutMs:postMfaSetupBudgetMs({qaOnly:runtime.qaOnly,email:session?.user?.email}),
+          code:'M26_POST_MFA_SETUP_TIMEOUT'},
+      );
+      operation.assertCurrent();
       qaStage('rc64-login-setup-ready');
       return true;
     }catch(error){
+      if(!operation.current())return false;
       loginBusy=false;
       if(assuranceVerified){
         surfaceRetriableSessionFailure(error,'post-email-mfa-setup');
@@ -2750,16 +2811,18 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
       authMessage(emailOtpFailureMessage(error),'error');
       throw error;
     }finally{
-      const otpToken=transientSession?.token||emailOtpSession?.token||null;
-      emailOtpSession=null;
+      // Revoke only the transient session issued for this operation, never
+      // a later operation's email session or its busy state.
+      const otpToken=transientSession?.token||null;
+      if(emailOtpSession===transientSession)emailOtpSession=null;
       if(otpToken)void transport?.logout?.(otpToken,{scope:'local'}).catch(()=>{});
-      loginBusy=false;
+      if(operation.current())loginBusy=false;
     }
   }
 
   async function continueMfaWithWebAuthn(){
     if(loginBusy||!session?.token||!mfaState)return false;
-    const boundedMfaBackend=(operation)=>withAuthOperationTimeout(operation,{
+    const boundedMfaBackend=(work)=>withAuthOperationTimeout(()=>{operation.assertCurrent();return work();},{
       timeoutMs:MFA_BACKEND_TIMEOUT_MS,
       code:'M26_WEBAUTHN_BACKEND_TIMEOUT',
     });
@@ -2778,23 +2841,28 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
     const expectedRole=mfaState.privilegedRole||null;
     const initialKind=mfaState.kind;
     let assuranceVerified=false;
+    const operation=beginMfaOperation();
     loginBusy=true;
     authMessage(initialKind==='challenge'?'Preparando la confirmación segura…':'Preparando el acceso seguro…');
     try{
       let factorId=mfaState.factorId||null;
       if(initialKind==='enroll-required'){
         const enrollment=await boundedMfaBackend(()=>transport.enrollWebAuthn(session.token));
+        operation.assertCurrent();
         factorId=enrollment.factorId;
       }
       if(!factorId)throw new Error('M26_MFA_FACTOR_ID_INVALID');
       const challenge=await boundedMfaBackend(()=>transport.challengeWebAuthn(session.token,factorId));
+      operation.assertCurrent();
       authMessage(initialKind==='challenge'?'Abriendo la seguridad de este dispositivo…':'Abriendo la configuración segura del dispositivo…');
       const expectedType=initialKind==='challenge'?'request':'create';
       if(challenge.type!==expectedType)throw new Error('M26_WEBAUTHN_CHALLENGE_TYPE_MISMATCH');
       let ceremony;
       try{
         ceremony=await runWebAuthnCeremony(challenge,{friendlyName:'IBERFIT acceso seguro'});
+        operation.assertCurrent();
       }catch(error){
+        operation.assertCurrent();
         if(mfaState&&/M26_WEBAUTHN_(?:UNSUPPORTED|SECURITY_ERROR)/u.test(String(error?.message||''))){
           mfaState=Object.freeze({...mfaState,deviceVerificationUnavailable:true});
         }
@@ -2811,6 +2879,7 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
           credentialResponse:ceremony.credentialResponse,
         },
       ));
+      operation.assertCurrent();
       if(next.user.id!==currentUserId)throw new Error('M26_MFA_IDENTITY_MISMATCH');
 
       if(next.privilegedRole!==expectedRole)throw new Error('M26_PRIVILEGED_WEBAUTHN_REQUIRED');
@@ -2824,13 +2893,15 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
       store.reset();
       qaStage('rc64-login-setup-start');
       await withAuthOperationTimeout(
-        ()=>setupAuthenticated(),
+        ()=>{operation.assertCurrent();return setupAuthenticated();},
         {timeoutMs:postMfaSetupBudgetMs({qaOnly:runtime.qaOnly,email:session?.user?.email}),
           code:'M26_POST_MFA_SETUP_TIMEOUT'},
       );
+      operation.assertCurrent();
       qaStage('rc64-login-setup-ready');
       return true;
     }catch(error){
+      if(!operation.current())return false;
       loginBusy=false;
       if(assuranceVerified){
         surfaceRetriableSessionFailure(error,'post-mfa-setup');
@@ -2862,7 +2933,7 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
       authMessage(message,'error');
       throw error;
     }finally{
-      loginBusy=false;
+      if(operation.current())loginBusy=false;
     }
   }
 

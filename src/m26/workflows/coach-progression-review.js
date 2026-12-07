@@ -1,4 +1,5 @@
 import {assessExercisePerformance} from '../engagement/exercise-performance-engine.js';
+import {performanceContextsComparable} from '../engagement/exercise-performance-engine-core.js';
 import {exerciseMeasurementProfile} from '../exercises/measurement-profiles.js';
 
 // This is decision support, not a prescription. Only compare complete,
@@ -16,10 +17,28 @@ function equivalentExposure(exposure){
 export function coachProgressionReview(memory,exercise={}){
  if(exerciseMeasurementProfile(exercise).kind!=='strength'||!memory?.latest||!memory?.previous)return null;
  const latest=equivalentExposure(memory.latest),previous=equivalentExposure(memory.previous);
- if(!latest||!previous||latest.count!==previous.count||latest.unit!==previous.unit||latest.load!==previous.load)return null;
+ if(!latest||!previous||latest.count!==previous.count||latest.unit!==previous.unit||latest.load!==previous.load||
+   !performanceContextsComparable(memory.latest,memory.previous))return null;
  if(!Number.isFinite(memory.latest.averageRpe)||!Number.isFinite(memory.previous.averageRpe))return null;
  const assessment=assessExercisePerformance(memory,{loadDirection:'unknown'});
  const evidence=assessment.evidence||{};
+ // Present only measured evidence. Missing context is not proof that equipment
+ // or technique was identical, even when the recorded numeric values match.
+ const summarize=exposure=>Object.freeze({
+   totalReps:exposure.sets.reduce((sum,row)=>sum+row.reps,0),
+   averageRpe:exposure.averageRpe,
+ });
+ const fields=['variantId','equipmentId','loadBasis','side'];
+ const explicitContext=fields.every(field=>[memory.latest,memory.previous].every(exposure=>
+   exposure.sets.every(row=>typeof row.observedContext?.[field]==='string'&&row.observedContext[field].trim())));
+ const reviewFacts=Object.freeze({
+   sets:latest.count,load:latest.load,unit:latest.unit,
+   previous:summarize(memory.previous),latest:summarize(memory.latest),
+   explicitContext,pointsUsed:2,
+ });
+ const review=(kind,label,detail,pointsUsed=2)=>Object.freeze({
+   kind,label,detail,facts:Object.freeze({...reviewFacts,pointsUsed}),
+ });
  // Opposing effort signals are not evidence to change the prescription.
  if(evidence.effortBetter&&evidence.effortWorse)return null;
  if(assessment.status==='progress'&&assessment.confidence!=='low'&&
@@ -27,15 +46,16 @@ export function coachProgressionReview(memory,exercise={}){
    Array.isArray(memory.history)&&memory.history.length>=3&&
    memory.history.slice(0,evidence.longitudinalPointsUsed).every(item=>{
      const reference=equivalentExposure(item);
-     return reference&&reference.count===latest.count&&reference.unit===latest.unit&&reference.load===latest.load;
+     return reference&&reference.count===latest.count&&reference.unit===latest.unit&&reference.load===latest.load&&
+       performanceContextsComparable(memory.latest,item);
    })){
-  return {kind:'progress-review',label:'Valorar progresión',detail:'Mejora comparable respaldada por la tendencia reciente. Revisa técnica, recuperación y objetivo antes de ajustar.'};
+  return review('progress-review','Valorar progresión','Mejora comparable respaldada por la tendencia reciente. Revisa técnica, recuperación y objetivo antes de ajustar.',evidence.longitudinalPointsUsed);
  }
  if(assessment.status==='regression'&&assessment.confidence!=='low'&&evidence.effortWorse){
-  return {kind:'recovery-review',label:'Revisar recuperación y exigencia',detail:'El esfuerzo observado aumentó sin una mejora clara del rendimiento. Revisa el contexto antes de ajustar.'};
+  return review('recovery-review','Revisar recuperación y exigencia','El esfuerzo observado aumentó sin una mejora clara del rendimiento. Revisa el contexto antes de ajustar.');
  }
  if(assessment.status==='stable'&&!evidence.effortWorse){
-  return {kind:'maintain-review',label:'Valorar mantener la prescripción',detail:'Rendimiento comparable sin cambios relevantes. Mantener puede ser adecuado según el objetivo.'};
+  return review('maintain-review','Valorar mantener la prescripción','Rendimiento comparable sin cambios relevantes. Mantener puede ser adecuado según el objetivo.');
  }
  return null;
 }

@@ -80,3 +80,26 @@ test('U42 unavailable private key and readback errors do not silently fall back'
  },async()=>key);
  await assert.rejects(unavailable.writePending(scope,command()),/persistent_database_unavailable/);
 });
+
+test('U42 verification uses the exact command serialized before awaiting encryption',async()=>{
+ const store=storage(),key=await newKey();
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const journal=create(store,async()=>{await gate;return key;});
+ const original={...command(),payload:{reps:8}};
+ const expected=structuredClone(original);
+ const writing=journal.writePending(scope,original);
+ original.payload.reps=99;
+ original.operationId=OTHER;
+ release();
+ await writing;
+ assert.deepEqual(await journal.readPending(scope),expected);
+ await journal.clearPending(scope,OP);
+ assert.equal(store.values.size,0);
+});
+test('U42 successful CAS without durable readback is still rejected',async()=>{
+ const store=storage(),key=await newKey();
+ const journal=create({...store,putIfAbsent:async()=>true},async()=>key);
+ await assert.rejects(journal.writePending(scope,command()),/U42_PERSISTENCE_UNVERIFIED/);
+ assert.equal(store.values.size,0);
+});

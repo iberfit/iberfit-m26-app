@@ -34,6 +34,7 @@ export const M26_ACTION_REGISTRY=Object.freeze({
   'reuse-previous-set':{roles:['coach','client'],domain:'execution'},
   'repeat-previous-set':{roles:['coach'],domain:'execution'},
   'set-rpe-quick':{roles:['coach','client'],domain:'execution'},
+  'adjust-set-draft':{roles:['coach'],domain:'execution'},
   'set-session-rpe-quick':{roles:['coach','client'],domain:'execution'},
   'correct-set':{roles:['coach','client'],domain:'execution'},
   'add-set':{roles:['coach'],domain:'execution'},

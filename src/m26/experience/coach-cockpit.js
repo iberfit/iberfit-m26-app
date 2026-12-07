@@ -1,6 +1,7 @@
 import {iberfitCompareText,iberfitDomainTranslate} from '../ui/i18n-domain.js';
 import {
   deriveAdherenceAlerts as deriveBaseAdherenceAlerts,
+  buildCoachFollowUpPlan,
 } from '../engagement/adherence-engine.js';
 import {trainingServiceStatusFrom} from '../domain/training-service.js';
 import {computeProgressSummary} from '../engagement/progress-engine.js';
@@ -83,7 +84,8 @@ function actionTypeFor({key='',stage='',source='',area=''}={}){
   if(
     actionKey==='review_adherence_session'||
     actionKey.includes('feedback')||
-    signalSource.includes('checkin')
+    signalSource.includes('checkin')||
+    ['registro_bienestar','feedback_sesion'].includes(signalSource)
   )return 'feedback-review';
 
   if(
@@ -181,7 +183,7 @@ function itemFromEntry(entry={}){
   const adaptiveKind=['critical','warning'].includes(txt(adaptive.kind).toLowerCase())?txt(adaptive.kind).toLowerCase():null;
   // A contextual warning must never hide a confirmed critical alert.
   const adaptiveRisk=adaptive.coachReviewRequired===true&&adaptiveKind
-    &&(!risk||KIND_RANK[adaptiveKind]<=KIND_RANK[risk.severity])?adaptive:null;
+    &&(!risk||KIND_RANK[adaptiveKind]<KIND_RANK[risk.severity])?adaptive:null;
   const stage=txt(experience.stage,'active');
   const stageLabel=txt(
     experience.stageLabel,
@@ -240,7 +242,18 @@ function itemFromEntry(entry={}){
     source=txt(info.source,'followup');
   }
 
-  const decisionAction=adaptiveRisk?radarAction({decision:{recommendedActions:[adaptiveRisk.action]}}):radarAction(selectedAlert);
+  const explicitAction=adaptiveRisk?radarAction({decision:{recommendedActions:[adaptiveRisk.action]}}):radarAction(selectedAlert);
+  // Reuse the established follow-up policy for recognized operational alerts.
+  // A routine onboarding CTA must not replace the action for a confirmed risk.
+  const alertId=txt(selectedAlert?.id);
+  const knownAlert=['pain-high','post-session-discomfort','recovery-context','adherence-low',
+    'adherence-slipping','no-completions','execution-missing','data-limited'].includes(alertId)||
+    alertId.startsWith('cycle-ending-');
+  const followUp=!explicitAction&&knownAlert?buildCoachFollowUpPlan([selectedAlert]):null;
+  const decisionAction=explicitAction||(followUp?Object.freeze({
+    key:'review_'+alertId.replaceAll('-','_'),area:followUp.primaryArea,
+    label:followUp.primaryLabel,reason:followUp.actionDetail,
+  }):null);
   const nextAction=Object.freeze({
     key:txt(
       decisionAction?.key,
@@ -543,6 +556,14 @@ function commercialItemFromCrm(crm={}){
   });
 }
 
+// Stable task identity, not visual position or client identity alone.
+ // A client can have independent training and commercial follow-ups.
+export function coachPriorityTaskKey(item){
+  const id=txt(item?.clientId);
+  if(!id)return null;
+  return JSON.stringify([id,txt(item.source),txt(item.kind),txt(item.decisionType),
+    txt(item.actionType),txt(item.nextAction?.key),txt(item.nextAction?.area)]);
+}
 function compareItems(a,b){
   if(a.rank!==b.rank)return a.rank-b.rank;
 
@@ -553,21 +574,24 @@ function compareItems(a,b){
   return iberfitCompareText(a.clientName,b.clientName);
 }
 
-function summarizeCockpit(items,totalClients,riskFocus=null){
-  const criticalCount=
-    items.filter((item)=>item.kind==='critical').length;
-
-  const warningCount=
-    items.filter((item)=>item.kind==='warning').length;
-
-  const processCount=
-    items.filter((item)=>item.kind==='process').length;
-
-  const infoCount=
-    items.filter((item)=>item.kind==='info').length;
+function summarizeCockpit(items,totalClients,riskFocus=null,trainingPortfolioClientIds=null){
+  // Keep each independent task in the list. Counts used by the portfolio
+  // meter describe distinct people, classified by their highest priority.
+  const priorities=new Map();
+  for(const item of items){
+    const id=txt(item?.clientId),kind=item?.kind;
+    if(!id||!Object.hasOwn(KIND_RANK,kind))continue;
+    if(!priorities.has(id)||KIND_RANK[kind]<KIND_RANK[priorities.get(id)])priorities.set(id,kind);
+  }
+  const kinds=[...priorities.values()];
+  const criticalCount=kinds.filter(kind=>kind==='critical').length;
+  const warningCount=kinds.filter(kind=>kind==='warning').length;
+  const processCount=kinds.filter(kind=>kind==='process').length;
+  const infoCount=kinds.filter(kind=>kind==='info').length;
 
   return Object.freeze({
-    totalClients,
+    totalClients:Math.max(totalClients,priorities.size),
+    ...(trainingPortfolioClientIds===null?{}:{trainingPortfolioClientIds:Object.freeze([...trainingPortfolioClientIds])}),
     attentionCount:
       criticalCount+
       warningCount+
@@ -597,7 +621,8 @@ export function deriveCoachCockpit(entries=[]){
     .filter((item)=>item.kind!=='clear')
     .sort(compareItems);
 
-  return summarizeCockpit(items,all.length);
+  const portfolioClientIds=new Set(all.map(item=>item.clientId));
+  return summarizeCockpit(items,portfolioClientIds.size,null,portfolioClientIds);
 }
 
 export function augmentCoachCockpitWithCrm(cockpit,crmSummaries=[]){
@@ -623,7 +648,14 @@ export function augmentCoachCockpitWithCrm(cockpit,crmSummaries=[]){
     ?base.riskFocus
     :null;
 
-  return summarizeCockpit(items,totalClients,riskFocus);
+  // The CRM can surface a legitimate follow-up for a former training client.
+  // Count that person once in the visible portfolio rather than letting the
+  // numerator exceed a denominator restricted to current training clients.
+  const trainingPortfolioClientIds=Array.isArray(base.trainingPortfolioClientIds)
+    ?new Set(base.trainingPortfolioClientIds):null;
+  const portfolioClientIds=trainingPortfolioClientIds===null?null:
+    new Set([...trainingPortfolioClientIds,...commercial.map(item=>item.clientId)]);
+  return summarizeCockpit(items,portfolioClientIds?.size??totalClients,riskFocus,trainingPortfolioClientIds);
 }
 
 export const __coachCockpitInternals=Object.freeze({

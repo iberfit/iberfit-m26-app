@@ -17,7 +17,9 @@ export async function registerM26ServiceWorker({url=CANONICAL_SW_URL,scope=CANON
   registration.addEventListener?.('updatefound',()=>globalThis.dispatchEvent?.(new CustomEvent('m26:pwa-update',{detail:{registration}})));
   return {supported:true,registration,migrated:target.migrated};
 }
-export function activateWaitingWorker(registration){if(!registration?.waiting)return false;registration.waiting.postMessage({type:'SKIP_WAITING'});return true;}
+// Retain the public entry point for older callers. An installed waiting worker
+// is not an authorization to force activation; return false (not activated).
+export function activateWaitingWorker(_registration){return false;}
 
 const DEFAULT_PUSH_STATE=Object.freeze({supported:false,secure:false,configured:false,permission:'unsupported',subscribed:false,active:false,reason:'unsupported'});
 function pushText(value,max=2048){return String(value??'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max);}
@@ -294,6 +296,25 @@ export function observeConnectivity(target=globalThis,{navigatorLike=globalThis.
 }
 export function createConnectivitySync({coordinator,target=globalThis,navigatorLike=globalThis.navigator,onResult=()=>{},onError=()=>{}}={}){
   if(!coordinator?.synchronize)throw new Error('M26_SYNC_COORDINATOR_REQUIRED');let inFlight=null;
-  const sync=()=>{if(inFlight)return inFlight;inFlight=(async()=>{try{const result=await coordinator.synchronize();await onResult(result);return result;}catch(error){await onError(error);return {online:navigatorLike?.onLine!==false,attempted:0,deferred:0,results:[],error:String(error?.message||error).slice(0,240)};}})().finally(()=>{inFlight=null;});return inFlight;};
+  const report=async(error,phase)=>{
+    try{await onError(error,{phase});}catch{}
+  };
+  const sync=()=>{
+    if(inFlight)return inFlight;
+    // Publish the in-flight promise before invoking any coordinator code.
+    inFlight=Promise.resolve().then(async()=>{
+      let result;
+      try{result=await coordinator.synchronize();}
+      catch(error){
+        await report(error,'synchronize');
+        return {online:navigatorLike?.onLine!==false,attempted:0,deferred:0,results:[],error:String(error?.message||error).slice(0,240)};
+      }
+      // A committed result must not be downgraded to a failed sync just
+      // because its presentation/diagnostic callback fails.
+      try{await onResult(result);}catch(error){await report(error,'observer');}
+      return result;
+    }).finally(()=>{inFlight=null;});
+    return inFlight;
+  };
   return Object.freeze({start({emitInitial=true,reconcileInitial=false}={}){const initial=Boolean(emitInitial),reconcile=Boolean(reconcileInitial);const stop=observeConnectivity(target,{navigatorLike,onOnline:sync,emitInitial:initial,baselineCurrentState:!initial});if(!initial&&reconcile&&navigatorLike?.onLine!==false)void sync();return stop;},sync});
 }

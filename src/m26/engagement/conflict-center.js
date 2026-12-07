@@ -15,12 +15,16 @@ export function buildVerificationCenter(state){
   const items=[...conflicts,...rejected,...pending];
   return Object.freeze({pending:Object.freeze(pending),conflicts:Object.freeze(conflicts),rejected:Object.freeze(rejected),items:Object.freeze(items),summary:Object.freeze({pending:pending.length,conflicts:conflicts.length,rejected:rejected.length,total:items.length}),deploymentBlocked:conflicts.length>0||rejected.length>0});
 }
-export async function refreshVerificationState({repository,store}){
+export async function refreshVerificationState({repository,store,isCurrent=()=>true}){
   qaStage('rc64-verification-refresh-start');
   if(!repository?.list||!store?.projectOperations)throw new Error('M26_VERIFICATION_DEPENDENCIES_REQUIRED');
+  if(!isCurrent())return null;
   qaStage('rc64-verification-repository-list-start');
   const records=await repository.list();
   qaStage('rc64-verification-repository-list-ready');
+  // The shared store may now belong to a different authenticated owner.
+  // Never project a late repository snapshot after its workspace is retired.
+  if(!isCurrent())return null;
   qaStage('rc64-verification-project-start');
   store.projectOperations(records);
   qaStage('rc64-verification-project-ready');

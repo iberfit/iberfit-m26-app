@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createExerciseCatalog} from '../src/m26/exercises/catalog.js';
 import {createSessionDraft,addCatalogExercise} from '../src/m26/workflows/session-builder.js';
 import {createExecution,startExecution,substituteExercise} from '../src/m26/workflows/session-execution.js';
-import {renderGuidedExecution} from '../src/m26/workflows/session-ui.js';
+import {renderGuidedExecution,liveAlternativeOptions,rankLiveAlternatives} from '../src/m26/workflows/session-ui.js';
 
 const catalog=createExerciseCatalog([
   {id:'a',name_es:'Empuje A',pattern:'empuje',equipment:'mancuernas',difficulty:'intermedio',intent:'fuerza',primary_muscles:[],secondary_muscles:[],cues:[],instructions_es:[],precautions:[],tags:[],aliases:[]},
@@ -63,4 +63,29 @@ test('GX30 sport profiles do not inherit another sport prescription during live 
  assert.match(select,/value="run2"/);assert.doesNotMatch(select,/value="bike"/);
  substituteExercise(execution,session,{fromExerciseId:'run',toExerciseId:'run2',catalog:sports,reason:'Variante de carrera'});
  assert.equal(execution.queue[0].exerciseId,'run2');
+});
+
+test('equipment context orders other material first without losing the planned or selected alternative',()=>{
+ const result=liveAlternativeOptions(catalog,catalog.get('a'),'b',true,{preference:'equipment',retainId:'b'});
+ assert.ok(result.markup.indexOf('otro material')<result.markup.indexOf('Mismo patrón y material'));
+ assert.match(result.markup,/value="b" selected/);
+ assert.match(result.markup,/value="c"/);
+});
+test('technical difficulty sorts known levels before unknown and retains the previous choice outside the cap',()=>{
+ const items=Array.from({length:8},(_,i)=>({id:'x'+i,name_es:'Empuje '+i,pattern:'empuje',equipment:'mancuernas',difficulty:i===7?'':i===0?'avanzado':'inicial',intent:'fuerza'}));
+ const extended=createExerciseCatalog([catalog.get('a'),...items]);
+ const ordered=rankLiveAlternatives(items,catalog.get('a'),'difficulty');
+ assert.equal(ordered[0].id,'x1');
+ assert.equal(ordered.at(-1).id,'x7');
+ const result=liveAlternativeOptions(extended,extended.get('a'),null,true,{preference:'difficulty',retainId:'x7'});
+ assert.match(result.markup,/value="x7"/);
+ assert.equal(result.count,6);
+});
+test('Coach contextual alternatives offer explicit guidance without client-only exposure or automatic substitution',()=>{
+ const coach=render(),client=render({role:'client'});
+ assert.match(coach,/data-session-alternative-context="equipment"/);
+ assert.match(coach,/data-session-alternative-context="difficulty"/);
+ assert.match(coach,/data-alternative-guidance="discomfort" hidden/);
+ assert.doesNotMatch(client,/data-session-alternative-context=/);
+ assert.match(client,/no fuerces el movimiento/);
 });

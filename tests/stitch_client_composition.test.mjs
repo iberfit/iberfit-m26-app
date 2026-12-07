@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {renderHoyRoute} from '../src/m26/modules/route-render.js';
 const vm={role:'client',serviceKind:'training',clients:[{id:'synthetic',name:'Cliente <QA>',serviceActive:true}],appointments:[],upcoming:[],operations:{}};
 test('session decision moves below greeting and keeps the real authorized start command',()=>{
-  const html=renderHoyRoute({...vm,rc39:{sessionProjections:[{id:'session-qa',visible:true,canClientStart:true,session:{title:'Fuerza <QA>'}}]}});
+  const html=renderHoyRoute({...vm,rc39:{sessionProjections:[{id:'session-qa',clientId:'synthetic',visible:true,canClientStart:true,session:{title:'Fuerza <QA>'}}]}});
   const zone=html.indexOf('class="m26-client-home-primary-zone"');
   assert.ok(html.indexOf('class="m26-client-home-status"')>zone);
   assert.match(html,/Fuerza &lt;QA&gt;/);
@@ -12,7 +12,7 @@ test('session decision moves below greeting and keeps the real authorized start 
 });
 test('read-only, paused and IRI-only states never gain session execution from visual adaptation',()=>{
   for(const state of [
-    {...vm,rc39:{sessionProjections:[{id:'readonly',visible:true,canClientStart:false,session:{title:'Consulta'}}]}},
+    {...vm,rc39:{sessionProjections:[{id:'readonly',clientId:'synthetic',visible:true,canClientStart:false,session:{title:'Consulta'}}]}},
     {...vm,clients:[{...vm.clients[0],serviceActive:false}]},
     {...vm,serviceKind:'iri'},
   ])assert.doesNotMatch(renderHoyRoute(state),/data-workflow-action="start-published-session"/);
@@ -37,7 +37,7 @@ test('Stitch week preview never fabricates plans or session completion',async()=
 });
 test('Stitch weekly calendar is visible only in Client training context and remains accessible',async()=>{
   const {renderClientWeekRail}=await import('../src/m26/modules/route-render.js');
-  const doc=renderHoyRoute({...vm,upcoming:[{date:'2026-10-31T17:00:00Z',statusRaw:'confirmada',id:'synthetic'}]});
+  const doc=renderHoyRoute({...vm,upcoming:[{date:'2026-10-31T17:00:00Z',statusRaw:'confirmada',id:'synthetic',clientId:'synthetic'}]});
   assert.match(doc,/data-client-week-rail/);
   assert.ok(doc.indexOf('data-client-week-rail')>doc.indexOf('class="m26-client-home-primary-zone"'));
   assert.ok(doc.indexOf('data-client-week-rail')<doc.indexOf('data-client-home-compass'));

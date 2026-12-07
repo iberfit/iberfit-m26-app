@@ -2,6 +2,7 @@ import {getIberfitLanguage,iberfitTranslate} from './i18n.js';
 
 const SHELL_BUNDLES=Object.freeze({
   es:Object.freeze({
+    'shell.pwa.waiting':"Actualización preparada. Termina y guarda tu trabajo antes de cerrar todas las ventanas de IBERFIT. Vuelve a abrir la aplicación para actualizar.",
     'shell.skipToContent':'Saltar al contenido',
     'shell.accessibility.navigation':'Navegación IBERFIT',
     'shell.product':'Entrenamiento personal con criterio',
@@ -20,6 +21,7 @@ const SHELL_BUNDLES=Object.freeze({
     'shell.role.client':'Cliente',
   }),
   en:Object.freeze({
+    'shell.pwa.waiting':"Update ready. Finish and save your work before closing all IBERFIT windows. Reopen the app to update.",
     'shell.skipToContent':'Skip to content',
     'shell.accessibility.navigation':'IBERFIT navigation',
     'shell.product':'Personal training with purpose',
@@ -38,6 +40,7 @@ const SHELL_BUNDLES=Object.freeze({
     'shell.role.client':'Client',
   }),
   fr:Object.freeze({
+    'shell.pwa.waiting':"Mise à jour prête. Terminez et enregistrez votre travail avant de fermer toutes les fenêtres IBERFIT. Rouvrez l’application pour la mettre à jour.",
     'shell.skipToContent':'Aller au contenu',
     'shell.accessibility.navigation':'Navigation IBERFIT',
     'shell.product':'Coaching personnalisé avec méthode',
@@ -56,6 +59,7 @@ const SHELL_BUNDLES=Object.freeze({
     'shell.role.client':'Client',
   }),
   pt:Object.freeze({
+    'shell.pwa.waiting':"Atualização pronta. Termine e guarde o seu trabalho antes de fechar todas as janelas do IBERFIT. Volte a abrir a aplicação para atualizar.",
     'shell.skipToContent':'Saltar para o conteúdo',
     'shell.accessibility.navigation':'Navegação IBERFIT',
     'shell.product':'Treino personalizado com critério',

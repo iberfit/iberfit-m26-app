@@ -163,7 +163,7 @@ export function createMessageRetryFence({newId,maxPending=64}={}){
   });
 }
 
-export function createCommunicationController({root,service,render=()=>{}}={}){
+export function createCommunicationController({root,store=null,service,render=()=>{}}={}){
   let busy=false;
   let busyVersion=0;
   function claimBusy(){
@@ -199,7 +199,30 @@ export function createCommunicationController({root,service,render=()=>{}}={}){
   let lastPreferenceSignature='';
   let lastPreferenceSyncAt=0;
   const windowLike=root?.ownerDocument?.defaultView||globalThis.window||null;
+  function visibleCommunicationScope(){
+    const roleNode=root.querySelector?.('[data-communication-role]');
+    return {
+      role:String(roleNode?.dataset?.communicationRole||roleNode?.getAttribute?.('data-communication-role')||''),
+      identity:String(roleNode?.dataset?.communicationIdentity||roleNode?.getAttribute?.('data-communication-identity')||''),
+    };
+  }
+  function currentCommunicationScope(){
+    if(typeof store?.getSessionActorSnapshot!=='function')return visibleCommunicationScope();
+    // The authenticated actor, not the presence of a route, owns drafts.
+    // No cloning of the canonical state or network request is needed.
+    try{
+      const actor=store.getSessionActorSnapshot()?.identity;
+      const role=String(actor?.role||'');
+      const identity=String(actor?.id||'');
+      return ['coach','client'].includes(role)&&identity?{role,identity}:{role:'',identity:''};
+    }catch{return {role:'',identity:''};}
+  }
+  function sameCommunicationScope(a,b){
+    return Boolean(a.role&&a.identity&&a.role===b.role&&a.identity===b.identity);
+  }
   function rememberVisibleDrafts(){
+    if(!sameCommunicationScope(visibleCommunicationScope(),currentCommunicationScope())
+      ||!sameCommunicationScope({role:activeCommunicationRole,identity:activeCommunicationIdentity},currentCommunicationScope()))return;
     for(const [id,draft] of captureMessageDrafts(root)){
       if(draft.body){
         pendingMessageDrafts.set(id,draft);
@@ -222,6 +245,8 @@ export function createCommunicationController({root,service,render=()=>{}}={}){
     const searchEnd=focused?search.selectionEnd:null;
     const searchScroll=focused?search.scrollLeft:0;
     render();
+    if(!sameCommunicationScope(visibleCommunicationScope(),currentCommunicationScope())
+      ||!sameCommunicationScope({role:activeCommunicationRole,identity:activeCommunicationIdentity},currentCommunicationScope()))return;
     restoreMessageDrafts(root,pendingMessageDrafts);
     applyInboxFilter();
     if(focused){
@@ -258,7 +283,9 @@ export function createCommunicationController({root,service,render=()=>{}}={}){
       return false;
     }
     const lifecycle=lifecycleGeneration;
-    const current=()=>mounted&&lifecycle===lifecycleGeneration&&operation===busyVersion;
+    const actorScope=currentCommunicationScope();
+    const current=()=>mounted&&lifecycle===lifecycleGeneration&&operation===busyVersion
+      &&sameCommunicationScope(actorScope,currentCommunicationScope());
     if(form)composeFeedback(form,'Enviando mensaje…',{waiting:true});
     // The domain refresh may replace the shell before execute resolves.
     // Preserve other unsent composers *before* crossing the network boundary.
@@ -286,7 +313,8 @@ export function createCommunicationController({root,service,render=()=>{}}={}){
           clearLiveMessageComposer(sentThread,sentBody);
         }
       }else onAck?.();
-      restoreMessageDrafts(root,pendingMessageDrafts);
+      if(sameCommunicationScope(visibleCommunicationScope(),currentCommunicationScope()))
+        restoreMessageDrafts(root,pendingMessageDrafts);
       toast(result?.syncPending?msg+' La actualización de esta pantalla está pendiente.':msg);
       if(form)composeFeedback(form,result?.syncPending
         ?'Envío confirmado. La conversación se actualizará al recuperar los datos.'
@@ -536,6 +564,15 @@ export function createCommunicationController({root,service,render=()=>{}}={}){
     if(kind==='message-send'){
       const threadId=text(d,'threadId',200);
       const body=text(d,'body');
+      const scope=currentCommunicationScope();
+      if(!sameCommunicationScope(scope,visibleCommunicationScope()))return false;
+      if(scope.role!==activeCommunicationRole||scope.identity!==activeCommunicationIdentity)onShellRendered();
+      // A busy submission never changes the retry identity of a real send.
+      if(busy){
+        if(form.getAttribute?.('aria-busy')!=='true')
+          composeFeedback(form,'Hay otra operación en curso. Tu borrador sigue aquí; vuelve a pulsar Enviar cuando termine.');
+        return false;
+      }
       const operationId=messageRetryFence.forSend(threadId,body);
       return run(
         {type:'MESSAGE_SEND',operationId,entityId:threadId,payload:{threadId,body}},
@@ -563,11 +600,9 @@ export function createCommunicationController({root,service,render=()=>{}}={}){
     }
     const form=event.target?.closest?.('[data-communication-form="message-send"]');
     if(!form)return;
-    if(!activeCommunicationRole){
-      const roleNode=root.querySelector?.('[data-communication-role]');
-      activeCommunicationRole=String(roleNode?.dataset?.communicationRole||roleNode?.getAttribute?.('data-communication-role')||'');
-      activeCommunicationIdentity=String(roleNode?.dataset?.communicationIdentity||roleNode?.getAttribute?.('data-communication-identity')||'');
-    }
+    const scope=currentCommunicationScope();
+    if(!sameCommunicationScope(scope,visibleCommunicationScope()))return;
+    if(scope.role!==activeCommunicationRole||scope.identity!==activeCommunicationIdentity)onShellRendered();
     const threadId=String(form.querySelector?.('[name="threadId"]')?.value||'');
     if(!threadId)return;
     messageEditRevisions.set(threadId,(messageEditRevisions.get(threadId)||0)+1);
@@ -657,9 +692,8 @@ export function createCommunicationController({root,service,render=()=>{}}={}){
     void syncNotificationPreferences(payload,{force:true,announceFailure:true});
   }
   function onShellRendered(){
-    const roleNode=root.querySelector?.('[data-communication-role]');
-    const role=String(roleNode?.dataset?.communicationRole||roleNode?.getAttribute?.('data-communication-role')||'');
-    const identity=String(roleNode?.dataset?.communicationIdentity||roleNode?.getAttribute?.('data-communication-identity')||'');
+    const scope=currentCommunicationScope();
+    const {role,identity}=scope;
     // Private drafts are bound to both role and the actual authenticated identity.
     if(role!==activeCommunicationRole||identity!==activeCommunicationIdentity){
       busy=false;
@@ -694,7 +728,7 @@ export function createCommunicationController({root,service,render=()=>{}}={}){
         void hydrateNotificationPreferences({force:true});
       });
     }
-    if(role){
+    if(sameCommunicationScope(scope,visibleCommunicationScope())){
       restoreMessageDrafts(root,pendingMessageDrafts);
       applyInboxFilter();
     }
@@ -718,6 +752,11 @@ export function createCommunicationController({root,service,render=()=>{}}={}){
       if(mounted)return;
       mounted=true;
       lifecycleGeneration+=1;
+      // Mount may happen after the authenticated route is already visible.
+      // Initialize the actor fence before any input or preference callback.
+      const initialScope=currentCommunicationScope();
+      activeCommunicationRole=initialScope.role;
+      activeCommunicationIdentity=initialScope.identity;
       root.addEventListener('submit',onSubmitEvent);
       root.addEventListener('click',onClickEvent);
       root.addEventListener('input',onInputEvent);
