@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import {iberfitSurfaceTranslate} from '../src/m26/ui/i18n-surface.js';
 import {
   clientProgressPresentationStage,
+  clientPlanningIntro,
+  clientProgressMilestoneCount,
   renderProgressRoute,
 } from '../src/m26/modules/route-render.js';
 
@@ -285,4 +287,28 @@ test('SIGNATURE empty progress header avoids redundant oversized status badges',
   const withData=render('client',summary({completedSessions:2,plannedSessions:2,dataQuality:'media'}));
   assert.doesNotMatch(withData,/class="m26-route-intro is-empty"/u);
   assert.match(withData,/Primeras tendencias/u);
+});
+
+
+test('PM09B plan copy distinguishes preparation, consultation and paused service',()=>{
+  assert.match(clientPlanningIntro(),/todavía está preparando/u);
+  assert.match(clientPlanningIntro({hasCycle:true}),/cuando tu Coach las publique/u);
+  assert.match(clientPlanningIntro({sessionCount:1}),/las que estén habilitadas/u);
+  assert.match(clientPlanningIntro({serviceActive:false,hasCycle:true,sessionCount:3}),/está en pausa/u);
+  for(const options of [{},{hasCycle:true},{sessionCount:1},{serviceActive:false}]){
+    const copy=clientPlanningIntro(options);
+    for(const language of ['en','fr','pt'])assert.notEqual(iberfitSurfaceTranslate(copy,{language}),copy);
+  }
+});
+test('PM09B progress milestone counts distinguish genuine zero from missing or malformed data',()=>{
+  for(const input of [null,undefined,'',false,true,[],{},NaN,Infinity,-1,1.5,'2.5','-2'])
+    assert.equal(clientProgressMilestoneCount(input),'Sin datos');
+  for(const input of [0,'0',3,'3'])assert.equal(clientProgressMilestoneCount(input),Number(input));
+});
+test('PM09B editorial projection remains separate from execution permissions and professional planning copy',()=>{
+  const source=fs.readFileSync(new URL('../src/m26/modules/route-render.js',import.meta.url),'utf8');
+  assert.ok(source.includes("const copy=isClient?clientPlanningIntro({serviceActive:vm.serviceActive,hasCycle,sessionCount:totalSessions})"));
+  assert.ok(source.includes("canStartSession:vm.serviceActive!==false,coachPlanning:vm.role==='coach'"));
+  assert.ok(source.includes("['Sesiones confirmadas',clientProgressMilestoneCount(summary.completedSessions)]"));
+  assert.ok(source.includes("['Registros de bienestar',clientProgressMilestoneCount(summary.checkins)]"));
 });

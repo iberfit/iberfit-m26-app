@@ -5,6 +5,10 @@ import {iberfitExtraSurfaceTranslate} from './i18n-surface-extra.js';
 // Static, deterministic surface catalogue. Spanish is the canonical source text;
 // EN/FR/PT values are committed with the application and never generated at runtime.
 const ROWS=Object.freeze([
+ ["Tu entrenamiento está en pausa. Puedes consultar tu plan y tus sesiones disponibles.","Your training is paused. You can view your plan and available sessions.","Votre entraînement est en pause. Vous pouvez consulter votre plan et vos séances disponibles.","O seu treino está em pausa. Pode consultar o seu plano e as sessões disponíveis."],
+ ["Consulta tu planificación y las sesiones publicadas para ti. Podrás iniciar las que estén habilitadas.","View your plan and the sessions published for you. You can start those that are enabled.","Consultez votre plan et les séances publiées pour vous. Vous pourrez démarrer celles qui sont activées.","Consulte o seu plano e as sessões publicadas para si. Pode iniciar as que estiverem disponíveis para começar."],
+ ["Tu plan está disponible. Las sesiones aparecerán aquí cuando tu Coach las publique.","Your plan is available. Sessions will appear here when your Coach publishes them.","Votre plan est disponible. Les séances apparaîtront ici lorsque votre Coach les publiera.","O seu plano está disponível. As sessões aparecerão aqui quando o seu Coach as publicar."],
+ ["Tu Coach todavía está preparando tu planificación. Mientras tanto, puedes registrar cómo te encuentras.","Your Coach is still preparing your plan. In the meantime, you can record how you feel.","Votre Coach prépare encore votre plan. En attendant, vous pouvez noter comment vous vous sentez.","O seu Coach ainda está a preparar o seu plano. Entretanto, pode registar como se sente."],
  ["Medición no disponible","Measurement unavailable","Mesure indisponible","Medição indisponível"],
  ["Degradación observada","Degradation observed","Dégradation observée","Degradação observada"],
  ["Sin conexión de red","No network connection","Pas de connexion réseau","Sem ligação à rede"],

@@ -3828,13 +3828,27 @@ export function clientProgressPresentationStage(summary,{timelineLength=0,exerci
   });
 }
 
+// Client editorial copy follows the visible plan, never the permission to execute.
+export function clientPlanningIntro({serviceActive=true,hasCycle=false,sessionCount=0}={}){
+  if(serviceActive===false)return 'Tu entrenamiento está en pausa. Puedes consultar tu plan y tus sesiones disponibles.';
+  if(sessionCount>0)return 'Consulta tu planificación y las sesiones publicadas para ti. Podrás iniciar las que estén habilitadas.';
+  if(hasCycle)return 'Tu plan está disponible. Las sesiones aparecerán aquí cuando tu Coach las publique.';
+  return 'Tu Coach todavía está preparando tu planificación. Mientras tanto, puedes registrar cómo te encuentras.';
+}
+// A genuine zero is useful; absent or malformed counts are not observations.
+export function clientProgressMilestoneCount(value){
+  if(typeof value!=='number'&&!(typeof value==='string'&&/^\d+$/u.test(value)))return 'Sin datos';
+  const count=Number(value);
+  return Number.isSafeInteger(count)&&count>=0?count:'Sin datos';
+}
+
 function renderClientProgressStage(vm,stage){
   const summary=vm.summary||{};
   const scheduled=confirmedScheduledCompletion(summary);
   const adherence=scheduled?formatPercent(scheduled.adherence):null;
   const milestones=[
-    ['Sesiones confirmadas',Number(summary.completedSessions||0)],
-    ['Registros de bienestar',Number(summary.checkins||0)],
+    ['Sesiones confirmadas',clientProgressMilestoneCount(summary.completedSessions)],
+    ['Registros de bienestar',clientProgressMilestoneCount(summary.checkins)],
     // A provisional IRI row is not a confirmed initial diagnostic baseline.
     ['Punto de partida IRI',summary.iriBaseline?.baselineAssessmentId?'Confirmado':'Sin diagnóstico confirmado'],
   ];
@@ -4610,7 +4624,7 @@ export function renderPlanningRoute(vm){
           ?'<button type="button" class="m26-primary-action" data-m26-area="sesion">Ver entrenamiento disponible</button>'
           :'<button type="button" class="m26-primary-action" data-m26-area="agenda">Abrir agenda</button>';
   const title=isClient?'Tu planificación':'Planificación';
-  const copy=isClient?'Aquí tienes tu plan actual y las sesiones que ya están listas para ti.':'Del ciclo a la sesión: primero decide el marco, después construye y publica solo cuando esté revisado.';
+  const copy=isClient?clientPlanningIntro({serviceActive:vm.serviceActive,hasCycle,sessionCount:totalSessions}):'Del ciclo a la sesión: primero decide el marco, después construye y publica solo cuando esté revisado.';
   const nextAction=!isClient
     ?`<section class="m26-planning-next" aria-label="Siguiente decisión de planificación">
         <div>
