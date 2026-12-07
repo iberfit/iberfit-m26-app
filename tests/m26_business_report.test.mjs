@@ -35,3 +35,23 @@ test('management report fails closed on blocked popup or parser failure',()=>{
  assert.throws(()=>openBusinessReport(report,{location:{origin:'https://app.iberfit.cl'},open:()=>popup,DOMParser:class{parseFromString(){throw Error('parse failed');}}}),/parse failed/);
  assert.equal(popup.opener,null);assert.equal(closed,1);
 });
+
+test('UX07C summary and report share deduplicated lifecycle evidence without converting missing to zero',()=>{
+ const s=state(),r=buildBusinessReport(s,[...clients,{id:'c3',trainingServiceStatus:'ended',experience:{readiness:{iriConfirmed:true}}}]);
+ assert.equal(r.overview.evaluatedWithoutTraining,2);
+ assert.equal(r.overview.activeClients,2);
+ assert.equal(r.overview.conversionRate,null);
+ assert.equal(buildBusinessReport(state(['analytics.read']),clients).overview.evaluatedWithoutTraining,null);
+ const invalid=buildBusinessReport({...s,admin:{...s.admin,analytics:{activeClients:'2',averageAdherence:false,churn30d:0,conversionRate:NaN}}},clients);
+ assert.equal(invalid.overview.activeClients,null);assert.equal(invalid.overview.averageAdherence,null);assert.equal(invalid.overview.churn30d,0);assert.equal(invalid.overview.conversionRate,null);
+});
+test('UX07C weekly team report uses scoped current agenda, distinguishes legacy and missing data',()=>{
+ const s=state([...permissions,'appointment.manage_global']);
+ s.collections={coachAvailability:[{id:'slot',coachUserId:'coach',weekday:3,startMinute:540,endMinute:600,mode:'presencial',active:true,revision:0}],appointments:[{id:'a',coachUserId:'coach',status:'confirmed',startAt:'2026-11-25T12:00:00Z',endAt:'2026-11-25T13:00:00Z'},{id:'b',coachUserId:'coach',status:'confirmed',startAt:'2026-11-26T12:00:00Z',endAt:'2026-11-26T13:00:00Z'}]};
+ const r=buildBusinessReport(s,clients),g=r.groups.find(x=>x.title.startsWith('Ocupación semanal'));
+ assert.deepEqual(g.rows.map(x=>x.value),[1,1,0,1,1]);assert.match(g.note,/2026-11-23 a 2026-11-29/u);
+ assert.equal(buildBusinessReport({...s,collections:{}},clients).groups.find(x=>x.title.startsWith('Ocupación semanal')).rows[0].value,null);
+ assert.equal(buildBusinessReport({...s,admin:{...s.admin,serverTime:'2026-02-30T12:00:00Z'}},clients).groups.find(x=>x.title.startsWith('Ocupación semanal')).rows[0].value,null);
+ assert.equal(buildBusinessReport({...s,admin:state().admin},clients).groups.some(x=>x.title.startsWith('Ocupación semanal')),false);
+ const html=buildBusinessReportHtml(r);assert.match(html,/registros anteriores/u);assert.match(html,/Indicadores económicos e históricos/u);assert.doesNotMatch(html,/PRIVATE|id="coach"/u);
+});
