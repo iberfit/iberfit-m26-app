@@ -318,7 +318,7 @@ test('Completed challenge stays discoverable without occupying a full dashboard 
 test('Plan and session moments on Today are driven by real availability',()=>{
   const base={
     role:'client',
-    clients:[{name:'Cliente',iri:null,nextAction:null}],
+    clients:[{id:'client-fixture',name:'Cliente',iri:null,nextAction:null}],
     appointments:[],
     upcoming:[],
     operations:{},
@@ -329,7 +329,7 @@ test('Plan and session moments on Today are driven by real availability',()=>{
 
   const planOnly=renderHoyRoute({
     ...base,
-    clients:[{name:'Cliente',iri:null,nextAction:null,cycle:{id:'cycle-private-1',revision:3,updatedAt:'2026-09-14T10:00:00Z',name:'Fuerza base',status:'Confirmado'}}],
+    clients:[{id:'client-fixture',name:'Cliente',iri:null,nextAction:null,cycle:{id:'cycle-private-1',revision:3,updatedAt:'2026-09-14T10:00:00Z',name:'Fuerza base',status:'Confirmado'}}],
     rc39:{sessionProjections:[]},
   });
   assert.match(planOnly,/data-m26-client-guide="plan-entry"/u);
@@ -340,7 +340,7 @@ test('Plan and session moments on Today are driven by real availability',()=>{
   const withSession=renderHoyRoute({
     ...base,
     rc39:{sessionProjections:[{
-      id:'S1',
+      id:'S1',clientId:'client-fixture',
       visible:true,
       canClientExecute:false,
       session:{title:'Sesión',revision:2,updatedAt:'2026-09-14T11:00:00Z',blocks:[]},

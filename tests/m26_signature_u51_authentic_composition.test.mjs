@@ -21,7 +21,7 @@ test('U51 Client has one coherent hero and three real navigation routes, not fak
  assert.ok(!h.includes('Un registro breve mantiene tu seguimiento al día.'),'avoid redundant welcome copy on a wellbeing CTA');
 });
 test('U51 never changes canonical session start authority or Solo IRI',()=>{
- const projection={id:'s1',visible:true,canClientStart:true,session:{title:'Fuerza QA'}};
+ const projection={id:'s1',clientId:'c1',visible:true,canClientStart:true,session:{title:'Fuerza QA'}};
  const h=renderHoyRoute(vm({rc39:{sessionProjections:[projection]}}));
  assert.equal(h.split('data-workflow-action="start-published-session"').length-1,1);
  const iri=renderHoyRoute(vm({serviceKind:'iri_only',rc39:{sessionProjections:[projection]}}));

@@ -752,6 +752,11 @@ export function createCommunicationController({root,store=null,service,render=()
       if(mounted)return;
       mounted=true;
       lifecycleGeneration+=1;
+      // Mount may happen after the authenticated route is already visible.
+      // Initialize the actor fence before any input or preference callback.
+      const initialScope=currentCommunicationScope();
+      activeCommunicationRole=initialScope.role;
+      activeCommunicationIdentity=initialScope.identity;
       root.addEventListener('submit',onSubmitEvent);
       root.addEventListener('click',onClickEvent);
       root.addEventListener('input',onInputEvent);

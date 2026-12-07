@@ -33,7 +33,7 @@ function inboxRoot(threads){
       if(selector==='[data-m45-conversation-search]')return search;
       if(selector==='[data-m45-unread-toggle]')return toggle;
       if(selector==='[data-m45-filter-feedback]')return feedback;
-      if(selector==='[data-communication-role]')return {dataset:{communicationRole:'coach'}};
+      if(selector==='[data-communication-role]')return {dataset:{communicationRole:'coach',communicationIdentity:'account-1'}};
       return null;
     },
     querySelectorAll(selector){return selector==='.m26-thread'?threads:[];},
@@ -124,7 +124,7 @@ test('M45 an expanded empty conversation survives the remote preference repaint'
     ownerDocument:{defaultView:null,activeElement:null},
     querySelector(selector){
       return selector==='[data-communication-role]'
-        ?{dataset:{communicationRole:'coach'}}:null;
+        ?{dataset:{communicationRole:'coach',communicationIdentity:'account-1'}}:null;
     },
     querySelectorAll(selector){
       return selector==='[data-communication-form="message-send"]'?[visible.form]:[];

@@ -33,7 +33,7 @@ test('U90 provides 320/390 mobile, 768–1150 tablet, desktop and Retina-safe ve
 test('U90 never replaces auth, commands or context with prototype labels',()=>{
  assert.doesNotMatch(s,/data-workflow-action|localStorage|fetch\(|Supabase|API_KEY|\[DEMO\]|FICTICIOS|innerHTML|!important|display:none|pointer-events:none|position:fixed/);
  const vm={role:'client',serviceKind:'training',clients:[{id:'client-qa',serviceActive:true}],operations:{},
-  appointments:[],upcoming:[],rc39:{sessionProjections:[{id:'session-qa',visible:true,canClientStart:true,session:{title:'Sesión'}}]}};
+  appointments:[],upcoming:[],rc39:{sessionProjections:[{id:'session-qa',clientId:'client-qa',visible:true,canClientStart:true,session:{title:'Sesión'}}]}};
  assert.match(renderHoyRoute(vm),/data-workflow-action="start-published-session"/);
  assert.doesNotMatch(renderHoyRoute({...vm,serviceKind:'iri_only'}),/data-workflow-action="start-published-session"/);
 });

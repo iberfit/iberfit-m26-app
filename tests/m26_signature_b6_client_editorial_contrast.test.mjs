@@ -67,7 +67,7 @@ test('B6 warm paper keeps journey titles, descriptions, progress numbers WCAG AA
 
 test('B6 styling cannot turn a published supervised session into an executable action',()=>{
   const vm=clientVm({rc39:{sessionProjections:[{
-    id:'s1',visible:true,canClientStart:false,canClientExecute:false,
+    id:'s1',clientId:'c1',visible:true,canClientStart:false,canClientExecute:false,
     ownership:'coach_led',visibility:'summary_only',
     title:'Sesión supervisada',session:{id:'s1',title:'Sesión supervisada',status:'publicado'},
   }]}});

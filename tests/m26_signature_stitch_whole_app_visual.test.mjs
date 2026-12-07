@@ -24,7 +24,7 @@ test('U59 role densities and privacy stay separate by scope',()=>{
  assert.ok(s.includes('min-inline-size:0'));
 });
 test('U59 no change to real session authorization for Client, Coach or IRI-only',()=>{
- const projection={id:'u59',visible:true,canClientStart:true,session:{title:'Fuerza'}};
+ const projection={id:'u59',clientId:'c1',visible:true,canClientStart:true,session:{title:'Fuerza'}};
  const base={role:'client',serviceKind:'training',clients:[{id:'c1',name:'Cliente QA',serviceActive:true}],operations:{},appointments:[],upcoming:[],rc39:{sessionProjections:[projection]}};
  const ok=renderHoyRoute(base);
  assert.equal(ok.split('data-workflow-action="start-published-session"').length-1,1);
@@ -99,7 +99,7 @@ test('U63 Stitch shows authorized published structure only, never a DEMO metric'
       {id:'b1',type:'exercise',exerciseId:'e1',name:'Peso muerto <script>alert(1)</script>'},
       {id:'b2',type:'circuit',exerciseIds:['e2','e3'],title:'Circuito general'},
     ]}};
-  const projection={id,visible:true,visibility:'full',canClientStart:true,session,appointmentId:null};
+  const projection={id,clientId,visible:true,visibility:'full',canClientStart:true,session,appointmentId:null};
   const vm={role:'client',serviceKind:'training',clients:[{id:clientId,name:'Cliente QA',serviceActive:true}],
     appointments:[],upcoming:[],operations:{},rc39:{sessionProjections:[projection]}};
   const html=renderHoyRoute(vm);
@@ -173,7 +173,7 @@ test('U65 published details remain owner-bound despite stale or foreign projecti
   const session={id,clientId:b,status:'disponible',deliveryModality:'guiada_en_app',
     deliveryOwnership:'guided_in_app',clientVisibilityLevel:'full',
     body:{id,clientId:b,blocks:[{type:'exercise',exerciseId:'e1',name:'Detalle privado'}]}};
-  const projection={id,visible:true,visibility:'full',canClientStart:true,session};
+  const projection={id,clientId:b,visible:true,visibility:'full',canClientStart:true,session};
   const vm={role:'client',serviceKind:'training',
     clients:[{id:a,name:'Cliente A',serviceActive:true}],
     appointments:[],upcoming:[],operations:{},rc39:{sessionProjections:[projection]}};

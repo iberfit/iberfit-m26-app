@@ -35,9 +35,9 @@ test('SIGNATURE Client editorial v3 is scoped and never changes Coach/Admin',()=
 
 test('Training journey separates planning, executable sessions and evidence-based follow-up',()=>{
   const markup=renderHoyRoute(clientVm({
-    appointments:[{id:'appt',sessionId:'s1',statusRaw:'confirmada',title:'Sesión de fuerza'}],
-    upcoming:[{id:'appt',sessionId:'s1',statusRaw:'confirmada',title:'Sesión de fuerza'}],
-    rc39:{sessionProjections:[{id:'s1',visible:true,canClientStart:true,session:{title:'Sesión de fuerza'}}]},
+    appointments:[{id:'appt',clientId:'synthetic-client',sessionId:'s1',statusRaw:'confirmada',title:'Sesión de fuerza'}],
+    upcoming:[{id:'appt',clientId:'synthetic-client',sessionId:'s1',statusRaw:'confirmada',title:'Sesión de fuerza'}],
+    rc39:{sessionProjections:[{id:'s1',clientId:'synthetic-client',appointmentId:'appt',visible:true,canClientStart:true,session:{title:'Sesión de fuerza'}}]},
   }));
   const journey=markup.match(/<section class="m26-client-home-journey"[\s\S]*?<\/section>/u)?.[0]||'';
   assert.match(journey,/data-m26-client-training-journey/u);
@@ -53,7 +53,7 @@ test('Training journey separates planning, executable sessions and evidence-base
 
 test('Published sessions are never advertised as executable without a start permission',()=>{
   const markup=renderHoyRoute(clientVm({
-    rc39:{sessionProjections:[{id:'read-only',visible:true,canClientStart:false,session:{title:'Sesión supervisada'}}]},
+    rc39:{sessionProjections:[{id:'read-only',clientId:'synthetic-client',visible:true,canClientStart:false,session:{title:'Sesión supervisada'}}]},
   }));
   const journey=markup.match(/<section class="m26-client-home-journey"[\s\S]*?<\/section>/u)?.[0]||'';
   assert.match(journey,/data-journey-state="published"/u);
@@ -65,7 +65,7 @@ test('Published sessions are never advertised as executable without a start perm
 test('Paused training preserves history and does not promise a startable session',()=>{
   const markup=renderHoyRoute(clientVm({
     clients:client({serviceActive:false}),
-    rc39:{sessionProjections:[{id:'paused-session',visible:true,canClientStart:true,session:{title:'Entrenamiento'}}]},
+    rc39:{sessionProjections:[{id:'paused-session',clientId:'synthetic-client',visible:true,canClientStart:true,session:{title:'Entrenamiento'}}]},
   }));
   const journey=markup.match(/<section class="m26-client-home-journey"[\s\S]*?<\/section>/u)?.[0]||'';
   assert.match(journey,/data-journey-state="paused"/u);

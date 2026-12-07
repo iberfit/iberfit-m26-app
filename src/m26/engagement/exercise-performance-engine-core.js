@@ -811,8 +811,12 @@ function performanceMetricTrend(
 
   // Retain historical points, but never claim a directional comparison
   // across different or mixed observed contexts in the displayed window.
-  const comparableContexts=history.length>0&&history.every(exposure=>
-    performanceContextsComparable(history.at(-1),exposure));
+  // Only exposures contributing a value to this metric can determine its
+  // comparability. Older kg rows must not invalidate an otherwise comparable
+  // lb series after the canonical load-unit filter has excluded them.
+  const contributing=history.filter(exposure=>Number.isFinite(valueOf(exposure)));
+  const comparableContexts=contributing.length>0&&contributing.every(exposure=>
+    performanceContextsComparable(contributing.at(-1),exposure));
   const hasComparison=comparableContexts&&points.length>=2&&Boolean(safeDate(firstPoint?.completedAt))
     &&Boolean(safeDate(latestPoint?.completedAt))
     &&safeDate(firstPoint.completedAt).getTime()<safeDate(latestPoint.completedAt).getTime();

@@ -681,12 +681,17 @@ function renderClientHoyRoute(vm) {
   const projections=trainingSurface&&Array.isArray(vm.rc39?.sessionProjections)
     ?vm.rc39.sessionProjections.filter((item)=>owned(item)&&item?.visible===true)
     :[];
-  const executableIds=new Set(
-    (serviceActive?projections:[])
-      .filter((item)=>item?.canClientStart===true)
-      .map((item)=>String(item.id||'').trim())
-      .filter(Boolean)
-  );
+  const projectionId=item=>String(item?.id||'').trim();
+  const canStartProjection=item=>Boolean(serviceActive&&projectionId(item)&&item?.canClientStart===true);
+  const executableIds=new Set(projections.filter(canStartProjection).map(projectionId));
+  const startProjectionForAppointment=item=>{
+    const sessionId=String(item?.sessionId||'').trim();
+    const appointmentId=String(item?.id||'').trim();
+    if(!sessionId||!appointmentId)return null;
+    return projections.find(projection=>canStartProjection(projection)&&
+      projectionId(projection)===sessionId&&
+      String(projection.appointmentId||'').trim()===appointmentId)||null;
+  };
 
   const upcomingAppointmentIds=new Set(upcoming.map(item=>String(item?.id||'').trim()).filter(Boolean));
   const linkedAppointmentSessionIds=new Set([...appointments,...upcoming].map(item=>String(item?.sessionId||'').trim()).filter(Boolean));
@@ -697,14 +702,12 @@ function renderClientHoyRoute(vm) {
     const sessionId=String(item?.sessionId||'').trim();
     return Boolean(sessionId)&&
       ['confirmada','confirmado','confirmed'].includes(status)&&
-      executableIds.has(sessionId)&&projections.some(projection=>
-        String(projection.id||'').trim()===sessionId&&
-        String(projection.appointmentId||'').trim()===String(item.id||'').trim());
+      Boolean(startProjectionForAppointment(item));
   })||null;
 
   const standaloneGuided=serviceActive?projections.find((item)=>{
     const id=String(item?.id||'').trim();
-    return executableIds.has(id)&&!item.appointmentId&&!linkedAppointmentSessionIds.has(id);
+    return canStartProjection(item)&&!item.appointmentId&&!linkedAppointmentSessionIds.has(id);
   }):null;
   const firstProjection=projections[0]||null;
   // A past appointment from today's historical list is not an upcoming booking.
@@ -811,7 +814,7 @@ function renderClientHoyRoute(vm) {
     primary={
       area:'sesion',
       eyebrow:'Tu sesión de hoy',
-      title:runnable.title||projections.find(item=>String(item?.id||'').trim()===String(runnable.sessionId||'').trim())?.title||'Entrenamiento IBERFIT',
+      title:runnable.title||startProjectionForAppointment(runnable)?.title||'Entrenamiento IBERFIT',
       detail:[runnable.dateLabel,runnable.modality].filter(Boolean).join(' · ')||'Preparada para comenzar',
       markup:`<button type="button" class="m26-today-action is-primary" data-workflow-action="start-published-session" data-entity-id="${escapeHtml(runnable.sessionId)}">
         <span aria-hidden="true">▶</span>
@@ -862,9 +865,9 @@ function renderClientHoyRoute(vm) {
   }
 
   // Reuse only an authorized full-visibility published session snapshot.
-  const structureId=String(runnable?.sessionId||standaloneGuided?.id||'').trim();
-  const publishedStructure=structureId
-    ?renderClientPublishedStructure(projections.find(item=>String(item?.id||'').trim()===structureId),client?.id)
+  const structureProjection=runnable?startProjectionForAppointment(runnable):standaloneGuided;
+  const publishedStructure=structureProjection
+    ?renderClientPublishedStructure(structureProjection,client?.id)
     :'';
 
   const agendaItems=upcoming
@@ -875,9 +878,7 @@ function renderClientHoyRoute(vm) {
   const todayAppointmentIds=new Set(appointments.map(item=>String(item?.id||'').trim()).filter(Boolean));
   const appointmentMarkup=agendaItems.map((item)=>appointmentCard(item,{
     canStartSession:serviceActive&&todayAppointmentIds.has(String(item?.id||'').trim())&&
-      executableIds.has(String(item?.sessionId||'').trim())&&
-      projections.some(projection=>String(projection.id||'').trim()===String(item.sessionId||'').trim()&&
-        String(projection.appointmentId||'').trim()===String(item.id||'').trim()),
+      Boolean(startProjectionForAppointment(item)),
   })).join('');
   const iriCompleted=client?.iri?.confirmed===true;
   const iriPending=Boolean(client?.iri&&!iriCompleted);

@@ -174,7 +174,7 @@ test('M45: shell redraw restores unsent private composer without browser persist
     ownerDocument:{defaultView:null,activeElement:original.textarea},
     querySelector(selector){
       if(selector==='[data-communication-role]'&&role){
-        return {dataset:{communicationRole:role}};
+        return {dataset:{communicationRole:role,communicationIdentity:'account-A'}};
       }
       return null;
     },
