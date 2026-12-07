@@ -45,6 +45,7 @@ test('Stitch published session shows honest technical depth and native touch dis
   await expect.poll(()=>page.evaluate(()=>globalThis.__IBERFIT_SIGNATURE_ROUTE_QA__?.bodyMode)).toBe('real-synthetic');
   await page.evaluate(async()=>{
     const {renderHoyRoute}=await import('/src/m26/modules/route-render.js');
+    const {clientSessionProjection}=await import('/src/m26/rc39/session-policy.js');
     const clientId='10000000-0000-4000-8000-000000006511';
     const id='10000000-0000-4000-8000-000000006512';
     const session={id,clientId,status:'disponible',deliveryModality:'guiada_en_app',
@@ -53,11 +54,15 @@ test('Stitch published session shows honest technical depth and native touch dis
         {type:'exercise',exerciseId:'e1',name:'Movilidad y activación'},
         {type:'exercise',exerciseId:'e2',name:'Fuerza de tren inferior'},
       ]}};
+    // Use the same owner-bound projection as the actual Client workspace.
+    // Do not manufacture visibility or execution authority in the fixture.
+    const projection=clientSessionProjection(session);
+    if(projection.clientId!==clientId||projection.id!==id||!projection.visible||
+      projection.visibility!=='full'||!projection.canClientStart||projection.appointmentId!==null)
+      throw new Error('U65_SYNTHETIC_SESSION_NOT_AUTHORIZED');
     const view={role:'client',serviceKind:'training',
       clients:[{id:clientId,name:'Cliente sintético',serviceActive:true}],
-      appointments:[],upcoming:[],operations:{},rc39:{sessionProjections:[
-        {id,visible:true,visibility:'full',canClientStart:true,session,appointmentId:null},
-      ]}};
+      appointments:[],upcoming:[],operations:{},rc39:{sessionProjections:[projection]}};
     const route=document.querySelector('.m26-client-home-stitch-v23');
     if(!route)throw new Error('U65_REAL_ROUTE_MISSING');
     route.outerHTML=renderHoyRoute(view);
