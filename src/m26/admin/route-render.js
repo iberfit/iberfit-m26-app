@@ -88,15 +88,25 @@ function weeklyCoachLoad(model){
   const percent=model.identifiedPercent;
   return {value:percent===null?'Sin capacidad definida':percent+'% identificado',detail:capacityDuration(model.occupiedMinutes)+' / '+capacityDuration(model.capacityMinutes),percent};
 }
-function renderWeeklyCoachCapacity(model){
+function renderCoachAvailabilityForm(coachId,slot=null){
+  const modeLabels={presencial:'Presencial',guiada_en_app:'Guiada en app',videollamada:'Videollamada'};
+  const identity=`<input type="hidden" name="coachUserId" value="${e(coachId)}"><input type="hidden" name="slotId" value="${e(slot?.id||"")}"><input type="hidden" name="baseRevision" value="${e(slot?.revision??0)}">`;
+  const weekdays=[1,2,3,4,5,6,0].map(day=>`<option value="${day}"${day===(slot?.weekday??1)?" selected":""}>${e(COACH_AVAILABILITY_DAYS[day])}</option>`).join("");
+  const modes=Object.entries(modeLabels).map(([key,label])=>`<option value="${e(key)}"${key===(slot?.mode||"presencial")?" selected":""}>${e(label)}</option>`).join("");
+  const fields=`${identity}<label>Día<select name="weekday" required>${weekdays}</select></label><div class="m26-admin-availability-times"><label>Desde (HH:MM)<input name="startTime" value="${e(slot?coachAvailabilityClock(slot.startMinute):"09:00")}" required maxlength="5" pattern="[0-9]{2}:[0-9]{2}" autocomplete="off"></label><label>Hasta (HH:MM)<input name="endTime" value="${e(slot?coachAvailabilityClock(slot.endMinute):"13:00")}" required maxlength="5" pattern="[0-9]{2}:[0-9]{2}" autocomplete="off"></label></div><label>Modalidad<select name="mode" required>${modes}</select></label>`;
+  const save=form("coach-availability-save",fields,slot?"Guardar tramo":"Añadir tramo");
+  const retire=slot?form("coach-availability-retire",identity+`<p>Desactivar el tramo conserva su histórico y no cancela citas.</p>`,"Desactivar tramo"):"";
+  return `<details class="m26-admin-availability-editor"><summary>${e(slot?`${COACH_AVAILABILITY_DAYS[slot.weekday]} · ${coachAvailabilityClock(slot.startMinute)}–${coachAvailabilityClock(slot.endMinute)} · ${modeLabels[slot.mode]}`:"Añadir horario semanal")}</summary>${save}${retire}</details>`;
+}
+function renderWeeklyCoachCapacity(model,{coachId='',canEdit=false}={}){
   if(!model)return '';
   const load=weeklyCoachLoad(model);
   const modeLabels={presencial:'Presencial',guiada_en_app:'Guiada en app',videollamada:'Videollamada'};
   const rows=model.days.map(day=>`<li><strong>${e(COACH_AVAILABILITY_DAYS[day.weekday])}</strong><span>${day.slots.length?e(capacityDuration(day.minutes)):"Sin tramos"}</span>${day.slots.map(slot=>`<small>${e(coachAvailabilityClock(slot.startMinute))}–${e(coachAvailabilityClock(slot.endMinute))} · ${e(modeLabels[slot.mode])}</small>`).join("")}</li>`).join("");
-  return `<section class="m26-admin-coach-capacity-week" data-admin-coach-capacity-week><header><p class="m26-eyebrow">Disponibilidad y ocupación semanal</p><h4>${e(model.week.from)} — ${e(model.week.through)}</h4><p>${e(model.week.timeZone)}</p></header><div class="m26-admin-stats">${stat("Capacidad semanal nominal",capacityDuration(model.capacityMinutes))}${stat("Horas ocupadas identificadas",capacityDuration(model.occupiedMinutes))}${stat("Horas de citas completadas",capacityDuration(model.completedMinutes))}${stat("Horas propuestas",capacityDuration(model.proposedMinutes))}</div><p><strong>${e(load.value)}</strong> · ${e(load.detail)}</p>${load.percent===null?"":`<progress max="100" value="${e(Math.min(100,load.percent))}" aria-label="Ocupación identificada">${e(load.value)}</progress>`}<ul class="m26-admin-coach-availability-days">${rows}</ul>${!model.validSlots?"<p>Existen tramos incompatibles. Revisa la configuración.</p>":""}${model.unattributed||model.uncertain?`<p>Hay ${e(model.unattributed)} citas sin Coach identificado y ${e(model.uncertain)} registros no verificables en la agenda visible. No se han atribuido por suposición.</p>`:""}<p>La capacidad es nominal; la ocupación usa las citas confirmadas o completadas de la semana visible, sin duplicar solapamientos. No equivale a disponibilidad de huecos ni a horas efectivamente trabajadas.</p></section>`;
+  return `<section class="m26-admin-coach-capacity-week" data-admin-coach-capacity-week><header><p class="m26-eyebrow">Disponibilidad y ocupación semanal</p><h4>${e(model.week.from)} — ${e(model.week.through)}</h4><p>${e(model.week.timeZone)}</p></header><div class="m26-admin-stats">${stat("Capacidad semanal nominal",capacityDuration(model.capacityMinutes))}${stat("Horas ocupadas identificadas",capacityDuration(model.occupiedMinutes))}${stat("Horas de citas completadas",capacityDuration(model.completedMinutes))}${stat("Horas propuestas",capacityDuration(model.proposedMinutes))}</div><p><strong>${e(load.value)}</strong> · ${e(load.detail)}</p>${load.percent===null?"":`<progress max="100" value="${e(Math.min(100,load.percent))}" aria-label="Ocupación identificada">${e(load.value)}</progress>`}<ul class="m26-admin-coach-availability-days">${rows}</ul>${canEdit&&model.validSlots?`<section class="m26-admin-availability-editors"><h5>Configurar disponibilidad</h5><p>Utiliza varios tramos para turnos partidos. Las horas de distintas modalidades no se suman si coinciden.</p>${model.days.flatMap(day=>day.slots).map(slot=>renderCoachAvailabilityForm(coachId,slot)).join("")}${renderCoachAvailabilityForm(coachId)}</section>`:""}${!model.validSlots?"<p>Existen tramos incompatibles. Revisa la configuración.</p>":""}${model.unattributed||model.uncertain?`<p>Hay ${e(model.unattributed)} citas sin Coach identificado y ${e(model.uncertain)} registros no verificables en la agenda visible. No se han atribuido por suposición.</p>`:""}<p>La capacidad es nominal; la ocupación usa las citas confirmadas o completadas de la semana visible, sin duplicar solapamientos. No equivale a disponibilidad de huecos ni a horas efectivamente trabajadas.</p></section>`;
 }
 function coachLoadCard(item){
-  const weekly=weeklyCoachLoad(item.weeklyCapacity);
+  const weekly=item.weeklyCapacity?.capacityMinutes!=null||item.capacityHours==null?weeklyCoachLoad(item.weeklyCapacity):null;
   const value=weekly?.value??(item.loadPercent==null?(item.capacityHours==null||item.capacityHours<=0?'Sin capacidad definida':'Sin datos'):`${item.loadPercent}%`);
   const detail=weekly?.detail??(item.capacityHours==null||item.capacityHours<=0||item.assignedHours==null?`${item.clientCount} clientes`:`${item.assignedHours} de ${item.capacityHours} h · ${item.clientCount} clientes`);
   // A gauge is only rendered for a recorded finite load: no synthetic score
@@ -117,8 +127,8 @@ function coachSessionList(items=[],emptyTitle='Sin sesiones programadas'){
     ?`<div class="m26-admin-coach360-sessions">${items.map((session)=>`<article><div><strong>${e(session.clientName||session.title||'Entrenamiento')}</strong><small>${e([session.startAt,session.modality,session.location].filter(Boolean).join(' · ')||'Fecha por confirmar')}</small></div>${badge(session.status||'Programada')}</article>`).join('')}</div>`
     :empty(emptyTitle,'La agenda del Coach no contiene sesiones visibles en este periodo.');
 }
-function coach360Card(coach={}){
-  const weekly=weeklyCoachLoad(coach.weeklyCapacity);
+function coach360Card(coach={},canManageAvailability=false){
+  const weekly=coach.weeklyCapacity?.capacityMinutes!=null||coach.capacityHours==null?weeklyCoachLoad(coach.weeklyCapacity):null;
   const load=weekly?.value??(coach.loadPercent==null?(coach.capacityHours==null||coach.capacityHours<=0?'Capacidad sin definir':'Sin datos'):`${coach.loadPercent}% de carga`);
   const hours=coach.capacityHours==null||coach.capacityHours<=0?'Horas no configuradas':coach.assignedHours==null?'Horas asignadas sin confirmar':`${coach.assignedHours} / ${coach.capacityHours} h asignadas`;
   const initial=String(coach.name||'C').trim().slice(0,1).toUpperCase();
@@ -139,7 +149,7 @@ function coach360Card(coach={}){
         ${stat('Sesiones completadas',coach.completedCount||0)}
         ${stat('Carga',load)}
       </section>
-      ${coach.weeklyCapacity?renderWeeklyCoachCapacity(coach.weeklyCapacity):`<section class="m26-admin-coach360-load"><div><strong>Capacidad de servicio</strong><small>${e(hours)}</small></div>${progress}</section>`}
+      ${!weekly?`<section class="m26-admin-coach360-load"><div><strong>Capacidad de servicio</strong><small>${e(hours)}</small></div>${progress}</section>`:""}${renderWeeklyCoachCapacity(coach.weeklyCapacity,{coachId:coach.coachId,canEdit:canManageAvailability&&coach.availabilityEditable===true})}
       <div class="m26-admin-coach360-columns">
         <section><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Cartera</p><h4>Clientes asignados</h4></div>${badge(`${coach.clientCount||0} activos`)}</div>${coachClientList(coach.clients)}</section>
         <section><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Agenda</p><h4>Próximos entrenamientos</h4></div>${badge(`${coach.upcomingCount||0} próximos`)}</div>${coachSessionList(coach.upcomingSessions)}</section>
@@ -471,7 +481,7 @@ function renderTeam(vm){
       ${stat('Clientes asignados',assignedClients)}
       ${stat('Próximas sesiones',upcoming)}
     </section>
-    <section class="m26-admin-panel m26-admin-team-directory"><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Equipo profesional</p><h3>Perfiles de Coach</h3><p>Abre cada perfil para revisar carga, clientes y agenda sin abandonar Admin.</p></div>${badge(`${profiles.length} perfiles`)}</div><div class="m26-admin-coach360-grid">${profiles.length?profiles.map(coach360Card).join(''):empty('Sin Coaches','No hay perfiles de Coach visibles.')}</div></section>
+    <section class="m26-admin-panel m26-admin-team-directory"><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Equipo profesional</p><h3>Perfiles de Coach</h3><p>Abre cada perfil para revisar carga, clientes y agenda sin abandonar Admin.</p></div>${badge(`${profiles.length} perfiles`)}</div><div class="m26-admin-coach360-grid">${profiles.length?profiles.map(coach=>coach360Card(coach,vm.canManageAvailability===true)).join(''):empty('Sin Coaches','No hay perfiles de Coach visibles.')}</div></section>
     ${vm.canManage?`<section class="m26-admin-panel m26-admin-assignment-create"><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Asignación</p><h3>Vincular Coach y cliente</h3><p>La relación queda trazada y puede finalizarse sin borrar el histórico.</p></div></div>${assign}</section>`:''}
     <section class="m26-admin-panel m26-admin-team-active"><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Relaciones vigentes</p><h3>Asignaciones Coach–Cliente activas</h3></div>${badge(`${triage.activeAssignmentCount} activas`)}</div>${triage.active.length?'<p class="m26-admin-table-scroll-hint">Desplaza la tabla lateralmente para ver todas las columnas y acciones.</p>'+activeTable:empty('Sin asignaciones activas','No existen relaciones Coach–Cliente activas verificadas.')}</section>
     ${triage.history.length?`<details class="m26-admin-team-history"><summary>Historial de asignaciones <span aria-label="Cantidad">${triage.history.length}</span></summary><p class="m26-admin-table-scroll-hint">Desplaza la tabla lateralmente para ver todas las columnas y acciones.</p>${historyTable}</details>`:''}

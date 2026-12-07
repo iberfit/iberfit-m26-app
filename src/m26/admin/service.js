@@ -2,7 +2,7 @@ import {runWebAuthnCeremony} from '../app/webauthn.js';
 import {createAdminCommand} from './command-catalog.js';
 import {createInvitationAttemptTracker,verifyInvitationReceipt} from '../workflows/coach-invitation-outcome.js';
 
-const PRIVILEGED_REAUTH_COMMANDS=new Set(['ADMIN_CLIENTE_CREAR','ADMIN_CLIENTE_REENVIAR_INVITACION','ADMIN_CLIENTE_ACTUALIZAR_FICHA','ADMIN_CLIENTE_CAMBIAR_SERVICIO','ADMIN_CLIENTE_ELIMINAR','ADMIN_USUARIO_ELIMINAR']);
+const PRIVILEGED_REAUTH_COMMANDS=new Set(['ADMIN_CLIENTE_CREAR','ADMIN_CLIENTE_REENVIAR_INVITACION','ADMIN_CLIENTE_ACTUALIZAR_FICHA','ADMIN_CLIENTE_CAMBIAR_SERVICIO','ADMIN_CLIENTE_ELIMINAR','ADMIN_USUARIO_ELIMINAR','ADMIN_COACH_DISPONIBILIDAD_GUARDAR']);
 const ADMIN_SERVICE_EVENT='m26:admin-service-ready';
 
 function canonical(value){

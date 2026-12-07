@@ -2331,3 +2331,10 @@ html:has(.m26-shell[data-m26-role="admin"] form[data-client-create-wizard]){
 .m26-admin-coach-capacity-week progress{width:100%;height:.65rem}
 .m26-admin-coach-availability-days{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:.5rem}
 .m26-admin-coach-availability-days li{display:grid;gap:.25rem;align-content:start;border:1px solid var(--m26-border,#66756c);border-radius:.5rem;padding:.7rem;min-width:0;overflow-wrap:anywhere}
+
+.m26-admin-availability-editors{display:grid;gap:.6rem;min-width:0}
+.m26-admin-availability-editor{border:1px solid var(--m26-border,#66756c);border-radius:.5rem;padding:.7rem;min-width:0}
+.m26-admin-availability-editor summary{min-height:44px;display:flex;align-items:center;cursor:pointer;overflow-wrap:anywhere}
+.m26-admin-availability-editor .m26-admin-form{margin-block:.7rem;min-width:0}
+.m26-admin-availability-times{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:.65rem;min-width:0}
+.m26-admin-availability-editor input,.m26-admin-availability-editor select,.m26-admin-availability-editor button{min-height:44px;min-width:0;max-width:100%}

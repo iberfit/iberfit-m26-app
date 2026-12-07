@@ -114,8 +114,11 @@ export function createAdminTransport({runtime,fetchImpl=globalThis.fetch}={}){
         ?await request(USER_DECOMMISSION_FUNCTION,token,{command})
         :type.startsWith('ADMIN_MEDIA_REVIEW_')
           ?await request(MEDIA_REVIEW_FUNCTION,token,{command},{timeout:MEDIA_REVIEW_TIMEOUT_MS})
-          :await rpc(RPC.execute,token,{p_command:command});
+          :type==='ADMIN_COACH_DISPONIBILIDAD_GUARDAR'
+            ?await rpc('iberfit_admin_coach_availability_v1',token,{p_command:command})
+            :await rpc(RPC.execute,token,{p_command:command});
     if(result?.ok!==true||!['ack','duplicate'].includes(String(result?.kind||'').toLowerCase()))throw new Error('M26_ADMIN_MUTATION_NOT_CONFIRMED');
+    if(type==='ADMIN_COACH_DISPONIBILIDAD_GUARDAR'&&(result.operationId!==command.operationId||result.commandType!==type||result.entityId!==command.entityId||result.coachUserId!==command.payload?.coachUserId||result.action!==command.payload?.action||(command.payload?.slotId&&result.slotId!==command.payload.slotId)))throw new Error('M26_ADMIN_MUTATION_NOT_CONFIRMED');
     if(['ADMIN_CLIENTE_CREAR','ADMIN_CLIENTE_REENVIAR_INVITACION'].includes(type))
       verifyInvitationReceipt(result,{type,operationId:command.operationId,clientId:type==='ADMIN_CLIENTE_REENVIAR_INVITACION'?command.entityId:null});
     return Object.freeze({...result});
