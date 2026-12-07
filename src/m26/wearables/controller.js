@@ -1440,6 +1440,7 @@ export function createWearableController({
     const heading=el('h4',dual?'Actividad de dispositivos (QA)':mode==='evolution'?'Actividad complementaria · Apple Salud (QA)':'Actividad registrada · Apple Salud (QA)');
     const status=el('p');status.setAttribute('role','status');
     const content=el('div'),navigation=el('div');
+    navigation.className='m26-activity-history-navigation';
     const button=(copy,handler)=>{const b=el('button',copy);b.type='button';b.addEventListener('click',()=>{if(active()&&!abort)void handler();});return b;};
     let retired=false,epoch=0,abort=null,cursor=null,trail=[],nextCursor=null,provider=null,refreshPending=false;
     const active=()=>{const current=qaClientIdentity();return !retired&&mounted&&!productionHistoryRetired&&productionHistoryMutationDepth===0

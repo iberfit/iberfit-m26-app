@@ -785,3 +785,20 @@ test('PM07D all Evolution views disclose the evidence coverage and descriptive r
   assert.equal((controller.match(/Rangos de los registros disponibles; no acreditan mejora ni condiciones comparables\./gu)||[]).length,3);
   assert.ok(controller.includes("range.text+' · Días con medición: '+range.observedDays"));
 });
+
+
+test('PM09A new mastery surfaces preserve native disclosure, keyboard focus and adaptive touch controls',()=>{
+  const css=readFileSync(new URL('../src/m26/design/role-surfaces.css',import.meta.url),'utf8');
+  const admin=readFileSync(new URL('../src/m26/admin/admin.css',import.meta.url),'utf8');
+  const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+  assert.match(css,/\.m26-activity-filters\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,13rem\),1fr\)\)/u);
+  assert.match(css,/\.m26-activity-filter\[hidden\]\{display:none\}/u);
+  assert.match(css,/\.m26-activity-filter select\{min-height:48px;width:100%/u);
+  assert.ok(controller.includes("navigation.className='m26-activity-history-navigation'"));
+  assert.match(css,/\[data-coach-progression-evidence\]>summary\{\s*min-block-size:44px/u);
+  assert.match(css,/\[data-coach-progression-evidence\]>summary:focus-visible\{outline:2px solid/u);
+  assert.match(admin,/\.m26-admin-availability-editor summary\{min-height:44px;display:list-item/u);
+  assert.match(admin,/\.m26-admin-availability-editor summary::marker\{color:var\(--iberfit-color-accent-strong\)\}/u);
+  assert.match(admin,/\.m26-admin-availability-editor :is\(input,select\)\{width:100%;font-size:16px\}/u);
+  assert.match(admin,/\.m26-admin-availability-editor :is\(summary,input,select,button\):focus-visible\{outline-color:Highlight\}/u);
+});

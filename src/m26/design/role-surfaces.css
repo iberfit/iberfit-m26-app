@@ -6032,12 +6032,36 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 .m26-connected360-current button{min-height:44px}
 .m26-samsung-guide-help>summary{cursor:pointer;min-height:44px;padding:.6rem 0}
 .m26-activity-journal,.m26-activity-filter{min-width:0}
-.m26-activity-filters{display:flex;flex-wrap:wrap;gap:0 1rem;min-width:0}
-.m26-activity-filter-status{margin:.35rem 0 .7rem;font-size:.8rem;color:var(--m26-muted,#aaa);overflow-wrap:anywhere}
-.m26-activity-filter{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin-block:.65rem;font-size:.86rem}
-.m26-activity-filter select{min-height:44px;max-width:100%;min-width:0}
+.m26-activity-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.75rem 1rem;min-width:0;max-width:46rem}
+.m26-activity-filter-status{margin:.55rem 0 .75rem;font-size:.875rem;line-height:1.5;color:var(--iberfit-color-text-secondary);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.m26-activity-filter{display:grid;align-content:start;gap:.35rem;margin:0;font-size:.875rem;line-height:1.4;color:var(--iberfit-color-text-subtle)}
+.m26-activity-filter[hidden]{display:none}
+.m26-activity-filter select{min-height:48px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;font-size:1rem;touch-action:manipulation}
+.m26-activity-filter select:focus-visible,.m26-activity-history-navigation>button:focus-visible{outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px}
+@media(forced-colors:active){.m26-activity-filter select:focus-visible,.m26-activity-history-navigation>button:focus-visible{outline-color:Highlight}}
 
 /* Connected360 · longitudinal journal navigation, keyboard and touch. */
 .m26-activity-history-navigation{display:flex;flex-wrap:wrap;align-items:stretch;gap:.6rem;margin-block:1rem .25rem;min-width:0}
-.m26-activity-history-navigation>button{min-height:44px;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
-@media(max-width:520px){.m26-activity-history-navigation>button{flex:1 1 8rem}}
+.m26-activity-history-navigation>button{min-height:44px;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;touch-action:manipulation}
+@media(max-width:520px){.m26-activity-history-navigation>button{flex:1 1 8rem;min-height:48px}.m26-activity-filter select{font-size:16px}}
+
+/* PRODUCT MASTERY · Coach evidence, not an automatic prescription action. */
+.m26-shell[data-m26-role="coach"] [data-exercise-memory="builder"] :is([data-coach-best-comparable-strength],[data-coach-strength-range-proposal],[data-coach-progression-review]){
+  min-inline-size:0;max-inline-size:100%;gap:.45rem;overflow-wrap:anywhere;
+  border-inline-start:2px solid var(--iberfit-color-border-strong);
+}
+.m26-shell[data-m26-role="coach"] [data-exercise-memory="builder"] :is([data-coach-best-comparable-strength],[data-coach-strength-range-proposal])>strong{
+  font-variant-numeric:tabular-nums;line-height:1.35;white-space:normal;
+}
+.m26-shell[data-m26-role="coach"] [data-exercise-memory="builder"] [data-coach-strength-range-proposal]{border-inline-start-color:var(--iberfit-color-accent)}
+.m26-shell[data-m26-role="coach"] [data-exercise-memory="builder"] :is([data-coach-best-comparable-strength],[data-coach-strength-range-proposal],[data-coach-progression-review]) small{
+  line-height:1.5;color:var(--iberfit-color-text-secondary);white-space:normal;
+}
+.m26-shell[data-m26-role="coach"] [data-coach-progression-evidence]>summary{
+  min-block-size:44px;box-sizing:border-box;padding-block:.65rem;cursor:pointer;touch-action:manipulation;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="coach"] [data-coach-progression-evidence]>summary:focus-visible{outline:2px solid var(--iberfit-color-focus);outline-offset:2px}
+@media(forced-colors:active){
+  .m26-shell[data-m26-role="coach"] [data-exercise-memory="builder"] :is([data-coach-best-comparable-strength],[data-coach-strength-range-proposal],[data-coach-progression-review]){border-inline-start-color:CanvasText}
+  .m26-shell[data-m26-role="coach"] [data-coach-progression-evidence]>summary:focus-visible{outline-color:Highlight}
+}
