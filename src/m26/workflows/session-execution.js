@@ -315,6 +315,20 @@ function previousStrengthContextDraft(previous){
   if(!REPEAT_STRENGTH_CONTEXT_FIELDS.some(key=>Object.hasOwn(previous,key)))return {};
   return Object.fromEntries(REPEAT_STRENGTH_CONTEXT_FIELDS.map(key=>[key,previous[key]??'']));
 }
+// Quick repetition copies work, not an edited observation. Empty work fields
+// may intentionally request the previous value, but explicit context must
+// match exactly and notes must be recorded through the ordinary set action.
+export function quickRepeatDraftCompatible(previous,draft={}){
+  if(!previous)return false;
+  const text=value=>String(value??'').trim();
+  if(text(draft.notes))return false;
+  if(REPEAT_STRENGTH_CONTEXT_FIELDS.some(key=>text(previous[key])!==text(draft[key])))return false;
+  for(const key of ['reps','seconds','load','distanceKm','distanceM','intervalsCompleted']){
+    const entered=text(draft[key]);
+    if(entered&&entered!==text(previous[key]))return false;
+  }
+  return true;
+}
 export function previousSetReviewDraftValues(execution){
   const previous=previousSetDraftValues(execution);
   if(!previous)return null;

@@ -421,3 +421,23 @@ test('Coach rest correction disclosure remains open through timer and telemetry 
   assert.match(section,/nodes\[index\]\.open=true/);
   assert.match(source,/restCorrectionInProgress\(\)/);
 });
+
+test('MASTERY pending rest callback cannot advance a replacement actor or execution',async()=>{
+ for(const mode of ['actor','execution','bus']){
+  const initial=executionWithRecordedSet({restMs:45});
+  const replacement=structuredClone(initial.execution);
+  let context={...initial,catalog,actor:coach(),recoveryCoordinator:{async persist(){},async settle(){}}};
+  const controller=createSessionController({root:fakeRoot(),getContext:()=>context,render:()=>{},
+    liveTelemetryController:telemetryStub,lifecycleTarget:new FakeTarget(),visibilityTarget:new FakeTarget()});
+  try{
+   controller.mount();
+   if(mode==='actor')context={...context,actor:{role:'coach',userId:'coach-other'}};
+   else if(mode==='execution')context={...context,execution:replacement};
+   else context={...context,commandBus:{async execute(){throw Error('UNEXPECTED_WRITE');}}};
+   await sleep(125);
+   assert.equal(initial.execution.setIndex,0,mode);
+   assert.equal(replacement.setIndex,0,mode);
+   assert.ok(!initial.execution.events.some(event=>event.type==='REST_COMPLETED_AUTO_ADVANCE'));
+  }finally{controller.destroy();}
+ }
+});

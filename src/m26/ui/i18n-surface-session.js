@@ -1,4 +1,6 @@
 export const SESSION_SURFACE_ROWS=Object.freeze([
+["Revisa y registra la serie con los datos actuales","Review and record the set with the current values","Vérifiez et enregistrez la série avec les valeurs actuelles","Reveja e registe a série com os valores atuais"],
+["Hay datos distintos o contexto pendiente. Revisa y registra la serie con los datos actuales.","Some values differ or context needs review. Review and record the set with the current values.","Certaines valeurs diffèrent ou le contexte doit être vérifié. Vérifiez et enregistrez la série avec les valeurs actuelles.","Existem valores diferentes ou contexto por rever. Reveja e registe a série com os valores atuais."],
 ["Mejor referencia comparable a la misma carga","Best comparable reference at the same load","Meilleure référence comparable à la même charge","Melhor referência comparável com a mesma carga"],
 ["exposiciones comparables revisadas","comparable exposures reviewed","expositions comparables examinées","exposições comparáveis revistas"],
 ["Otros patrones · revisar con Coach","Other movement patterns · review with coach","Autres mouvements · à revoir avec le coach","Outros padrões · rever com o treinador"],

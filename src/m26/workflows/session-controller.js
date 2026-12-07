@@ -5,7 +5,7 @@ import {
   adjustRest,beginRest,substituteExercise,addExecutionSet,addExecutionGroupRound,addExtraGroupRoundAndAdvance,undoLastExecutionStructureChange,skipExecutionSet,skipExecutionExercise,addExecutionExercise,
   finishExecution,buildExecutionCommand,buildStartExecutionCommand,
   buildProgressExecutionCommand,buildPauseExecutionCommand,buildResumeExecutionCommand,buildCancelExecutionCommand,
-  markExecutionSync,previousSetDraftValues,previousSetReviewDraftValues,plannedSetDraftValues,suggestedSetDraftValues,repeatPreviousSet,addExtraSetAndAdvance,getActiveSetDraft,updateActiveSetDraft,getFinalFeedbackDraft,updateFinalFeedbackDraft,
+  markExecutionSync,previousSetDraftValues,quickRepeatDraftCompatible,previousSetReviewDraftValues,plannedSetDraftValues,suggestedSetDraftValues,repeatPreviousSet,addExtraSetAndAdvance,getActiveSetDraft,updateActiveSetDraft,getFinalFeedbackDraft,updateFinalFeedbackDraft,
   currentStep,executionResultForStep,hasNextExecutionStep,advanceExpiredRest
 } from './session-execution.js';
 import { runAction } from '../ui/action-state.js';
@@ -779,7 +779,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   let startPending=false;
   let exitPending=false;
   let sessionClockTimer=null,previousRestSample=null;
-  let coachRestTimer=null,coachRestTimerSignature=null,coachRestSuppressedSignature=null,coachRestAdvancePending=false;
+  let coachRestTimer=null,coachRestTimerSignature=null,coachRestTimerContext=null,coachRestSuppressedSignature=null,coachRestAdvancePending=false;
   function emitSessionHaptic(kind){
     if(!mounted||visibilityTarget?.visibilityState==='hidden')return;
     if(!root.querySelector?.('[data-session-live-state]'))return;
@@ -940,7 +940,10 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   function coachRestSignature(context=getContext()){
     const execution=context?.execution;
     if(!execution?.id||!execution?.restUntil)return null;
-    return [execution.id,execution.index,execution.setIndex,execution.restUntil].join(':');
+    const actor=context?.actor;
+    const owner=String(actor?.userId||actor?.id||'').trim();
+    if(!owner||!execution.clientId)return null;
+    return JSON.stringify([owner,String(actor?.role||'').trim().toLowerCase(),execution.clientId,execution.id,execution.index,execution.setIndex,execution.restUntil]);
   }
   function cancelCoachRestAutoAdvance({suppress=false}={}){
     const signature=coachRestTimerSignature||coachRestSignature(getContext());
@@ -948,6 +951,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     clearTimeout(coachRestTimer);
     coachRestTimer=null;
     coachRestTimerSignature=null;
+    coachRestTimerContext=null;
   }
   function restCorrectionInProgress(){
     const disclosure=root.querySelector?.('[data-session-rest-correction]');
@@ -976,15 +980,21 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     }
     const signature=coachRestSignature(context);
     if(!signature||coachRestSuppressedSignature===signature)return;
-    if(coachRestTimer&&coachRestTimerSignature===signature)return;
+    if(coachRestTimer&&coachRestTimerSignature===signature&&sameLiveExecutionOwner(coachRestTimerContext,context))return;
     cancelCoachRestAutoAdvance();
     const delay=Math.max(0,deadline-Date.now());
+    // Capture the original workspace as well as scalar identity. A replaced
+    // execution or command bus must not inherit a pending timer callback.
+    const scheduled={execution,commandBus:context.commandBus,actor:{...context.actor}};
     coachRestTimerSignature=signature;
+    coachRestTimerContext=scheduled;
     coachRestTimer=setTimeout(async()=>{
+      if(coachRestTimerContext!==scheduled)return;
       coachRestTimer=null;
       coachRestTimerSignature=null;
+      coachRestTimerContext=null;
       const latest=getContext();
-      if(coachRestSignature(latest)!==signature||coachRestSuppressedSignature===signature)return;
+      if(!sameLiveExecutionOwner(scheduled,latest)||coachRestSignature(latest)!==signature||coachRestSuppressedSignature===signature)return;
       if(
         visibilityTarget?.visibilityState==='hidden'||
         restCorrectionInProgress()
@@ -1098,8 +1108,13 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     for(const repeat of root.querySelectorAll?.('[data-session-action=\"repeat-previous-set\"]')||[]){
       const priorRpe=String(repeat.getAttribute?.('data-rpe-value')??'').trim();
       const priorValid=Boolean(priorRpe)&&Number.isFinite(Number(priorRpe))&&Number(priorRpe)>=1&&Number(priorRpe)<=10;
-      repeat.disabled=!(hasObservedRpe||priorValid);
-      repeat.setAttribute?.('aria-label',hasObservedRpe?'Completar con el RPE real indicado':priorValid?'Confirmar RPE '+priorRpe+' como esfuerzo real de esta serie y completar':'Indica primero el RPE real para repetir el trabajo anterior');
+      const context=getContext();
+      const compatible=quickRepeatDraftCompatible(previousSetDraftValues(context?.execution),fieldValues(root));
+      repeat.disabled=!compatible||!(hasObservedRpe||priorValid);
+      repeat.setAttribute?.('aria-disabled',repeat.disabled?'true':'false');
+      const hint=root.querySelector?.('[data-session-repeat-review-required]');
+      if(hint)hint.hidden=compatible;
+      repeat.setAttribute?.('aria-label',!compatible?'Revisa y registra la serie con los datos actuales':hasObservedRpe?'Completar con el RPE real indicado':priorValid?'Confirmar RPE '+priorRpe+' como esfuerzo real de esta serie y completar':'Indica primero el RPE real para repetir el trabajo anterior');
     }
   }
   function syncFeedbackRpeControl(){
@@ -1839,6 +1854,10 @@ async function click(event){
     // A stale DOM control, accessibility activation or double tap after ACK
     // must never send another SESION_INICIAR for an already-active execution.
     if(action==='start'&&context?.execution?.status!=='ready')return;
+    if(action==='repeat-previous-set'&&!quickRepeatDraftCompatible(previousSetDraftValues(context?.execution),fieldValues(root))){
+      syncQuickRpeControl();
+      return;
+    }
     const wasDisabled=button.disabled;
     sessionActionPending=true;
     pendingSessionAction=action;
@@ -1857,6 +1876,8 @@ async function click(event){
     const actionState=context.actionState;let failureFocusSelector=null,builderFocusBlockId=null,builderFocusAction=null,builderFocusScroll=false,builderFocusAlways=false;const builderInsertContext=['add-exercise','add-group','duplicate-block'].includes(action)&&context?.draft?{activeGroupId:String(context.draft.activeGroupId||'').trim()||null,blockIds:new Set((context.draft.blocks||[]).map((item)=>item?.id).filter(Boolean))}:null;button.setAttribute('aria-busy','true');button.disabled=true;
     const task=async()=>{if(action==='publish'){try{await flushAutosave(context);}catch{/* El servidor puede confirmar aunque falle el guardado auxiliar; no crear un segundo envío. */}}else if(action==='start'){try{await flushAutosave(context);}catch{startRecoveryStorageWarning=true;}}else if(!['preview','edit-preview'].includes(action))await flushAutosave(context);if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(action==='start'){try{await flushExecutionDraft(context);}catch{startRecoveryStorageWarning=true;}}else await flushExecutionDraft(context);if(action==='finish'&&context?.commandBus&&context?.execution){await settlePriorExecutionWrites(context.commandBus,context.execution);if(!sameLiveExecutionOwner(context,getContext()))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');}if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(context.execution&&(!mounted||!sameLiveExecutionOwner(context,getContext())))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');if(action==='discard-draft'){if(!context.discardDraft)throw new Error('M26_SESSION_DRAFT_DISCARD_UNAVAILABLE');return await context.discardDraft();}if(action==='save-template'){const name=String(root.querySelector?.('[data-session-template-name]')?.value||'').trim();if(!context.saveTemplate)throw new Error('M26_SESSION_TEMPLATE_SAVE_UNAVAILABLE');return await context.saveTemplate(name);}if(action==='load-template'){const templateId=String(root.querySelector?.('[data-session-template-select]')?.value||'').trim();if(!templateId)throw new Error('M26_SESSION_TEMPLATE_SELECTION_REQUIRED');if(!context.loadTemplate)throw new Error('M26_SESSION_TEMPLATE_LOAD_UNAVAILABLE');return await context.loadTemplate(templateId);}if(action==='restore-template-load'){if(!context.restoreTemplateLoad)throw new Error('M26_SESSION_TEMPLATE_UNDO_UNAVAILABLE');return await context.restoreTemplateLoad();}const payload={exerciseId:button.getAttribute('data-exercise-id'),blockId:button.getAttribute('data-block-id'),groupType:button.getAttribute('data-group-type'),restSeconds:button.getAttribute('data-rest-seconds')||undefined,durationMinutes:button.getAttribute('data-duration-minutes')||undefined,...fieldValues(root)};if(action==='reuse-exercise-memory'){const rawSets=button.getAttribute('data-reference-sets');payload.suggestion={sets:rawSets?Number(rawSets):null,reps:button.getAttribute('data-reference-reps')||'',plannedLoad:button.getAttribute('data-reference-load')||''};}if(action==='start'){payload.appointmentId=context.appointmentId;payload.sessionRevision=context.sessionRevision;}if(action==='substitute'){payload.fromExerciseId=button.getAttribute('data-from-exercise-id');payload.toExerciseId=root.querySelector?.('[data-session-substitute]')?.value;payload.reason=root.querySelector?.('[data-session-substitute-reason]')?.value;}
     if(action==='repeat-previous-set'){
+      if(!quickRepeatDraftCompatible(previousSetDraftValues(context?.execution),payload))
+        throw new Error('M26_EXECUTION_REPEAT_DRAFT_MISMATCH');
       // One tap is truthful only if Coach explicitly confirms the displayed prior RPE.
       const enteredRpe=String(root.querySelector?.('[data-set-field="rpe"]')?.value??'').trim();
       payload.rpe=enteredRpe||String(button.getAttribute('data-rpe-value')||'').trim();
@@ -2060,8 +2081,7 @@ async function click(event){
     const draftField=event.target.closest?.('[data-session-draft-field]');if(draftField&&context.draft){try{context.clearTemplateUndo?.();dispatchSessionAction({...context,action:'update-draft',payload:{field:draftField.getAttribute('data-session-draft-field'),value:draftField.value}});}catch(error){onError(error);}}
     const blockField=event.target.closest?.('[data-session-block-field]');if(blockField&&context.draft){try{context.clearTemplateUndo?.();dispatchSessionAction({...context,action:'update-block',payload:{blockId:blockField.getAttribute('data-block-id'),exerciseId:blockField.getAttribute('data-exercise-id')||null,field:blockField.getAttribute('data-session-block-field'),value:blockField.value}});}catch(error){onError(error);}}
     const setField=event.target.closest?.('[data-set-field]');if(setField&&context.execution&&context.session){try{const saved=updateActiveSetDraft(context.execution,context.session,fieldValues(root));if(saved)queueExecutionDraftPersist(context);}catch(error){onError(error);}}
-    if(setField?.getAttribute?.('data-set-field')==='rpe')syncQuickRpeControl();
-    else if(setField)syncQuickAdjustmentControls(context);
+    if(setField)syncQuickRpeControl();
     const feedbackField=event.target.closest?.('[data-session-feedback-rpe],[data-session-feedback-comment],[data-session-feedback-pain],[data-session-feedback-pain-notes]');if(feedbackField&&context.execution){try{const saved=updateFinalFeedbackDraft(context.execution,feedbackValues(root));if(saved)queueExecutionDraftPersist(context);}catch(error){onError(error);}if(feedbackField.matches?.('[data-session-feedback-pain]'))syncFeedbackPainControl();if(feedbackField.matches?.('[data-session-feedback-rpe]'))syncFeedbackRpeControl();}
     if(draftField||blockField)queueAutosave(context);
     if(sessionActionPending)queueMicrotask(syncPendingNextControls);
@@ -2109,6 +2129,7 @@ async function click(event){
     }
     if(event.target.closest?.('[data-session-live-add-exercise]'))syncLiveAddExerciseControl(getContext());
     if(event.target.closest?.('[data-session-feedback-pain]'))syncFeedbackPainControl();
+    if(event.target.closest?.('[data-set-field]'))syncQuickRpeControl();
   }
   return Object.freeze({mount(){if(mounted)return;root.addEventListener('click',captureSessionEntryIntent,true);root.addEventListener('click',click);root.addEventListener('input',input);root.addEventListener('change',change);root.addEventListener('keydown',keydown);root.addEventListener('m26:shell-rendered',onShellRendered);lifecycleTarget?.addEventListener?.('pagehide',pagehide);lifecycleTarget?.addEventListener?.('pageshow',pageshow);visibilityTarget?.addEventListener?.('visibilitychange',visibilitychange);mounted=true;
       // All delegated click/input/change handlers must exist BEFORE the app
