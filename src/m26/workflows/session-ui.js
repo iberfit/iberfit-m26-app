@@ -17,7 +17,7 @@ import {renderCoachCaptureSurface} from './coach-capture-ui.js';
 import {readOriginalExecutionPrescription,sessionCompletionPlanEvidence} from '../domain/session-execution-truth.js';
 import {observedSet,evidenceNumber} from '../domain/evidence-signal.js';
 function e(v){return String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');}
-function previousSetSummary(values){
+export function previousSetSummary(values){
   return [
     values?.reps!==null&&values?.reps!==undefined&&String(values.reps).trim()!==''?`${values.reps} reps`:null,
     values?.seconds?`${values.seconds} s`:null,
@@ -26,8 +26,8 @@ function previousSetSummary(values){
     values?.paceMinPerKm?`${values.paceMinPerKm} min/km`:null,
     values?.pacePer100M?`${values.pacePer100M} min/100 m (medido)`:null,
     values?.load||null,
-    values?.rpe?`RPE ${values.rpe}`:null,
-    values?.rir!=null&&Number.isFinite(Number(values.rir))?`RIR ${values.rir}`:null,
+    explicitSessionEffort(values?.rpe,{min:1,max:10})!==null?`RPE ${values.rpe}`:null,
+    explicitSessionEffort(values?.rir,{min:0,max:10})!==null?`RIR ${values.rir}`:null,
   ].filter(Boolean).join(' · ')||'Serie registrada';
 }
 function coachQuickRpeValues(value){
@@ -81,8 +81,11 @@ function renderCurrentExerciseSetJourney(execution,step){
 }
 function renderCurrentExerciseHistory(execution,step){
   const totalSets=Number(step?.totalSets||0);
-  const rows=Array.from({length:totalSets},(_,index)=>executionResultForStep(execution,step,index+1))
-    .filter(Boolean)
+  if(!Number.isSafeInteger(totalSets)||totalSets<1||totalSets>100)return '';
+  const rows=Array.from({length:totalSets},(_,index)=>{
+    const number=index+1;
+    return skippedSetForStep(execution,step,number)?null:executionResultForStep(execution,step,number);
+  }).filter(Boolean)
     .sort((a,b)=>Number(a.setNumber)-Number(b.setNumber));
   if(!rows.length)return '';
   const items=rows.map((result)=>`<div class="m26-field"><span>Serie ${e(result.setNumber)}</span><strong>${e(currentSetResultSummary(result))}</strong></div>`).join('');
@@ -1984,7 +1987,7 @@ const plannedSetReuse=plannedSetPreset
   ?`<div class="m26-field-grid" data-session-planned-set><div class="m26-field"><span>Punto de partida</span><strong>${e(previousSetSummary(plannedSetPreset))}</strong><div class="m26-session-repeat-actions"><button type="button" data-session-action="reuse-planned-set" aria-label="Usar el objetivo planificado como borrador y revisarlo antes de confirmar">Usar objetivo y revisar</button></div><small class="m26-session-repeat-note">Solo completa el borrador · confirma después lo que realmente se hizo.</small></div></div>`
   :'';
 const previousSetReuse=previousSet
-  ?`<div class="m26-field-grid" data-session-previous-set><div class="m26-field"><span>Serie anterior</span><strong>${e(previousSetSummary(previousSet))}</strong><div class="m26-session-repeat-actions"><button type="button" data-session-action="reuse-previous-set" aria-label="Usar los datos de la serie anterior y revisarlos antes de confirmar">Usar y revisar</button>${isCoach&&!executionProfile.cardio?`<button type="button" class="m26-session-fast-action" data-session-action="repeat-previous-set" data-rest-seconds="${e(planned.restSeconds??60)}" data-rpe-value="${e(previousSet.rpe||'')}" aria-label="Confirmar que el esfuerzo real de esta serie fue RPE ${e(previousSet.rpe||'sin indicar')} y repetir el trabajo anterior">Repetir y completar</button>`:''}</div>${isCoach?'<small class="m26-session-repeat-note">Si el esfuerzo fue igual, confirma RPE anterior en un toque. Si cambió, indica el RPE real antes de repetir. No copia notas ni RIR. Si registraste un contexto de carga o lateralidad, usa y revisa la referencia antes de confirmar.</small><small data-session-repeat-review-required hidden>Hay datos distintos o contexto pendiente. Revisa y registra la serie con los datos actuales.</small>':''}</div></div>`
+  ?`<div class="m26-field-grid" data-session-previous-set><div class="m26-field"><span>Serie anterior</span><strong>${e(previousSetSummary(previousSet))}</strong><div class="m26-session-repeat-actions"><button type="button" data-session-action="reuse-previous-set" aria-label="Usar los datos de la serie anterior y revisarlos antes de confirmar">Usar y revisar</button>${isCoach&&!executionProfile.cardio?`<button type="button" class="m26-session-fast-action" data-session-action="repeat-previous-set" data-rest-seconds="${e(planned.restSeconds??60)}" data-rpe-value="${e(previousSet.rpe||'')}" aria-label="Confirmar que el esfuerzo real de esta serie fue RPE ${e(previousSet.rpe||'sin indicar')} y repetir el trabajo anterior">Repetir y completar <span data-session-repeat-rpe>${explicitSessionEffort(previousSet.rpe,{min:1,max:10})!==null?' · RPE '+e(previousSet.rpe):''}</span></button>`:''}</div>${isCoach?'<small class="m26-session-repeat-note">Si el esfuerzo fue igual, confirma RPE anterior en un toque. Si cambió, indica el RPE real antes de repetir. No copia notas ni RIR. Si registraste un contexto de carga o lateralidad, usa y revisa la referencia antes de confirmar.</small><small data-session-repeat-review-required hidden>Hay datos distintos o contexto pendiente. Revisa y registra la serie con los datos actuales.</small>':''}</div></div>`
   :'';
 const currentExerciseHistory=renderCurrentExerciseHistory(execution,step);
 const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerciseId),execution.clientId,step.exerciseId);
@@ -2208,6 +2211,7 @@ const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerci
       ${clientMotion}
       <main class="m26-session-live-primary" aria-label="Registro de la serie actual">
         ${setPanel}
+        ${isCoach?currentExerciseHistory:''}
       </main>
 
       <aside class="m26-session-live-context m26-session-live-context-v3" aria-label="Contexto del ejercicio actual">
@@ -2223,7 +2227,7 @@ const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerci
           <summary>Historial, datos y ajustes</summary>
           <div class="m26-session-live-secondary-body">
             ${renderExerciseMemorySession(exerciseMemory,{role,exercise:ex})}
-            ${currentExerciseHistory}
+            ${isCoach?'':currentExerciseHistory}
             <section class="m26-panel m26-panel-soft m26-session-live-options">
               <h3>Ajustes de sesión</h3>
               <details class="m26-session-options" data-session-substitution-panel>

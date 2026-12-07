@@ -137,3 +137,6 @@ Real RC39 agenda sections by actionable state and Chile civil day, with retained
 
 ## UX06B — Canonical session preparation
 Expose the already computed owner-scoped preparation on the actual RC39 coach session route, not only the fallback. Reuse the renderer in context-only mode with no extra start or builder actions. Existing card policies unchanged; client and mismatched scope rejected. Regression cases added; full CI and authenticated touch/keyboard acceptance pending.
+
+## UX06C — Live session capture efficiency
+Immediate same-occurrence series history for Coach only, truthful visible quick repeat RPE and same helper at dispatch, blank effort excluded. Existing recovery, data validation and command pathways unchanged. No backend/deployment. Full suite and device tests pending.

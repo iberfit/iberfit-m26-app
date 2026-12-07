@@ -310,6 +310,14 @@ export function assertSessionExecutionActionBoundary({action,session,execution,a
     throw new Error('M43_CLIENT_EXECUTION_SCOPE_CONFLICT');
   return true;
 }
+// Mirror the explicit observed RPE boundary, without turning invalid input into a prior value.
+export function coachRepeatEffortState(entered,prior){
+  const value=String(entered??'').trim()||String(prior??'').trim();
+  const numeric=Number(value);
+  const valid=Boolean(value)&&Number.isFinite(numeric)&&numeric>=1&&numeric<=10;
+  return Object.freeze({valid,value:valid?value:''});
+}
+
 export function dispatchSessionAction({action,draft,execution,session,catalog,payload={},commandBus,appointmentId,sessionRevision=0,online=true,offlinePermit={},actor=null}={}){
   assertSessionExecutionActionBoundary({action,session,execution,actor});
   switch(action){
@@ -1104,17 +1112,19 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
       button.setAttribute?.('aria-pressed',active?'true':'false');
     }
     const currentRpe=String(input?.value??'').trim();
-    const hasObservedRpe=Boolean(currentRpe)&&Number.isFinite(selected)&&selected>=1&&selected<=10;
     for(const repeat of root.querySelectorAll?.('[data-session-action=\"repeat-previous-set\"]')||[]){
       const priorRpe=String(repeat.getAttribute?.('data-rpe-value')??'').trim();
-      const priorValid=Boolean(priorRpe)&&Number.isFinite(Number(priorRpe))&&Number(priorRpe)>=1&&Number(priorRpe)<=10;
       const context=getContext();
       const compatible=quickRepeatDraftCompatible(previousSetDraftValues(context?.execution),fieldValues(root));
-      repeat.disabled=!compatible||!(hasObservedRpe||priorValid);
+      // A non-empty invalid input must not fall back to the prior effort.
+      const effort=coachRepeatEffortState(currentRpe,priorRpe);
+      repeat.disabled=!compatible||!effort.valid;
       repeat.setAttribute?.('aria-disabled',repeat.disabled?'true':'false');
       const hint=root.querySelector?.('[data-session-repeat-review-required]');
       if(hint)hint.hidden=compatible;
-      repeat.setAttribute?.('aria-label',!compatible?'Revisa y registra la serie con los datos actuales':hasObservedRpe?'Completar con el RPE real indicado':priorValid?'Confirmar RPE '+priorRpe+' como esfuerzo real de esta serie y completar':'Indica primero el RPE real para repetir el trabajo anterior');
+      const label=repeat.querySelector?.('[data-session-repeat-rpe]');
+      if(label)label.textContent=effort.valid?' · RPE '+effort.value:'';
+      repeat.setAttribute?.('aria-label',!compatible?'Revisa y registra la serie con los datos actuales':effort.valid?'Confirmar RPE '+effort.value+' como esfuerzo real de esta serie y completar':'Indica primero el RPE real para repetir el trabajo anterior');
     }
   }
   function syncFeedbackRpeControl(){
@@ -1889,7 +1899,9 @@ async function click(event){
         throw new Error('M26_EXECUTION_REPEAT_DRAFT_MISMATCH');
       // One tap is truthful only if Coach explicitly confirms the displayed prior RPE.
       const enteredRpe=String(root.querySelector?.('[data-set-field="rpe"]')?.value??'').trim();
-      payload.rpe=enteredRpe||String(button.getAttribute('data-rpe-value')||'').trim();
+      const effort=coachRepeatEffortState(enteredRpe,button.getAttribute('data-rpe-value'));
+      if(!effort.valid)throw new Error('M26_EXECUTION_RPE_OBSERVED_REQUIRED');
+      payload.rpe=effort.value;
     }
     if(action==='skip-set')payload.reason=root.querySelector?.('[data-session-skip-set-reason]')?.value;
     if(action==='skip-exercise')payload.reason=root.querySelector?.('[data-session-skip-exercise-reason]')?.value;

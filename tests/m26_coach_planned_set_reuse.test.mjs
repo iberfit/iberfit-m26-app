@@ -10,7 +10,7 @@ import {
   startExecution,
 } from '../src/m26/workflows/session-execution.js';
 import {renderGuidedExecution} from '../src/m26/workflows/session-ui.js';
-import {createSessionController} from '../src/m26/workflows/session-controller.js';
+import {createSessionController,coachRepeatEffortState} from '../src/m26/workflows/session-controller.js';
 import {assertActionAllowed,M26_ACTION_REGISTRY} from '../src/m26/ui/interactive-audit.js';
 import {iberfitSurfaceTranslate} from '../src/m26/ui/i18n-surface.js';
 
@@ -261,4 +261,13 @@ test('Coach receives a safe automatic planned draft and explicit review focuses 
   await new Promise((resolve)=>setTimeout(resolve,80));
   assert.ok(harness.persistCalls>=1);
   harness.controller.destroy();
+});
+
+test('UX06C repeat label and dispatch share the actual effort selection, never fallback on invalid input',()=>{
+ assert.deepEqual(coachRepeatEffortState('',8),{valid:true,value:'8'});
+ assert.deepEqual(coachRepeatEffortState('9',8),{valid:true,value:'9'});
+ assert.deepEqual(coachRepeatEffortState('0',8),{valid:false,value:''});
+ assert.deepEqual(coachRepeatEffortState('11',8),{valid:false,value:''});
+ assert.deepEqual(coachRepeatEffortState('abc',8),{valid:false,value:''});
+ assert.deepEqual(coachRepeatEffortState('',null),{valid:false,value:''});
 });

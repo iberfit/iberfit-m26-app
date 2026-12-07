@@ -7,7 +7,7 @@ import {
   recordSet,
   startExecution,
 } from '../src/m26/workflows/session-execution.js';
-import {renderGuidedExecution} from '../src/m26/workflows/session-ui.js';
+import {renderGuidedExecution,previousSetSummary} from '../src/m26/workflows/session-ui.js';
 
 const exercises=[
   {id:'exercise-a',name_es:'Sentadilla de prueba',pattern:'squat',cues:[]},
@@ -155,4 +155,19 @@ test('current exercise history is scoped to the active exercise and does not car
   assert.doesNotMatch(html,/80 kg/);
   assert.doesNotMatch(html,/82,5 kg/);
   assert.doesNotMatch(html,/85 kg/);
+});
+test('UX06C coach sees current exercise history in the primary workspace once',()=>{
+ const {session,execution}=makeExecution();
+ recordFirst(execution,session);
+ advanceExecution(execution);
+ const html=renderGuidedExecution({execution,session,catalog,role:'coach'});
+ assert.equal((html.match(/data-session-current-exercise-history/g)||[]).length,1);
+ assert.ok(html.indexOf('data-session-current-exercise-history')<html.indexOf('</main>'));
+ assert.match(html,/data-session-repeat-rpe> · RPE 8/u);
+ assert.doesNotMatch(html,/Nota privada de la primera serie/u);
+});
+test('UX06C reference summaries omit missing effort and keep observed zero RIR',()=>{
+ assert.equal(previousSetSummary({reps:'10',load:'40 kg',rpe:'',rir:''}),'10 reps · 40 kg');
+ assert.equal(previousSetSummary({reps:'10',rpe:'8',rir:'0'}),'10 reps · RPE 8 · RIR 0');
+ assert.equal(previousSetSummary({rpe:'0',rir:'invalid'}),'Serie registrada');
 });

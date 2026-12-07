@@ -6105,3 +6105,11 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 .m26-next-session-actions>a:focus-visible{outline:2px solid var(--iberfit-color-focus,#C5A059);outline-offset:3px}
 @media(max-width:520px){.m26-next-session-actions>a{min-height:48px}}
 @media(forced-colors:active){.m26-next-session-actions>a:focus-visible{outline-color:Highlight}}
+
+/* UX06C: immediate, occurrence-scoped reference without another tap. */
+.m26-session-live-primary>[data-session-current-exercise-history]{margin-block-start:.75rem;min-width:0}
+.m26-session-live-primary>[data-session-current-exercise-history] .m26-field-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}
+.m26-session-live-primary>[data-session-current-exercise-history] .m26-field{min-width:0;overflow-wrap:anywhere}
+[data-session-repeat-rpe]{font-variant-numeric:tabular-nums;white-space:nowrap}
+[data-session-action="repeat-previous-set"]{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:520px){[data-session-action="repeat-previous-set"]{min-height:48px}}
