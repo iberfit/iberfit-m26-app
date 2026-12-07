@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 
-test('SIGNATURE Norte · original assets at real sizes without horizontal overflow',async({page})=>{
+test('SIGNATURE 2027 · current web assets at real sizes without horizontal overflow',async({page})=>{
   const external=[],errors=[];
   page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:4216/'))external.push(r.url());});
   page.on('pageerror',error=>errors.push(error.message));
@@ -8,6 +8,7 @@ test('SIGNATURE Norte · original assets at real sizes without horizontal overfl
   await expect(page.locator('h1')).toHaveText('Identidad Norte');
   const images=page.locator('main img');
   await expect(images).toHaveCount(13);
+  await expect.poll(()=>images.evaluateAll(imgs=>imgs.filter(i=>i.getAttribute('src')?.startsWith('/m26/assets/brand/2027/')).length)).toBe(12);
   await expect.poll(()=>images.evaluateAll(imgs=>imgs.every(i=>i.complete&&i.naturalWidth>0))).toBe(true);
   const geometry=await page.evaluate(()=>({
     overflow:Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-innerWidth,
@@ -70,5 +71,33 @@ test('SIGNATURE compact guide keeps every command visible with long translated c
       }
       await guide.getByRole('button',{name:'Continuar'}).click();
     }
+  }
+});
+
+/* Exercise the actual production stylesheet rules, not the gallery's own CSS. */
+test('SIGNATURE 2027 sidebar and compact heading contain the exact current brand at narrow widths',async({page})=>{
+  await page.goto('/qa/visual/signature-norte-identity.fixture.html');
+  await page.addStyleTag({url:'/src/m26/design/brand-vision.css'});
+  await page.addStyleTag({url:'/src/m26/design/adaptive-layout.css'});
+  for(const width of [320,390,768,1440]){
+    await page.setViewportSize({width,height:720});
+    const result=await page.evaluate(width=>{
+      document.querySelector('[data-brand-runtime-fixture]')?.remove();
+      const host=document.createElement('section');
+      host.dataset.brandRuntimeFixture='';
+      host.dataset.m26Layout=width<768?'compact-touch':'desktop';
+      host.innerHTML='<div class="m26-shell" data-m26-role="client"><aside class="m26-sidebar"><div class="m26-brand"><img class="m26-norte-signature" src="/m26/assets/brand/2027/iberfit-firma-oscuro.png" srcset="/m26/assets/brand/2027/iberfit-firma-oscuro.svg 1x" width="660" height="140" alt="IBERFIT"><span>Entrenamiento personal con criterio y seguimiento personalizado</span></div></aside><section class="m26-workspace"><header class="m26-topbar"><div class="m26-topbar-heading"><img class="m26-topbar-brand-mark" src="/m26/assets/brand/2027/iberfit-isotipo-dorado.svg" width="34" height="38" alt=""><h1>Planificación y seguimiento de entrenamiento</h1></div></header></section></div>';
+      document.body.append(host);
+      const signature=host.querySelector('.m26-norte-signature'),mark=host.querySelector('.m26-topbar-brand-mark');
+      const r=signature.getBoundingClientRect();
+      const style=getComputedStyle(signature),markStyle=getComputedStyle(mark);
+      return {fit:style.objectFit,filter:style.filter,ratio:r.height>0?r.width/r.height:null,contained:r.width<=signature.parentElement.clientWidth+1,markDisplay:markStyle.display,markFit:markStyle.objectFit};
+    },width);
+    expect(result.fit).toBe('contain');
+    expect(result.filter).toBe('none');
+    if(result.ratio!==null)expect(result.ratio).toBeCloseTo(660/140,1);
+    expect(result.contained).toBe(true);
+    if(width<768){expect(result.markDisplay).not.toBe('none');expect(result.markFit).toBe('contain');}
+    else expect(result.markDisplay).toBe('none');
   }
 });

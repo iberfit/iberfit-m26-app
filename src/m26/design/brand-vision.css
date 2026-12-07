@@ -51,9 +51,12 @@
   box-shadow:none;
 }
 .m26-shell .m26-sidebar .m26-brand img.m26-norte-signature{
+  display:block;
   width:min(100%,12rem);
+  max-inline-size:100%;
   height:auto;
   aspect-ratio:33/7;
+  object-fit:contain;
   padding:0;
 }
 .m26-shell .m26-sidebar .m26-brand strong{
@@ -62,10 +65,12 @@
   letter-spacing:.18em;
 }
 .m26-shell .m26-sidebar .m26-brand span{
+  min-inline-size:0;
   max-width:100%;
   color:rgba(248,242,230,.72);
-  font-size:.68rem;
-  line-height:1.35;
+  font-size:.75rem;
+  line-height:1.45;
+  overflow-wrap:anywhere;
 }
 .m26-shell .m26-sidebar .m26-nav-group h2{
   margin:.85rem .7rem .42rem;
