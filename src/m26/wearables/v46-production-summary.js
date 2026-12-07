@@ -304,10 +304,15 @@ export function connected360ActivityPage(p,{cursor=null,now=new Date()}={}){
     ||p.provider!=='health_connect'||!Array.isArray(p.exerciseEvidence)
     ||p.exerciseEvidence.length>CONNECTED360_ACTIVITY_PAGE_SIZE
     ||!Object.hasOwn(p,'nextCursor')||!Number.isFinite(now?.getTime?.()))fail();
-  return collectObservedActivityPage(p,cursor,{fail,formatRow:row=>{
+  return collectObservedActivityPage(p,cursor,{fail,validateRow:row=>{
+    // Unlike the legacy summary, the paginated RPC always declares the
+    // authorization generation and the absence of a canonical training link.
+    if(!row||!['current','retained'].includes(row.authorizationState)||row.linkedToTraining!==false
+      ||!HISTORY_UTC.test(row.endedAt||''))fail();
+  },formatRow:row=>{
     const formatted=connected360WorkoutHistory({ok:true,provider:'health_connect',exerciseEvidence:[row]},{now});
     if(formatted.length!==1)fail();
-    return formatted[0];
+    return Object.freeze({...formatted[0],provider:'health_connect'});
   }});
 }
 // Describe only the bounded list received from the server, not the user's

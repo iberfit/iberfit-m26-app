@@ -1446,9 +1446,13 @@ export function createWearableController({
       &&host.isConnected&&panel.isConnected&&isOnline()&&root.ownerDocument?.visibilityState!=='hidden'
       &&transport.connected360AppleCandidateAvailable?.()===true&&(!dual||transport.connected360DualOwnerCandidateAvailable?.()===true)&&identityEpoch===nativeIdentityEpoch
       &&current.role==='client'&&current.ownerId===expected.ownerId&&current.clientId===expected.clientId;};
-    const retry=button('Actualizar actividad',()=>load(null,[],null));
+    // Retry the exact failed page and source, not a different summary.
+    // Keep only navigation coordinates in memory; no retained health rows.
+    let failedRead=null;
+    const retry=button('Actualizar actividad',()=>failedRead
+      ?load(failedRead.target,failedRead.history,failedRead.source):load(null,[],null));
     panel.append(heading,status,retry,content,navigation);host.append(panel);host.hidden=false;
-    const retire=()=>{if(retired)return;retired=true;refreshPending=false;epoch++;abort?.abort();abort=null;panel.remove();if(!host.querySelector?.('[data-prod-connected360]'))host.hidden=true;};
+    const retire=()=>{if(retired)return;retired=true;refreshPending=false;failedRead=null;epoch++;abort?.abort();abort=null;panel.remove();if(!host.querySelector?.('[data-prod-connected360]'))host.hidden=true;};
     function render(page,at,target,history,source='apple_health'){
       const recent=source==='apple_health'?connected360AppleRecentRows(page.rows,{now:at,limit:10}):connected360RecentOwnerRows(page.rows,{now:at,limit:10,provider:'health_connect'});
       // Today shows the entire available first page for its civil day, not
@@ -1470,7 +1474,8 @@ export function createWearableController({
         }
         children.push(list);
       }else{
-        children.push(...renderProductionWorkoutDays(document,rows,target?.startedAt??null));
+        children.push(...(mode==='full'?[renderActivityJournalPage(document,rows,target?.startedAt??null)]:
+          renderProductionWorkoutDays(document,rows,target?.startedAt??null)));
       }
       if(mode==='full'&&target===null&&source==='apple_health'&&!dual){
         const continuity=connected360OwnerProviderContinuity({apple:recent,confirmed:recentConfirmedTrainingRows(expected.clientId,at),now:at});
@@ -1481,7 +1486,7 @@ export function createWearableController({
         }
       }
       content.replaceChildren(...children);
-      status.textContent=rows.length?(source==='apple_health'?'Registros de Apple Salud; no equivalen a sesiones confirmadas ni modifican la adherencia.':'Registros de Health Connect; no equivalen a sesiones confirmadas ni modifican la adherencia.'):'No hay actividades deportivas recientes importadas.';
+      status.textContent=rows.length?(source==='apple_health'?'Registros de Apple Salud; no equivalen a sesiones confirmadas ni modifican la adherencia.':'Registros de Health Connect; no equivalen a sesiones confirmadas ni modifican la adherencia.'):(mode==='full'?'No hay actividades importadas en esta página.':'No hay actividades deportivas recientes importadas.');
       cursor=target;trail=history;nextCursor=page.nextCursor;provider=source;
       navigation.replaceChildren();
       if(mode==='full'){
@@ -1509,7 +1514,8 @@ export function createWearableController({
           }
           if(list.childNodes.length)children.push(el('h5',label),list);
         }
-      }else children.push(...renderProductionWorkoutDays(document,mode==='compact'?connected360TodayRows(view.rows,{now:at}):view.rows));
+      }else if(mode==='full')children.push(renderActivityJournalPage(document,view.rows));
+      else children.push(...renderProductionWorkoutDays(document,mode==='compact'?connected360TodayRows(view.rows,{now:at}):view.rows));
       if(mode==='full'&&view.continuity){
         const notice=el('p');notice.className='m26-notice';
         notice.textContent='Continuidad de actividad: '+view.continuity.days+' días registrados. Comenta con tu entrenador cómo te encuentras antes de la próxima sesión.';
@@ -1525,6 +1531,7 @@ export function createWearableController({
     async function load(target,history,source=null){
       if(!active()||abort)return;
       const request=++epoch,controller=new AbortController();abort=controller;retry.disabled=true;
+      failedRead=null;retry.textContent='Actualizar actividad';
       content.replaceChildren();navigation.replaceChildren();status.textContent='Consultando actividades…';
       const live=()=>active()&&request===epoch&&!controller.signal.aborted;
       try{
@@ -1550,7 +1557,11 @@ export function createWearableController({
           const which=source||'apple_health',page=await read(which,target);
           if(live())render(page,new Date(),target,history,which);
         }
-      }catch{if(live()){panel.hidden=false;host.hidden=false;status.textContent='No se pudo consultar el historial autorizado. Puedes reintentar.';}}
+      }catch{if(live()){
+        failedRead={target,history:[...history],source};retry.textContent='Reintentar consulta';
+        panel.hidden=false;host.hidden=false;status.textContent='No se pudo consultar el historial autorizado. Puedes reintentar.';
+        if(mode==='full'&&(target!==null||source!==null))navigation.append(button('Volver al resumen',()=>load(null,[],null)));
+      }}
       finally{if(request===epoch){abort=null;retry.disabled=false;if(!active())retire();else if(refreshPending){refreshPending=false;void load(null,[],null);}}}
     }
     const refresh=()=>{if(!active())return;if(abort){refreshPending=true;return;}void load(null,[],null);};

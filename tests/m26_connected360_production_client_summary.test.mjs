@@ -715,3 +715,30 @@ test('MASTERY journal source filters remain local, accessible and explicitly pag
  assert.doesNotMatch(renderer,/innerHTML|\bfetch\(|\.rpc\(|localStorage/u);
  assert.match(controller,/resumen reciente de Health Connect \(hasta 10 registros\)/u);
 });
+
+
+test('PM07C paginated Health Connect requires explicit authorization provenance and unlinked evidence',()=>{
+  const row=pageRow(1);
+  const valid=connected360ActivityPage(pageDto([row]),{now:pageNow});
+  assert.equal(valid.rows[0].provider,'health_connect');
+  assert.equal(valid.rows[0].authorizationState,'current');
+  for(const invalid of [
+    {...row,authorizationState:undefined},{...row,authorizationState:'unknown'},
+    {...row,linkedToTraining:undefined},{...row,linkedToTraining:null},
+    {...row,endedAt:'2026-10-12T10:30:00Z'},{...row,provider:'apple_health'},
+  ])assert.throws(()=>connected360ActivityPage(pageDto([invalid]),{now:pageNow}),/M26_V48_ACTIVITY_/u);
+  const retained=connected360ActivityPage(pageDto([{...row,authorizationState:'retained'}]),{now:pageNow});
+  assert.equal(retained.rows[0].measurements.averageBpm,null);
+  assert.equal(retained.rows[0].provider,'health_connect');
+});
+
+test('PM07C dual history reuses local filters and retries the failed source and page',()=>{
+  const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+  assert.ok(controller.includes("mode==='full'?[renderActivityJournalPage(document,rows,target?.startedAt??null)]"));
+  assert.ok(controller.includes("mode==='full')children.push(renderActivityJournalPage(document,view.rows))"));
+  assert.ok(controller.includes('load(failedRead.target,failedRead.history,failedRead.source)'));
+  assert.ok(controller.includes('failedRead={target,history:[...history],source}'));
+  assert.ok(controller.includes('refreshPending=false;failedRead=null;epoch++'));
+  assert.ok(controller.includes('No hay actividades importadas en esta página.'));
+  assert.ok(controller.includes("navigation.append(button('Volver al resumen',()=>load(null,[],null)))"));
+});
