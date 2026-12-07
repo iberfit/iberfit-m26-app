@@ -14,6 +14,8 @@ import {sessionRejectedSyncOutcome} from './session-sync-recovery-ui.js';
 import {sessionDeliveryOwnership,sessionDeliveryModality} from '../rc39/session-policy.js';
 import {renderActionState} from '../ui/action-state.js';
 import {renderCoachCaptureSurface} from './coach-capture-ui.js';
+import {readOriginalExecutionPrescription,sessionCompletionPlanEvidence} from '../domain/session-execution-truth.js';
+import {observedSet,evidenceNumber} from '../domain/evidence-signal.js';
 function e(v){return String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');}
 function previousSetSummary(values){
   return [
@@ -1324,20 +1326,49 @@ function coachCompletionCue(execution){
     return 'Revisa las adaptaciones registradas y sus motivos antes de reutilizar la planificación.';
   return 'La sesión está cerrada. Revisa los resultados y el feedback antes de preparar la siguiente sesión.';
 }
+function renderCompletionPlanOverview(execution){
+  const model=sessionCompletionPlanEvidence(execution);
+  const messages={
+    pending:'Registro local: la comparación todavía no está confirmada.',
+    absent:'Sin prescripción original disponible; los registros son descriptivos.',
+    invalid:'La prescripción original contiene datos incompatibles; no se certifica la comparación.',
+    unverified:'No se puede verificar la correspondencia de todas las series con el plan original.',
+  };
+  if(model.kind!=='verified')
+    return `<p data-coach-plan-coverage="${e(model.kind)}" class="m26-data-footnote">${e(messages[model.kind])}</p>`;
+  const c=model.coverage;
+  const cell=(label,value)=>`<div><span>${e(label)}</span><strong>${e(value)}</strong></div>`;
+  return `<section data-coach-plan-coverage="verified" aria-label="Correspondencia con la prescripción original">
+    <p class="m26-eyebrow">Prescripción original · correspondencia verificada</p>
+    <div class="m26-session-completion-grid">
+      ${cell('Series previstas',c.plannedSets)}
+      ${cell('Series previstas registradas',c.matchedRecordedSets)}
+      ${cell('Series previstas omitidas',c.matchedSkippedSets)}
+      ${cell('Series previstas sin correspondencia',c.unresolvedPlannedSets)}
+      ${c.unlinkedRecordedSets?cell('Otros registros de series',c.unlinkedRecordedSets):''}
+      ${c.unlinkedSkippedSets?cell('Otras omisiones registradas',c.unlinkedSkippedSets):''}
+    </div>
+    <p class="m26-data-footnote">La correspondencia describe registros y omisiones, no el cumplimiento de intensidad, técnica ni objetivos. Las sustituciones y los cambios del plan se revisan por separado.</p>
+  </section>`;
+}
 // Evidence is derived from the execution's immutable plan snapshot and recorded
 // results; missing sets or values remain unknown, never assumed or estimated.
 export function renderCoachCompletionEvidence(execution,session,catalog){
   const queue=Array.isArray(execution?.queue)?execution.queue:[];
   if(!queue.length)return '';
-  const snapshot=execution?.planSnapshot?.sessionId===execution?.sessionId
-    ?execution.planSnapshot:null;
+  const snapshot=readOriginalExecutionPrescription(execution).snapshot;
   const historical=Array.isArray(snapshot?.queue)?snapshot.queue:[];
   const blocks=Array.isArray(snapshot?.blocks)?snapshot.blocks:[];
   const units=historical.filter((item)=>item?.exerciseId).map((planned)=>({planned,actualItems:[]}));
   for(const item of queue){
     if(!item?.exerciseId)continue;
     const slot=units.find(({planned})=>planned?.blockId===item.blockId
-      &&(item.groupType?planned.groupOrder===item.groupOrder:!planned.groupType));
+      &&(item.groupType
+        ?planned.groupType===item.groupType&&(
+          Number.isInteger(item.groupOrder)&&Number.isInteger(planned.groupOrder)
+            ?planned.groupOrder===item.groupOrder
+            :planned.exerciseId===item.exerciseId)
+        :!planned.groupType));
     if(slot)slot.actualItems.push(item);
     else units.push({planned:null,actualItems:[item]});
   }
@@ -1345,9 +1376,12 @@ export function renderCoachCompletionEvidence(execution,session,catalog){
     const number=Number(value);
     return Number.isInteger(number)&&number>0&&number<=100?number:0;
   };
-  const recorded=(result)=>Boolean(result&&typeof result==='object'&&[
-    result.reps,result.seconds,result.distanceKm,result.distanceM,result.intervalsCompleted,
-  ].some((value)=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))));
+  const recorded=result=>observedSet(result)&&[
+    [result.reps,0,10000],[result.seconds,0,86400],
+    [result.distanceKm,0.000001,1000],[result.distanceM,0.000001,100000],
+    [result.intervalsCompleted,1,1000,true],
+  ].some(([value,min,max,integer=false])=>evidenceNumber(
+    typeof value==='string'?value.replace(',','.'):value,{min,max,integer})!==null);
   const nameFor=(exerciseId,block)=>{
     if(block?.type==='exercise'&&block.exerciseId===exerciseId&&block.name)return String(block.name);
     const catalogName=typeof catalog?.get==='function'?catalog.get(exerciseId)?.name_es:null;
@@ -1361,7 +1395,7 @@ export function renderCoachCompletionEvidence(execution,session,catalog){
     const changed=Boolean(planned&&actualItems.some((item)=>item.exerciseId!==planned.exerciseId));
     const displayName=originalName||recordedNames[0]||`Ejercicio ${index+1}`;
     const prescription=planned?.prescription||{};
-    const profile=exerciseMeasurementProfile({id:planned?.exerciseId||first?.exerciseId,name_es:displayName});
+    const profile=exerciseMeasurementProfile({id:planned?.exerciseId||first?.exerciseId,name_es:displayName,measurementProfile:prescription.measurementProfile});
     const plannedGoal=planned&&(profile.cardio||profile.kind==='carry')?metricPrescriptionSummary(prescription,{id:planned.exerciseId,name_es:displayName,measurementProfile:prescription.measurementProfile}):planned?[
       String(prescription.reps??'').trim()||null,
       String(prescription.plannedLoad??'').trim()?`Carga ${String(prescription.plannedLoad).trim()}`:null,
@@ -1372,18 +1406,17 @@ export function renderCoachCompletionEvidence(execution,session,catalog){
         :'Sin snapshot histórico confirmado';
     const actual=[];
     const omissions=[];
-    let totalSets=0;
+    let totalSets=0,conflicts=0;
     for(const item of actualItems){
       const sets=count(item.sets);
       totalSets+=sets;
       for(let number=1;number<=sets;number+=1){
         const step={...item,setNumber:number,totalSets:sets};
         const result=executionResultForStep(execution,step,number);
+        const skipped=skippedSetForStep(execution,step,number);
+        if(recorded(result)&&skipped){conflicts++;continue;}
         if(recorded(result))actual.push({number,result,exerciseId:item.exerciseId});
-        else{
-          const skipped=skippedSetForStep(execution,step,number);
-          if(skipped)omissions.push({number,reason:skipped.reason,exerciseId:item.exerciseId});
-        }
+        else if(skipped)omissions.push({number,reason:skipped.reason,exerciseId:item.exerciseId});
       }
     }
     const setList=actual.map(({number,result,exerciseId})=>
@@ -1392,23 +1425,24 @@ export function renderCoachCompletionEvidence(execution,session,catalog){
     const omittedList=omissions.map(({number,reason,exerciseId})=>
       `<li><span>${e(nameFor(exerciseId,block))} · Serie ${e(number)}</span><strong>Omitida explícitamente</strong>${reason?`<p>${e(reason)}</p>`:''}</li>`
     ).join('');
-    const missing=Math.max(0,totalSets-actual.length-omissions.length);
+    const missing=Math.max(0,totalSets-actual.length-omissions.length-conflicts);
     const extra=planned?Math.max(0,totalSets-count(planned.sets)):0;
     const changeNote=changed?`<p>Sustitución registrada: ${e(originalName)} → ${e(recordedNames.join(' / '))}</p>`:'';
     const planCount=planned?`${e(count(planned.sets))} series · `:'';
     const extraNote=extra>0?`<p>${e(extra)} serie${extra===1?'':'s'} adicional${extra===1?'':'es'} respecto del plan original.</p>`:'';
     return `<li class="m26-session-completion-evidence-item" data-completion-evidence-block="${e(first?.blockId||'')}">
-      <div class="m26-session-completion-evidence-heading"><strong>${e(displayName)}</strong><span>${e(actual.length)} de ${e(totalSets)} series registradas</span></div>
+      <div class="m26-session-completion-evidence-heading"><strong>${e(displayName)}</strong><span>${actualItems.length?`${e(actual.length)} de ${e(totalSets)} series registradas`:"Sin correspondencia en la secuencia ejecutada"}</span></div>
       <p><span>Previsto:</span> ${planCount}${e(plannedGoal)}</p>
       ${changeNote}
       <ol>${setList}${omittedList||(!actual.length?'<li>Sin series registradas</li>':'')}</ol>
       ${omissions.length?`<p>${e(omissions.length)} serie${omissions.length===1?'':'s'} omitida${omissions.length===1?'':'s'} expresamente.</p>`:''}
       ${missing?`<p>${e(missing)} serie${missing===1?'':'s'} sin registro; no se considera${missing===1?'':'n'} realizada${missing===1?'':'s'} ni omitida${missing===1?'':'s'}.</p>`:''}
+      ${conflicts?'<p>Hay registros y omisiones contradictorios para una misma serie. Revisa los datos antes de interpretarlos.</p>':''}
       ${extraNote}
     </li>`;
   });
   if(!rows.length)return '';
-  return `<details class="m26-session-options m26-session-completion-evidence" data-coach-completion-evidence>
+  return `${renderCompletionPlanOverview(execution)}<details class="m26-session-options m26-session-completion-evidence" data-coach-completion-evidence>
     <summary>Revisar planificado y registrado</summary>
     <p>Datos de esta ejecución. Las series sin registro no se tratan como realizadas y las cargas no se convierten ni se suman automáticamente.</p>
     <ol class="m26-session-completion-evidence-list">${rows.join('')}</ol>
