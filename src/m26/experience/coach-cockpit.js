@@ -556,6 +556,14 @@ function commercialItemFromCrm(crm={}){
   });
 }
 
+// Stable task identity, not visual position or client identity alone.
+ // A client can have independent training and commercial follow-ups.
+export function coachPriorityTaskKey(item){
+  const id=txt(item?.clientId);
+  if(!id)return null;
+  return JSON.stringify([id,txt(item.source),txt(item.kind),txt(item.decisionType),
+    txt(item.actionType),txt(item.nextAction?.key),txt(item.nextAction?.area)]);
+}
 function compareItems(a,b){
   if(a.rank!==b.rank)return a.rank-b.rank;
 

@@ -100,3 +100,12 @@ test('Coach never collapses distinct follow-up or the operational conflict inste
   const conflict=renderHoyRoute(coach({operations:{conflicts:1},coachCockpit:cockpit}));
   assert.doesNotMatch(conflict,/data-coach-hero-context/u);
 });
+
+test('Coach Today retains informational follow-ups even with no urgent priority',()=>{
+ const info={kind:'info',clientId:'a',clientName:'Cliente A',reason:'Renovación próxima',source:'crm-renewals',nextAction:{key:'review_renewal',area:'clientes'}};
+ const html=renderHoyRoute(coach({coachCockpit:{totalClients:2,attentionCount:0,infoCount:1,items:[info]}}));
+ assert.match(html,/Renovación próxima/u);
+ assert.match(html,/data-coach-priority-task=/u);
+ assert.match(html,/1 seguimiento/u);
+ assert.doesNotMatch(html,/1 requiere atención/u);
+});

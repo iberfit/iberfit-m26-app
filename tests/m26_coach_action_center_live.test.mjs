@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {resolveCoachActionNavigation} from '../src/m26/shell/shell-controller.js';
+import {resolveCoachActionNavigation,matchCoachPriorityTasks} from '../src/m26/shell/shell-controller.js';
+import {coachPriorityTaskKey} from '../src/m26/experience/coach-cockpit.js';
 
 function state({role='coach',selectedClientId=null}={}){
   return {
@@ -58,4 +59,19 @@ test('Shell intercepts Coach Action Center before generic client selection',asyn
   assert.match(source,/event\.stopPropagation/u);
   assert.match(source,/if\(!sameClient\)store\.selectClient\(decision\.clientId\)/u);
   assert.match(source,/if\(!sameArea\)store\.navigate\(decision\.area\)/u);
+});
+
+test('Coach priority actions bind exact task identity across reordered cards, not list position',()=>{
+ const training={clientId:'A',source:'adherence',kind:'warning',decisionType:'review',nextAction:{key:'review',area:'progreso'}};
+ const renewal={clientId:'A',source:'crm-renewals',kind:'process',nextAction:{key:'review_renewal',area:'clientes'}};
+ const other={clientId:'B',source:'experience-core',kind:'process',nextAction:{key:'prepare_plan',area:'planificacion'}};
+ const card=(item,owner=item.clientId)=>({getAttribute:()=>coachPriorityTaskKey(item),querySelector:()=>({getAttribute:()=>owner})});
+ assert.deepEqual(matchCoachPriorityTasks([card(other),card(renewal),card(training)],[training,other,renewal]),[other,renewal,training]);
+ assert.deepEqual(matchCoachPriorityTasks([card(training,'B'),card(other),card(renewal)],[training,other]),[null,other,null]);
+ assert.deepEqual(matchCoachPriorityTasks([card(training)],[training,{...training}]),[null]);
+});
+test('Coach priority enhancement is not limited to the first six tasks',()=>{
+ const items=Array.from({length:10},(_,i)=>({clientId:String(i),source:'followup',kind:'warning',nextAction:{area:'expediente'}}));
+ const cards=items.slice(7).map(item=>({getAttribute:()=>coachPriorityTaskKey(item),querySelector:()=>({getAttribute:()=>item.clientId})}));
+ assert.deepEqual(matchCoachPriorityTasks(cards,items),items.slice(7));
 });

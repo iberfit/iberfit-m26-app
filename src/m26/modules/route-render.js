@@ -1,4 +1,5 @@
 import {renderCommunicationRoute} from '../communication/route-render.js';
+import {coachPriorityTaskKey} from '../experience/coach-cockpit.js';
 import {areaAllowedForRole} from '../shell/navigation.js';
 import {buildCoachFollowUpPlan} from '../engagement/adherence-engine.js';
 import {renderAdminRoute} from '../admin/route-render.js';
@@ -197,7 +198,7 @@ function coachPriorityCard(item={}) {
           ?'pending'
           :'neutral';
 
-  return `<article class="m26-list-card m26-coach-priority-card">
+  return `<article class="m26-list-card m26-coach-priority-card" data-coach-priority-task="${escapeHtml(coachPriorityTaskKey(item)||'')}">
     <div>
       <p class="m26-eyebrow">${escapeHtml(item.stageLabel||'Seguimiento')}</p>
       <h3>${escapeHtml(item.clientName||'Cliente')}</h3>
@@ -511,13 +512,13 @@ function renderCoachHoyRoute(vm) {
 
     </div>
 
-    ${attentionCount?`      <section class="m26-panel m26-panel-soft m26-coach-home-section m26-coach-home-attention">
+    ${allAttentionItems.length?`      <section class="m26-panel m26-panel-soft m26-coach-home-section m26-coach-home-attention">
         <div class="m26-panel-heading">
           <div>
             <p class="m26-eyebrow">Atención de cartera</p>
             <h2>Atención</h2>
           </div>
-          ${badge(attentionStatus,attentionCount?'warning':'success')}
+          ${badge(attentionCount?attentionStatus:countLabel(cockpit?.infoCount||0,'seguimiento','seguimientos'),attentionCount?'warning':'neutral')}
         </div>
         ${attentionBody}
         ${(cockpit?.items?.length||0)>4?'<button type="button" class="m26-text-action" data-m26-area="clientes">Gestionar cartera completa</button>':''}
