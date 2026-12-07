@@ -3,6 +3,7 @@ import {focusFirstNeededControl} from '../ui/guided-input.js';
 import {createAdminRouteViewModel} from './view-model.js';
 import {openBusinessReport} from './business-report.js';
 import {coachAvailabilityMinute,COACH_AVAILABILITY_MODES} from './coach-capacity.js';
+import {canWriteCoachAvailability} from './permission-policy.js';
 import {LEAD_STATES,resolveLeadNextAction} from './lead-followup.js';
 const toast=(message)=>{try{globalThis.dispatchEvent(new CustomEvent('m26:toast',{detail:{message}}));}catch{}};
 const text=(data,key,max=4000)=>String(data.get(key)||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max);
@@ -370,6 +371,7 @@ export function createAdminController({root,store,service,render=()=>{},getSessi
     if(kind==='role-change'){const action=text(data,'action',20);return run({type:action==='revoke'?'ADMIN_ROL_REVOCAR':'ADMIN_ROL_OTORGAR',entityId:text(data,'userId',200),organizationId:org,reason:text(data,'reason',500),payload:{userId:text(data,'userId',200),role:text(data,'role',30)}},action==='revoke'?'Aplicación revocada.':'Aplicación autorizada.');}
     if(kind==='user-delete')return run({type:'ADMIN_USUARIO_ELIMINAR',entityId:text(data,'userId',200),organizationId:org,baseRevision:rev(data),reason:text(data,'reason',500),payload:{userId:text(data,'userId',200),confirmUserId:text(data,'confirmUserId',200),confirmValue:text(data,'confirmValue',254),confirmPhrase:text(data,'confirmPhrase',20),confirmAcknowledged:text(data,'confirmAcknowledged',10)==='yes'}},(result)=>adminDeletionOutcome('user',result));
     if(kind==='coach-availability-save'||kind==='coach-availability-retire'){
+      if(!canWriteCoachAvailability(store.getState().admin)){toast('La edición de horarios aún no está disponible. Puedes consultar la capacidad registrada.');return false;}
       const coachUserId=text(data,'coachUserId',200),slotId=text(data,'slotId',200);
       const retiring=kind==='coach-availability-retire';
       const action=retiring?'retire':slotId?'update':'create';

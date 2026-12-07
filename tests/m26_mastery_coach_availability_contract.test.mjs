@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createAdminCommand} from '../src/m26/admin/command-catalog.js';
 import {projectAdminSnapshot} from '../src/m26/admin/admin-state.js';
+import {canWriteCoachAvailability} from '../src/m26/admin/permission-policy.js';
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 test('MASTERY availability writer is admin-capability and assurance fenced, with existing receipt/audit and CAS',()=>{
  const sql=read('supabase/release-procedures/pm08_coach_availability_v1.sql');
@@ -22,14 +23,23 @@ test('MASTERY availability writer is admin-capability and assurance fenced, with
 test('MASTERY availability command cannot be dispatched without global appointment capability',()=>{
  const raw={ok:true,organization:{id:'o'},permissions:['appointment.manage_global'],data:{}};
  const input={type:'ADMIN_COACH_DISPONIBILIDAD_GUARDAR',entityId:'c',reason:'Horario semanal',payload:{coachUserId:'c',action:'create'}};
- assert.equal(createAdminCommand(input,projectAdminSnapshot(raw,{role:'admin'})).onlineOnly,true);
+ const admin=projectAdminSnapshot(raw,{role:'admin'});
+ assert.equal(canWriteCoachAvailability(admin),false);
+ assert.throws(()=>createAdminCommand(input,admin),/M26_ADMIN_COACH_AVAILABILITY_NOT_ENABLED/u);
+ const enabled={...raw,permissions:['appointment.manage_global','coach.availability.write_v1']};
+ assert.equal(canWriteCoachAvailability(projectAdminSnapshot(enabled,{role:'admin'})),true);
+ assert.equal(createAdminCommand(input,projectAdminSnapshot(enabled,{role:'admin'})).onlineOnly,true);
+ assert.equal(canWriteCoachAvailability(projectAdminSnapshot({...raw,permissions:['coach.availability.write_v1']},{role:'admin'})),false);
+ assert.equal(canWriteCoachAvailability(projectAdminSnapshot(enabled,{role:'coach'})),false);
  assert.throws(()=>createAdminCommand(input,projectAdminSnapshot({...raw,permissions:[]},{role:'admin'})));
  assert.throws(()=>createAdminCommand(input,projectAdminSnapshot(raw,{role:'coach'})));
 });
 test('MASTERY forms are restricted to Coach profile and existing admin mutation service',()=>{
  const renderer=read('src/m26/admin/route-render.js'),view=read('src/m26/admin/view-model.js'),controller=read('src/m26/admin/controller.js');
  assert.match(renderer,/canManageAvailability&&coach.availabilityEditable===true/u);
- assert.match(view,/canManageAvailability:adminCan\(state.admin,ADMIN_CAPABILITIES.APPOINTMENT_MANAGE_GLOBAL\)/u);
+ assert.match(view,/canManageAvailability:canWriteCoachAvailability\(state.admin\)/u);
+ assert.match(controller,/if\(!canWriteCoachAvailability\(store.getState\(\).admin\)\)/u);
+ assert.match(read('src/m26/admin/command-catalog.js'),/M26_ADMIN_COACH_AVAILABILITY_NOT_ENABLED/u);
  assert.match(controller,/ADMIN_COACH_DISPONIBILIDAD_GUARDAR/u);
  assert.match(controller,/coachAvailabilityMinute/u);
  assert.match(read('src/m26/admin/service.js'),/PRIVILEGED_REAUTH_COMMANDS[^\n]+ADMIN_COACH_DISPONIBILIDAD_GUARDAR/u);
