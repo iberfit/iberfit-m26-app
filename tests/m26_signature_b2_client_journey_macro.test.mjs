@@ -109,3 +109,23 @@ test('ULTIMATE Hoy never borrows a start permission from a different appointment
  const unscoped=renderHoyRoute(today({rc39:{sessionProjections:[proj('s1',{clientId:undefined})]}}));
  assert.doesNotMatch(unscoped,/data-workflow-action="start-published-session"/u);
 });
+
+test('ULTIMATE Today reconciles both appointment views and never chooses a conflicting direct start',()=>{
+ const a=appt('next','s1'),p=proj('s1',{appointmentId:'next'});
+ for(const model of [
+   today({appointments:[a],upcoming:[{...a,statusRaw:'cancelada'}],rc39:{sessionProjections:[p]}}),
+   today({appointments:[a],upcoming:[{...a,sessionId:'s2'}],rc39:{sessionProjections:[p]}}),
+   today({appointments:[a,{...a,statusRaw:'cancelada'}],upcoming:[a],rc39:{sessionProjections:[p]}}),
+   today({appointments:[a],upcoming:[a],rc39:{sessionProjections:[p,{...p,canClientStart:false}]}}),
+   today({rc39:{sessionProjections:[proj('free'),proj('free',{canClientStart:false})]}}),
+ ]){
+   assert.doesNotMatch(renderHoyRoute(model),/data-workflow-action="start-published-session"/u);
+ }
+ const h=renderHoyRoute(today({appointments:[a],upcoming:[a],rc39:{sessionProjections:[p]}}));
+ assert.equal(count(h,'data-workflow-action="start-published-session"'),1);
+});
+test('ULTIMATE Today does not present a canceled appointment as the next confirmed booking',()=>{
+ const h=renderHoyRoute(today({upcoming:[{...appt('cancel','s1'),statusRaw:'cancelada',title:'Cita cancelada privada'}]}));
+ assert.match(h,/Sin cita programada/u);
+ assert.doesNotMatch(h,/Cita cancelada privada/u);
+});

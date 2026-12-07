@@ -689,30 +689,35 @@ function renderClientHoyRoute(vm) {
     const sessionId=String(item?.sessionId||'').trim();
     const appointmentId=String(item?.id||'').trim();
     if(!sessionId||!appointmentId)return null;
-    return projections.find(projection=>canStartProjection(projection)&&
+    const matches=projections.filter(projection=>
       projectionId(projection)===sessionId&&
-      String(projection.appointmentId||'').trim()===appointmentId)||null;
+      String(projection.appointmentId||'').trim()===appointmentId);
+    return matches.length===1&&canStartProjection(matches[0])?matches[0]:null;
   };
 
-  const upcomingAppointmentIds=new Set(upcoming.map(item=>String(item?.id||'').trim()).filter(Boolean));
+  const confirmedAppointment=item=>['confirmada','confirmado','confirmed'].includes(String(item?.statusRaw||'').trim().toLowerCase());
+  const consistentUpcomingAppointment=item=>{
+    const id=String(item?.id||'').trim(),sessionId=String(item?.sessionId||'').trim();
+    if(!id||!sessionId||!confirmedAppointment(item))return false;
+    const matches=upcoming.filter(row=>String(row?.id||'').trim()===id);
+    const todayMatches=appointments.filter(row=>String(row?.id||'').trim()===id);
+    return matches.length===1&&todayMatches.length===1&&
+      confirmedAppointment(matches[0])&&String(matches[0].sessionId||'').trim()===sessionId;
+  };
   const linkedAppointmentSessionIds=new Set([...appointments,...upcoming].map(item=>String(item?.sessionId||'').trim()).filter(Boolean));
   // Historical confirmed appointments never become an immediate workout.
   const runnable=appointments.find((item)=>{
-    if(!upcomingAppointmentIds.has(String(item?.id||'').trim()))return false;
-    const status=String(item?.statusRaw||'').trim().toLowerCase();
-    const sessionId=String(item?.sessionId||'').trim();
-    return Boolean(sessionId)&&
-      ['confirmada','confirmado','confirmed'].includes(status)&&
-      Boolean(startProjectionForAppointment(item));
+    return consistentUpcomingAppointment(item)&&Boolean(startProjectionForAppointment(item));
   })||null;
 
   const standaloneGuided=serviceActive?projections.find((item)=>{
     const id=String(item?.id||'').trim();
-    return canStartProjection(item)&&!item.appointmentId&&!linkedAppointmentSessionIds.has(id);
+    return canStartProjection(item)&&!item.appointmentId&&!linkedAppointmentSessionIds.has(id)&&
+      projections.filter(row=>projectionId(row)===id).length===1;
   }):null;
   const firstProjection=projections[0]||null;
   // A past appointment from today's historical list is not an upcoming booking.
-  const nextAppointment=upcoming[0]||null;
+  const nextAppointment=upcoming.find(confirmedAppointment)||null;
   const planName=client?.cycle?.name||null;
   const iriLabel=client?.iri?.confirmed
     ?client.iri.processLabel||client.iri.coverageLabel||'Confirmado'
@@ -746,9 +751,9 @@ function renderClientHoyRoute(vm) {
   const challengeGuideEventKey=challenge
     ?guideEventToken('challenge',challenge.id||null,challenge.title||null,challenge.target??null)
     :'';
-  const challengeProgress=challenge&&Number.isFinite(Number(challenge.progress))
-    ?Math.max(0,Math.min(100,Number(challenge.progress)))
-    :null;
+  const measuredChallengeProgress=finiteOptionalNumber(challenge?.progress);
+  const challengeProgress=measuredChallengeProgress!==null&&measuredChallengeProgress>=0&&measuredChallengeProgress<=100
+    ?measuredChallengeProgress:null;
   const challengeCurrent=challenge?.current===null||challenge?.current===undefined
     ?'—'
     :`${challenge.current} ${challenge.unit||''}`.trim();
@@ -879,7 +884,7 @@ function renderClientHoyRoute(vm) {
   const todayAppointmentIds=new Set(appointments.map(item=>String(item?.id||'').trim()).filter(Boolean));
   const appointmentMarkup=agendaItems.map((item)=>appointmentCard(item,{
     canStartSession:serviceActive&&todayAppointmentIds.has(String(item?.id||'').trim())&&
-      Boolean(startProjectionForAppointment(item)),
+      consistentUpcomingAppointment(item)&&Boolean(startProjectionForAppointment(item)),
   })).join('');
   const iriCompleted=client?.iri?.confirmed===true;
   const iriPending=Boolean(client?.iri&&!iriCompleted);

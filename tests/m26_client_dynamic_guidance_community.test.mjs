@@ -564,3 +564,14 @@ test('Hoy guía a Progreso cuando existe evolución real y mantiene la alerta de
   assert.match(guide,/id:'client-moment-progress-ready'[\s\S]*?priority:80[\s\S]*?area:'hoy'[\s\S]*?actionArea:'progreso'/u);
   assert.match(guide,/sin mezclar el Diagnóstico IRI inicial con tu evolución/u);
 });
+
+test('Client challenge keeps absent or invalid progress distinct from measured zero',()=>{
+ const base={role:'client',clients:[{id:'c1',name:'Cliente',serviceActive:true}],appointments:[],upcoming:[],rc39:{sessionProjections:[]},operations:{}};
+ for(const progress of [null,undefined,'',false,-1,101,'invalid']){
+   const html=renderHoyRoute({...base,challengePreview:{id:'r1',title:'Reto de prueba',progress,target:10}});
+   assert.match(html,/Reto de prueba/u);
+   assert.doesNotMatch(html,/<progress max="100"/u);
+ }
+ const html=renderHoyRoute({...base,challengePreview:{id:'r1',title:'Reto de prueba',progress:0,current:0,target:10}});
+ assert.match(html,/<progress max="100" value="0"/u);
+});
