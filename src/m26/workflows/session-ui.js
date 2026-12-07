@@ -242,7 +242,9 @@ function liveTelemetryStrip(execution,catalog){
 const SESSION_REASON_PRESETS=Object.freeze(['Equipo no disponible','Molestia','Fatiga','Ajuste técnico']);
 function coachReasonPresets(target,isCoach){
   if(!isCoach)return '';
-  return `<div class="m26-session-reason-presets" data-session-reason-presets="${e(target)}" role="group" aria-label="Motivos rápidos">${SESSION_REASON_PRESETS.map((reason)=>`<button type="button" data-session-reason-preset-target="${e(target)}" data-session-reason-preset-value="${e(reason)}">${e(reason)}</button>`).join('')}</div>`;
+  const reasons=target==='substitute'?[...SESSION_REASON_PRESETS,'Dificultad técnica']:SESSION_REASON_PRESETS;
+  const contexts={'Equipo no disponible':'equipment','Dificultad técnica':'difficulty','Molestia':'discomfort','Fatiga':'fatigue'};
+  return `<div class="m26-session-reason-presets" data-session-reason-presets="${e(target)}" role="group" aria-label="Motivos rápidos">${reasons.map((reason)=>`<button type="button" data-session-reason-preset-target="${e(target)}" data-session-reason-preset-value="${e(reason)}"${target==='substitute'?` data-session-alternative-context="${contexts[reason]||'default'}"`:''}>${e(reason)}</button>`).join('')}</div>`;
 }
 function liveAddExerciseOptions(catalog,currentExercise={}){
   const currentId=String(currentExercise?.id||'').trim();
@@ -284,7 +286,24 @@ function alternativeOptions(catalog,currentExercise={},selectedId=null){
   const group=(label,items)=>items.length?`<optgroup label="${e(label)}">${items.map(option).join('')}</optgroup>`:'';
   return `<option value=""${selectedId?'':' selected'}>Sin alternativa fijada</option>${selected?group(compatible(selected)?'Alternativa actual':'Alternativa actual · revisar prescripción',[selected]):''}${group('Mismo patrón y material',preferred)}${group(equipment?'Mismo patrón · otro material':'Mismo patrón',secondary)}${group('Otros patrones · revisar con Coach',otherPatterns)}`;
 }
-function liveAlternativeOptions(catalog,currentExercise={},plannedAlternativeId=null,allowOtherPatterns=false){
+// Use documented catalogue attributes, not inferred medical suitability.
+export function rankLiveAlternatives(items,source={},preference='default'){
+  const normalize=value=>String(value||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/gu,'');
+  const levels={inicial:1,principiante:1,basico:1,intermedio:2,avanzado:3};
+  const intent=normalize(source.intent);
+  const muscles=new Set((Array.isArray(source.primary_muscles)?source.primary_muscles:[]).map(normalize).filter(Boolean));
+  const overlap=item=>new Set((Array.isArray(item.primary_muscles)?item.primary_muscles:[]).map(normalize).filter(value=>muscles.has(value))).size;
+  const difficulty=item=>Object.hasOwn(levels,normalize(item.difficulty))?levels[normalize(item.difficulty)]:Infinity;
+  const sameIntent=item=>Boolean(intent&&normalize(item.intent)===intent);
+  return [...items].sort((a,b)=>{
+    if(preference==='difficulty'){
+      const left=difficulty(a),right=difficulty(b);
+      if(left!==right)return left<right?-1:1;
+    }
+    return Number(sameIntent(b))-Number(sameIntent(a))||overlap(b)-overlap(a);
+  });
+}
+export function liveAlternativeOptions(catalog,currentExercise={},plannedAlternativeId=null,allowOtherPatterns=false,{preference='default',retainId=null}={}){
   const currentId=String(currentExercise?.id||'').trim();
   const pattern=String(currentExercise?.pattern||'').trim();
   const equipment=String(currentExercise?.equipment||'').trim();
@@ -294,19 +313,32 @@ function liveAlternativeOptions(catalog,currentExercise={},plannedAlternativeId=
   const sameEquipment=equipment?candidates.filter((item)=>String(item.equipment||'').trim()===equipment):[];
   const sameIds=new Set(sameEquipment.map((item)=>item.id));
   const otherEquipment=candidates.filter((item)=>!sameIds.has(item.id));
-  const preferred=sameEquipment.slice(0,6);
-  const secondary=otherEquipment.slice(0,6);
+  const take=items=>{
+    const ranked=rankLiveAlternatives(items,currentExercise,preference);
+    const selected=ranked.slice(0,6);
+    const retained=ranked.find(item=>item.id===retainId);
+    if(retained&&!selected.some(item=>item.id===retained.id))selected.splice(5,1,retained);
+    return selected;
+  };
+  const preferred=take(sameEquipment);
+  const secondary=take(otherEquipment);
   // Only the Coach can consider a different movement pattern, and only as
   // a last resort when the catalogue has no matching-pattern alternative.
   const otherPatterns=allowOtherPatterns&&preferred.length===0&&secondary.length===0
-    ?catalog.search('').filter(item=>compatible(item)&&item.id!==plannedId).slice(0,6)
+    ?take(catalog.search('').filter(item=>compatible(item)&&item.id!==plannedId))
     :[];
   const visibleIds=new Set([...preferred,...secondary].map((item)=>item.id));
   const plannedRecord=plannedId&&plannedId!==currentId&&!visibleIds.has(plannedId)?catalog.get(plannedId):null;
   const planned=plannedRecord&&compatible(plannedRecord)?plannedRecord:null;
   const option=(item)=>`<option value="${e(item.id)}"${item.id===plannedId?' selected':''}>${e(alternativeLabel(item))}</option>`;
   const group=(label,items)=>items.length?`<optgroup label="${e(label)}">${items.map(option).join('')}</optgroup>`:'';
-  const markup=`${planned?group('Alternativa planificada',[planned]):''}${group('Mismo patrón y material',preferred)}${group(equipment?'Mismo patrón · otro material':'Mismo patrón',secondary)}${group('Otros patrones · revisar con Coach',otherPatterns)}`;
+  const planGroup=planned?group('Alternativa planificada',[planned]):'';
+  const sameGroup=group('Mismo patrón y material',preferred);
+  const otherGroup=group(equipment?'Mismo patrón · otro material':'Mismo patrón',secondary);
+  const fallbackGroup=group('Otros patrones · revisar con Coach',otherPatterns);
+  const markup=preference==='equipment'&&equipment
+    ?otherGroup+planGroup+sameGroup+fallbackGroup
+    :planGroup+sameGroup+otherGroup+fallbackGroup;
   return Object.freeze({markup,count:preferred.length+secondary.length+otherPatterns.length+(planned?1:0),incompatiblePlanned:Boolean(plannedRecord&&!planned)});
 }
 function blockField({blockId,exerciseId='',field,label,value,type='text',min='',max='',step='',maxLength='',placeholder=''}){const guidance=field==='targetRpe'?renderGuidanceTrigger('training-load',{label:'Ayuda sobre carga, RPE y RIR'}):'';return `<label><span class="m26-guidance-inline">${e(label)}${guidance}</span><input type="${e(type)}" value="${e(value)}" data-session-block-field="${e(field)}" data-block-id="${e(blockId)}"${exerciseId?` data-exercise-id="${e(exerciseId)}"`:''}${min!==''?` min="${e(min)}"`:''}${max!==''?` max="${e(max)}"`:''}${step!==''?` step="${e(step)}"`:''}${maxLength!==''?` maxlength="${e(maxLength)}"`:''}${placeholder?` placeholder="${e(placeholder)}"`:''}></label>`;}
@@ -2090,6 +2122,7 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
             ${liveAlternatives.incompatiblePlanned?`<small class="m26-field-help" role="status">${isCoach?'La alternativa prevista necesita una prescripción diferente. Añade el ejercicio con su propio objetivo.':'La alternativa prevista requiere otro objetivo. Consulta con tu Coach.'}</small>`:''}
              <label>Motivo de sustitución<input maxlength="500" data-session-substitute-reason></label>
             ${coachReasonPresets('substitute',isCoach)}
+            ${isCoach?`<div data-session-alternative-guidance role="status"><small data-alternative-guidance="default">Revisa el material, la intención y la carga antes de confirmar.</small><small data-alternative-guidance="equipment" hidden>Se muestra primero el mismo patrón con otro material, si está disponible. Confirma que el material realmente está disponible.</small><small data-alternative-guidance="difficulty" hidden>Menor dificultad técnica registrada primero dentro de cada grupo. Revisa la exigencia real y la prescripción.</small><small data-alternative-guidance="discomfort" hidden>No hay una alternativa segura garantizada por el catálogo. Valora la molestia antes de continuar o sustituir.</small><small data-alternative-guidance="fatigue" hidden>Valora el esfuerzo y la recuperación antes de cambiar el ejercicio. La dificultad técnica no mide la fatiga.</small></div>`:'<small>Si aparece dolor o molestia, no fuerces el movimiento. Consulta con tu Coach antes de continuar.</small>'}
             <button type="button" data-session-action="substitute" data-from-exercise-id="${e(step.exerciseId)}" ${substitutionDisabled?`disabled aria-disabled="true" title="${e(substitutionTitle)}"`:''}>${e(substitutionActionLabel)}</button>
             <label>Motivo para omitir el resto del ejercicio<input maxlength="500" data-session-skip-exercise-reason></label>
             ${coachReasonPresets('skip-exercise',isCoach)}

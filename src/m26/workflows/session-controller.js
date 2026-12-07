@@ -17,7 +17,8 @@ import {createM26Id} from '../platform/id.js';
 import {executionElapsedMs,formatDuration,restRemainingSeconds,restCountdownProgress,coachRestTransitionEligible} from './session-timer.js';
 import {enhanceSessionSyncRecoveryBanner,openSessionRecoveryReview,sessionExitTarget,sessionCommandFailureOutcome,sessionRejectedSyncOutcome} from './session-sync-recovery-ui.js';
 import {fillEmptyControls} from '../ui/guided-input.js';
-import {renderSessionLibraryResults} from './session-ui.js';
+import {renderSessionLibraryResults,liveAlternativeOptions} from './session-ui.js';
+import {applyIberfitSurfaceTranslations} from '../ui/i18n-surface.js';
 import {liveHeartRatePresentation} from './session-ui.js';
 import {deriveLiveSessionIntelligence,LIVE_SESSION_CURRENT_READING_MAX_AGE_MS} from '../intelligence/live-session-intelligence.js';
 import {sessionDeliveryModality,sessionDeliveryOwnership,sessionRequiresConfirmedAppointment,actorCanExecuteSession,sessionReadyToStart} from '../rc39/session-policy.js';
@@ -628,6 +629,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   let mounted=false,autosaveTimer=null,scheduledContext=null,autosaveChain=Promise.resolve();
   // Volatile notes, scoped to the exact Coach + client + draft.
   let captureState=null;
+  let alternativeDraft=null;
   let executionDraftTimer=null,scheduledExecutionContext=null,executionDraftChain=Promise.resolve();
   let pendingExecutionSyncTimer=null,pendingExecutionSyncRunning=false;
   const safeDelay=Math.max(50,Math.min(2000,Number(autosaveDelayMs)||180));
@@ -882,6 +884,54 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   function isCoachContext(context){
     const role=String(context?.actor?.role||'').trim().toLowerCase();
     return role==='coach'||role==='entrenador';
+  }
+  function alternativeScope(context){
+    const x=context?.execution;
+    const step=x&&context?.session?currentStep(x,context.session):null;
+    const owner=String(context?.actor?.userId||context?.actor?.id||'').trim();
+    return owner&&x?.id&&x?.clientId&&step&&x.status==='active'?
+      JSON.stringify([owner,context.actor.role,x.clientId,x.id,x.index,x.setIndex,step.blockId,step.exerciseId]):null;
+  }
+  function applyAlternativeContext(context,preference='default',selectedId=null){
+    const select=root.querySelector?.('[data-session-substitute]');
+    const step=context?.execution&&context?.session?currentStep(context.execution,context.session):null;
+    if(!select||!step||!context?.catalog||!isCoachContext(context)||!select.ownerDocument)return false;
+    const ex=context.catalog.get(step.exerciseId)||step.exercise||{};
+    if(!['default','equipment','difficulty','discomfort','fatigue'].includes(preference))preference='default';
+    const selection=selectedId??select.value;
+    const result=liveAlternativeOptions(context.catalog,{...ex,measurementProfile:step.prescription?.measurementProfile||ex.measurementProfile},
+      step.prescription?.alternativeId,true,{preference,retainId:selection});
+    if(result.count){
+      select.innerHTML=result.markup;
+      // Reorder only; never replace an explicit selection or confirm a substitution.
+      if(Array.from(select.options||[]).some(option=>option.value===selection))select.value=selection;
+      else select.selectedIndex=-1;
+      applyIberfitSurfaceTranslations(select);
+    }
+    for(const node of root.querySelectorAll?.('[data-alternative-guidance]')||[])
+      node.hidden=node.getAttribute('data-alternative-guidance')!==preference;
+    return true;
+  }
+  function rememberAlternativeDraft(context,preference){
+    const scope=alternativeScope(context);
+    const reason=root.querySelector?.('[data-session-substitute-reason]');
+    const select=root.querySelector?.('[data-session-substitute]');
+    if(!scope||!reason||!select){alternativeDraft=null;return;}
+    alternativeDraft={scope,reason:String(reason.value||'').slice(0,500),selectedId:select.value,
+      preference:preference||(alternativeDraft?.scope===scope?alternativeDraft.preference:'default'),node:select};
+  }
+  function restoreAlternativeDraft(context){
+    if(!alternativeDraft)return;
+    if(alternativeDraft.scope!==alternativeScope(context)){alternativeDraft=null;return;}
+    const select=root.querySelector?.('[data-session-substitute]');
+    const reason=root.querySelector?.('[data-session-substitute-reason]');
+    if(!select||!reason){alternativeDraft=null;return;}
+    if(select===alternativeDraft.node)return;
+    reason.value=alternativeDraft.reason;
+    if(isCoachContext(context))applyAlternativeContext(context,alternativeDraft.preference,alternativeDraft.selectedId);
+    else if(Array.from(select.options||[]).some(option=>option.value===alternativeDraft.selectedId))select.value=alternativeDraft.selectedId;
+    else select.selectedIndex=-1;
+    alternativeDraft.node=select;
   }
   function syncRecoveryReviewControl(context=getContext()){
     return enhanceSessionSyncRecoveryBanner(root,context?.execution,{role:context?.actor?.role});
@@ -1205,6 +1255,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     restoreSessionBuilderDisclosureState(root,disclosure,draftAfter);
     restoreSessionBuilderFocus(root,focused,draftAfter);
     restoreLiveDisclosure(liveDisclosure,after);
+    restoreAlternativeDraft(after);
     hydrateCapture(after);
     hydrateActiveSetDraft(after);
     primeCoachSetDraft(after);
@@ -1446,6 +1497,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     // archive clones, delaying Coach route paint by seconds.
     // Keep all session affordances, timers and first-tap authorization checks.
     const context=getContext();
+    restoreAlternativeDraft(context);
     bindSessionStickyTop();hydrateActiveSetDraft(context);hydrateFinalFeedbackDraft(context);syncLiveAddExerciseControl(context);syncFinishControl(context);syncManualSyncControl(context);syncQuickRpeControl();syncRecoveryReviewControl(context);scheduleCoachRestAutoAdvance(context);ensureSessionClockTicker(context);
     // A shell render can still show the previous area, a loading transition or
     // a different session. Do not consume the user's 30-second entry intent
@@ -1527,6 +1579,12 @@ async function click(event){
     const input=selector?root.querySelector?.(selector):null;
     if(value&&input){
       input.value=value;
+      if(target==='substitute'){
+        const context=getContext();
+        const preference=reasonPreset.getAttribute('data-session-alternative-context')||'default';
+        if(isCoachContext(context))applyAlternativeContext(context,preference);
+        rememberAlternativeDraft(context,preference);
+      }
       try{input.focus?.({preventScroll:true});}catch{input.focus?.();}
     }
     return;
@@ -1966,6 +2024,7 @@ async function click(event){
       if(mounted)scheduleCoachRestAutoAdvance(getContext());
     }}
   function input(event){const context=getContext();
+    if(event.target.closest?.('[data-session-substitute-reason],[data-session-substitute]'))rememberAlternativeDraft(context);
     const notes=event.target.closest?.('[data-session-capture-input]');
     if(notes){
       const scope=captureScope(context);
@@ -2033,6 +2092,7 @@ async function click(event){
     button.click?.();
   }
   function change(event){
+    if(event.target.closest?.('[data-session-substitute]'))rememberAlternativeDraft(getContext());
     const filter=event.target.closest?.('[data-session-filter]');
     if(filter){
       const context=getContext();
@@ -2065,5 +2125,5 @@ async function click(event){
         syncFinishControl(active);syncManualSyncControl(active);
         syncQuickRpeControl();syncRecoveryReviewControl(active);
         scheduleCoachRestAutoAdvance(active);ensureSessionClockTicker(active);
-      }},destroy(){if(!mounted)return;root.removeEventListener('click',captureSessionEntryIntent,true);root.removeEventListener('click',click);root.removeEventListener('input',input);root.removeEventListener('change',change);root.removeEventListener('keydown',keydown);root.removeEventListener('m26:shell-rendered',onShellRendered);lifecycleTarget?.removeEventListener?.('pagehide',pagehide);lifecycleTarget?.removeEventListener?.('pageshow',pageshow);visibilityTarget?.removeEventListener?.('visibilitychange',visibilitychange);clearPendingSessionEntry(root);captureState=null;mounted=false;unmountSessionStickyTop();stopSessionClockTicker();cancelCoachRestAutoAdvance();clearTimeout(autosaveTimer);clearTimeout(executionDraftTimer);clearTimeout(pendingExecutionSyncTimer);pendingExecutionSyncTimer=null;const context=getContext();void telemetry.stop(context?.execution,{reason:'controller-destroy'});persistLifecycleContext(context);},flushAutosave,start});
+      }},destroy(){if(!mounted)return;root.removeEventListener('click',captureSessionEntryIntent,true);root.removeEventListener('click',click);root.removeEventListener('input',input);root.removeEventListener('change',change);root.removeEventListener('keydown',keydown);root.removeEventListener('m26:shell-rendered',onShellRendered);lifecycleTarget?.removeEventListener?.('pagehide',pagehide);lifecycleTarget?.removeEventListener?.('pageshow',pageshow);visibilityTarget?.removeEventListener?.('visibilitychange',visibilitychange);clearPendingSessionEntry(root);captureState=null;alternativeDraft=null;mounted=false;unmountSessionStickyTop();stopSessionClockTicker();cancelCoachRestAutoAdvance();clearTimeout(autosaveTimer);clearTimeout(executionDraftTimer);clearTimeout(pendingExecutionSyncTimer);pendingExecutionSyncTimer=null;const context=getContext();void telemetry.stop(context?.execution,{reason:'controller-destroy'});persistLifecycleContext(context);},flushAutosave,start});
 }
