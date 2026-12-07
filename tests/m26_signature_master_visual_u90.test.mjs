@@ -303,3 +303,25 @@ test('U96 independently checks official horizontal 2027 signature and square mob
  assert.match(suite,/status\.mark\.css\/status\.mark\.cssHeight/u);
  assert.match(suite,/img\.decode\(\)/u);
 });
+
+test('SIGNATURE FINAL EXPRESSION uses the approved 2027 mark in current Admin and professional UI without altering legacy assets',()=>{
+ const admin=readFileSync(new URL('../src/m26/admin/route-render.js',import.meta.url),'utf8');
+ const route=readFileSync(new URL('../src/m26/modules/route-render.js',import.meta.url),'utf8');
+ const canonical='src="/m26/assets/brand/2027/iberfit-isotipo-dorado.svg"';
+ assert.equal(admin.split(canonical).length-1,2);
+ assert.equal(route.split(canonical).length-1,3);
+ for(const source of [admin,route])assert.doesNotMatch(source,/src="\/(?:public\/)?isotipo-iberfit\.png"/u);
+ assert.ok(readFileSync(new URL('../public/m26/assets/brand/2027/iberfit-isotipo-dorado.svg',import.meta.url),'utf8').includes('<svg'));
+});
+test('SIGNATURE FINAL EXPRESSION keeps distinct role layouts and wraps long actions at narrow widths',()=>{
+ const part=css.split('/* SIGNATURE FINAL EXPRESSION ·')[1]?.split('/* END SIGNATURE FINAL EXPRESSION */')[0]||'';
+ for(const role of ['client','coach','admin'])assert.ok(part.includes('data-m26-role="'+role+'"'));
+ assert.match(part,/@media\(max-width:390px\)/u);
+ assert.match(part,/\.m26-coach-home-quick\{\s*grid-template-columns:minmax\(0,1fr\)/u);
+ assert.match(part,/\.m26-signature-admin-next\{\s*display:grid;grid-template-columns:minmax\(0,1fr\)/u);
+ assert.match(part,/min-block-size:44px/u);
+ assert.match(part,/min-block-size:48px/u);
+ assert.match(part,/forced-colors:active/u);
+ assert.match(part,/focus-visible/u);
+ assert.doesNotMatch(part,/!important|position:fixed|display:none|pointer-events:none|opacity:0|gradient\(/u);
+});

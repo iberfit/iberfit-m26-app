@@ -5037,3 +5037,45 @@
 .m26-session-coach-set-fields .m26-session-quick-adjust>button:focus-visible{
   outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px;
 }
+
+/* SIGNATURE FINAL EXPRESSION · role-specific reading rhythm, not new controls.
+ * Existing semantic order, brand geometry and actions remain unchanged. */
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-compass-actions button>span:last-child{
+  min-inline-size:0;max-inline-size:100%;text-align:start;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-status>strong{
+  text-wrap:balance;line-height:1.22;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick button strong{
+  min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.3;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance>span{
+  min-inline-size:0;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-signature-admin-next>div{
+  min-inline-size:0;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-signature-admin-next>button{
+  min-block-size:44px;min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-stat>div>strong{
+  overflow-wrap:anywhere;font-variant-numeric:tabular-nums;
+}
+@media(max-width:390px){
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-compass-actions button{
+    min-block-size:48px;white-space:normal;
+  }
+  .m26-shell[data-m26-role="coach"] .m26-main .m26-coach-home-quick{
+    grid-template-columns:minmax(0,1fr);
+  }
+  .m26-shell[data-m26-role="admin"] .m26-main .m26-signature-admin-next{
+    display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;
+  }
+  .m26-shell[data-m26-role="admin"] .m26-main .m26-signature-admin-next>button{inline-size:100%}
+}
+@media(forced-colors:active){
+  .m26-shell[data-m26-role="admin"] .m26-main .m26-signature-admin-next>button:focus-visible,
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick button:focus-visible,
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-home-compass-actions button:focus-visible{outline:2px solid Highlight;outline-offset:2px}
+}
+/* END SIGNATURE FINAL EXPRESSION */
