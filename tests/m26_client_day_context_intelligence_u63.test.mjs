@@ -149,3 +149,39 @@ test('GX08 same civil day future check-in and execution cannot be presented as r
  const vm=build({progress:{...progress,latestCheckinAt:'2026-11-04T23:00:00Z',lastExecutionAt:'2026-11-04T23:00:00Z'}});
  assert.equal(vm.wellbeing.status,'missing');assert.equal(vm.wellbeing.date,null);assert.equal(vm.training.lastDate,null);
 });
+
+test('MASTERY 360 Hoy accepts exact rolling 28-day aggregates',()=>{
+ const start=new Date(now.getTime());start.setUTCDate(start.getUTCDate()-28);
+ const p={...progress,days:28,startAt:start.toISOString(),endAt:now.toISOString(),confirmedWorkoutExecutions:3};
+ const vm=build({progress:p});
+ assert.equal(vm.training.completed28,3);
+ assert.equal(vm.training.volumeDelta,5.6);
+ assert.match(renderClientDayContext(vm),/Sesiones confirmadas · 28 días/u);
+});
+test('MASTERY 360 Hoy hides stale and incomplete windows without erasing independently dated observations',()=>{
+ const start=new Date(now.getTime());start.setUTCDate(start.getUTCDate()-28);
+ const dated={...progress,days:28,startAt:start.toISOString(),endAt:now.toISOString(),confirmedWorkoutExecutions:3};
+ for(const p of [
+  {...dated,endAt:'2026-11-03T20:00:00Z'},
+  {...dated,startAt:'2026-10-06T20:00:00Z'},
+  {...dated,startAt:null},
+  {...dated,endAt:null},
+  {...dated,endAt:'invalid'},
+  {...dated,days:7}
+ ]){
+  const vm=build({progress:p});
+  assert.equal(vm.training.completed28,null);
+  assert.equal(vm.training.volumeDelta,null);
+  assert.equal(vm.training.lastDate,'2026-11-02');
+  assert.equal(vm.wellbeing.status,'today');
+  assert.equal(vm.movement.status,'today');
+  const html=renderClientDayContext(vm);
+  assert.doesNotMatch(html,/Sesiones confirmadas · 28 días|Volumen comparable/u);
+  assert.match(html,/Última sesión: 02\/11\/2026/u);
+ }
+});
+test('MASTERY 360 Hoy keeps explicit zero and supported legacy summaries distinct from missing evidence',()=>{
+ assert.equal(build({progress:{...progress,days:28,confirmedWorkoutExecutions:0}}).training.completed28,0);
+ assert.equal(build().training.completed28,5);
+ assert.equal(build({progress:null}).training.completed28,null);
+});
