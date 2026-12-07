@@ -447,7 +447,9 @@ async function prepareInstalledPwaUpdate(){
   registration.addEventListener?.('updatefound',observeInstalling);
   sw.addEventListener?.('controllerchange',publishWaiting);
   observeInstalling();
-  try{void Promise.resolve(registration.update?.()).catch(()=>{});}catch{}
+  // Keep the update check outside the critical launch path, catching both
+  // synchronous browser errors and rejected update promises.
+  void Promise.resolve().then(()=>registration.update?.()).catch(()=>{});
   return registration;
 }
 

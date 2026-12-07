@@ -44,6 +44,35 @@ test('cold-start registration does not activate a waiting release',async()=>{con
 test('late installation cannot force a controller reload',async()=>{const {ctx,calls,registration,installing}=bootEnv();registration.waiting=null;registration.installing=installing;await vm.runInContext('prepareInstalledPwaUpdate()',ctx);registration.waiting={postMessage:v=>calls.messages.push(v.type)};installing.state='installed';calls.workerEvents.statechange?.();calls.events.controllerchange?.();assert.deepEqual(calls.messages,[]);assert.equal(calls.reload,0);});
 test('registration unsupported returns null without throwing',async()=>{const {ctx}=bootEnv();ctx.navigator={};assert.equal(await vm.runInContext('prepareInstalledPwaUpdate()',ctx),null);});
 test('failed update check does not break registration',async()=>{const {ctx,registration}=bootEnv();registration.update=async()=>{throw Error('offline');};assert.equal(await vm.runInContext('prepareInstalledPwaUpdate()',ctx),registration);await tick();});
+test('synchronous worker update error does not interrupt registration or waiting status',async()=>{
+  const {ctx,calls,registration}=bootEnv();
+  registration.update=()=>{calls.update++;throw Error('worker unavailable');};
+  assert.equal(await vm.runInContext('prepareInstalledPwaUpdate()',ctx),registration);
+  await tick();
+  assert.equal(calls.update,1);
+  assert.equal(ctx.__IBERFIT_M26_PWA_WAITING__,true);
+  assert.equal(calls.reload,0);
+  assert.deepEqual(calls.messages,[]);
+});
+test('pending worker update never blocks launch or triggers reload',{timeout:2000},async()=>{
+  const {ctx,calls,registration}=bootEnv();
+  let settle;
+  const pending=new Promise(resolve=>{settle=resolve;});
+  registration.update=()=>{calls.update++;return pending;};
+  try{
+    assert.equal(await vm.runInContext('prepareInstalledPwaUpdate()',ctx),registration);
+    assert.equal(calls.update,1);
+    assert.equal(calls.reload,0);
+    assert.deepEqual(calls.messages,[]);
+  }finally{settle();}
+  await tick();
+});
+test('registration without update method is still usable',async()=>{
+  const {ctx,registration}=bootEnv();
+  delete registration.update;
+  assert.equal(await vm.runInContext('prepareInstalledPwaUpdate()',ctx),registration);
+  await tick();
+});
 test('legacy cached client cannot force worker activation',async()=>{const {calls,fire}=workerEnv();await fire('message',{type:'SKIP_WAITING'});assert.equal(calls.skip,0);});
 test('activation never navigates any existing window even after legacy messages',async()=>{const {calls,fire}=workerEnv();await fire('message',{type:'SKIP_WAITING'});await fire('activate');assert.equal(calls.navigate,0);assert.equal(calls.message,0);});
 test('natural activation preserves current and previous shell and unrelated caches',async()=>{const {calls,fire}=workerEnv();await fire('activate');assert.deepEqual(calls.deleted,['iberfit-m26-obsolete-shell']);assert.equal(calls.claim,1);});
