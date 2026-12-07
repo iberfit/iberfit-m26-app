@@ -122,3 +122,6 @@ Shared chronology/metrics for client and individual trainer detail, discipline-a
 
 ## UX04C — Activity recovery continuity
 Restore one active history surface after resume or online, including device controls; exclude privacy mutation/retired owners from foreground and heartbeat; truthful manual sync messages and fixed provider result position on failure. Existing page/time budgets, revocation, cursor and server capability controls unchanged. Correct prior professional DOM fixtures to actual DTO. Isolated checks and regression cases; full Node/CI/device acceptance pending.
+
+## UX05A — Evolución, useful evidence first
+Direct client decision markup, IRI-only evidence excluded from daily evolution, initial diagnosis remains available separately; move existing longitudinal surface ahead of detail only when there are real recent client chart points. Preserve full optional history and professional hierarchy, no duplicate charts or data reads. Regression cases prepared and isolated checks; browser and CI pending.

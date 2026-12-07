@@ -19,7 +19,7 @@ import {GOAL_UNITS,goalMeasurementFormFields} from '../planning/goal-measurement
 import {renderExerciseLibraryGroups,renderExerciseMediaCredit} from '../library/exercise-media-ui.js';
 import {iriProtocolsForStep} from '../workflows/iri-protocol-catalog.js';
 import {renderProfessionalFollowupHost} from '../workflows/professional-followup-ui.js';
-import {renderLongitudinalDataExperience,renderDataTrustStrip,wearableSummaryTrust,wearableRecordTrust} from '../data-experience/index.js';
+import {renderLongitudinalDataExperience,renderProgressDecisionLayer,clientHasLongitudinalObservations,renderDataTrustStrip,wearableSummaryTrust,wearableRecordTrust} from '../data-experience/index.js';
 import {renderGuidanceTrigger} from '../guidance/contextual-guidance.js';
 import {progressSummaryHasEvolutionEvidence} from '../engagement/progress-engine.js';
 import {confirmedScheduledCompletion,scheduledCompletionCopy} from '../engagement/progress-continuity.js';
@@ -3942,7 +3942,7 @@ export function renderProgressRoute(vm){
   const wearablePanel=wearableHasData(wearable)?`<section class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Actividad de dispositivo</p><h2>Tendencia objetiva complementaria</h2></div>${badge(wearable.freshness==='reciente'?'Actualizada':'Revisar fecha','neutral')}</div><div class="m26-field-grid">${wearableMetric('Pasos medios',wearable.metrics?.steps)}${wearableMetric('Minutos activos',wearable.metrics?.activeMinutes,' min')}${wearableMetric('Sueño de dispositivo',sleepHoursPerDay(wearable.metrics?.sleepMinutes))}${wearableMetric('FC en reposo',wearable.metrics?.restingHeartRate,' lpm')}</div>${renderDataTrustStrip(wearableSummaryTrust(wearable),{role:vm.role,compact:true})}<p class="m26-notice">Se presenta junto al registro de bienestar, no en sustitución de cómo se siente la persona ni como criterio clínico.</p></section>`:`<details class="m26-panel m26-optional-section"><summary>Actividad de dispositivo · sin datos confirmados</summary><p>No hay información de dispositivos para este periodo. El progreso se calcula únicamente con sesiones y registros de seguimiento confirmados.</p></details>`;
   const exerciseCount=Number(vm.exerciseProgress?.totalExercises||vm.exerciseProgress?.exercises?.length||0);
   const stage=clientProgressPresentationStage(summary,{
-    timelineLength:vm.timeline.length,
+    timelineLength:vm.timeline.filter(item=>item?.kind!=='iri').length,
     exerciseCount,
   });
   const exerciseProgress=renderExerciseProgressSection(vm.exerciseProgress,{
@@ -3950,10 +3950,16 @@ export function renderProgressRoute(vm){
     role:vm.role,
     performance:vm.exercisePerformance,
   });
+  // Render the client decision summary directly; it must not depend on a
+  // custom element relocating it out of collapsed details after hydration.
+  const clientRole=vm.role==='client';
+  const clientDecision=clientRole?renderProgressDecisionLayer(vm.longitudinal?.progressHub,{role:'client',includeDiagnostic:false}):'';
+  const longitudinalContent=renderLongitudinalDataExperience(vm.longitudinal,{role:vm.role,decisionPlacement:clientRole?'none':undefined});
+  const promoteLongitudinal=clientRole&&clientHasLongitudinalObservations(vm.longitudinal);
   const secondaryContent=`
     ${renderPlanExecutionPanel(vm.planExecution)}
     ${renderIriBaselinePanel(summary.iriBaseline)}
-    ${renderLongitudinalDataExperience(vm.longitudinal,{role:vm.role})}
+    ${promoteLongitudinal?'':longitudinalContent}
     <section class="m26-content-grid">
       <div class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Cronología</p><h2>Evolución registrada</h2></div>${badge(`${vm.timeline.length} eventos`,'neutral')}</div><div class="m26-timeline">${timeline}</div></div>
       <aside class="m26-panel m26-panel-soft"><p class="m26-eyebrow">Recuperación</p><h2>Promedio de bienestar</h2><div class="m26-wellbeing-grid">${wellbeingMeter('Energía',hasCheckins?summary.checkinAverage.energy:null,'0 muy baja · 10 muy alta')}${wellbeingMeter('Sueño',hasCheckins?summary.checkinAverage.sleep:null,'0 muy malo · 10 excelente')}${wellbeingMeter('Estrés',hasCheckins?summary.checkinAverage.stress:null,'0 ninguno · 10 máximo')}${wellbeingMeter('Dolor',hasCheckins?summary.checkinAverage.pain:null,'0 ninguno · 10 máximo')}${wellbeingMeter('Fatiga',hasCheckins?summary.checkinAverage.fatigue:null,'0 ninguna · 10 máxima')}${wellbeingMeter('Motivación',hasCheckins?summary.checkinAverage.motivation:null,'0 ninguna · 10 máxima')}</div><p class="m26-notice">La aplicación no diagnostica ni atribuye causas. El entrenador interpreta el contexto.</p></aside>
@@ -3985,6 +3991,8 @@ export function renderProgressRoute(vm){
       ${stageMarkup}
       ${renderClientCycleGoal(vm.periodization)}
       ${primaryEvidence}
+      ${clientDecision}
+      ${promoteLongitudinal?longitudinalContent:''}
       <section class="m26-panel" data-prod-connected360-feed="evolution" hidden></section>
       ${detailed}
     </div>`;

@@ -55,8 +55,8 @@ const CLIENT_MEANING=Object.freeze({
 
 function clientHasMeaningfulEvidence(hub){
   const pillars=Array.isArray(hub?.pillars)?hub.pillars:[];
-  return pillars.some(meaningfulPillar)
-    ||hub?.diagnosticBaseline?.available===true;
+  // An initial diagnosis alone is not evidence of progress.
+  return pillars.some(meaningfulPillar);
 }
 
 function prioritizedPillars(hub,role){
@@ -107,7 +107,7 @@ function reviewPriority(hub){
     :'';
 }
 
-export function renderProgressDecisionLayer(hub,{role='client'}={}){
+export function renderProgressDecisionLayer(hub,{role='client',includeDiagnostic=true}={}){
   const normalizedRole=roleKey(role);
   const professional=normalizedRole!=='client';
   const title=professional?'Evidencia de progreso':'¿Estoy progresando?';
@@ -129,7 +129,7 @@ export function renderProgressDecisionLayer(hub,{role='client'}={}){
     ?`<div class="m26-list m26-progress-signal-list">${primary.map((pillar)=>renderPillar(pillar,{professional})).join('')}</div>${additional.length?`<details class="m26-progress-additional"><summary>Ver ${additional.length} ${additional.length===1?'área adicional':'áreas adicionales'} con registros</summary><div class="m26-list m26-progress-signal-list">${additional.map((pillar)=>renderPillar(pillar,{professional})).join('')}</div></details>`:''}`
     :'<p class="m26-empty-copy">Aún no hay señales comparables suficientes.</p>';
 
-  return `<section class="m26-card m26-progress-decision-signature" data-progress-decision-layer="true" data-progress-decision-role="${escapeHtml(normalizedRole)}" aria-label="${escapeHtml(title)}"><div class="m26-card-header"><p class="m26-eyebrow">Progreso con criterio</p><h2>${escapeHtml(title)}</h2><p>${escapeHtml(intro)}</p></div>${cards}${professional?reviewPriority(hub):''}${renderDiagnosticBaseline(hub)}</section>`;
+  return `<section class="m26-card m26-progress-decision-signature" data-progress-decision-layer="true" data-progress-decision-role="${escapeHtml(normalizedRole)}" aria-label="${escapeHtml(title)}"><div class="m26-card-header"><p class="m26-eyebrow">Progreso con criterio</p><h2>${escapeHtml(title)}</h2><p>${escapeHtml(intro)}</p></div>${cards}${professional?reviewPriority(hub):''}${includeDiagnostic?renderDiagnosticBaseline(hub):''}</section>`;
 }
 
 export function mountClientProgressDecisionLayer(node){
@@ -171,6 +171,7 @@ export function renderLongitudinalDataExperience(
 ){
   const base=renderLongitudinalDataExperienceBase(aggregate,options);
   const normalizedRole=roleKey(options?.role);
+  if(normalizedRole==='client'&&options?.decisionPlacement==='none')return base;
   const decision=renderProgressDecisionLayer(
     aggregate?.progressHub,
     {role:normalizedRole}

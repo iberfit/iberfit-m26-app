@@ -312,3 +312,19 @@ test('PM09B editorial projection remains separate from execution permissions and
   assert.ok(source.includes("['Sesiones confirmadas',clientProgressMilestoneCount(summary.completedSessions)]"));
   assert.ok(source.includes("['Registros de bienestar',clientProgressMilestoneCount(summary.checkins)]"));
 });
+
+test('UX05A client initial IRI event does not convert an empty training history into progress',()=>{
+ const html=render('client',summary({iriAssessmentCount:1,iriBaseline:{baselineAssessmentId:'iri-confirmed'}}),{
+  timeline:[{kind:'iri',date:'2026-09-28T12:00:00Z',title:'Diagnóstico IRI inicial',status:'confirmado',detail:'Punto de partida'}],
+ });
+ assert.match(html,/data-client-progress-stage="starting"/u);
+ assert.match(html,/m26-client-progress-stage is-starting is-empty/u);
+ assert.match(html,/data-iri-baseline/u);
+});
+test('UX05A route renders the client signal directly and promotes only the existing longitudinal surface once',()=>{
+ const source=fs.readFileSync(new URL('../src/m26/modules/route-render.js',import.meta.url),'utf8');
+ assert.match(source,/renderProgressDecisionLayer\(vm\.longitudinal\?\.progressHub,\{role:'client',includeDiagnostic:false\}\)/u);
+ assert.match(source,/decisionPlacement:clientRole\?'none':undefined/u);
+ assert.match(source,/promoteLongitudinal\?'':longitudinalContent/u);
+ assert.match(source,/\$\{clientDecision\}\s*\$\{promoteLongitudinal\?longitudinalContent:''\}/u);
+});

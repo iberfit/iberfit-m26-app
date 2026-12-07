@@ -11,6 +11,16 @@ const CLIENT_METRICS=Object.freeze([
   'hrvMs',
 ]);
 
+// A recent, finite observation can justify promoting the existing explorer.
+ // Empty series and missing values stay in the optional full detail.
+export function clientHasLongitudinalObservations(aggregate){
+  if(!aggregate?.windows?.d28||!aggregate?.windows?.d90)return false;
+  return CLIENT_METRICS.some(key=>{
+    const points=aggregate.windows.d28.metrics?.[key]?.points;
+    return Array.isArray(points)&&points.some(point=>point&&typeof point.value==='number'&&Number.isFinite(point.value));
+  });
+}
+
 const COACH_METRICS=Object.freeze([
   'steps',
   'activeMinutes',
@@ -574,7 +584,8 @@ function renderEvolutionMetricExplorer(aggregate,metrics,role){
   const window=professional?aggregate?.windows?.d90:aggregate?.windows?.d28;
   const available=metrics.filter((key)=>Boolean(window?.metrics?.[key]));
   if(!available.length)return '';
-  const preferred=available.find((key)=>window.metrics[key]?.points?.length>0)||available[0];
+  const preferred=available.find(key=>Array.isArray(window.metrics[key]?.points)
+    &&window.metrics[key].points.some(point=>point&&typeof point.value==='number'&&Number.isFinite(point.value)))||available[0];
   const options=available.map((key)=>
     '<option value="'+escapeHtml(key)+'"'+(key===preferred?' selected':'')+'>'+
     escapeHtml(metricMeta(window.metrics[key],key).label)+'</option>'
