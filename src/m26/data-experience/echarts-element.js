@@ -566,12 +566,12 @@ if(canRegister()&&!globalThis.customElements.get('m26-echart')){
           this.getAttribute('data-density')
           ||'standard',
         referenceValue:
-          finiteAttribute(this,'data-reference-value'),
+          this.getAttribute('data-reference-suppressed')==='true'?null:finiteAttribute(this,'data-reference-value'),
         referenceLabel:
           this.getAttribute('data-reference-label')
           ||'Media 28 días',
         comparisonValue:
-          finiteAttribute(this,'data-comparison-value'),
+          this.getAttribute('data-reference-suppressed')==='true'?null:finiteAttribute(this,'data-comparison-value'),
         comparisonLabel:
           this.getAttribute('data-comparison-label')
           ||'28 días previos',

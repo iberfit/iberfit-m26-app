@@ -13,6 +13,7 @@ import {
   applyEvolutionMetricSelection,
   applyEvolutionPeriodSelection,
   evolutionPeriodReading,
+  evolutionReferenceCompatible,
   evolutionStorySnapshot,
 } from '../src/m26/data-experience/longitudinal-ui.js';
 import {
@@ -588,4 +589,33 @@ test('SIGNATURE story uses confirmed workout count rather than attendance or ext
   assert.match(client,/Rango 28 días/u);
   assert.doesNotMatch(client,/CLIENT-RC594/u);
   assert.doesNotMatch(renderLongitudinalDataExperience(real,{role:'coach'}),/data-m26-evolution-story/u);
+});
+
+
+test('PM09E fixed references require compatible provider and known HRV method',()=>{
+ const current={key:'hrvMs',providers:['health_connect'],daysWithData:3,comparable:true,vfcMethod:'rmssd'};
+ assert.equal(evolutionReferenceCompatible(current,current),true);
+ for(const other of [{...current,providers:['apple_health']},{...current,providers:['health_connect','apple_health']},{...current,vfcMethod:'sdnn'},{...current,vfcMethod:null},{...current,comparable:false},{...current,daysWithData:0},{...current,key:'steps'},null])
+   assert.equal(evolutionReferenceCompatible(current,other),false);
+ assert.equal(evolutionReferenceCompatible({...current,key:'steps',vfcMethod:null},{...current,key:'steps',vfcMethod:null}),true);
+});
+test('PM09E coverage distinguishes unknown from observed zero and rejects inverted ranges',()=>{
+ assert.equal(evolutionPeriodReading({daysWithData:null},7).context,'Cobertura no disponible.');
+ assert.equal(evolutionPeriodReading({daysWithData:0},7).context,'Sin días con datos en este periodo.');
+ assert.equal(evolutionPeriodReading({daysWithData:2,min:30,max:10},7,'ms').range,'—');
+ assert.equal(evolutionPeriodReading({daysWithData:2,min:0,max:10},7,'ms').range,'0 ms – 10 ms');
+});
+test('PM09E selected period suppresses incompatible references and restores compatible references without replacing ready chart',()=>{
+ const base={key:'steps',providers:['health_connect'],daysWithData:1,comparable:true,points:[{date:'2026-08-16',value:7000}]};
+ const attrs={'data-label':'Pasos','data-unit':'pasos','data-reference-value':'6500','data-reference-label':'Media 28 días'};
+ const calls=[];
+ const chart={getAttribute:n=>attrs[n]??null,setAttribute:(n,v)=>{attrs[n]=v},removeAttribute:n=>{delete attrs[n]},cloneNode(){throw Error('unexpected clone')},updateSeries(points,description){calls.push({description,suppressed:attrs['data-reference-suppressed']});return true}};
+ const status={};
+ const card={dataset:{currentPeriod:'28'},getAttribute(){return JSON.stringify({28:base,7:{...base,providers:['apple_health']},90:{...base,daysWithData:2},365:{...base,daysWithData:null}})},querySelector:s=>s==='m26-echart'?chart:s==='[data-m26-visible-period-label]'?status:null};
+ applyEvolutionPeriodSelection([card],7);
+ assert.equal(calls[0].suppressed,'true');assert.doesNotMatch(calls[0].description,/Media 28 días/u);
+ applyEvolutionPeriodSelection([card],90);
+ assert.equal(calls[1].suppressed,undefined);assert.match(calls[1].description,/Media 28 días/u);
+ applyEvolutionPeriodSelection([card],365);
+ assert.match(status.textContent,/Cobertura no disponible/u);assert.doesNotMatch(status.textContent,/0 días con dato/u);
 });
