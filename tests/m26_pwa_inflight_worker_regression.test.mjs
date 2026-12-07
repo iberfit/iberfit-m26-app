@@ -21,7 +21,7 @@ test('PWA preflight is external, ordered before app bootstrap, and keeps inline 
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/iu);
 });
 
-test('PWA preflight adopts a worker that was already installing before listeners were attached', async () => {
+test('PWA preflight leaves an already installing worker to the browser lifecycle', async () => {
   const source = await readFile(preflightPath, 'utf8');
   let stateChange = null;
   let updateFound = null;
@@ -54,8 +54,8 @@ test('PWA preflight adopts a worker that was already installing before listeners
   vm.runInNewContext(source, { navigator: { serviceWorker } });
   await flushMicrotasks();
 
-  assert.equal(typeof updateFound, 'function');
-  assert.equal(typeof stateChange, 'function');
+  assert.equal(updateFound, null);
+  assert.equal(stateChange, null);
 
   registration.waiting = {
     postMessage(message) {
@@ -63,13 +63,12 @@ test('PWA preflight adopts a worker that was already installing before listeners
     },
   };
   installing.state = 'installed';
-  stateChange();
+  stateChange?.();
 
-  assert.equal(messages.length, 1);
-  assert.equal(messages[0]?.type, 'SKIP_WAITING');
+  assert.equal(messages.length, 0);
 });
 
-test('PWA preflight activates an already waiting worker immediately', async () => {
+test('PWA preflight cannot force activation of an already waiting worker', async () => {
   const source = await readFile(preflightPath, 'utf8');
   const messages = [];
   const registration = {
@@ -91,6 +90,5 @@ test('PWA preflight activates an already waiting worker immediately', async () =
   vm.runInNewContext(source, { navigator: { serviceWorker } });
   await flushMicrotasks();
 
-  assert.equal(messages.length, 1);
-  assert.equal(messages[0]?.type, 'SKIP_WAITING');
+  assert.equal(messages.length, 0);
 });

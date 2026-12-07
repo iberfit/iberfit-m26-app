@@ -50,3 +50,29 @@ test('natural activation preserves current and previous shell and unrelated cach
 test('install still builds shell and warming still runs',async()=>{const {calls,fire}=workerEnv();await fire('install');await fire('message',{type:'WARM_RELEASE'});assert.equal(calls.install,1);assert.equal(calls.warm,1);});
 test('unknown worker messages do not trigger any side effects',async()=>{const {calls,fire}=workerEnv();await fire('message',{type:'UNKNOWN'});assert.equal(calls.skip+calls.warm+calls.navigate,0);});
 test('legacy platform helper no longer forces activation',()=>{const s=source('src/m26/platform/pwa.js');const match=s.match(/export function activateWaitingWorker\([^\n]*\)\{[^\n]*\}/);assert.ok(match);const ctx=vm.createContext({calls:0});vm.runInContext(match[0].replace('export ','')+'\nresult=activateWaitingWorker({waiting:{postMessage:()=>calls++}});',ctx);assert.equal(ctx.calls,0);assert.equal(ctx.result,false);});
+
+test('waiting release status is announced without touching the active document or forcing activation',async()=>{
+  const {ctx,calls,registration,installing}=bootEnv();
+  const indicator={hidden:true};
+  ctx.document={querySelectorAll:()=>[indicator]};
+  registration.waiting=null;
+  registration.installing=installing;
+  await vm.runInContext('prepareInstalledPwaUpdate()',ctx);
+  assert.equal(indicator.hidden,true);
+  registration.waiting={postMessage:value=>calls.messages.push(value.type)};
+  installing.state='installed';
+  calls.workerEvents.statechange();
+  assert.equal(ctx.__IBERFIT_M26_PWA_WAITING__,true);
+  assert.equal(indicator.hidden,false);
+  assert.deepEqual(calls.messages,[]);
+  registration.waiting=null;
+  calls.events.controllerchange();
+  assert.equal(indicator.hidden,true);
+  assert.equal(calls.reload,0);
+});
+test('waiting release instructions stay localized and outside active workout controls',()=>{
+  const shell=source('src/m26/shell/shell-render.js');
+  const translations=source('src/m26/ui/i18n-shell.js');
+  assert.match(shell,/data-m26-pwa-waiting role="status"/u);
+  assert.equal((translations.match(/'shell\.pwa\.waiting':/g)||[]).length,4);
+});

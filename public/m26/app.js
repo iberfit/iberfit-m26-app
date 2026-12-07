@@ -428,7 +428,26 @@ async function prepareInstalledPwaUpdate(){
   // or reload on controllerchange: another tab may have unsaved training,
   // a pending command or an authentication ceremony. The browser's normal
   // service-worker lifecycle activates the release when its old clients close.
-  void registration.update?.().catch(()=>{});
+  const publishWaiting=()=>{
+    const waiting=Boolean(registration.waiting);
+    globalThis.__IBERFIT_M26_PWA_WAITING__=waiting;
+    for(const node of globalThis.document?.querySelectorAll?.('[data-m26-pwa-waiting]')||[]){
+      node.hidden=!waiting;
+    }
+  };
+  const observed=new WeakSet();
+  const observeInstalling=()=>{
+    const worker=registration.installing;
+    if(worker&&!observed.has(worker)){
+      observed.add(worker);
+      worker.addEventListener?.('statechange',publishWaiting);
+    }
+    publishWaiting();
+  };
+  registration.addEventListener?.('updatefound',observeInstalling);
+  sw.addEventListener?.('controllerchange',publishWaiting);
+  observeInstalling();
+  try{void Promise.resolve(registration.update?.()).catch(()=>{});}catch{}
   return registration;
 }
 

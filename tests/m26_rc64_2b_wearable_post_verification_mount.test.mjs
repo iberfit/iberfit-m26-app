@@ -39,7 +39,7 @@ test('RC64.2B authenticated shell arms silent peripherals and one explicit initi
   assert.equal(refreshMatches.length,1);
   assert.match(
     setup,
-    /onResult:async\(\)=>\{\s*await refreshVerificationState\(\{repository:operationRepository,store\}\);\s*render\(\);\s*\},/u,
+    /onResult:async\(\)=>\{\s*if\(!syncIsCurrent\(\)\)return;\s*await refreshVerificationState\(\{repository:syncRepository,store:syncStore,isCurrent:syncIsCurrent\}\);\s*if\(syncIsCurrent\(\)\)render\(\);\s*\},/u,
   );
 
   assert.match(wearable,/mount\(\{syncInitial=true\}=\{\}\)/u);

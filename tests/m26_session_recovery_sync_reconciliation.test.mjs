@@ -350,13 +350,13 @@ test('application performs explicit silent post-login recovery reconciliation an
   assert.ok(start>=0&&end>start);
   const setup=source.slice(start,end);
 
-  assert.ok(setup.includes('getActiveContext:()=>sessionUi'));
-  assert.ok(setup.includes("onReconcileError:(error)=>reportDiagnostic('session-recovery-reconcile',error)"));
+  assert.ok(setup.includes('getActiveContext:()=>scopedRecoveryCurrent()?sessionUi:null'));
+  assert.ok(setup.includes("onReconcileError:(error)=>{if(scopedRecoveryCurrent())reportDiagnostic('session-recovery-reconcile',error);}"));
   assert.ok(setup.includes('connectivityStop=sync.start({emitInitial:false,reconcileInitial:true});'));
   assert.doesNotMatch(setup,/await sync\.sync\(\)/u);
   assert.doesNotMatch(setup,/commandBus\?\.pending/u);
   assert.match(
     setup,
-    /onResult:async\(\)=>\{\s*await refreshVerificationState\(\{repository:operationRepository,store\}\);\s*render\(\);\s*\},/u,
+    /onResult:async\(\)=>\{\s*if\(!syncIsCurrent\(\)\)return;\s*await refreshVerificationState\(\{repository:syncRepository,store:syncStore,isCurrent:syncIsCurrent\}\);\s*if\(syncIsCurrent\(\)\)render\(\);\s*\},/u,
   );
 });

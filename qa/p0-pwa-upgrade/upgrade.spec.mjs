@@ -111,6 +111,11 @@ test('installed PWA upgrades N-1 to N without freezing, cross-release JS, reload
   // An earlier pre-auth-only navigation must not leave a stale one-shot
   // update guard that blocks the next service-worker version.
   expect(await page.evaluate(()=>sessionStorage.getItem('m26:bootstrap-update-reload-v1'))).toBeNull();
+  // A second live window models another independent workout or draft.
+  const other=await page.context().newPage();
+  await other.goto('/m26/index.html',{waitUntil:'domcontentloaded'});
+  await other.waitForFunction(()=>globalThis.__IBERFIT_P0_BROWSER_RELEASE__==='n1');
+  await waitForController(other);
   await setRelease(request,'n',{optionalFail:true});
   await page.evaluate(()=>sessionStorage.setItem('p0:pwa-navigation-count','0'));
 
@@ -120,7 +125,29 @@ test('installed PWA upgrades N-1 to N without freezing, cross-release JS, reload
   // The pinned N-1 shell must remain immediately usable while N installs.
   await expect(page.locator('.m26-auth-page')).toHaveAttribute('data-auth-state','unavailable',{timeout:3_000});
 
-  // The app's own update path must activate N, observe controllerchange and perform at most one reload.
+  // N installs automatically but cannot take over either live N-1 document.
+  await page.waitForFunction(async()=>Boolean((await navigator.serviceWorker.getRegistration('/'))?.waiting),null,{timeout:20_000});
+  await page.waitForFunction(()=>globalThis.__IBERFIT_M26_PWA_WAITING__===true);
+  expect(await page.evaluate(()=>globalThis.__IBERFIT_P0_BROWSER_RELEASE__)).toBe('n1');
+  expect(await other.evaluate(()=>globalThis.__IBERFIT_P0_BROWSER_RELEASE__)).toBe('n1');
+  expect(await page.evaluate(()=>Number(sessionStorage.getItem('p0:pwa-navigation-count')))).toBe(1);
+  // A legacy window may still send SKIP_WAITING; N must ignore it.
+  await other.evaluate(async()=>{(await navigator.serviceWorker.getRegistration('/')).waiting?.postMessage({type:'SKIP_WAITING'});});
+  await page.goto('about:blank');
+  expect(await other.evaluate(()=>globalThis.__IBERFIT_P0_BROWSER_RELEASE__)).toBe('n1');
+  expect(await other.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('/'))?.waiting))).toBe(true);
+  await other.close();
+  // The last N-1 controlled client is gone. Wait for natural activation before
+  // reopening; otherwise reopening early could pin the previous shell again.
+  await expect.poll(async()=>{
+    for(const worker of page.context().serviceWorkers()){
+      try{
+        if(await worker.evaluate(()=>typeof VERSION!=='undefined'&&VERSION==='m26-p0-browser-n'&&self.registration.active?.state==='activated'&&!self.registration.waiting))return true;
+      }catch{}
+    }
+    return false;
+  },{timeout:20_000}).toBe(true);
+  await page.goto('/m26/index.html',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>globalThis.__IBERFIT_P0_BROWSER_RELEASE__==='n',null,{timeout:20_000});
   await waitForController(page);
   await expect(page.locator('.m26-auth-page')).toHaveAttribute('data-auth-state','unavailable');
@@ -158,7 +185,7 @@ test('installed PWA upgrades N-1 to N without freezing, cross-release JS, reload
     shellPath:SHELL_PATH,
   });
 
-  expect(Date.now()-coldStart).toBeLessThan(20_000);
+  expect(Date.now()-coldStart).toBeLessThan(45_000);
   expect(afterUpgrade.navigationCount).toBeGreaterThanOrEqual(1);
   expect(afterUpgrade.navigationCount).toBeLessThanOrEqual(2);
   expect(afterUpgrade.keys).toContain(CURRENT_CACHE);
