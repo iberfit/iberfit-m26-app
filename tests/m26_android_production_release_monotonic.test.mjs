@@ -4,12 +4,12 @@ import {readFileSync} from 'node:fs';
 import {parseAndroidReleaseVersion,assertAndroidReleaseUpgrade,shouldSignAndroidRelease,readAndroidNativeIdentity}
   from '../scripts/ci/android_release_version_guard.mjs';
 
-// Last successfully signed release: workflow #47250319745.
-const prior={code:265905,name:'26.59.5-phone'};
+// Last successfully signed release: workflow #47568087374.
+const prior={code:265906,name:'26.59.6-phone'};
 test('Android production version must increase over the previous signed release',()=>{
   const current=parseAndroidReleaseVersion(readFileSync(
     new URL('../native/android-host/phone-app/build.gradle.kts',import.meta.url),'utf8'));
-  assert.deepEqual(current,{code:265906,name:'26.59.6-phone'});
+  assert.deepEqual(current,{code:265907,name:'26.59.7-phone'});
   assertAndroidReleaseUpgrade(current,prior,false);
   assert.throws(()=>assertAndroidReleaseUpgrade(prior,prior,false),
     /IBERFIT_ANDROID_VERSION_CODE_NOT_MONOTONIC/u);
@@ -21,7 +21,7 @@ test('Android production version must increase over the previous signed release'
 test('repeat build of exact same immutable source remains reproducible',()=>{
   assert.doesNotThrow(()=>assertAndroidReleaseUpgrade(prior,prior,true));
   assert.throws(()=>assertAndroidReleaseUpgrade(
-    {code:265906,name:'26.59.6-phone'},prior,true),
+    {code:265907,name:'26.59.7-phone'},prior,true),
     /IBERFIT_ANDROID_SAME_SOURCE_VERSION_DRIFT/u);
 });
 test('parser fails closed on missing ambiguous or malformed Android version fields',()=>{
@@ -102,4 +102,19 @@ test('signed artifact is skipped only on certified web-only deployments; signing
   assert.doesNotMatch(source,/'compare\/'/u);
   assert.match(source,/IBERFIT_ANDROID_REUSE_SIGNED_APK/u);
   assert.match(source,/appendFileSync\(process.env.GITHUB_OUTPUT,'sign_required=false\\n'\)/u);
+});
+
+test('Android passkeys use official app-scoped WebAuthn and only the signed PROD association',()=>{
+ const kt=readFileSync(new URL('../native/android-host/phone-app/src/main/java/cl/iberfit/m26/phone/Connected360SecureWebViewActivity.kt',import.meta.url),'utf8');
+ assert.match(kt,/if \(production && WebViewFeature\.isFeatureSupported\(WebViewFeature\.WEB_AUTHENTICATION\)\)/u);
+ assert.match(kt,/WebSettingsCompat\.setWebAuthenticationSupport\([\s\S]*?WEB_AUTHENTICATION_SUPPORT_FOR_APP/u);
+ assert.doesNotMatch(kt,/WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER/u);
+ const asset=JSON.parse(readFileSync(new URL('../public/.well-known/assetlinks.json',import.meta.url),'utf8'));
+ assert.deepEqual(asset,[{relation:['delegate_permission/common.get_login_creds'],target:{namespace:'android_app',package_name:'cl.iberfit.m26',sha256_cert_fingerprints:['41:ED:D4:61:6B:A9:A7:AE:E5:C4:6B:77:47:CC:32:4A:FC:0D:2C:9D:64:40:B3:6A:3E:E4:53:40:79:54:A1:E4']}}]);
+ const gradle=readFileSync(new URL('../native/android-host/phone-app/build.gradle.kts',import.meta.url),'utf8');
+ assert.match(gradle,/androidx\.credentials:credentials:1\.6\.0/u);
+ assert.match(gradle,/androidx\.credentials:credentials-play-services-auth:1\.6\.0/u);
+ const prod=readFileSync(new URL('../.github/workflows/production-promote.yml',import.meta.url),'utf8');
+ assert.match(prod,/Install exact production Android credential association/u);
+ assert.match(prod,/Verify live Android credential association/u);
 });

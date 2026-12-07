@@ -367,3 +367,30 @@ test('V48 real restored owner/ACL proof is rollback-only with legacy service act
  assert.ok(proof.indexOf('connected360_v48_owner_activity_history_v1.sql')<proof.indexOf('connected360_v48_owner_activity_history_v1.rollback.sql'));
  assert.equal(spawnSync('bash',['-n',file],{encoding:'utf8'}).status,0);
 });
+
+
+test('M44 local Docker helper forwards rollback SQL stdin instead of returning empty psql success',()=>{
+ const start=s.indexOf('db(){');
+ const end=s.indexOf('\ncheck_sql(){',start);
+ assert.ok(start>=0&&end>start);
+ const helper=s.slice(start,end);
+ const script=[
+  'set -euo pipefail',
+  'work=/tmp/synthetic-only',
+  'docker(){',
+  '  local interactive=false',
+  '  for arg in "$@"; do [[ "$arg" != --interactive ]] || interactive=true; done',
+  '  [[ "$interactive" == true ]] || { cat >/dev/null; return 0; }',
+  '  cat',
+  '}',
+  helper,
+  'printf "%s\\n" "BEGIN;" "ROLLBACK;" "M44_SYNTHETIC_STDIN_MARKER" | db psql -X -q -v ON_ERROR_STOP=1',
+ ].join('\n');
+ const result=spawnSync('bash',['-c',script],{encoding:'utf8',timeout:5000,env:{PATH:process.env.PATH}});
+ assert.equal(result.status,0,result.stderr);
+ assert.equal(result.stdout,'BEGIN;\nROLLBACK;\nM44_SYNTHETIC_STDIN_MARKER\n');
+ // The old helper must reproduce the silent empty result.
+ const previous=spawnSync('bash',['-c',script.replace('docker run --interactive','docker run')],{encoding:'utf8',timeout:5000,env:{PATH:process.env.PATH}});
+ assert.equal(previous.status,0,previous.stderr);
+ assert.equal(previous.stdout,'');
+});

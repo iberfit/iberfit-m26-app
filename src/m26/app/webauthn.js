@@ -192,6 +192,7 @@ function ceremonyError(error){
     InvalidStateError:'M26_WEBAUTHN_INVALID_STATE',
     NotAllowedError:'M26_WEBAUTHN_NOT_ALLOWED',
     SecurityError:'M26_WEBAUTHN_SECURITY_ERROR',
+    NotSupportedError:'M26_WEBAUTHN_UNSUPPORTED',
   };
   return new Error(map[name]||'M26_WEBAUTHN_CEREMONY_FAILED');
 }
@@ -232,8 +233,10 @@ async function withCeremonyTimeout(operation,{timeoutMs,AbortControllerImpl=glob
 export function webAuthnSupported({
   navigatorLike=globalThis.navigator,
   PublicKeyCredentialImpl=globalThis.PublicKeyCredential,
+  secureContext=globalThis.isSecureContext,
 }={}){
   return Boolean(
+    secureContext!==false&&
     PublicKeyCredentialImpl&&
     navigatorLike?.credentials&&
     typeof navigatorLike.credentials.create==='function'&&

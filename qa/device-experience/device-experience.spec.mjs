@@ -473,3 +473,30 @@ test('SIGNATURE Coach prior-session context remains fully readable at every devi
   expect(metrics.documentWidth,'No horizontal viewport overflow at '+testInfo.project.name).toBeLessThanOrEqual(metrics.viewportWidth+1);
   expect(errors).toEqual([]);
 });
+
+test('MFA recovery on unsupported hosts keeps authorized email usable on every device profile',async({page})=>{
+ const errors=[];
+ page.on('pageerror',error=>errors.push(error.message));
+ await page.goto('/qa/rc64/fixture.html');
+ for(const mode of ['mfa-required','mfa-challenge']){
+  for(const emailOtpAvailable of [true,false]){
+   await page.evaluate(async({mode,emailOtpAvailable})=>{
+    const {renderAccessUi}=await import('/src/m26/app/access-ui.js');
+    document.body.innerHTML=renderAccessUi({mode,deviceVerificationSupported:false,mfa:{emailOtpAvailable}});
+   },{mode,emailOtpAvailable});
+   await expect(page.locator('[data-auth-action="mfa-continue-webauthn"]')).toHaveCount(0);
+   await expect(page.locator('[data-auth-action="mfa-logout"]')).toBeVisible();
+   const otp=page.locator('[data-auth-action="mfa-send-email-code"]');
+   if(emailOtpAvailable){
+    await expect(otp).toBeVisible();
+    await expect(otp).toBeEnabled();
+    await expect(otp).toHaveClass(/m26-primary-action/u);
+   }else{
+    await expect(otp).toHaveCount(0);
+    await expect(page.locator('.m26-auth-copy')).toContainText('app.iberfit.cl');
+   }
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2)).toBe(true);
+  }
+ }
+ expect(errors).toEqual([]);
+});

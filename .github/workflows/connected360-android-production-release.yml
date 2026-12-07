@@ -114,7 +114,10 @@ jobs:
           APK=native/android-host/phone-app/build/outputs/apk/release/phone-app-release.apk
           AAB=native/android-host/phone-app/build/outputs/bundle/release/phone-app-release.aab
           test -s "$APK" && test -s "$AAB"
-          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/iberfit-apk-cert.txt"
+          expected="$(node -p "require('./public/.well-known/assetlinks.json')[0].target.sha256_cert_fingerprints[0].replaceAll(':','').toLowerCase()")"
+          observed="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/iberfit-apk-cert.txt")"
+          test "$observed" = "$expected"
           # The official release certificate is intentionally self-signed. Strict
           # jarsigner verification must trust the same protected signing keystore;
           # otherwise PKIX rejects a valid, correctly signed AAB (exit 4).
