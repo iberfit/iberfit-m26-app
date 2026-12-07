@@ -133,7 +133,11 @@ function operationStatus(operations) {
   if (operations.conflicts) labels.push(tx(`shell.operations.conflicts.${operations.conflicts===1?'one':'other'}`,`${operations.conflicts} conflicto${operations.conflicts === 1 ? '' : 's'}`,{count:operations.conflicts}));
   if (operations.rejected) labels.push(tx(`shell.operations.rejected.${operations.rejected===1?'one':'other'}`,`${operations.rejected} por revisar`,{count:operations.rejected}));
   const text = labels.length ? labels.join(' · ') : tx('common.pendingClear','Sin cambios locales pendientes');
-  return `<div class="m26-operation-status is-${escapeHtml(operations.kind)}" role="status" aria-live="polite" aria-atomic="true"><span class="m26-status-dot" aria-hidden="true"></span><span>${escapeHtml(text)}</span></div>`;
+  const review=Boolean(operations.conflicts||operations.rejected);
+  const guidance=review
+    ?tx('shell.operations.review','Revisa el estado de los cambios antes de repetir una acción.')
+    :tx('shell.operations.awaiting','Estos cambios todavía no están confirmados.');
+  return `<div class="m26-operation-status m26-operation-status-notice is-${escapeHtml(operations.kind)}" role="status" aria-live="polite" aria-atomic="true"><span class="m26-status-dot" aria-hidden="true"></span><div class="m26-operation-status-copy"><strong>${escapeHtml(tx('shell.operations.title','Sincronización de cambios'))} · ${escapeHtml(text)}</strong><small>${escapeHtml(guidance)}</small></div></div>`;
 }
 
 function settingsMenu(vm){
@@ -247,9 +251,9 @@ function renderM26ShellBase(vm, routeMarkup = '') {
     <section class="m26-workspace">
       <header class="m26-topbar">
         <div class="m26-topbar-heading"><img class="m26-topbar-brand-mark" src="/m26/assets/brand/2027/iberfit-isotipo-dorado.svg" width="34" height="38" alt="" aria-hidden="true" decoding="async"><h1 id="m26-page-title">${escapeHtml(pageTitle)}</h1></div>
-        <div class="m26-topbar-actions">${productivity.launcher}${clientSelector(vm)}${vm.identity.role==='client'?'':operationStatus(vm.operations)}</div>
+        <div class="m26-topbar-actions">${productivity.launcher}${clientSelector(vm)}</div>
       </header>
-      <main id="m26-main" class="m26-main" tabindex="-1" aria-labelledby="m26-page-title">${guidedMainContent}</main>
+      <main id="m26-main" class="m26-main" tabindex="-1" aria-labelledby="m26-page-title">${vm.identity.role==='client'?'':operationStatus(vm.operations)}${guidedMainContent}</main>
       <nav class="m26-mobile-nav" aria-label="IBERFIT">${quickMobileItems.map((item) => navItem(item, vm.activeArea,{compactAdminMobile:vm.identity.role==='admin'})).join('')}${mobileMore}</nav>
     </section>
     ${productivity.palette}

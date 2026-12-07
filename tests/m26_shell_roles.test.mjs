@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import { createProductionState } from '../src/m26/production-state.js';
 import { normalizeRole, assertClientSelectionAllowed } from '../src/m26/shell/role-policy.js';
 import { navigationForRole } from '../src/m26/shell/navigation.js';
@@ -220,4 +221,27 @@ test('Client topbar never broadcasts internal recovery counts while Coach retain
     pendingOperations:[{operationId:'op-pending'}],
     conflicts:[{operationId:'op-conflict'}]})));
   assert.match(coach,/m26-operation-status/u);
+});
+
+test('UX08D professional sync evidence is a single readable nonblocking main notice',()=>{
+ const vm=createShellViewModel(readyState('coach',{pendingOperations:[{operationId:'one'}],conflicts:[{operationId:'two'}]}));
+ const html=renderM26Shell(vm);
+ const main=html.match(/<main id="m26-main"[^>]*>([\s\S]*?)<\/main>/u)?.[1]||'';
+ assert.match(main,/m26-operation-status-notice is-conflict" role="status" aria-live="polite" aria-atomic="true"/u);
+ assert.match(main,/Sincronización de cambios · 1 pendiente · 1 conflicto/u);
+ assert.match(main,/Revisa el estado de los cambios antes de repetir una acción/u);
+ assert.equal((html.match(/m26-operation-status-notice/g)||[]).length,1);
+ const pending=renderM26Shell(createShellViewModel(readyState('coach',{pendingOperations:[{operationId:'one'}]})));
+ assert.match(pending,/Estos cambios todavía no están confirmados/u);
+ const client=renderM26Shell(createShellViewModel(readyState('client',{pendingOperations:[{operationId:'one'}]})));
+ assert.doesNotMatch(client,/m26-operation-status-notice/u);
+ assert.doesNotMatch(renderM26Shell(createShellViewModel(readyState('coach'))),/m26-operation-status-notice/u);
+});
+test('UX08D mobile notice is not hidden by legacy topbar rules',()=>{
+ const css=readFileSync('src/m26/design/runtime-static.css','utf8');
+ const shell=readFileSync('src/m26/shell/shell.css','utf8');
+ assert.match(css,/\.m26-main>\.m26-operation-status-notice\{\s*display:flex!important/u);
+ assert.doesNotMatch(shell,/\.m26-operation-status\s*\{\s*display:\s*none/u);
+ assert.doesNotMatch(css,/kbd,\.m26-operation-status\{display:none/u);
+ assert.match(css,/\.m26-topbar-actions \.m26-operation-status span:last-child\{display:none!important\}/u);
 });
