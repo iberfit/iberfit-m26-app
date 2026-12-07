@@ -1,4 +1,10 @@
 export const WEARABLE_SURFACE_ROWS=Object.freeze([
+  ["Origen de los registros","Record source","Source des enregistrements","Origem dos registos"],
+  ["Todas las fuentes","All sources","Toutes les sources","Todas as fontes"],
+  ["Registros visibles:","Visible records:","Enregistrements visibles :","Registos visíveis:"],
+  ["No hay registros con estos filtros en esta página.","No records match these filters on this page.","Aucun enregistrement ne correspond à ces filtres sur cette page.","Não há registos com estes filtros nesta página."],
+  ["No hay registros en esta página.","No records on this page.","Aucun enregistrement sur cette page.","Não há registos nesta página."],
+  ["Actividades de hoy disponibles en el resumen reciente de Health Connect (hasta 10 registros).","Today's activities available in the recent Health Connect summary (up to 10 records).","Activités du jour disponibles dans le résumé récent Health Connect (jusqu’à 10 enregistrements).","Atividades de hoje disponíveis no resumo recente do Health Connect (até 10 registos)."],
   ["No se pudo confirmar la sincronización. Puedes reintentar.","Sync could not be confirmed. You can retry.","La synchronisation n’a pas pu être confirmée. Vous pouvez réessayer.","Não foi possível confirmar a sincronização. Podes tentar novamente."],
   ["Sincronizando tu actividad…","Syncing your activity…","Synchronisation de votre activité…","A sincronizar a tua atividade…"],
   ["Necesitas conexión para sincronizar tu actividad.","You need an internet connection to sync your activity.","Une connexion est nécessaire pour synchroniser votre activité.","Precisas de ligação para sincronizar a tua atividade."],

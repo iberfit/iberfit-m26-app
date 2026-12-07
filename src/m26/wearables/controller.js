@@ -27,7 +27,7 @@ import {createConnected360V46QaNativeChannel} from './v46-qa-native-channel.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable} from './v46-prod-native-channel.js';
 import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360RecentOwnerRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360FilterActivityRows,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360RecentOwnerRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360FilterActivityRows,connected360ActivitySource,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
@@ -787,19 +787,65 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
   const content=document.createElement('section');
   content.className='m26-activity-journal';
   const list=document.createElement('div');
-  const render=filter=>list.replaceChildren(...renderProductionWorkoutDays(document,connected360FilterActivityRows(rows,filter),beforeStartedAt));
-  const labels=[...new Set(rows.map(row=>row.label))].sort((a,b)=>a.localeCompare(b,'es'));
-  if(labels.length>1){
+  const status=document.createElement('p');
+  status.className='m26-activity-filter-status';
+  status.setAttribute('role','status');
+  const controls=document.createElement('div');
+  controls.className='m26-activity-filters';
+  let source='',filter='';
+  const sources=[
+    ['iberfit','Entrenamiento IBERFIT confirmado'],
+    ['health_connect','Health Connect'],
+    ['apple_health','Apple Salud'],
+  ].filter(([key])=>rows.some(row=>connected360ActivitySource(row)===key));
+  const labelsForSource=()=>[...new Set(connected360FilterActivityRows(rows,'',source).map(row=>row.label))]
+    .sort((a,b)=>a.localeCompare(b,'es'));
+  const createFilter=(captionText)=>{
     const field=document.createElement('label');
     field.className='m26-activity-filter';
-    const caption=document.createElement('span');caption.textContent='Filtrar actividades visibles';
+    const caption=document.createElement('span');caption.textContent=captionText;
     const select=document.createElement('select');
-    const all=document.createElement('option');all.value='';all.textContent='Todas';select.append(all);
-    for(const label of labels){const option=document.createElement('option');option.value=label;option.textContent=label;select.append(option);}
-    select.addEventListener('change',()=>render(select.value));
-    field.append(caption,select);content.append(field);
+    field.append(caption,select);controls.append(field);return {field,select};
+  };
+  const options=(select,entries,allLabel)=>{
+    const all=document.createElement('option');all.value='';all.textContent=allLabel;
+    const items=entries.map(([key,label])=>{
+      const option=document.createElement('option');option.value=key;option.textContent=label;return option;
+    });
+    select.replaceChildren(all,...items);
+  };
+  const render=()=>{
+    const visible=connected360FilterActivityRows(rows,filter,source);
+    list.replaceChildren(...renderProductionWorkoutDays(document,visible,beforeStartedAt));
+    status.textContent=visible.length
+      ?'Registros visibles: '+visible.length+' / '+rows.length
+      :rows.length?'No hay registros con estos filtros en esta página.':'No hay registros en esta página.';
+  };
+  let activityField=null;
+  const refreshActivityOptions=()=>{
+    if(!activityField)return;
+    const labels=labelsForSource();
+    if(!labels.includes(filter))filter='';
+    options(activityField.select,labels.map(label=>[label,label]),'Todas');
+    activityField.select.value=filter;
+    activityField.field.hidden=labels.length<2;
+  };
+  if(sources.length>1){
+    const origin=createFilter('Origen de los registros');
+    options(origin.select,sources,'Todas las fuentes');
+    origin.select.addEventListener('change',()=>{
+      source=origin.select.value;refreshActivityOptions();render();
+    });
   }
-  render('');content.append(list);
+  if(labelsForSource().length>1){
+    activityField=createFilter('Filtrar actividades visibles');
+    refreshActivityOptions();
+    activityField.select.addEventListener('change',()=>{
+      filter=activityField.select.value;render();
+    });
+  }
+  if(controls.childNodes.length)content.append(controls);
+  content.append(status,list);render();
   return content;
 }
 
@@ -1605,7 +1651,7 @@ export function createWearableController({
             heading.textContent=today?'Actividad de hoy':evolution?'Actividad deportiva complementaria':combined?'Tu actividad por días':'Últimos entrenamientos importados';
             const note=document.createElement('p');
             note.textContent=feed?.dataset.prodConnected360Feed==='compact'
-              ?'Actividades registradas hoy e importadas desde Health Connect.'
+              ?'Actividades de hoy disponibles en el resumen reciente de Health Connect (hasta 10 registros).'
               :'Hasta 10 actividades de los últimos 7 días. Fuente: Health Connect. No equivalen a sesiones confirmadas por tu Coach.';
             if(combined)note.textContent='Últimos registros disponibles de 7 días: hasta 20 entrenamientos IBERFIT confirmados y 10 actividades importadas. Los registros de dos fuentes pueden corresponder a una misma sesión; no se suman ni modifican la adherencia. Los entrenamientos IBERFIT se muestran por fecha de finalización.';
             const list=document.createElement('ul');

@@ -6032,6 +6032,8 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 .m26-connected360-current button{min-height:44px}
 .m26-samsung-guide-help>summary{cursor:pointer;min-height:44px;padding:.6rem 0}
 .m26-activity-journal,.m26-activity-filter{min-width:0}
+.m26-activity-filters{display:flex;flex-wrap:wrap;gap:0 1rem;min-width:0}
+.m26-activity-filter-status{margin:.35rem 0 .7rem;font-size:.8rem;color:var(--m26-muted,#aaa);overflow-wrap:anywhere}
 .m26-activity-filter{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin-block:.65rem;font-size:.86rem}
 .m26-activity-filter select{min-height:44px;max-width:100%;min-width:0}
 

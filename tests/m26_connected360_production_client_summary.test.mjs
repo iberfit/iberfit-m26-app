@@ -318,7 +318,8 @@ test('recent and paginated activity UI reuse the day renderer, preserving the se
   const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
   assert.match(controller,/children\.push\(heading,note,\.\.\.\(combined\?\[renderActivityJournalPage\(document,timelineRows\)\]:renderProductionWorkoutDays\(document,timelineRows\)\)\)/u);
   assert.match(controller,/renderActivityJournalPage\(document,page\.rows,cursor\?\.startedAt\?\?null\)/u);
-  assert.match(controller,/list\.replaceChildren\(\.\.\.renderProductionWorkoutDays\(document,connected360FilterActivityRows\(rows,filter\),beforeStartedAt\)\)/u);
+  assert.match(controller,/const visible=connected360FilterActivityRows\(rows,filter,source\)/u);
+  assert.match(controller,/list\.replaceChildren\(\.\.\.renderProductionWorkoutDays\(document,visible,beforeStartedAt\)\)/u);
   assert.match(controller,/group\.dataset\.prodConnected360Day=day\.dayKey/u);
   assert.match(controller,/connected360WorkoutMix\(rows\)/u);
 });
@@ -678,4 +679,39 @@ test('Cycling Evolution preserves observed speed ranges with distinct elapsed an
  assert.equal(ranges.find(r=>r.key==='activeSpeedKmh').observedDays,2);
  const running=rows.map(r=>({...r,label:'Carrera'}));
  assert.equal(connected360WorkoutMix(running)[0].ranges.some(r=>r.key==='elapsedSpeedKmh'),false);
+});
+
+test('MASTERY journal filters origin independently of titles without merging overlapping observations',async()=>{
+ const {connected360FilterActivityRows,connected360ActivitySource}=await import('../src/m26/wearables/v46-production-summary.js');
+ const rows=[
+  {source:'imported',provider:'apple_health',label:'Carrera',orderAt:3},
+  {source:'iberfit',label:'Carrera',orderAt:3},
+  {source:'imported',label:'Carrera',orderAt:3},
+  {source:'imported',provider:'health_connect',label:'Ciclismo',orderAt:1}
+ ];
+ assert.deepEqual(connected360FilterActivityRows(rows,'Carrera'),rows.slice(0,3));
+ assert.deepEqual(connected360FilterActivityRows(rows,'Carrera','iberfit'),[rows[1]]);
+ assert.deepEqual(connected360FilterActivityRows(rows,'','health_connect'),rows.slice(2));
+ assert.deepEqual(connected360FilterActivityRows(rows,'Carrera','apple_health'),[rows[0]]);
+ assert.equal(connected360ActivitySource({source:'imported',provider:'other'}),null);
+ assert.deepEqual(connected360FilterActivityRows(rows,'','other'),[]);
+ assert.ok(Object.isFrozen(connected360FilterActivityRows(rows,'','health_connect')));
+});
+test('MASTERY Health Connect owner projection rejects explicitly conflicting provider rows',()=>{
+ const row={sport:'running',startedAt:'2026-10-12T10:00:00Z',endedAt:'2026-10-12T10:30:00Z',distanceMeters:5000};
+ const now=new Date('2026-10-13T12:00:00Z');
+ assert.equal(connected360WorkoutHistory({...empty(),exerciseEvidence:[row]},{now}).length,1);
+ assert.equal(connected360WorkoutHistory({...empty(),exerciseEvidence:[{...row,provider:'health_connect'}]},{now}).length,1);
+ for(const provider of ['apple_health','garmin','unknown'])
+  assert.equal(connected360WorkoutHistory({...empty(),exerciseEvidence:[{...row,provider}]},{now}).length,0);
+});
+test('MASTERY journal source filters remain local, accessible and explicitly page limited',()=>{
+ const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+ const renderer=controller.slice(controller.indexOf('export function renderActivityJournalPage('),controller.indexOf('export function createWearableController('));
+ assert.match(renderer,/Origen de los registros/u);
+ assert.match(renderer,/status\.setAttribute\('role','status'\)/u);
+ assert.match(renderer,/No hay registros con estos filtros en esta página/u);
+ assert.match(renderer,/labelsForSource/u);
+ assert.doesNotMatch(renderer,/innerHTML|\bfetch\(|\.rpc\(|localStorage/u);
+ assert.match(controller,/resumen reciente de Health Connect \(hasta 10 registros\)/u);
 });

@@ -64,7 +64,7 @@ export function connected360WorkoutHistory(p,{now=new Date()}={}){
   const rows=[];
   for(const row of p.exerciseEvidence){
     if(!row||typeof row!=='object'||Array.isArray(row)||!Object.hasOwn(WORKOUT_SPORTS,row.sport)
-      ||row.linkedToTraining===true)continue;
+      ||row.linkedToTraining===true||(row.provider!=null&&row.provider!=='health_connect'))continue;
     const start=observedInstant(row.startedAt),end=observedInstant(row.endedAt);
     if(start===null||end===null||start>=end||end-start>86400000||end>now.getTime()+300000)continue;
     const d=row.distanceMeters, distance=typeof d==='number'&&Number.isFinite(d)&&d>=0&&d<=500000
@@ -146,9 +146,18 @@ export function connected360TodayRows(rows,{now=new Date()}={}){
   return Object.freeze(rows.filter(row=>row?.source==='imported'&&row.dayKey===today&&Number.isFinite(row.orderAt)&&row.orderAt<=now.getTime()).sort((a,b)=>b.orderAt-a.orderAt));
 }
 // Filter only the rows loaded and authorized on this page; never imply a server-wide search.
-export function connected360FilterActivityRows(rows,filter=''){
-  if(!Array.isArray(rows)||rows.length>30||typeof filter!=='string')return Object.freeze([]);
-  return Object.freeze(rows.filter(row=>filter===''||row?.label===filter));
+export function connected360ActivitySource(row){
+  if(row?.source==='iberfit')return 'iberfit';
+  if(row?.source!=='imported')return null;
+  if(row.provider==='apple_health')return 'apple_health';
+  // Existing V46 owner DTOs omit the provider on individual observations.
+  return row.provider==null||row.provider==='health_connect'?'health_connect':null;
+}
+export function connected360FilterActivityRows(rows,filter='',source=''){
+  if(!Array.isArray(rows)||rows.length>30||typeof filter!=='string'||
+    !['','iberfit','health_connect','apple_health'].includes(source))return Object.freeze([]);
+  return Object.freeze(rows.filter(row=>(filter===''||row?.label===filter)&&
+    (source===''||connected360ActivitySource(row)===source)));
 }
 // Group by the same Chilean civil date used for visible training timestamps.
 // A session spanning midnight belongs to its start day; never combine sessions.
