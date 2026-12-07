@@ -385,7 +385,7 @@ export function createAdminController({root,store,service,render=()=>{},getSessi
     }
     if(kind==='assignment-create')return run({type:'ADMIN_ASIGNACION_CREAR',entityId:org,organizationId:org,reason:text(data,'reason',500),payload:{coachUserId:text(data,'coachUserId',200),clientId:text(data,'clientId',200),startsAt:text(data,'startsAt',40)}},'Asignación creada.');
     if(kind==='assignment-end')return run({type:'ADMIN_ASIGNACION_FINALIZAR',entityId:text(data,'assignmentId',200),organizationId:org,baseRevision:rev(data),reason:text(data,'reason',500),payload:{assignmentId:text(data,'assignmentId',200)}},'Asignación finalizada.');
-    if(kind==='lead-create')return run({type:'ADMIN_LEAD_CREAR',entityId:org,organizationId:org,payload:{name:text(data,'name',200),email:text(data,'email',254),phone:text(data,'phone',80),source:text(data,'source',120),objective:text(data,'objective',1000)}},'Lead registrado.');
+    if(kind==='lead-create')return run({type:'ADMIN_LEAD_CREAR',entityId:org,organizationId:org,payload:{name:text(data,'name',200),email:text(data,'email',254),phone:text(data,'phone',80),source:text(data,'source',120),objective:text(data,'objective',1000)}},'Contacto registrado.');
     if(kind==='lead-update'){
       const leadId=text(data,'leadId',200),status=text(data,'status',40),mode=text(data,'nextActionMode',20)||'keep',local=text(data,'nextActionAt',80);
       const records=(store.getState().admin?.collections?.leads||[]).filter(item=>String(item.id)===leadId);
@@ -394,7 +394,7 @@ export function createAdminController({root,store,service,render=()=>{},getSessi
       }
       const nextActionAt=mode==='keep'&&local!==''?null:resolveLeadNextAction({mode,current:records[0].nextActionAt,local});
       if(nextActionAt===null){toast('Revisa la opción de seguimiento y la fecha. Elige una hora válida y no ambigua.');return false;}
-      return run({type:'ADMIN_LEAD_ACTUALIZAR',entityId:leadId,organizationId:org,baseRevision:rev(data),reason:text(data,'reason',500),payload:{leadId,status,nextActionAt}},'Lead actualizado.');
+      return run({type:'ADMIN_LEAD_ACTUALIZAR',entityId:leadId,organizationId:org,baseRevision:rev(data),reason:text(data,'reason',500),payload:{leadId,status,nextActionAt}},'Contacto actualizado.');
     }
     if(kind==='client-profile-update'){
       const weeklyFrequency=text(data,'weeklyFrequency',20);

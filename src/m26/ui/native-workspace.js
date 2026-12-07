@@ -103,7 +103,7 @@ function enhanceAdminIntake(root,viewModel){
   eyebrow.className='m26-eyebrow';
   eyebrow.textContent='Prospección';
   const title=doc.createElement('h3');
-  title.textContent='Registrar un lead';
+  title.textContent='Registrar un contacto';
   const copy=doc.createElement('p');
   copy.textContent='Úsalo solo para contactos potenciales. Cuando la persona pase a ser cliente, utiliza “Nuevo cliente” para crear su expediente real y enviar el acceso.';
   const steps=doc.createElement('div');
@@ -114,7 +114,7 @@ function enhanceAdminIntake(root,viewModel){
   content.append(eyebrow,title,copy,steps);
   const open=doc.createElement('button');
   open.type='button';
-  open.textContent='Registrar lead';
+  open.textContent='Registrar contacto';
   open.setAttribute('data-admin-intake-open','true');
   open.setAttribute('aria-expanded','false');
   card.append(content,open);
@@ -129,7 +129,7 @@ export function openNativeAdminIntake(root){
   if(canonicalDisclosure)canonicalDisclosure.open=true;
   form.hidden=false;
   button?.setAttribute?.('aria-expanded','true');
-  if(button)button.textContent='Lead en curso';
+  if(button)button.textContent='Registro de contacto en curso';
   queueMicrotask(()=>form.querySelector?.('input[name="name"]')?.focus?.({preventScroll:false}));
   return true;
 }

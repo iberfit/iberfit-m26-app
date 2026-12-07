@@ -50,7 +50,7 @@ test('Admin directory preserves labeled records and keyboard selection; leads re
   assert.equal((html.match(/aria-pressed="true"/g)||[]).length,1);
   assert.equal((html.match(/class="m26-crm-record"/g)||[]).length,4);
   assert.equal((html.match(/data-training-service-status="[^"]*" hidden/g)||[]).length,3);
-  assert.match(html,/class="m26-admin-table m26-admin-lead-table" role="region" aria-label="Leads y seguimiento" tabindex="0"/);
+  assert.match(html,/class="m26-admin-table m26-admin-lead-table" role="region" aria-label="Contactos y seguimiento" tabindex="0"/);
   assert.equal((html.match(/<table><thead><tr>/g)||[]).length,1);
   assert.equal((html.match(/<th scope="col">/g)||[]).length,4);
   assert.match(html,/data-training-service-status="active"/);
@@ -71,7 +71,7 @@ test('Client and lead action forms keep every privileged command and gain input 
   assert.equal((html.match(/data-admin-client-edit-open=/g)||[]).length,4);
   assert.equal((html.match(/data-admin-form="client-delete"/g)||[]).length,4);
   assert.equal((html.match(/data-m26-open-client-area="expediente"/g)||[]).length,3);
-  assert.match(html,/<label>Estado del lead<select name="status" required>/);
+  assert.match(html,/<label>Estado del contacto<select name="status" required>/);
   assert.match(html,/<label>Próxima acción<input type="datetime-local" name="nextActionAt">/);
   assert.match(html,/<label>Estado del servicio<select name="status">/);
   assert.match(html,/<label>Motivo del cambio<input name="reason" minlength="3" maxlength="500" required/);
@@ -110,8 +110,8 @@ test('Client table mobile ergonomics preserve semantic table and keyboard scroll
 
 test('Client table navigation copy has ES EN FR PT registered translations',()=>{
   const phrases=[
-    'Estado del lead','Próxima acción','Estado del servicio','Motivo del cambio',
-    'Leads y seguimiento','Personas con expediente y gestión',
+    'Estado del contacto','Próxima acción','Estado del servicio','Motivo del cambio',
+    'Contactos y seguimiento','Personas con expediente y gestión',
     'Desplaza la tabla lateralmente para ver todas las columnas y acciones.',
   ];
   for(const phrase of phrases)for(const language of ['en','fr','pt']){
@@ -142,4 +142,17 @@ test('UX07D existing commercial state is selected and date preservation is the d
  assert.match(html,/<option value="keep">Conservar fecha actual<\/option>/u);
  assert.match(html,/Seguimiento vencido/u);
  assert.match(html,/1 con seguimiento vencido o previsto hoy/u);
+});
+
+test('UX08B canonical Admin commercial vocabulary remains compatible with existing commands',()=>{
+ const html=renderAdminRoute(vm(true));
+ assert.match(html,/Registrar contacto/u);
+ assert.match(html,/Estado del contacto/u);
+ assert.match(html,/Contactos y seguimiento/u);
+ assert.doesNotMatch(html,/>Registrar lead<|>Estado del lead<|>Lead<|>Sin leads</u);
+ assert.match(html,/data-admin-form="lead-create"/u);
+ assert.match(html,/data-admin-form="lead-update"/u);
+ for(const phrase of ['Centro de dirección','Equipo de entrenadores','Registrar contacto','Estado del contacto','Contactos y seguimiento','Contacto registrado.','Contacto actualizado.']){
+  for(const language of ['en','fr','pt']) assert.notEqual(iberfitSurfaceTranslate(phrase,{language}),phrase);
+ }
 });

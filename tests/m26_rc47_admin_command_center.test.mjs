@@ -86,7 +86,7 @@ test('Admin Inicio usa el Experience Core y presenta decisiones humanas',()=>{
   assert.equal(vm.commandCenter.summary.unassignedClients,1);
   assert.equal(vm.commandCenter.priorities[0].clientName,'Ana');
   const html=renderAdminRoute(vm);
-  assert.match(html,/IBERFIT Command Center/);
+  assert.match(html,/Centro de dirección/);
   assert.match(html,/Asignar coach/);
   assert.match(html,/Ana/);
 });

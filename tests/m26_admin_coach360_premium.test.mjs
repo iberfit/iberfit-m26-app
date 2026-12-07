@@ -53,7 +53,7 @@ test('Admin team renders an accessible Coach 360 profile without privilege escal
     canManage:false,
   });
 
-  assert.match(markup,/Coach 360/u);
+  assert.match(markup,/Equipo de entrenadores/u);
   assert.match(markup,/m26-admin-coach360/u);
   assert.match(markup,/<details/u);
   assert.match(markup,/<summary/u);
