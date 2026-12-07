@@ -6,7 +6,7 @@ import {renderBusinessReportContent} from './business-report.js';
 import {renderPosthogConsentPanel} from '../analytics/posthog-manual.js';
 import {readLocalSystemHealth} from '../quality/runtime-observability.js';
 import {COACH_AVAILABILITY_DAYS,coachAvailabilityClock} from './coach-capacity.js';
-import {coachLoadDisplayEvidence} from './command-center.js';
+import {adminPrimaryDecision,coachLoadDisplayEvidence} from './command-center.js';
 const e=(v)=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');
 const safeJson=(value)=>JSON.stringify(value??null).replaceAll('&','\\u0026').replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('\\u2028','\\u2028').replaceAll('\\u2029','\\u2029');
 const badge=(v)=>`<span class="m26-admin-badge">${e(v||'Sin estado')}</span>`;
@@ -279,11 +279,7 @@ function renderHome(vm){
   const urgency=urgent.length
     ?`<section class="m26-admin-command-urgent" aria-labelledby="m26-admin-urgent-title"><header><div><p class="m26-eyebrow">Incidencias verificadas</p><h4 id="m26-admin-urgent-title">Operación que requiere atención</h4></div>${badge(urgent.length===1?'1 incidencia prioritaria':String(urgent.length)+' incidencias prioritarias')}</header><ol>${urgentRows}</ol>${urgent.length>3?'<p class="m26-admin-command-more">Se muestran 3 de '+urgent.length+'. Consulta el centro operativo para revisar todas.</p>':''}</section>`
     :'';
-  const adminNext=urgent.length
-    ?{area:'admin-operaciones',kind:'urgent'}
-    :Number(s.unassignedClients||0)>0
-      ?{area:'admin-clientes',kind:'unassigned'}
-      :{area:'admin-operaciones',kind:'routine'};
+  const adminNext=adminPrimaryDecision(cc,triage);
   const clientCount=cc.priorities?.length||0;
   const hasClientPriorities=Array.isArray(vm.commandCenter?.priorities);
   const priorities=clientCount?cc.priorities.slice(0,8).map(commandPriority).join(''):hasClientPriorities?empty('Recorridos sin alertas','No hay recorridos de cliente que requieran una decisión administrativa.'):empty('Seguimiento pendiente de cargar','No hay datos suficientes para confirmar el estado de los recorridos.');
@@ -301,8 +297,8 @@ function renderHome(vm){
   return `<div class="m26-admin-route m30-admin-command-route" data-admin-surface="command-center">
     ${intro('Dirección del servicio','IBERFIT Command Center','Prioridades verificadas, capacidad de equipo y trazabilidad. Primero lo que requiere una decisión.')}
     <nav class="m26-signature-admin-next" aria-label="Siguiente decisión administrativa" data-admin-primary-action>
-      <div><span>Decisión prioritaria</span><strong>${adminNext.kind==='urgent'?'Resolver incidencias prioritarias':adminNext.kind==='unassigned'?'Revisar clientes sin Coach':'Revisar la operación'}</strong><small>${adminNext.kind==='urgent'?'Incidencias verificadas pendientes de decisión':adminNext.kind==='unassigned'?'La asignación de responsable necesita una decisión':'Controlar tareas abiertas y trazabilidad'}</small></div>
-      <button type="button" class="m26-primary-action" data-m26-area="${e(adminNext.area)}">Abrir gestión</button>
+      <div><span>Decisión prioritaria</span><strong>${e(adminNext.title)}</strong><small>${e(adminNext.detail)}</small></div>
+      <button type="button" class="m26-primary-action" data-m26-area="${e(adminNext.area)}">${e(adminNext.label)}</button>
     </nav>
     <section class="m26-admin-panel m26-admin-command m30-admin-decision-center" data-admin-priority-center aria-labelledby="m30-admin-priority-title">
       <div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Decisiones</p><h3 id="m30-admin-priority-title">Qué requiere atención ahora</h3><p>Incidencias abiertas por gravedad y plazo; después, recorridos de cliente por etapa y asignación.</p></div>${badge(clientCount===1?'1 cliente por revisar':clientCount>1?String(clientCount)+' clientes por revisar':hasClientPriorities?'Clientes al día':'Estado no disponible')}</div>

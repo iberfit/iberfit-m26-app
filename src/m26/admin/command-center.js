@@ -132,3 +132,25 @@ export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operati
     nextDecision,
   });
 }
+
+
+// The home action uses only existing global administrative routes and the
+// same triaged evidence shown below it. Weekly occupancy is a lower bound.
+export function adminPrimaryDecision(commandCenter={},triage={}){
+  const open=arr(triage?.open);
+  if(open.some(item=>item.priorityRank<=1||item.overdue||item.dueToday))
+    return {area:'admin-operaciones',kind:'urgent',title:'Resolver incidencias prioritarias',detail:'Incidencias verificadas pendientes de decisión',label:'Ver incidencias'};
+  if(triage?.unverifiedCount>0)
+    return {area:'admin-operaciones',kind:'verification',title:'Verificar incidencias pendientes',detail:'Hay registros que necesitan revisión antes de actuar',label:'Ver incidencias'};
+  if(commandCenter?.summary?.unassignedClients>0)
+    return {area:'admin-equipo',kind:'unassigned',title:'Asignar entrenador a clientes',detail:'Hay clientes activos sin entrenador asignado',label:'Ver equipo'};
+  const priorities=arr(commandCenter?.priorities);
+  if(priorities.length)
+    return {area:'admin-clientes',kind:'client',title:'Revisar seguimiento de clientes',detail:'Hay recorridos de clientes que requieren una decisión',label:'Ver clientes'};
+  if(arr(commandCenter?.coachLoad).some(item=>{
+    const evidence=coachLoadDisplayEvidence(item);
+    return evidence.basis==='weekly'&&['near','full'].includes(evidence.status);
+  }))
+    return {area:'admin-equipo',kind:'capacity',title:'Revisar ocupación del equipo',detail:'La ocupación semanal identificada se acerca o supera la capacidad nominal',label:'Ver equipo'};
+  return {area:'admin-operaciones',kind:'routine',title:'Revisar la operación',detail:'Consultar tareas abiertas y trazabilidad',label:'Ver operaciones'};
+}
