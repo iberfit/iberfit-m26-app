@@ -98,3 +98,6 @@ The current web candidate already uses 2027 horizontal SVG + corresponding PNG i
 
 ## UX01 — Product Experience Mastery 360 (owner-directed phase before PM09G)
 PR/certification paused, no PR created. Source-grounded UX charter and focused external benchmark recorded in docs/product/IBERFIT_PRODUCT_EXPERIENCE_MASTERY_360.md. Client Today now places existing imported activity host immediately after real primary task and before week/compass; hidden host occupies no row; desktop grid auto placement retains reading order. Challenge route remains available without another primary style. Three regression cases prepared, source checks executed; authenticated/browser and actual dynamic feed acceptance pending. Continue UX02–UX09 before consolidated PR; no new fetches/backend/dependencies/release.
+
+## UX02A — Live workout action hierarchy
+Move existing next cue and action group near timer before correction/media in recorded/rest phase, both roles; retain original controls, auto-advance and persistence boundaries. Add touch height and focus to canonical premium rule. Three regression cases prepared; exact template fragments/source checked, not full rendering or authenticated acceptance. Continue UX02 before UX03; no backend/deploy.

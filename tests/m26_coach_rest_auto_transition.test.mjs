@@ -441,3 +441,42 @@ test('MASTERY pending rest callback cannot advance a replacement actor or execut
   }finally{controller.destroy();}
  }
 });
+
+
+test('UX02 rest controls follow the timer and next cue before correction and media for both roles',()=>{
+  for(const role of ['coach','client']){
+    const {session,execution}=executionWithRecordedSet({restMs:60000});
+    const html=renderGuidedExecution({execution,session,catalog,role});
+    const start=html.indexOf('data-session-rest-focus');
+    const panel=html.slice(start,html.indexOf('</article>',start));
+    const timer=panel.indexOf('data-session-rest-countdown-value');
+    const cue=panel.indexOf('data-session-next-preview');
+    const next=panel.indexOf('data-session-action="next"');
+    const correction=panel.indexOf('data-session-rest-correction');
+    assert.ok(timer>=0&&cue>timer&&next>cue&&correction>next,role);
+    assert.equal((panel.match(/data-session-action="next"/gu)||[]).length,1);
+    for(const action of ['rest-minus','rest-plus','correct-set'])assert.ok(panel.includes('data-session-action="'+action+'"'),action);
+  }
+});
+test('UX02 expired and zero rest still have one continuation action and editable record',()=>{
+  for(const role of ['coach','client']){
+    const {session,execution}=executionWithRecordedSet({restMs:-1});
+    const html=renderGuidedExecution({execution,session,catalog,role});
+    const start=html.indexOf('data-session-rest-focus');
+    const panel=html.slice(start,html.indexOf('</article>',start));
+    assert.match(panel,/data-session-rest-active="false"/u);
+    assert.equal((panel.match(/data-session-action="next"/gu)||[]).length,1);
+    assert.ok(panel.indexOf('data-session-action="next"')<panel.indexOf('data-session-rest-correction'));
+    assert.doesNotMatch(panel,/data-session-action="rest-minus"|data-session-action="rest-plus"/u);
+  }
+});
+test('UX02 rest touch targets and recovery actions retain existing selectors and keyboard focus',()=>{
+  const source=fs.readFileSync(new URL('../src/m26/design/premium-ux.css',import.meta.url),'utf8');
+  assert.match(source,/\.m26-session-rest-focus-v3 \.m26-session-live-actions > button\{\s*min-height:48px;/u);
+  assert.match(source,/\.m26-session-rest-focus-v3 \[data-session-rest-correction\]>summary:focus-visible\{/u);
+  const ui=fs.readFileSync(new URL('../src/m26/workflows/session-ui.js',import.meta.url),'utf8');
+  const panel=ui.slice(ui.indexOf('const setPanel=recorded'),ui.indexOf('data-session-set-entry="current"'));
+  assert.ok(panel.indexOf('${restNextCue}')<panel.indexOf('data-session-action="next"'));
+  assert.ok(panel.indexOf('data-session-action="next"')<panel.indexOf('data-session-rest-correction'));
+  assert.ok(panel.indexOf('data-session-rest-correction')<panel.indexOf('${restTransitionContext}'));
+});
