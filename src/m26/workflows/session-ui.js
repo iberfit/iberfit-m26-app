@@ -548,6 +548,11 @@ function exerciseMemoryChange(memory){
   return `${sign}${delta.value}${unit}${percent}`;
 }
 
+function renderCoachProgressionEvidence(review){
+  if(!review?.facts)return '';
+  const {facts}=review;
+  return `<div class="m26-field m26-wide" data-coach-progression-review="${e(review.kind)}"><span>Apoyo a la decisión</span><strong>${e(review.label)}</strong><small>${e(review.detail)}</small><details data-coach-progression-evidence><summary>Ver evidencia de la recomendación</summary><div class="m26-field-grid"><div class="m26-field"><span>Exposición anterior</span><strong>${e(facts.previous.totalReps)} reps · RPE ${e(facts.previous.averageRpe)}</strong></div><div class="m26-field"><span>Última exposición</span><strong>${e(facts.latest.totalReps)} reps · RPE ${e(facts.latest.averageRpe)}</strong></div><div class="m26-field"><span>Series y carga por exposición</span><strong>${e(facts.sets)} · ${e(facts.load)} ${e(facts.unit)}</strong></div><div class="m26-field"><span>Exposiciones consideradas</span><strong>${e(facts.pointsUsed)}</strong></div></div>${facts.explicitContext?'':'<small>Parte del contexto no está registrado. Confirma equipo, variante, lateralidad y base de carga antes de ajustar.</small>'}<small>La decisión final y cualquier cambio de prescripción corresponden al Coach.</small></details></div>`;
+}
 function renderExerciseMemoryInline(memory,{blockId,exerciseId,group=false,role,exercise={}}={}){
   const latest=memory?.latest;
   if(!latest)return '';
@@ -600,11 +605,11 @@ function renderExerciseMemoryInline(memory,{blockId,exerciseId,group=false,role,
       <span>Cambio vs. anterior</span>
       <strong>${e(exerciseMemoryChange(memory))}</strong>
     </div>
-    ${review?`<div class="m26-field m26-wide" data-coach-progression-review="${e(review.kind)}"><span>Apoyo a la decisión</span><strong>${e(review.label)}</strong><small>${e(review.detail)}</small></div>`:''}
+    ${renderCoachProgressionEvidence(review)}
   </div>`;
 }
 
-function renderExerciseMemorySession(memory){
+function renderExerciseMemorySession(memory,{role,exercise}={}){
   const latest=memory?.latest;
 
   if(!latest){
@@ -664,6 +669,7 @@ function renderExerciseMemorySession(memory){
       </div>
     </div>
 
+    ${role==='coach'?renderCoachProgressionEvidence(coachProgressionReview(memory,exercise)):''}
     <small>
       Referencia histórica. No modifica automáticamente la carga ni la prescripción actual.
     </small>
@@ -2073,7 +2079,7 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
         <details class="m26-session-live-secondary-context" data-session-live-secondary-context>
           <summary>Historial, datos y ajustes</summary>
           <div class="m26-session-live-secondary-body">
-            ${renderExerciseMemorySession(exerciseMemory)}
+            ${renderExerciseMemorySession(exerciseMemory,{role,exercise:ex})}
             ${currentExerciseHistory}
             <section class="m26-panel m26-panel-soft m26-session-live-options">
               <h3>Ajustes de sesión</h3>

@@ -597,7 +597,7 @@ function performanceContextKey(exposure){
   }
   return key;
 }
-function performanceContextsComparable(latest,previous){
+export function performanceContextsComparable(latest,previous){
   const left=performanceContextKey(latest),right=performanceContextKey(previous);
   return left!==null&&left===right;
 }

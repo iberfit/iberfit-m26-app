@@ -1,4 +1,11 @@
 export const SESSION_SURFACE_ROWS=Object.freeze([
+["Ver evidencia de la recomendación","View recommendation evidence","Voir les éléments de la recommandation","Ver evidência da recomendação"],
+["Exposición anterior","Previous exposure","Exposition précédente","Exposição anterior"],
+["Última exposición","Latest exposure","Dernière exposition","Última exposição"],
+["Series y carga por exposición","Sets and load per exposure","Séries et charge par exposition","Séries e carga por exposição"],
+["Exposiciones consideradas","Exposures considered","Expositions prises en compte","Exposições consideradas"],
+["Parte del contexto no está registrado. Confirma equipo, variante, lateralidad y base de carga antes de ajustar.","Some context is unrecorded. Confirm equipment, variant, side and load basis before adjusting.","Une partie du contexte n’est pas renseignée. Confirmez le matériel, la variante, le côté et la base de charge avant tout ajustement.","Parte do contexto não está registado. Confirme equipamento, variante, lado e base de carga antes de ajustar."],
+["La decisión final y cualquier cambio de prescripción corresponden al Coach.","The final decision and any prescription change remain with the coach.","La décision finale et toute modification de prescription relèvent du coach.","A decisão final e qualquer alteração da prescrição cabem ao treinador."],
 ["Ajuste rápido de repeticiones","Quick repetition adjustment","Ajustement rapide des répétitions","Ajuste rápido de repetições"],
 ["Restar una repetición","Subtract one repetition","Retirer une répétition","Retirar uma repetição"],
 ["Añadir una repetición","Add one repetition","Ajouter une répétition","Adicionar uma repetição"],
