@@ -16,7 +16,7 @@ import {
   createWearableRemoteSync,
 } from './remote-sync.js';
 import {formatSleepDuration} from './duration-format.js';
-import {assertWearableClientContinuity,createWearableForegroundSync,createNativeForegroundHeartbeat,isCertifiedNativeAutoSyncSource,runConnected360ForegroundPages} from './foreground-sync.js';
+import {assertWearableClientContinuity,createWearableForegroundSync,createNativeForegroundHeartbeat,isCertifiedNativeAutoSyncSource,runConnected360ForegroundPages,visibleWearableHistoryWrap,wearableManualSyncMessage} from './foreground-sync.js';
 import {
   createConnected360QaNativeChannel,
   isConnected360QaNativeAvailable,
@@ -1843,7 +1843,8 @@ export function createWearableController({
   async function autoSyncNativeProviders({signal=null,markRetry=()=>{}}={}){
     const session=context(store);
     if(signal?.aborted||session.role!=='client'||!session.ownerId||
-      String(session.ownerId)!==String(ownerId)||!isOnline())return [];
+      String(session.ownerId)!==String(ownerId)||!isOnline()||
+      productionHistoryRetired||productionHistoryMutationDepth>0)return [];
     const rows=store.getState().collections?.wearableConnections||[];
     const providers=[...new Set(rows.filter(isCertifiedNativeAutoSyncSource).map((item)=>normalizeWearableProvider(item.provider||item.source)).filter((provider)=>provider&&bridge.nativeProviders.includes(provider)&&wearableZeroCostPolicy(provider)?.productionAllowed&&bridge.isAvailable(provider)))];
     const results=[];
@@ -1894,12 +1895,16 @@ export function createWearableController({
           if((savedPage||productionReceiptEpoch!==receiptEpoch)&&wrap?.isConnected)
             void refreshProductionSummary(wrap,{supersede:true});
         }
+        // Keep the production result in slot zero even when the native read
+        // fails, so another provider's success cannot confirm Android sync.
+        results.push(Object.freeze({skipped:'sync-interrupted',
+          partial:savedPage||productionReceiptEpoch!==receiptEpoch}));
         markRetry();
         emitDiagnostic('connected360-prod-foreground',error);
       }
     }
     for(const provider of providers){
-      if(signal?.aborted)break;
+      if(signal?.aborted||productionHistoryRetired||productionHistoryMutationDepth>0)break;
       try{
         assertWearableClientContinuity(session,context(store));
         const result=await connectNativeProvider(provider,{interactive:false,silent:true,signal});
@@ -1925,7 +1930,8 @@ export function createWearableController({
       const {role,clientId}=context(store);
       const doc=root.ownerDocument||globalThis.document;
       return mounted&&role==='client'&&Boolean(clientId)&&Boolean(isOnline())
-        &&doc?.visibilityState!=='hidden';
+        &&!productionHistoryRetired&&productionHistoryMutationDepth===0
+        &&String(context(store).ownerId||'')===String(ownerId)&&doc?.visibilityState!=='hidden';
     },
   });
 
@@ -1943,6 +1949,7 @@ export function createWearableController({
       const actor=context(store),doc=root.ownerDocument||globalThis.document;
       return mounted&&Boolean(productionSync)&&actor.role==='client'
         &&Boolean(actor.clientId)&&String(actor.ownerId||'')===String(ownerId)
+        &&!productionHistoryRetired&&productionHistoryMutationDepth===0
         &&Boolean(isOnline())&&doc?.visibilityState!=='hidden';
     },
     onTick:()=>requestForegroundSync(),
@@ -1963,7 +1970,7 @@ export function createWearableController({
       nativeForegroundHeartbeat.start();
       requestForegroundSync();
       enhanceControls();
-      const wrap=root.querySelector?.('[data-prod-connected360-feed] [data-prod-connected360]');
+      const wrap=visibleWearableHistoryWrap(root);
       if(wrap)void refreshProductionSummary(wrap);
     }
   }
@@ -1985,7 +1992,7 @@ export function createWearableController({
       nativeForegroundHeartbeat.start();
       requestForegroundSync();
       enhanceControls();
-      const wrap=root.querySelector?.('[data-prod-connected360-feed] [data-prod-connected360]');
+      const wrap=visibleWearableHistoryWrap(root);
       if(wrap)void refreshProductionSummary(wrap);
     }
   }
@@ -2880,11 +2887,7 @@ export function createWearableController({
           const result=await foregroundSync.trigger({force:true});
           if(!current())return;
           const receipt=Array.isArray(result)?result[0]:null;
-          if(note)note.textContent=receipt?.ok===true?'Sincronización automática completada.':
-            receipt?.skipped==='android-permission-required'?'Faltan permisos de lectura en Android. Pulsa Revisar permisos de Android.':
-            receipt?.skipped==='consent-required'?'Revisa tu autorización y vuelve a realizar la lectura si es necesario.':
-            receipt?.skipped==='no-recent-observations'?'No hay mediciones recientes disponibles. Comprueba que tu actividad aparece en Samsung Health y que se comparte con Health Connect.':
-            'No se pudo confirmar la sincronización. Puedes reintentar.';
+          if(note)note.textContent=wearableManualSyncMessage(receipt);
         }catch{
           if(button.isConnected&&epoch===nativeIdentityEpoch&&note)note.textContent='No se pudo confirmar la sincronización. Puedes reintentar.';
         }finally{if(button.isConnected&&epoch===nativeIdentityEpoch)button.disabled=false;}
@@ -3217,7 +3220,7 @@ export function createWearableController({
     enhanceControls();
     nativeForegroundHeartbeat.start();
     requestForegroundSync({force:true});
-    const wrap=root.querySelector?.('[data-prod-connected360-feed] [data-prod-connected360]');
+    const wrap=visibleWearableHistoryWrap(root);
     if(wrap)void refreshProductionSummary(wrap);
   }
 

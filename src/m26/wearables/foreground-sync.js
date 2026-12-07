@@ -189,3 +189,24 @@ export function createNativeForegroundHeartbeat({
   }
   return Object.freeze({start,stop,get active(){return timer!==null;}});
 }
+
+// Choose a single mounted history surface. The diary takes precedence over
+// the device controls so one lifecycle event cannot fan out into two reads.
+export function visibleWearableHistoryWrap(root){
+  return root?.querySelector?.('[data-prod-connected360-feed] [data-prod-connected360]')
+    ||root?.querySelector?.('[data-m26-device-hub] [data-prod-connected360]')||null;
+}
+
+// Result of an automatic attempt is not synonymous with full recovery.
+export function wearableManualSyncMessage(receipt){
+  if(receipt?.workoutHistoryPending===true)return receipt.ok===true
+    ?'Actividades guardadas. La recuperación del historial continuará al volver a sincronizar.'
+    :'Recuperación del historial en curso. Quedan páginas por consultar.';
+  if(receipt?.partial===true)return 'Se guardaron datos, pero la actualización se interrumpió. Puedes reintentar.';
+  if(receipt?.ok===true)return 'Sincronización automática completada.';
+  if(receipt?.skipped==='android-permission-required')return 'Faltan permisos de lectura en Android. Pulsa Revisar permisos de Android.';
+  if(receipt?.skipped==='consent-required')return 'Revisa tu autorización y vuelve a realizar la lectura si es necesario.';
+  if(receipt?.skipped==='release-disabled')return 'La sincronización automática no está disponible en este momento.';
+  if(receipt?.skipped==='no-recent-observations')return 'No hay mediciones recientes disponibles. Comprueba que tu actividad aparece en Samsung Health y que se comparte con Health Connect.';
+  return 'No se pudo confirmar la sincronización. Puedes reintentar.';
+}

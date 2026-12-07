@@ -16,7 +16,7 @@ class Node{
 }
 const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
 function fixture({apple=true,enabled=true,recorded=false,readGate=null}={}){
- const doc={createElement:tag=>new Node(doc,tag)},root=new Node(doc,'root'),calls=[];
+ const doc={createElement:tag=>new Node(doc,tag),createTextNode:copy=>{const node=new Node(doc,'#text');node.textContent=copy;return node;}},root=new Node(doc,'root'),calls=[];
  let active=true;
  const data={ok:true,schema:apple?'iberfit.connected360.apple-coach-recipients.v1':'iberfit.connected360.coach-recipients.v1',clientId,purpose:apple?'coaching-apple-exercise-days-v1':'coaching-exercise-days-v1',...(apple?{provider:'apple_health'}:{}),recipients:[{coachId,assignmentId,displayName:'Coach prueba',eligible:true,recorded,effective:recorded,revision:recorded?2:0}]};
  const read=async(token,id,{signal})=>{calls.push({kind:'read',token,id,signal});if(readGate)await readGate;return data;};
@@ -45,7 +45,7 @@ test('shared panel withdraws only its provider and retires delayed reads',async(
 });
 
 function trendsFixture({enabled=true}={}){
- const doc={createElement:tag=>new Node(doc,tag)},root=new Node(doc,'root'),calls=[];
+ const doc={createElement:tag=>new Node(doc,tag),createTextNode:copy=>{const node=new Node(doc,'#text');node.textContent=copy;return node;}},root=new Node(doc,'root'),calls=[];
  let current=true;
  const transport={connected360AppleCandidateAvailable:()=>enabled,connected360AppleCandidateOwnerTrends:(token,client,days,{signal})=>new Promise((resolve,reject)=>calls.push({token,client,days,signal,resolve,reject}))};
  const mount=()=>mountConnected360AppleTrendsPanel(root,{clientId,stillCurrent:()=>current,getToken:async()=>'token',transport});
@@ -74,7 +74,7 @@ test('Apple longitudinal panel does not expose a failed or retired result and al
 });
 
 test('longitudinal consent panel is a separate explicit decision and never calls the weekly writer',async()=>{
- const doc={createElement:tag=>new Node(doc,tag)},root=new Node(doc,'root'),calls=[];
+ const doc={createElement:tag=>new Node(doc,tag),createTextNode:copy=>{const node=new Node(doc,'#text');node.textContent=copy;return node;}},root=new Node(doc,'root'),calls=[];
  const transport={connected360AppleCandidateAvailable:()=>true,connected360AppleCandidateCoachRecipients:()=>{throw Error('weekly read');},setConnected360AppleCandidateCoachConsent:()=>{throw Error('weekly write');},
  connected360AppleCandidateCoachTrendRecipients:async()=>({ok:true,schema:'iberfit.connected360.apple-coach-trend-recipients.v1',provider:'apple_health',clientId,purpose:'coaching-apple-trends-v1',recipients:[{coachId,assignmentId,displayName:'Coach prueba',eligible:true,recorded:false,effective:false,revision:0}]}),
  setConnected360AppleCandidateCoachTrendConsent:async(token,decision,opts)=>calls.push({decision,opts})};
@@ -86,7 +86,7 @@ test('longitudinal consent panel is a separate explicit decision and never calls
 });
 
 test('Coach longitudinal view uses its own reader, no private counts, and a 30-second display lease',async()=>{
- const doc={createElement:tag=>new Node(doc,tag)},root=new Node(doc,'root'),calls=[];
+ const doc={createElement:tag=>new Node(doc,tag),createTextNode:copy=>{const node=new Node(doc,'#text');node.textContent=copy;return node;}},root=new Node(doc,'root'),calls=[];
  let current=true,expire=null,cleared=0;
  const transport={connected360AppleCandidateAvailable:()=>true,connected360AppleCandidateCoachTrends:()=>{throw Error('must go through application assurance');},connected360AppleCandidateOwnerTrends:()=>{throw Error('private owner read');}};
  const readProfessional=(days,live,{signal})=>new Promise(resolve=>calls.push({days,live,signal,resolve}));
@@ -103,14 +103,14 @@ test('Coach longitudinal view uses its own reader, no private counts, and a 30-s
  action.click();await flush();current=false;view.clear();assert.equal(calls[1].signal.aborted,true);calls[1].resolve(result);await flush();assert.equal(root.find('Actividad registrada por disciplina'),undefined);view.retire();
 });
 test('Coach longitudinal view rejects an owner response and does not display private history',async()=>{
- const doc={createElement:tag=>new Node(doc,tag)},root=new Node(doc,'root');
+ const doc={createElement:tag=>new Node(doc,tag),createTextNode:copy=>{const node=new Node(doc,'#text');node.textContent=copy;return node;}},root=new Node(doc,'root');
  const transport={connected360AppleCandidateAvailable:()=>true,connected360AppleCandidateCoachTrends:()=>{}};
  const view=mountConnected360AppleTrendsPanel(root,{clientId,stillCurrent:()=>true,transport,readProfessional:async()=>({provider:'apple_health',windowDays:28,coverage:'observed-only',automaticPlanChange:false,periods:[{},{}]})});
  root.find('Consultar tendencias').click();await flush();assert.ok(root.find("No se pudieron consultar las tendencias autorizadas. Comprueba el permiso específico y vuelve a intentarlo."));assert.equal(root.find('Actividad registrada por disciplina'),undefined);view.retire();
 });
 
 test('V59 consent uses independent confirmed decision',async()=>{
- const doc={createElement:tag=>new Node(doc,tag)},root=new Node(doc,'root'),calls=[];
+ const doc={createElement:tag=>new Node(doc,tag),createTextNode:copy=>{const node=new Node(doc,'#text');node.textContent=copy;return node;}},root=new Node(doc,'root'),calls=[];
  const wrong=()=>{throw Error('wrong purpose');};
  const transport={connected360AppleCandidateAvailable:()=>true,connected360AppleCandidateCoachRecipients:wrong,connected360AppleCandidateCoachTrendRecipients:wrong,setConnected360AppleCandidateCoachConsent:wrong,setConnected360AppleCandidateCoachTrendConsent:wrong,
  connected360AppleCandidateCoachDetailRecipients:async()=>({ok:true,schema:'iberfit.connected360.apple-coach-detail-recipients.v1',provider:'apple_health',clientId,purpose:'coaching-apple-activity-detail-v1',recipients:[{coachId,assignmentId,displayName:'Coach prueba',eligible:true,recorded:false,effective:false,revision:0}]}),
@@ -123,12 +123,12 @@ test('V59 consent uses independent confirmed decision',async()=>{
  root.find('Confirmar permiso').click();await flush();assert.equal(calls.length,1);assert.equal(calls[0].opts.confirmed,true);view.retire();
 });
 test('V59 detail demand paging expires and discards stale responses',async()=>{
- const doc={createElement:tag=>new Node(doc,tag)},root=new Node(doc,'root'),calls=[];
+ const doc={createElement:tag=>new Node(doc,tag),createTextNode:copy=>{const node=new Node(doc,'#text');node.textContent=copy;return node;}},root=new Node(doc,'root'),calls=[];
  let current=true,expire=null;
  const transport={connected360AppleCandidateAvailable:()=>true,connected360AppleCandidateCoachActivityPage:()=>{throw Error('must use application assurance');}};
  const view=mountConnected360AppleCoachDetailPanel(root,{transport,stillCurrent:()=>current,readProfessional:(cursor,live,{signal})=>new Promise(resolve=>calls.push({cursor,live,signal,resolve})),setTimer:(fn,ms)=>{assert.equal(ms,30000);expire=fn;return 0;},clearTimer:()=>{}});
  const nextCursor={id:clientId,startedAt:'2026-11-28T10:00:00.123456Z'};
- const dto=(next=null)=>({provider:'apple_health',purpose:'coaching-apple-activity-detail-v1',coverage:'partial',rows:[{provider:'apple_health',authorizationState:'current',dayKey:'2026-11-28',dayLabel:'28 noviembre',label:'Carrera',dayDetail:'10:00 · 5 km'}],nextCursor:next});
+ const dto=(next=null)=>({provider:'apple_health',purpose:'coaching-apple-activity-detail-v1',coverage:'partial',rows:[{source:'imported',provider:'apple_health',authorizationState:'current',dayKey:'2026-11-28',dayLabel:'28 noviembre',label:'Carrera',dayDetail:'10:00 · 5 km'}],nextCursor:next});
  assert.equal(calls.length,0);assert.equal(root.find("Página siguiente").disabled,true);
  root.find("Consultar entrenamientos individuales").click();await flush();assert.equal(calls[0].cursor,null);
  calls[0].resolve(dto(nextCursor));await flush();assert.ok(root.find('Carrera'));
@@ -140,7 +140,7 @@ test('V59 detail demand paging expires and discards stale responses',async()=>{
  calls[3].resolve(dto());await flush();assert.equal(root.find('Carrera'),undefined);view.retire();
 });
 test('V59 detail refuses owner history and allows explicit retry',async()=>{
- const doc={createElement:tag=>new Node(doc,tag)},root=new Node(doc,'root');
+ const doc={createElement:tag=>new Node(doc,tag),createTextNode:copy=>{const node=new Node(doc,'#text');node.textContent=copy;return node;}},root=new Node(doc,'root');
  const transport={connected360AppleCandidateAvailable:()=>true,connected360AppleCandidateCoachActivityPage:()=>{}};
  const view=mountConnected360AppleCoachDetailPanel(root,{transport,stillCurrent:()=>true,readProfessional:async()=>({provider:'apple_health',rows:[],nextCursor:null})});
  root.find("Consultar entrenamientos individuales").click();await flush();assert.ok(root.find("No se pudieron consultar los entrenamientos autorizados. Comprueba el permiso específico y vuelve a intentarlo."));
@@ -148,7 +148,7 @@ test('V59 detail refuses owner history and allows explicit retry',async()=>{
 });
 
 test('V60 detail consent and view do not inherit Apple or weekly permissions',async()=>{
- const doc={createElement:tag=>new Node(doc,tag)},root=new Node(doc,'root'),calls=[];
+ const doc={createElement:tag=>new Node(doc,tag),createTextNode:copy=>{const node=new Node(doc,'#text');node.textContent=copy;return node;}},root=new Node(doc,'root'),calls=[];
  const wrong=()=>{throw Error('wrong purpose');},purpose='coaching-health-connect-activity-detail-v1';
  const transport={connected360AndroidDetailCandidateAvailable:()=>true,connected360AppleCandidateAvailable:()=>false,connected360ProductionCoachRecipients:wrong,setConnected360ProductionCoachConsent:wrong,
  connected360AndroidCandidateCoachDetailRecipients:async()=>({ok:true,schema:'iberfit.connected360.android-coach-detail-recipients.v1',provider:'health_connect',clientId,purpose,recipients:[{coachId,assignmentId,displayName:'Coach prueba',eligible:true,recorded:false,effective:false,revision:0}]}),
@@ -163,7 +163,7 @@ test('V60 detail consent and view do not inherit Apple or weekly permissions',as
  let page={provider:'apple_health',purpose:'coaching-apple-activity-detail-v1',coverage:'partial',rows:[],nextCursor:null};
  const panel=mountConnected360AndroidCoachDetailPanel(root,{transport,stillCurrent:()=>true,readProfessional:async()=>page,setTimer:()=>1,clearTimer:()=>{}});
  root.find('Consultar entrenamientos individuales').click();await flush();assert.ok(root.find('No se pudieron consultar los entrenamientos autorizados. Comprueba el permiso específico y vuelve a intentarlo.'));
- page={provider:'health_connect',purpose,coverage:'partial',rows:[{provider:'health_connect',authorizationState:'current',dayKey:'2026-11-28',dayLabel:'28 noviembre',label:'Natación',dayDetail:'10:00 · 1000 m'}],nextCursor:null};
+ page={provider:'health_connect',purpose,coverage:'partial',rows:[{source:'imported',provider:'health_connect',authorizationState:'current',dayKey:'2026-11-28',dayLabel:'28 noviembre',label:'Natación',dayDetail:'10:00 · 1000 m'}],nextCursor:null};
  root.find('Consultar entrenamientos individuales').click();await flush();assert.ok(root.find('Natación'));panel.retire();
 });
 

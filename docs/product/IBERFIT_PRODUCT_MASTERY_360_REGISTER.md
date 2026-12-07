@@ -119,3 +119,6 @@ Native first authorization copy distinguishes recurring foreground sync from ind
 
 ## UX04B — Readable activity and authorized trainer detail
 Shared chronology/metrics for client and individual trainer detail, discipline-aware metric ordering, unknown source exclusion and page-local filter reset. Existing provider/consent/lease boundaries remain; no extra queries, storage, backend or deployment. Regression cases prepared; isolated model/source checks only. Continue with actual synchronization recovery and historical navigation acceptance.
+
+## UX04C — Activity recovery continuity
+Restore one active history surface after resume or online, including device controls; exclude privacy mutation/retired owners from foreground and heartbeat; truthful manual sync messages and fixed provider result position on failure. Existing page/time budgets, revocation, cursor and server capability controls unchanged. Correct prior professional DOM fixtures to actual DTO. Isolated checks and regression cases; full Node/CI/device acceptance pending.

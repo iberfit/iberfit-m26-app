@@ -482,3 +482,33 @@ test('foreground: forced reconnect and partial failure retain the existing singl
  resolveRead();assert.deepEqual(await first,[]);assert.equal(calls,1);
  assert.deepEqual(await sync.trigger(),{skipped:'retry-backoff'});
 });
+
+test('UX04C resume chooses one history surface, including devices without a diary',async()=>{
+ const {visibleWearableHistoryWrap}=await import('../src/m26/wearables/foreground-sync.js');
+ const feed={},device={},queries=[];
+ const root={querySelector(selector){queries.push(selector);return selector.includes('feed')?feed:device;}};
+ assert.equal(visibleWearableHistoryWrap(root),feed);assert.equal(queries.length,1);
+ assert.equal(visibleWearableHistoryWrap({querySelector:selector=>selector.includes('device-hub')?device:null}),device);
+ assert.equal(visibleWearableHistoryWrap(null),null);
+});
+
+test('UX04C manual status distinguishes completed, pending, partial and unavailable',async()=>{
+ const {wearableManualSyncMessage}=await import('../src/m26/wearables/foreground-sync.js');
+ assert.match(wearableManualSyncMessage({ok:true,workoutHistoryPending:true}),/continuará/u);
+ assert.match(wearableManualSyncMessage({skipped:'no-recent-observations',workoutHistoryPending:true}),/Quedan páginas/u);
+ assert.match(wearableManualSyncMessage({skipped:'sync-interrupted',partial:true}),/interrumpió/u);
+ assert.match(wearableManualSyncMessage({skipped:'release-disabled'}),/no está disponible/u);
+ assert.equal(wearableManualSyncMessage({ok:true}),'Sincronización automática completada.');
+ assert.doesNotMatch(wearableManualSyncMessage(null),/completada/u);
+});
+
+test('UX04C visible lifecycle reload and mutation exclusion keep native result provider-specific',()=>{
+ const c=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+ for(const name of ['onForegroundVisibility','onPageShow','onOnline']){
+  const section=c.slice(c.indexOf('function '+name+'('));
+  assert.match(section.slice(0,1500),/visibleWearableHistoryWrap\(root\)/u);
+ }
+ assert.match(c,/!productionHistoryRetired&&productionHistoryMutationDepth===0/u);
+ assert.match(c,/results\.push\(Object\.freeze\(\{skipped:'sync-interrupted'/u);
+ assert.match(c,/wearableManualSyncMessage\(receipt\)/u);
+});
