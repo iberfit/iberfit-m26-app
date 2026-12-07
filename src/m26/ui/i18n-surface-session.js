@@ -1,4 +1,6 @@
 export const SESSION_SURFACE_ROWS=Object.freeze([
+["El cierre se conserva en este dispositivo y requiere revisión de sincronización.","The completion is kept on this device and requires sync review.","La clôture est conservée sur cet appareil et nécessite une vérification de la synchronisation.","O encerramento é conservado neste dispositivo e requer revisão da sincronização."],
+["Continuidad del entrenamiento","Training continuity","Continuité de l’entraînement","Continuidade do treino"],
 ["Sin fecha asignada","No date assigned","Sans date attribuée","Sem data atribuída"],
 ["Fecha anterior","Past date","Date passée","Data anterior"],
 ["Ver entrenamientos realizados","View completed workouts","Voir les entraînements réalisés","Ver treinos concluídos"],

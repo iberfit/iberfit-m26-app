@@ -143,3 +143,6 @@ Immediate same-occurrence series history for Coach only, truthful visible quick 
 
 ## UX06C visual refinement
 Client movement sized for visual prominence without crop, short landscape bounded. Next exercise first during rest in both roles, previous visual kept in disclosure only if available; next target always available. Existing viewer and loading priorities retained. Regression cases added; full CI, actual rendering and device acceptance pending.
+
+## UX06D — Closure and continuation
+Canonical completion confirmation used on the finished screen. Pending, rejected, conflicting or unacknowledged closure does not enable progress handoff. Confirmed Coach closure adds owner-scoped next-session preparation link and retains follow-up and exit. No change to persistence, authorization, commands or deployment. Full CI and device acceptance pending.

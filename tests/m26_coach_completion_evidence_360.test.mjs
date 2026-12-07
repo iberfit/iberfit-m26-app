@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderGuidedExecution,renderCoachCompletionEvidence} from '../src/m26/workflows/session-ui.js';
+import {renderGuidedExecution,renderCoachCompletionEvidence,completedSessionConfirmed} from '../src/m26/workflows/session-ui.js';
 import {iberfitSurfaceTranslate} from '../src/m26/ui/i18n-surface.js';
 import {sessionCompletionPlanEvidence} from '../src/m26/domain/session-execution-truth.js';
 
@@ -174,4 +174,34 @@ test('MASTERY legacy grouped items without order never collapse different exerci
  const html=renderCoachCompletionEvidence(ex,session,catalog);
  assert.match(html,/Remo[\s\S]*?Sin correspondencia en la secuencia ejecutada/u);
  assert.match(html,/Ejercicio sin nombre en catálogo[\s\S]*?1 de 1 series registradas/u);
+});
+
+test('UX06D completion and plan review share the server confirmation fence',()=>{
+ assert.equal(completedSessionConfirmed(fixture()),true);
+ for(const invalid of [
+   {pendingOperationIds:['pending-finish']},{serverConfirmed:false},
+   {syncStatus:'pending'},{syncStatus:'conflict'},{syncStatus:'rejected'},
+   {executionStatus:'cerrada_confirmada'},{executionStatus:'active'},{status:'active'}
+ ]){
+   const execution=fixture(invalid);
+   assert.equal(completedSessionConfirmed(execution),false);
+   if(execution.status==='completed'){
+     const html=renderGuidedExecution({execution,session,catalog,role:'coach'});
+     assert.doesNotMatch(html,/data-session-completion-actions|data-m26-target-focus="next-session-preparation"/u);
+     assert.match(html,/Volver a sesiones/u);
+     assert.doesNotMatch(html,/Los resultados y el feedback registrado quedaron confirmados/u);
+   }
+ }
+});
+test('UX06D confirmed Coach closure retains follow-up and prepares the next session for the same client only',()=>{
+ const execution=fixture();
+ const html=renderGuidedExecution({execution,session,catalog,role:'coach'});
+ assert.match(html,/data-m26-client-id="synthetic-recap-client" data-m26-target-area="expediente" data-m26-target-focus="action-outcome"/u);
+ assert.match(html,/data-m26-client-id="synthetic-recap-client" data-m26-target-area="sesion" data-m26-target-focus="next-session-preparation"/u);
+ assert.doesNotMatch(html,/data-workflow-action="start-published-session"/u);
+ const mismatched=renderGuidedExecution({execution,session:{...session,clientId:'other'},catalog,role:'coach'});
+ assert.doesNotMatch(mismatched,/data-m26-target-focus="(?:action-outcome|next-session-preparation)"/u);
+ const client=renderGuidedExecution({execution,session,catalog,role:'client'});
+ assert.match(client,/Ver mi progreso/u);
+ assert.doesNotMatch(client,/data-m26-target-focus="next-session-preparation"/u);
 });

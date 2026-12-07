@@ -14,7 +14,7 @@ import {sessionRejectedSyncOutcome} from './session-sync-recovery-ui.js';
 import {sessionDeliveryOwnership,sessionDeliveryModality} from '../rc39/session-policy.js';
 import {renderActionState} from '../ui/action-state.js';
 import {renderCoachCaptureSurface} from './coach-capture-ui.js';
-import {readOriginalExecutionPrescription,sessionCompletionPlanEvidence} from '../domain/session-execution-truth.js';
+import {readOriginalExecutionPrescription,sessionCompletionPlanEvidence,sessionExecutionIsCompleted,sessionExecutionIsConfirmed} from '../domain/session-execution-truth.js';
 import {observedSet,evidenceNumber} from '../domain/evidence-signal.js';
 function e(v){return String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');}
 export function previousSetSummary(values){
@@ -1336,6 +1336,14 @@ function completedSessionFeedback(execution){
     ${painNotes?`<p><strong>Detalle de molestias:</strong> ${e(painNotes)}</p>`:''}
   </div>`;
 }
+// Local completion is not a server acknowledgement. Match the canonical
+// immutable-plan confirmation fence before enabling follow-up navigation.
+export function completedSessionConfirmed(execution){
+  return Boolean(execution?.syncStatus==='clean'&&
+    !(Array.isArray(execution.pendingOperationIds)&&execution.pendingOperationIds.length)&&
+    sessionExecutionIsCompleted(execution,{allowDatedFallback:false})&&
+    sessionExecutionIsConfirmed(execution));
+}
 function coachCompletionCue(execution){
   const changes=sessionAdjustmentCounts(execution);
   if(execution?.feedback?.pain===true)
@@ -1887,7 +1895,10 @@ export function renderGuidedExecution({execution,session,catalog,actionState,med
   }
 
   if(execution.status==='completed'){
-    const confirmed=execution.syncStatus==='clean';
+    const confirmed=completedSessionConfirmed(execution);
+    const owner=String(execution.clientId||'').trim();
+    const sessionOwner=String(session.clientId||'').trim();
+    const coachOwnerMatches=Boolean(owner&&(!sessionOwner||sessionOwner===owner));
     const feedbackSummary=completedSessionFeedback(execution);
     const progressActionLabel=isCoach?'Revisar seguimiento':'Ver mi progreso';
     const progressActionArea=isCoach?'expediente':'progreso';
@@ -1895,11 +1906,18 @@ export function renderGuidedExecution({execution,session,catalog,actionState,med
       ?coachCompletionCue(execution)
       :'Tu seguimiento ya puede continuar desde Progreso.';
     const completedProgressAction=isCoach
-      ?`<button type="button" class="m26-primary-action" data-m26-coach-action="true" data-m26-client-id="${e(execution.clientId||session.clientId||'')}" data-m26-target-area="expediente" data-m26-target-focus="action-outcome">${e(progressActionLabel)}</button>`
+      ?coachOwnerMatches?`<button type="button" class="m26-primary-action" data-m26-coach-action="true" data-m26-client-id="${e(owner)}" data-m26-target-area="expediente" data-m26-target-focus="action-outcome">${e(progressActionLabel)}</button>`:''
       :`<button type="button" class="m26-primary-action" data-m26-area="${e(progressActionArea)}">${e(progressActionLabel)}</button>`;
+    const nextPreparationAction=isCoach&&coachOwnerMatches
+      ?`<button type="button" data-m26-coach-action="true" data-m26-client-id="${e(owner)}" data-m26-target-area="sesion" data-m26-target-focus="next-session-preparation">Preparar próxima sesión</button>`:'';
     const completedActions=confirmed
-      ?`<div class="m26-session-live-actions"><button type="button" data-session-action="exit-session">Volver a sesiones</button>${completedProgressAction}</div>`
+      ?`<div class="m26-session-live-actions" data-session-completion-actions>${completedProgressAction}${nextPreparationAction}<button type="button" data-session-action="exit-session">Volver a sesiones</button></div>`
       :`<button type="button" class="m26-primary-action" data-session-action="exit-session">Volver a sesiones</button>`;
+    const confirmationCopy=confirmed
+      ?(isCoach?'Los resultados y el feedback registrado quedaron confirmados.':'Los resultados y tu feedback quedaron confirmados.')
+      :execution.syncStatus==='conflict'||execution.syncStatus==='rejected'
+        ?'El cierre se conserva en este dispositivo y requiere revisión de sincronización.'
+        :'Los resultados están guardados en este dispositivo y pendientes de sincronización.';
 
     return `<section class="m26-guided m26-session-live" data-session-live-state="completed">
       ${professionalClientContext}${state}
@@ -1910,9 +1928,7 @@ export function renderGuidedExecution({execution,session,catalog,actionState,med
           <div>
             <p class="m26-eyebrow">Entrenamiento guardado</p>
             <h2>Sesión completada</h2>
-            <p>${confirmed
-              ?e(isCoach?'Los resultados y el feedback registrado quedaron confirmados.':'Los resultados y tu feedback quedaron confirmados.')
-              :'Los resultados están guardados en este dispositivo y pendientes de sincronización.'}</p>
+            <p>${e(confirmationCopy)}</p>
           </div>
           <span class="m26-session-live-status">${confirmed?'Confirmada':'Pendiente'}</span>
         </div>
@@ -1920,7 +1936,7 @@ export function renderGuidedExecution({execution,session,catalog,actionState,med
         ${renderSessionAdjustmentSummary(execution)}
         ${isCoach?renderCoachCompletionEvidence(execution,session,catalog):''}
         ${feedbackSummary}
-        ${confirmed?`<p>${e(continuityCopy)}</p>`:''}
+        ${confirmed&&(!isCoach||coachOwnerMatches)?`<div class="m26-session-completion-continuity"><strong>${isCoach?'Continuidad del entrenamiento':'Tu siguiente paso'}</strong><p>${e(continuityCopy)}</p></div>`:''}
         ${completedActions}
       </div>
     </section>`;
