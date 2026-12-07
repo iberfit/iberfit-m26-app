@@ -485,7 +485,8 @@ function nextSessionPreparation(execution,catalog,mediaMap,role){
   const ariaLabel=sameExercise?'Preparación de la próxima serie':'Preparación del siguiente ejercicio';
 
   if(!isCoach||sameExercise){
-    return `<div class="m26-session-next-exercise-preparation" data-session-next-step-preparation ${preparationAttribute} aria-label="${ariaLabel}">${media}<div class="m26-field-grid"><div class="m26-field"><span>${label}</span><strong>${e(target)}</strong></div></div></div>`;
+    const heading=!sameExercise?`<div class="m26-session-next-exercise-handoff-heading"><span>Cambio de ejercicio</span><strong>${e(exerciseDisplayName(exercise)||'Siguiente ejercicio')}</strong></div>`:'';
+    return `<div class="m26-session-next-exercise-preparation" data-session-next-step-preparation ${preparationAttribute} aria-label="${ariaLabel}">${heading}${media}<div class="m26-field-grid"><div class="m26-field"><span>${label}</span><strong>${e(target)}</strong></div></div></div>`;
   }
 
   const alternative=planned.alternativeId?catalog.get(planned.alternativeId):null;
@@ -2060,16 +2061,17 @@ const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerci
       nextStep.exerciseId!==step.exerciseId
     )
   );
-  const coachNextExerciseHandoff=Boolean(isCoach&&transitionsToNextExercise);
-  const restCurrentMedia=restActive
+  // When the queue changes exercise, prepare the next movement first for
+  // both roles. The completed movement remains accessible in the same viewer.
+  const restCurrentMedia=restActive&&visual
     ?(
-      coachNextExerciseHandoff
+      transitionsToNextExercise
         ?`<details class="m26-session-rest-current-reference" data-session-rest-current-reference><summary>Ejercicio completado · ver referencia</summary><div class="m26-session-rest-current-media" aria-label="Ejercicio actual">${visual}</div></details>`
         :`<div class="m26-session-rest-current-media" aria-label="Ejercicio actual">${visual}</div>`
     )
     :'';
   const restNextCue=`<p data-session-next-preview>Siguiente: <strong>${e(nextCopy.detail||nextCopy.label)}</strong></p>`;
-  const restTransitionContext=coachNextExerciseHandoff
+  const restTransitionContext=transitionsToNextExercise
     ?`${nextExercisePreview}${restCurrentMedia}`
     :`${restCurrentMedia}${nextExercisePreview}`;
   const locallyUnconfirmed=execution.syncStatus!=='clean'||Boolean(execution.pendingOperationIds?.length);

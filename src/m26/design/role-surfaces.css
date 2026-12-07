@@ -5263,7 +5263,7 @@ m26-echart[data-density="compact"]{
   min-width:0;max-width:100%;margin:0;
 }
 .m26-shell .m26-session-athlete-motion .m26-exercise-media-image{
-  display:block;max-height:24rem;object-fit:contain;
+  display:block;inline-size:100%;block-size:auto;max-block-size:32rem;object-fit:contain;
 }
 .m26-shell .m26-session-live-v3[data-session-role="client"]
   .m26-session-live-workbench:has(>.m26-session-athlete-motion){
@@ -5297,7 +5297,7 @@ m26-echart[data-density="compact"]{
 }
 @media(max-width:580px){
   .m26-shell .m26-session-athlete-motion{padding:.55rem;border-radius:.65rem}
-  .m26-shell .m26-session-athlete-motion .m26-exercise-media-image{max-height:13rem}
+  .m26-shell .m26-session-athlete-motion .m26-exercise-media-image{max-block-size:clamp(13rem,42vh,20rem);max-block-size:clamp(13rem,42svh,20rem)}
   .m26-shell .m26-session-live-v3 .m26-session-live-heading h2{font-size:clamp(1.45rem,7vw,1.95rem)}
   .m26-shell .m26-session-live-v3 .m26-session-live-hero{padding:.85rem}
 }
@@ -6113,3 +6113,15 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 [data-session-repeat-rpe]{font-variant-numeric:tabular-nums;white-space:nowrap}
 [data-session-action="repeat-previous-set"]{min-height:44px;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:520px){[data-session-action="repeat-previous-set"]{min-height:48px}}
+
+/* UX06C visual refinement: the same validated assets, sized without crop. */
+.m26-shell .m26-session-athlete-motion .m26-exercise-media-frames{inline-size:100%;min-inline-size:0;gap:.35rem}
+.m26-shell .m26-session-athlete-motion .m26-exercise-media-frame{min-inline-size:0;max-inline-size:100%}
+.m26-shell .m26-session-athlete-motion .m26-exercise-media-open{padding:.35rem;min-block-size:48px}
+.m26-shell .m26-session-live-v3[data-session-role="client"] [data-session-next-exercise-preparation]{display:grid;gap:.65rem;min-inline-size:0}
+.m26-shell .m26-session-live-v3[data-session-role="client"] .m26-session-next-exercise-media{inline-size:100%;min-inline-size:0;max-inline-size:26rem}
+.m26-shell .m26-session-live-v3[data-session-role="client"] .m26-session-next-exercise-media .m26-exercise-media-image{inline-size:100%;block-size:auto;max-block-size:clamp(10rem,35vh,18rem);object-fit:contain}
+.m26-shell .m26-session-live-v3[data-session-role="client"] .m26-session-rest-current-reference .m26-session-rest-current-media{max-inline-size:26rem}
+.m26-shell .m26-session-live-v3 .m26-session-rest-current-reference>summary:focus-visible{outline:2px solid var(--iberfit-color-accent);outline-offset:2px}
+@media(max-height:500px) and (orientation:landscape){.m26-shell .m26-session-athlete-motion .m26-exercise-media-image{max-block-size:12rem}}
+@media(forced-colors:active){.m26-shell .m26-session-live-v3 .m26-session-rest-current-reference>summary:focus-visible{outline-color:Highlight}}

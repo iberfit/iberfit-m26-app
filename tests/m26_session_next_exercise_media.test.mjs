@@ -82,10 +82,11 @@ test('Session Live previews the next different exercise and its target during ac
 
   const currentStart=html.indexOf(`data-exercise-media="${first.id}"`);
   const previewStart=html.indexOf('data-session-next-exercise-media');
-  assert.ok(currentStart>=0&&previewStart>currentStart);
-
-  const currentSlice=html.slice(currentStart,previewStart);
-  const previewSlice=html.slice(previewStart);
+  assert.ok(previewStart>=0&&currentStart>previewStart);
+  const reference=html.indexOf('data-session-rest-current-reference');
+  assert.ok(reference>previewStart&&currentStart>reference);
+  const currentSlice=html.slice(currentStart);
+  const previewSlice=html.slice(previewStart,reference);
   assert.match(currentSlice,/loading="eager" fetchpriority="high"/);
   assert.match(previewSlice,/loading="lazy" fetchpriority="low"/);
   assert.ok(previewSlice.includes(`alt="${second.name_es} · Referencia visual"`));
@@ -227,4 +228,30 @@ test('UX02C next-step objective preserves discipline-specific prescription and d
   assert.match(carry,/30 m/);assert.match(carry,/20 kg/);
   assert.equal(nextSessionTargetSummary({reps:'8',tempo:'controlado',targetRpe:7,targetRir:0},{name_es:'Sentadilla'}),'8 · ritmo controlado · RPE 7 · RIR 0');
   assert.doesNotMatch(nextSessionTargetSummary({plannedDistanceKm:2,targetRpe:null},{name_es:'Carrera continua'}),/RPE/);
+});
+
+
+test('UX06C visual refinement: Client active movement is large, non-cropped and before the recording workspace',()=>{
+ const {draft,first,second}=makeSession();
+ const execution=createExecution({session:draft,clientId:'c1'});
+ startExecution(execution);
+ const html=renderGuidedExecution({execution,session:draft,catalog,mediaMap:mediaManifest(first,second),role:'client'});
+ const motion=html.indexOf('data-session-client-motion'),main=html.indexOf('aria-label="Registro de la serie actual"');
+ assert.ok(motion>=0&&main>motion);
+ assert.equal((html.match(/data-exercise-media-open aria-haspopup="dialog"/g)||[]).length,1);
+ assert.doesNotMatch(html,/data-session-next-exercise-media/);
+ const css=fs.readFileSync(new URL('../src/m26/design/role-surfaces.css',import.meta.url),'utf8');
+ assert.match(css,/max-block-size:clamp\(13rem,42svh,20rem\)/u);
+ assert.match(css,/max-block-size:32rem;object-fit:contain/u);
+ assert.match(css,/@media\(max-height:500px\) and \(orientation:landscape\)/u);
+});
+test('UX06C visual refinement: rest with no media keeps the next target and does not create empty reference',()=>{
+ const {draft}=makeSession();
+ const execution=createExecution({session:draft,clientId:'c1'});
+ startExecution(execution);
+ recordSet(execution,draft,{reps:10,rpe:7});
+ execution.restUntil=new Date(Date.now()+60_000).toISOString();
+ const html=renderGuidedExecution({execution,session:draft,catalog,mediaMap:null,role:'client'});
+ assert.match(html,/data-session-next-exercise-preparation/u);
+ assert.doesNotMatch(html,/data-session-rest-current-reference|data-session-next-exercise-media/u);
 });

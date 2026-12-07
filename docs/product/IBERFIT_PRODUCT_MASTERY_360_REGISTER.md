@@ -140,3 +140,6 @@ Expose the already computed owner-scoped preparation on the actual RC39 coach se
 
 ## UX06C — Live session capture efficiency
 Immediate same-occurrence series history for Coach only, truthful visible quick repeat RPE and same helper at dispatch, blank effort excluded. Existing recovery, data validation and command pathways unchanged. No backend/deployment. Full suite and device tests pending.
+
+## UX06C visual refinement
+Client movement sized for visual prominence without crop, short landscape bounded. Next exercise first during rest in both roles, previous visual kept in disclosure only if available; next target always available. Existing viewer and loading priorities retained. Regression cases added; full CI, actual rendering and device acceptance pending.
