@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
+import {renderClientBottomNav} from '../src/m26/modules/route-render.js';
 
 const shellUrl=new URL('../src/m26/shell/shell-render.js',import.meta.url);
 const settingsSurfaceUrl=new URL('../src/m26/design/icons.css',import.meta.url);
@@ -62,8 +63,9 @@ test('tablet keeps Settings reachable for Coach and Admin while Client keeps it 
   assert.match(rc39,/\.m26-settings-trigger-label[\s\S]*font-size:\.59rem/u);
   assert.match(rc39,/\.m26-settings-popover[\s\S]*left:6rem/u);
   assert.match(route,/CLIENT_BOTTOM_NAV_MORE_KINDS = Object\.freeze\(\['informes','actividad','mensajes','retos','ajustes'\]\)/u);
-  assert.match(route,/data-m26-area="ajustes"[^>]*><span>Ajustes<\/span><small>Preferencias y privacidad<\/small>/u);
-  assert.match(route,/data-m26-area="ajustes"\$\{currentKind==='ajustes'\?' aria-current="page"':''\}/u,'the current Settings destination is announced by the menu itself');
+  const html=renderClientBottomNav({kind:'ajustes'});
+  assert.match(html,/data-m26-area="ajustes"[^>]*><span>Ajustes<\/span><small>Preferencias y privacidad<\/small>/u);
+  assert.match(html,/data-m26-area="ajustes" aria-current="page"/u,'the current Settings destination is announced by the menu itself');
 });
 
 

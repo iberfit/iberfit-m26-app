@@ -505,7 +505,7 @@ test('Client bottom navigation remains five primary destinations and Retos stays
   const source=read('src/m26/modules/route-render.js');
   const html=renderRouteView({kind:'placeholder',role:'client',title:'Prueba'});
   for(const area of ['hoy','planificacion','sesion','progreso','retos'])assert.match(html,new RegExp(`data-m26-area="${area}"`,'u'));
-  assert.match(source,/Retos y comunidad<\/span><small>Constancia, objetivos e hitos/u);
+  assert.match(html,/Retos y comunidad<\/span><small>Constancia, objetivos e hitos/u);
   assert.doesNotMatch(source,/CLIENT_BOTTOM_NAV_ITEMS[\s\S]*?\{key:'retos'/u);
 });
 

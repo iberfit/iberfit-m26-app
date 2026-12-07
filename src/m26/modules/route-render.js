@@ -5492,6 +5492,8 @@ function clientBottomNavIcon(name){
     planificacion:`<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="m5.2 6.2 20.9 20.9M26.8 5.8 5.9 26.7"/><circle cx="5.2" cy="6.2" r="2.1"/><circle cx="26.8" cy="5.8" r="2.1"/><circle cx="5.9" cy="26.7" r="2.1"/><circle cx="26.1" cy="27.1" r="2.1"/><path d="m13.6 11.9 2.6-2.6 2.5 2.5-2.6 2.6M13.5 20.2l2.6-2.6 2.5 2.5-2.6 2.6"/></svg>`,
     sesiones:`<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="20.8" cy="5.7" r="2.8"/><path d="m18.7 10.1-4.8 5.1-6.2-1.4M18.2 11.1l4 5.4 4.9-3.2M16.1 15.2l-2 6.3-5.6 5.1M19 16.4l-1.1 6.1 5.5 4.1M4.2 27.1h23.6M5.8 8.6h6.5"/><path d="M7.2 8.6v4.7M10.8 8.6v5.5"/></svg>`,
     progreso:`<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M4.5 25.8 12 18.2l5.1 4.3L27.4 9.2"/><path d="M21.7 9.2h5.7v5.7"/><path d="M4.5 28.1h23"/></svg>`,
+    informes:`<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M8 3.5h11l6 6V28H8zM19 3.5V10h6M12 16h9M12 21h9"/></svg>`,
+    mensajes:`<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M6 5.5h20v17H14l-6 5v-5H6zM11 12h10M11 17h7"/></svg>`,
     mas:`<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="7" cy="16" r="2.3" fill="currentColor" stroke="none"/><circle cx="16" cy="9" r="2.3" fill="currentColor" stroke="none"/><circle cx="16" cy="23" r="2.3" fill="currentColor" stroke="none"/><circle cx="25" cy="16" r="2.3" fill="currentColor" stroke="none"/><path d="M29 7.2v4M27 9.2h4"/></svg>`,
   };
   return icons[name]||icons.mas;
@@ -5519,7 +5521,7 @@ function clientBottomNavMore(currentKind,allowed,primaryAreas){
     ['ajustes','Ajustes','Preferencias y privacidad'],
   ].filter(([area])=>allowed.has(area)&&!primaryAreas.has(area)).map(([area,label,detail])=>
     `<button type="button" role="menuitem" data-m26-area="${escapeHtml(area)}"${currentKind===area?' aria-current="page"':''}><span>${escapeHtml(label)}</span><small>${escapeHtml(detail)}</small></button>`).join('');
-  return `<details class="m26-client-bottom-nav-more${active?' is-active':''}"><summary class="m26-client-bottom-nav-item${active?' is-active':''}" aria-haspopup="menu" aria-controls="m26-client-bottom-nav-menu" aria-expanded="false"><span class="m26-client-bottom-nav-icon" aria-hidden="true">${clientBottomNavIcon('mas')}</span><span class="m26-client-bottom-nav-label">Más</span></summary><div id="m26-client-bottom-nav-menu" class="m26-client-bottom-nav-menu" role="menu" aria-label="Más opciones"><button type="button" role="menuitem" data-m26-client-context-guide-open><span>Guía IBERFIT</span><small>Explica esta pantalla cuando lo necesites</small></button>${destinations}</div></details>`;
+  return `<details class="m26-client-bottom-nav-more${active?' is-active':''}"><summary class="m26-client-bottom-nav-item${active?' is-active':''}" aria-haspopup="menu" aria-controls="m26-client-bottom-nav-menu" aria-expanded="false"><span class="m26-client-bottom-nav-icon" aria-hidden="true">${clientBottomNavIcon('mas')}</span><span class="m26-client-bottom-nav-label">Más</span></summary><div id="m26-client-bottom-nav-menu" class="m26-client-bottom-nav-menu" role="menu" aria-label="Más opciones">${destinations}<button type="button" role="menuitem" data-m26-client-context-guide-open><span>Guía IBERFIT</span><small>Explica esta pantalla cuando lo necesites</small></button></div></details>`;
 }
 
 
@@ -5544,7 +5546,7 @@ export function renderClientBottomNav(vm){
   // An IRI-only client needs reports, contact and account, not training
   // shortcuts that send them back to the reports page.
   if(allowed.has('informes')&&!allowed.has('planificacion')){
-    for(const [area,label,key] of [['informes','Informes','progreso'],['mensajes','Mensajes','mas']]){
+    for(const [area,label,key] of [['informes','Informes','informes'],['mensajes','Mensajes','mensajes']]){
       if(allowed.has(area))items.push({area,label,key,activeKinds:[area]});
     }
   }
