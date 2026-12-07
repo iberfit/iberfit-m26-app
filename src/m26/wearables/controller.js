@@ -810,6 +810,7 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
     field.className='m26-activity-filter';
     const caption=document.createElement('span');caption.textContent=captionText;
     const select=document.createElement('select');
+    select.setAttribute('aria-label',captionText);
     field.append(caption,select);controls.append(field);return {field,select};
   };
   const options=(select,entries,allLabel)=>{

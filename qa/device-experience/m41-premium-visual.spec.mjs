@@ -125,8 +125,9 @@ test('Connected360 populated longitudinal journal remains usable across device s
   await expect(currentRun.locator('dt').filter({hasText:'Frecuencia cardíaca media'})).toHaveCount(1);
   await expect(currentRun).toContainText('148 lpm');
   await expect(journal.locator('.m26-activity-entry').filter({hasText:'Natación'}).first()).toContainText('min/100 m');
-  const select=journal.getByLabel('Filtrar actividades visibles',{exact:true});
-  await select.selectOption('Carrera');
+  const select=journal.getByRole('combobox',{name:'Filtrar actividades visibles',exact:true});
+  await expect(select).toBeVisible();
+  await select.selectOption('Carrera',{timeout:10000});
   await expect(journal.locator('.m26-activity-entry')).toHaveCount(2);
   await journal.getByRole('button',{name:'Quitar filtros',exact:true}).click();
   await expect(select).toHaveValue('');
