@@ -6,6 +6,7 @@ import {hasTrainingService,trainingServiceActive,trainingServiceStatusFrom} from
 import {buildAdaptiveSessionContext} from '../intelligence/adaptive-context.js';
 import {deriveAdaptiveExperience} from '../experience/adaptive-experience.js';
 import {coachCapacityEvidence,deriveAdminCommandCenter} from './command-center.js';
+import {buildCoachWeeklyCapacity} from './coach-capacity.js';
 import {buildBusinessReport} from './business-report.js';
 import {deriveAdminOperationsTriage} from './operation-triage.js';
 import {deriveAdminAuditTimeline} from './audit-experience.js';
@@ -239,7 +240,7 @@ function coachSubjects(coaches=[],users=[]){
   const ids=[...new Set([...profiles.keys(),...coachUsers.keys()])];
   return ids.map((coachId)=>Object.freeze({coachId,coach:profiles.get(coachId)||null,user:coachUsers.get(coachId)||null}));
 }
-export function buildCoach360Rows({coaches=[],users=[],clients=[],assignments=[],appointments=[],planningSessions=[],sessionExecutions=[],now=new Date()}={}){
+export function buildCoach360Rows({coaches=[],users=[],clients=[],assignments=[],appointments=[],planningSessions=[],sessionExecutions=[],availability=null,timeZone='America/Santiago',now=new Date()}={}){
   const safeNow=dateTime(now)||new Date();
   const clientById=new Map((clients||[]).map((client)=>[recordId(client?.id),client]));
   const activeAssignments=(assignments||[]).filter((assignment)=>String(assignment?.status||'active').toLowerCase()==='active');
@@ -288,6 +289,7 @@ export function buildCoach360Rows({coaches=[],users=[],clients=[],assignments=[]
     const upcomingSessions=Object.freeze(sessions.filter((session)=>session.timestamp!=null&&session.timestamp>=safeNow.getTime()&&!/cancel/i.test(session.status)).slice(0,8));
     const recentSessions=Object.freeze([...sessions].filter((session)=>session.timestamp!=null&&session.timestamp<safeNow.getTime()).sort((a,b)=>(b.timestamp??0)-(a.timestamp??0)).slice(0,6));
     const {capacityHours,assignedHours,loadPercent}=coachCapacityEvidence(coach);
+    const weeklyCapacity=buildCoachWeeklyCapacity({coachId,availability,appointments,now:safeNow,timeZone});
     const launchJourney=deriveCoachLaunchJourney({coach,user,assignments:ownAssignments,planningSessions:coachPlanningSessions,sessionExecutions:coachExecutions});
     return Object.freeze({
       id:recordId(coach?.id||user?.id||coachId),
@@ -300,6 +302,7 @@ export function buildCoach360Rows({coaches=[],users=[],clients=[],assignments=[]
       capacityHours,
       assignedHours,
       loadPercent,
+      weeklyCapacity,
       clientCount:coachClients.length,
       clients:coachClients,
       upcomingSessions,
@@ -343,7 +346,7 @@ export function createAdminRouteViewModel(base,shellVm,state){const role=String(
       tasks:Object.freeze(operations.open.slice(0,12).map((item)=>item.task)),
       operationTriage:operations,
       audit:Object.freeze(clone(adminCollection(state,'auditEvents').slice(0,12))),
-      commandCenter:deriveAdminCommandCenter({clients,coaches,tasks,operationTriage:operations})});
+      commandCenter:deriveAdminCommandCenter({clients,coaches,tasks,operationTriage:operations,availability:state.collections?.coachAvailability||[],appointments:state.collections?.appointments||[],now:state.admin.serverTime||state.hydration?.serverTime||new Date(),timeZone:state.admin.organization?.timezone||'America/Santiago'})});
   }
   if(area==='admin-usuarios'){
     const users=Object.freeze(clone(adminCollection(state,'organizationUsers')));
@@ -372,7 +375,7 @@ export function createAdminRouteViewModel(base,shellVm,state){const role=String(
       clientName:String(clientById.get(String(assignment.clientId||''))?.name||'Cliente'),
     })));
     const rawNow=state?.admin?.serverTime||state?.hydration?.serverTime||new Date();
-    const coachProfiles360=buildCoach360Rows({coaches,users,clients,assignments:rawAssignments,appointments:clone(state.collections?.appointments||[]),planningSessions:clone(state.collections?.sessions||[]),sessionExecutions:clone(state.collections?.sessionExecutions||[]),now:rawNow});
+    const coachProfiles360=buildCoach360Rows({coaches,users,clients,assignments:rawAssignments,appointments:clone(state.collections?.appointments||[]),planningSessions:clone(state.collections?.sessions||[]),sessionExecutions:clone(state.collections?.sessionExecutions||[]),availability:clone(state.collections?.coachAvailability||[]),timeZone:state.admin.organization?.timezone||'America/Santiago',now:rawNow});
     return Object.freeze({...common,kind:'admin-equipo',coaches,coachProfiles360,assignments,clients,canManage:adminCan(state.admin,ADMIN_CAPABILITIES.ASSIGNMENT_MANAGE)});
   }
   if(area==='admin-clientes')return Object.freeze({...common,kind:'admin-clientes',leads:Object.freeze(clone(adminCollection(state,'leads'))),clients:clientRows(state),coaches:Object.freeze(clone(adminCollection(state,'coachProfiles'))),canManage:adminCan(state.admin,ADMIN_CAPABILITIES.CLIENT_LIFECYCLE_MANAGE)});

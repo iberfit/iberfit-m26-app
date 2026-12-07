@@ -1,4 +1,13 @@
 export const ADMIN_SURFACE_ROWS=Object.freeze([
+ ["Disponibilidad y ocupación semanal","Weekly availability and occupancy","Disponibilité et occupation hebdomadaires","Disponibilidade e ocupação semanal"],
+ ["Capacidad semanal nominal","Nominal weekly capacity","Capacité hebdomadaire nominale","Capacidade semanal nominal"],
+ ["Horas ocupadas identificadas","Identified booked hours","Heures réservées identifiées","Horas ocupadas identificadas"],
+ ["Horas de citas completadas","Completed appointment hours","Heures de rendez-vous terminés","Horas de marcações concluídas"],
+ ["Horas propuestas","Proposed hours","Heures proposées","Horas propostas"],
+ ["Ocupación identificada","Identified occupancy","Occupation identifiée","Ocupação identificada"],
+ ["Sin tramos","No time slots","Aucun créneau","Sem períodos"],
+ ["Existen tramos incompatibles. Revisa la configuración.","Some time slots are inconsistent. Review the settings.","Des créneaux sont incompatibles. Vérifiez la configuration.","Existem períodos incompatíveis. Reveja a configuração."],
+ ["La capacidad es nominal; la ocupación usa las citas confirmadas o completadas de la semana visible, sin duplicar solapamientos. No equivale a disponibilidad de huecos ni a horas efectivamente trabajadas.","Capacity is nominal; occupancy uses confirmed or completed appointments in the visible week, without double-counting overlaps. It is not free-slot availability or actual worked hours.","La capacité est nominale ; l’occupation utilise les rendez-vous confirmés ou terminés de la semaine visible, sans double comptage. Elle ne représente ni les créneaux libres ni les heures réellement travaillées.","A capacidade é nominal; a ocupação usa as marcações confirmadas ou concluídas da semana visível, sem duplicar sobreposições. Não equivale a períodos livres nem a horas efetivamente trabalhadas."],
  ['Incidencias pendientes de verificación','Incidents awaiting verification','Incidents en attente de vérification','Incidentes por verificar'],
  ['Sin incidencias abiertas verificadas','No verified open incidents','Aucun incident ouvert vérifié','Sem incidentes abertos verificados'],
  ['Hay registros que requieren comprobar su revisión antes de actuar.','Some records require revision verification before action.','Certaines données nécessitent de vérifier leur version avant d’agir.','Há registos cuja revisão deve ser verificada antes de agir.'],

@@ -1,6 +1,7 @@
 import {trainingServiceStatusFrom} from '../domain/training-service.js';
 import {deriveAdminOperationsTriage} from './operation-triage.js';
 import {evidenceNumber} from '../domain/evidence-signal.js';
+import {buildCoachWeeklyCapacity} from './coach-capacity.js';
 const KIND_RANK=Object.freeze({critical:0,warning:1,process:2,info:3,clear:4});
 
 function arr(value){return Array.isArray(value)?value:[];}
@@ -16,7 +17,7 @@ export function coachCapacityEvidence(coach={}){
 function stageKind(stage){if(stage==='onboarding'||stage==='evaluation')return 'warning';if(stage==='planning'||stage==='scheduling')return 'process';return 'clear';}
 function stageLabel(stage){if(stage==='onboarding')return 'Alta incompleta';if(stage==='evaluation')return 'IRI pendiente';if(stage==='planning')return 'Planificación pendiente';if(stage==='scheduling')return 'Próxima cita pendiente';return 'Seguimiento activo';}
 
-export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operationTriage=null}={}){
+export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operationTriage=null,availability=null,appointments=null,now=new Date(),timeZone='America/Santiago'}={}){
   const sourceClients=arr(clients);
   const serviceStatus=(client)=>trainingServiceStatusFrom(client);
   const peopleWithoutTraining=sourceClients.filter((client)=>serviceStatus(client)==='none'||serviceStatus(client)==='ended');
@@ -58,7 +59,8 @@ export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operati
 
   const coachLoad=arr(coaches).map((coach)=>{
     const {capacityHours:capacity,assignedHours,loadRatio:ratio,loadPercent}=coachCapacityEvidence(coach);
-    const status=ratio==null?'unknown':ratio>=1?'full':ratio>=.85?'near':'available';
+    const weeklyCapacity=buildCoachWeeklyCapacity({coachId:text(coach?.userId||coach?.id),availability,appointments,now,timeZone});
+    const status=weeklyCapacity?.capacityMinutes>0?(weeklyCapacity.identifiedPercent>=100?'full':weeklyCapacity.identifiedPercent>=85?'near':'unknown'):ratio==null?'unknown':ratio>=1?'full':ratio>=.85?'near':'available';
     return Object.freeze({
       coachUserId:text(coach?.userId||coach?.id),
       coachName:text(coach?.name||coach?.email,'Coach'),
@@ -67,6 +69,7 @@ export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operati
       assignedHours,
       loadRatio:ratio,
       loadPercent,
+      weeklyCapacity,
       status,
     });
   }).sort((a,b)=>{

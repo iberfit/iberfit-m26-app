@@ -2324,3 +2324,10 @@ html:has(.m26-shell[data-m26-role="admin"] form[data-client-create-wizard]){
 @media(forced-colors:active){.m26-shell[data-m26-role="admin"] .m26-client-create-optional>summary,.m26-shell[data-m26-role="admin"] .m26-admin-person-secondary>summary{outline-color:Highlight;border-color:CanvasText}}
 
 .m26-business-report .m26-business-group{margin-block:16px}.m26-business-report .m26-business-group h3{font-size:1rem;margin-bottom:8px}.m26-business-report dl{margin:0}.m26-business-report dl>div{display:flex;justify-content:space-between;gap:16px;align-items:baseline;border-top:1px solid currentColor;padding:9px 0}.m26-business-report dt{min-width:0}.m26-business-report dt small{display:block;font-size:.75rem;opacity:.8}.m26-business-report dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;flex-shrink:0}.m26-business-scope{font-size:.82rem;line-height:1.5}
+
+/* PRODUCT MASTERY · Coach weekly capacity */
+.m26-admin-coach-capacity-week{display:grid;gap:.85rem;min-width:0}
+.m26-admin-coach-capacity-week header p,.m26-admin-coach-capacity-week header h4{margin:.2rem 0}
+.m26-admin-coach-capacity-week progress{width:100%;height:.65rem}
+.m26-admin-coach-availability-days{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:.5rem}
+.m26-admin-coach-availability-days li{display:grid;gap:.25rem;align-content:start;border:1px solid var(--m26-border,#66756c);border-radius:.5rem;padding:.7rem;min-width:0;overflow-wrap:anywhere}
