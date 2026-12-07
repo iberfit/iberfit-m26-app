@@ -1221,6 +1221,14 @@ body {
   font-weight:650;
   line-height:1.45;
 }
+.m26-session-live-v3 .m26-session-client-rpe-quick>.m26-session-effort-scale{
+  grid-column:1/-1;
+  min-width:0;
+  color:var(--iberfit-color-text-secondary);
+  font-size:.82rem;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
 .m26-session-live-v3 .m26-session-client-rpe-quick button{
   min-width:0;
   min-height:3.15rem;

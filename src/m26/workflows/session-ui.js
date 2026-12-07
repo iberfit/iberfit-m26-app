@@ -1517,13 +1517,21 @@ function sessionSetFocus({step,planned,previousSet,exerciseMemory,restActive=fal
   </section>`;
 }
 
+// An absent/invalid effort objective is never a suggested observed value.
+export function sessionEffortPlaceholder(value){
+  const target=explicitSessionEffort(value,{min:1,max:10});
+  return target===null?'RPE real':`Objetivo ${target}`;
+}
+export function renderClientSetEffortQuick(){
+  return `<div class="m26-session-client-rpe-quick" data-session-client-rpe-quick role="group" aria-label="Registrar esfuerzo real de la serie"><span>¿Qué esfuerzo te supuso esta serie? Del 1 al 10</span><small class="m26-session-effort-scale">1 = muy suave · 10 = máximo. Registra cómo te sentiste, no el objetivo.</small>${Array.from({length:10},(_,index)=>index+1).map((value)=>`<button type="button" data-session-action="set-rpe-quick" data-rpe-value="${e(value)}" aria-label="RPE ${e(value)}" aria-pressed="false">${e(value)}</button>`).join('')}</div>`;
+}
 function carrySetEntryFields(planned={},isCoach=false){
   return `<div class="${isCoach?'m26-session-coach-set-fields':'m26-field-grid m26-session-set-fields'}" data-session-carry-entry>
     <div class="m26-field-grid">
       <label>Distancia realizada (m)<input type="number" min="0" max="100000" step="1" inputmode="decimal" data-set-field="distanceM" placeholder="${e(planned.plannedDistanceM||'')}"></label>
       <label>Tiempo realizado (s)<input type="number" min="0" max="86400" step="1" inputmode="decimal" data-set-field="seconds"></label>
       <label>Carga transportada<input type="text" maxlength="80" data-set-field="load" placeholder="${e(planned.plannedLoad||'')}"></label>
-      <label>RPE real<input type="number" min="1" max="10" step="0.5" inputmode="decimal" data-set-field="rpe" required></label>
+      <label>${isCoach?'RPE real':'Esfuerzo real (RPE)'}<input type="number" min="1" max="10" step="0.5" inputmode="decimal" data-set-field="rpe" required placeholder="${e(sessionEffortPlaceholder(planned.targetRpe))}"></label>
     </div>
     <small>Registra distancia, tiempo o ambos; la carga sigue siendo opcional si corresponde.</small>
   </div>`;
@@ -1575,7 +1583,7 @@ function recordedSportCorrectionFields(profile,recorded={}){
   ].map(([key,label,options])=>field(key,label,options)).join('');
 }
 function cardioSetEntryFields(profile,planned={},isCoach=false){
- const field=(name,label,{max='',min=0,step='any',type='number',inputmode='decimal',placeholder=''}={})=>`<label data-session-field-priority="primary">${e(label)}<input type="${e(type)}"${max!==''?` max="${e(max)}"`:''} min="${e(min)}" step="${e(step)}" inputmode="${e(inputmode)}" enterkeyhint="next" data-set-field="${e(name)}"${placeholder?` placeholder="${e(placeholder)}"`:''}></label>`;
+ const field=(name,label,{max='',min=0,step='any',type='number',inputmode='decimal',placeholder='',required=false}={})=>`<label data-session-field-priority="primary">${e(label)}<input type="${e(type)}"${max!==''?` max="${e(max)}"`:''} min="${e(min)}" step="${e(step)}" inputmode="${e(inputmode)}" enterkeyhint="next" data-set-field="${e(name)}"${required?' required':''}${placeholder?` placeholder="${e(placeholder)}"`:''}></label>`;
  const duration=field('durationMinutes','Tiempo realizado (min)',{max:1440,step:0.1,placeholder:planned.plannedDurationMinutes||''});
  const distance=profile.sport==='swimming'?field('distanceM','Metros nadados',{max:100000,step:1,placeholder:planned.plannedDistanceM||''}):field('distanceKm','Distancia realizada (km)',{max:1000,step:0.01,placeholder:planned.plannedDistanceKm||''});
  const interval=profile.kind==='intervals'?field('intervalsCompleted','Intervalos completados',{max:1000,step:1,placeholder:planned.intervalRepetitions||''}):'';
@@ -1585,7 +1593,7 @@ function cardioSetEntryFields(profile,planned={},isCoach=false){
  const cadence=profile.sport==='cycling'?field('cadenceRpm','Cadencia media (rpm) · opcional',{max:250,step:1}):'';
  const power=profile.sport==='cycling'?field('powerWatts','Potencia media (W) · opcional',{max:2500,step:1}):'';
  const elevation=profile.sport==='swimming'?'':field('elevationGainM','Desnivel positivo (m) · opcional',{max:15000,step:1});
- const rpe=field('rpe','RPE real · obligatorio',{min:1,max:10,step:0.5,placeholder:planned.targetRpe||7});
+ const rpe=field('rpe',isCoach?'RPE real · obligatorio':'Esfuerzo real (RPE)',{min:1,max:10,step:0.5,required:true,placeholder:sessionEffortPlaceholder(planned.targetRpe)});
  return `<div class="${isCoach?'m26-session-coach-set-fields':'m26-field-grid m26-session-set-fields'}" data-session-cardio-entry data-session-metric-kind="${e(profile.kind)}">
   <div class="m26-field-grid m26-session-cardio-core">${duration}${distance}${interval}${rpe}</div>
   <details class="m26-session-options"><summary>${profile.sport==='swimming'?'Ritmo medido, FC y contexto · opcionales':'FC, ritmo y datos de actividad · opcionales'}</summary><div class="m26-field-grid">${hr}${pace}${speed}${cadence}${power}${elevation}</div><small>Introduce únicamente mediciones reales. No se estiman a partir de la carga o las repeticiones.</small></details>
@@ -1918,9 +1926,7 @@ const explicitRir=explicitSessionEffort(planned.targetRir,{min:0,max:10});
 const coachQuickRpe=isCoach
   ?`<div class="m26-session-coach-rpe-quick" role="group" aria-label="Registrar RPE real rápido"><span>RPE real</span>${coachQuickRpeValues(planned.targetRpe).map((value)=>`<button type="button" data-session-action="set-rpe-quick" data-rpe-value="${e(value)}" aria-label="RPE ${e(value)}" aria-pressed="false">${e(value)}</button>`).join('')}</div>`
   :'';
-const clientQuickRpe=!isCoach
-  ?`<div class="m26-session-client-rpe-quick" data-session-client-rpe-quick role="group" aria-label="Registrar esfuerzo real de la serie"><span>¿Qué esfuerzo te supuso esta serie? Del 1 al 10</span>${Array.from({length:10},(_,index)=>index+1).map((value)=>`<button type="button" data-session-action="set-rpe-quick" data-rpe-value="${e(value)}" aria-label="RPE ${e(value)}" aria-pressed="false">${e(value)}</button>`).join('')}</div>`
-  :'';
+const clientQuickRpe=!isCoach?renderClientSetEffortQuick():'';
 const setEntryRule=executionProfile.sport==='swimming'
   ?'Registra tiempo y metros nadados. Si mides el ritmo, utiliza min/100 m; el RPE real es obligatorio.'
   :['running','walking'].includes(executionProfile.sport)
@@ -1962,8 +1968,8 @@ const setEntryFields=executionProfile.cardio
   :`<div class="m26-field-grid m26-session-set-fields">
       ${strengthObservationFields}
       <label data-session-field-priority="primary">Carga<input type="text" maxlength="80" enterkeyhint="next" data-set-field="load"></label>
-      <label data-session-field-priority="primary">RPE<input type="number" min="1" max="10" step="0.5" inputmode="decimal" enterkeyhint="done" data-set-field="rpe" required placeholder="${e(explicitRpe===null?'RPE real':`Objetivo ${explicitRpe}`)}"></label>
-      <label data-session-field-priority="secondary">RIR <small>Opcional</small><input type="number" min="0" max="10" step="0.5" inputmode="decimal" enterkeyhint="done" data-set-field="rir" placeholder="${e(explicitRir===null?'RIR real':`Objetivo ${explicitRir}`)}"></label>
+      <label data-session-field-priority="primary">Esfuerzo real (RPE)<input type="number" min="1" max="10" step="0.5" inputmode="decimal" enterkeyhint="done" data-set-field="rpe" required placeholder="${e(explicitRpe===null?'RPE real':`Objetivo ${explicitRpe}`)}"></label>
+      <label data-session-field-priority="secondary">Repeticiones en reserva (RIR) <small>Opcional</small><input type="number" min="0" max="10" step="0.5" inputmode="decimal" enterkeyhint="done" data-set-field="rir" placeholder="${e(explicitRir===null?'RIR real':`Objetivo ${explicitRir}`)}"><small>¿Cuántas repeticiones más podrías haber hecho con buena técnica? Si no lo sabes, déjalo vacío.</small></label>
     </div>`;
 const previousSet=previousSetDraftValues(execution);
 const plannedSetPreset=isCoach&&!previousSet?plannedSetDraftValues(execution,session):null;
@@ -2139,8 +2145,8 @@ const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerci
         ${plannedSetReuse}
         ${previousSetReuse}
         ${setEntryFields}
-        ${executionProfile.kind==='strength'?actualStrengthContextFields():''}
         ${clientQuickRpe}
+        ${executionProfile.kind==='strength'?actualStrengthContextFields():''}
         <details>
           <summary>Añadir una nota a esta serie</summary>
           <label>Notas<textarea maxlength="1000" data-set-field="notes"></textarea></label>

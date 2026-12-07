@@ -101,3 +101,6 @@ PR/certification paused, no PR created. Source-grounded UX charter and focused e
 
 ## UX02A — Live workout action hierarchy
 Move existing next cue and action group near timer before correction/media in recorded/rest phase, both roles; retain original controls, auto-advance and persistence boundaries. Add touch height and focus to canonical premium rule. Three regression cases prepared; exact template fragments/source checked, not full rendering or authenticated acceptance. Continue UX02 before UX03; no backend/deploy.
+
+## UX02B — Plain-language actual effort
+Explicit objective placeholders replace default cardio RPE 7; observed RPE required markup, carry/strength client labels clarified, optional RIR explanation and existing quick effort scale before optional strength context. Four translations per locale catalogue. Four test cases prepared; isolated helper/template checks passed; full Node/browser and physical validation pending. No changes to controller or authorization. Preserve current branch and no PR.

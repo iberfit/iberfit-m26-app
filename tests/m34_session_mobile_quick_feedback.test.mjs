@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createSessionDraft,addCatalogExercise} from '../src/m26/workflows/session-builder.js';
 import {createExecution,startExecution,recordSet,advanceExecution,updateActiveSetDraft,updateFinalFeedbackDraft} from '../src/m26/workflows/session-execution.js';
-import {renderGuidedExecution} from '../src/m26/workflows/session-ui.js';
+import {renderGuidedExecution,sessionEffortPlaceholder,renderClientSetEffortQuick} from '../src/m26/workflows/session-ui.js';
 
 const exercise={id:'m34-squat',name_es:'Sentadilla',name:'Sentadilla',pattern:'squat',cues:[]};
 const catalog={get:id=>id===exercise.id?exercise:null,has:id=>id===exercise.id,list:()=>[exercise],search:()=>[exercise]};
@@ -74,4 +74,36 @@ test('M34: selector de pulsación es compartido por ambos roles y el diseño con
   assert.match(css,/\.m26-session-live-v3 \.m26-session-client-rpe-quick button:focus-visible/);
   assert.match(css,/min-height:3\.15rem/);
   assert.match(css,/touch-action:manipulation/);
+});
+
+
+test('UX02B effort placeholders distinguish absent targets from actual prescription',()=>{
+  for(const input of [undefined,null,'',0,11,'unknown',false,NaN])assert.equal(sessionEffortPlaceholder(input),'RPE real');
+  for(const [input,want] of [[1,'Objetivo 1'],['7,5','Objetivo 7.5'],[10,'Objetivo 10']])assert.equal(sessionEffortPlaceholder(input),want);
+});
+test('UX02B novice effort scale has ten unselected draft-only actions and plain language',()=>{
+  const html=renderClientSetEffortQuick();
+  assert.match(html,/1 = muy suave · 10 = máximo/u);
+  assert.equal((html.match(/data-session-action="set-rpe-quick"/gu)||[]).length,10);
+  assert.equal((html.match(/aria-pressed="false"/gu)||[]).length,10);
+  assert.doesNotMatch(html,/data-session-action="complete-set"|aria-pressed="true"/u);
+});
+test('UX02B strength Cliente sees accessible effort and RIR guidance before optional context without new actions',()=>{
+  const context=fixture();
+  const html=htmlFor('client',context);
+  assert.match(html,/Esfuerzo real \(RPE\)/u);
+  assert.match(html,/Repeticiones en reserva \(RIR\)/u);
+  assert.match(html,/Si no lo sabes, déjalo vacío/u);
+  assert.ok(html.indexOf('data-session-client-rpe-quick')<html.indexOf('data-session-observed-context'));
+  assert.equal((html.match(/data-set-field="rpe"/gu)||[]).length,1);
+  assert.equal((html.match(/data-session-action="complete-set"/gu)||[]).length,1);
+  assert.doesNotMatch(htmlFor('coach',context),/data-session-client-rpe-quick/u);
+});
+test('UX02B cardio and carry use explicit target semantics and retain required observed effort',()=>{
+  const source=readFileSync(new URL('../src/m26/workflows/session-ui.js',import.meta.url),'utf8');
+  const cardio=source.slice(source.indexOf('function cardioSetEntryFields'),source.indexOf('export function renderLiveModalityPrescription'));
+  assert.match(cardio,/required:true,placeholder:sessionEffortPlaceholder\(planned.targetRpe\)/u);
+  assert.doesNotMatch(cardio,/targetRpe\|\|7/u);
+  const carry=source.slice(source.indexOf('function carrySetEntryFields'),source.indexOf('function actualStrengthContextFields'));
+  assert.match(carry,/data-set-field="rpe" required placeholder=/u);
 });
