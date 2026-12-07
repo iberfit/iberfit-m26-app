@@ -926,7 +926,7 @@ function renderClientSessionsProgressive(items,contractModality,options={}){
   const render=(item)=>sessionCard(item,'client',contractModality,options);
   return `${display.readyCount>1?`<p class="m26-session-available-summary" data-session-available-count="${display.readyCount}">${display.readyCount} entrenamientos disponibles</p>`:''}${display.foreground.map(render).join('')}${display.additionalReady.length?`<details class="m26-signature-ready-overflow" data-signature-ready-overflow><summary>Ver otros ${display.additionalReady.length} entrenamientos disponibles</summary><div class="m26-signature-archive-list">${display.additionalReady.map(render).join('')}</div></details>`:''}${display.history.length?`<details class="m26-signature-session-archive" data-signature-session-archive><summary>Ver otras ${display.history.length} sesiones para consultar</summary><div class="m26-signature-archive-list">${display.history.map(render).join('')}</div></details>`:''}`;
 }
-function renderSessions(vm){
+function renderSessions(vm,{renderCoachPreparation=null}={}){
   const role=vm.role||vm.rc39?.role;
   const contractModality=contractModalityOf(vm);
   const items=(role==='client'&&clientHasDatedRepeats(vm.rc39?.planningItems||[])
@@ -966,12 +966,13 @@ function renderSessions(vm){
           :renderClientSessionsProgressive(items,contractModality,{serviceActive:vm.serviceActive!==false,...(vm.sessionPreviewAssets||{})})
         :items.map((item)=>sessionCard(item,role,contractModality,{serviceActive:vm.serviceActive!==false,...(vm.sessionPreviewAssets||{})})).join('')
     :empty;
-  return `<div class="m26-route m26-rc39-sessions" data-m27-session-surface="sessions" data-client-session-state="${client?clientState:'professional'}" data-client-modality="${escape(normalizeClientModality(contractModality)||'unknown')}"><section class="m26-route-intro"><div><p class="m26-eyebrow">${introLabel}</p><h2>${client?'Tu entrenamiento':'Preparación y ejecución'}</h2>${client?'':`<p>${escape(modalityIntro(role,contractModality))}</p>`}</div>${routePrimary}</section>${sessionJourney}${clientBriefMarkup}<section class="m26-rc39-week">${sessionCards}</section>${client?renderCompletedSessionHistory(vm,{hideEmpty:!items.length}):''}${client&&typeof vm.qaDatedPanel==='string'?vm.qaDatedPanel:''}</div>`;
+  const preparation=role==='coach'&&typeof renderCoachPreparation==='function'?renderCoachPreparation(vm):'';
+  return `<div class="m26-route m26-rc39-sessions" data-m27-session-surface="sessions" data-client-session-state="${client?clientState:'professional'}" data-client-modality="${escape(normalizeClientModality(contractModality)||'unknown')}"><section class="m26-route-intro"><div><p class="m26-eyebrow">${introLabel}</p><h2>${client?'Tu entrenamiento':'Preparación y ejecución'}</h2>${client?'':`<p>${escape(modalityIntro(role,contractModality))}</p>`}</div>${routePrimary}</section>${sessionJourney}${clientBriefMarkup}${preparation}<section class="m26-rc39-week"${role==='coach'?' id="m26-coach-session-cards"':''}>${sessionCards}</section>${client?renderCompletedSessionHistory(vm,{hideEmpty:!items.length}):''}${client&&typeof vm.qaDatedPanel==='string'?vm.qaDatedPanel:''}</div>`;
 }
-export function renderRc39Route(vm){
+export function renderRc39Route(vm,options={}){
   if(!vm?.rc39)return null;
   if(vm.kind==='planificacion'&&vm.role==='client')return renderClientPlanning(vm);
   if(vm.kind==='agenda')return renderAgenda(vm);
-  if(vm.kind==='sesion')return renderSessions(vm);
+  if(vm.kind==='sesion')return renderSessions(vm,options);
   return null;
 }

@@ -1,4 +1,7 @@
 export const ROUTE_SURFACE_ROWS_E=Object.freeze([
+  ["Último registro de bienestar","Latest wellbeing entry","Dernier relevé de bien-être","Último registo de bem-estar"],
+  ["Comentarios y esfuerzo","Feedback and effort","Commentaires et effort","Comentários e esforço"],
+  ["Consultar sesiones preparadas","View prepared sessions","Consulter les séances préparées","Consultar sessões preparadas"],
   ["Propuestas por resolver","Proposals to resolve","Propositions à traiter","Propostas a resolver"],
   ["Resto de hoy","Rest of today","Reste de la journée","Resto de hoje"],
   ["Próximas citas","Upcoming appointments","Prochains rendez-vous","Próximas marcações"],

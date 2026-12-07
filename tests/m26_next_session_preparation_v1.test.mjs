@@ -4,7 +4,7 @@ import fs from 'node:fs';
 
 import {buildNextSessionPreparation,buildTrainingSinceLastCoachReview,summarizeConfirmedSessionSets} from '../src/m26/intelligence/next-session-prep.js';
 import {createRouteViewModel} from '../src/m26/modules/route-view-model.js';
-import {renderExpedienteRoute,renderSessionsRoute} from '../src/m26/modules/route-render.js';
+import {renderExpedienteRoute,renderSessionsRoute,renderRouteView,renderCoachSessionPreparationContext} from '../src/m26/modules/route-render.js';
 
 const clientId='11111111-1111-4111-8111-111111111111';
 const now=new Date('2026-09-13T18:00:00Z');
@@ -558,4 +558,18 @@ test('Coach prep accepts explicit current V49 data without duplicating canonical
   assert.equal(buildNextSessionPreparation(state,clientId,{now,authorizedCoachDays:{...payload,periodEnd:'2026-09-12'}}).activityContinuity,null);
   state.identity.role='admin';
   assert.equal(buildNextSessionPreparation(state,clientId,{now,authorizedCoachDays:payload}).activityContinuity,null);
+});
+
+test('UX06B canonical RC39 sessions route renders existing owner-scoped preparation before cards once',()=>{
+ const prep=buildNextSessionPreparation(baseState(),clientId,{now});
+ const vm={kind:'sesion',role:'coach',clientId,serviceActive:true,rc39:{role:'coach',sessionProjections:[]},nextSessionPreparation:prep};
+ const html=renderRouteView(vm);
+ assert.match(html,/data-m27-session-surface="sessions"/u);
+ assert.equal((html.match(/data-next-session-preparation/g)||[]).length,1);
+ assert.ok(html.indexOf('data-next-session-preparation')<html.indexOf('id="m26-coach-session-cards"'));
+ assert.match(html,/href="#m26-coach-session-cards"/u);
+ assert.match(html,/Sesión sólida\./u);
+ assert.doesNotMatch(renderCoachSessionPreparationContext(vm),/start-published-session|reuse-session|open-session-builder/u);
+ for(const invalid of [{...vm,clientId:'other'},{...vm,role:'client'},{...vm,rc39:{role:'client'}},{...vm,nextSessionPreparation:null}])assert.equal(renderCoachSessionPreparationContext(invalid),'');
+ assert.doesNotMatch(renderRouteView({...vm,role:'client',rc39:{role:'client',sessionProjections:[]}}),/data-next-session-preparation|Sesión sólida\./u);
 });

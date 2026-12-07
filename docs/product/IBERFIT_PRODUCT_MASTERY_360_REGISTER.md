@@ -134,3 +134,6 @@ Whitelisted published snapshot supplies period, report type and confirmed count 
 
 ## UX06A — Coach agenda working set
 Real RC39 agenda sections by actionable state and Chile civil day, with retained historical cards in native disclosure and calendar focus restoration. Existing availability/occupancy model preserved, no parallel capacity calculation. No commands, backend or permission change. Regression cases and isolated checks only; full CI/browser pending.
+
+## UX06B — Canonical session preparation
+Expose the already computed owner-scoped preparation on the actual RC39 coach session route, not only the fallback. Reuse the renderer in context-only mode with no extra start or builder actions. Existing card policies unchanged; client and mismatched scope rejected. Regression cases added; full CI and authenticated touch/keyboard acceptance pending.

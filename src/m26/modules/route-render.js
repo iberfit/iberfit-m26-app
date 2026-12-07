@@ -4852,7 +4852,7 @@ export function renderCoachSinceLastReview(review){
     +'<p class="m26-data-footnote">Solo ejecuciones confirmadas con fecha real dentro de este expediente. El IRI inicial permanece separado. No se atribuye causalidad ni se ajusta el plan automáticamente.</p>'
     +'</section>';
 }
-function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',publishedSessions=[]}={}){
+function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',publishedSessions=[],contextOnly=false}={}){
   if(!prep)return '';
   const appointment=prep.appointment;
   const session=prep.session||{};
@@ -4926,12 +4926,12 @@ function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',pu
     ${premiumReviewMarkup}
     <div class="m26-next-session-grid">
       <article class="m26-next-session-card">
-        <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Bienestar</p><h3>Último check-in</h3></div><small>${escapeHtml(nextSessionPrepDate(prep.progress.latestCheckinAt))}</small></div>
+        <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Bienestar</p><h3>Último registro de bienestar</h3></div><small>${escapeHtml(nextSessionPrepDate(prep.progress.latestCheckinAt))}</small></div>
         ${nextSessionPrepCheckin(prep)}
         ${nextSessionPrepDeviceContext(prep)}
       </article>
       <article class="m26-next-session-card">
-        <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Última sesión</p><h3>Feedback y esfuerzo</h3></div><small>${escapeHtml(nextSessionPrepDate(prep.progress.lastExecutionAt))}</small></div>
+        <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Última sesión</p><h3>Comentarios y esfuerzo</h3></div><small>${escapeHtml(nextSessionPrepDate(prep.progress.lastExecutionAt))}</small></div>
         <p>${escapeHtml(feedbackParts.join(' · ')||'Sin feedback final confirmado.')}</p>
         ${prep?.lastExecution?.seriesEvidence?((facts)=>{
           const parts=[
@@ -4949,7 +4949,7 @@ function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',pu
         })(prep.lastExecution.seriesEvidence):''}
       </article>
       <article class="m26-next-session-card">
-        <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Diagnóstico / evolución</p><h3>Contexto IRI</h3></div><small>${escapeHtml(iri?nextSessionPrepDate(iri.assessmentDate):'Sin IRI confirmado')}</small></div>
+        <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Punto de partida</p><h3>Diagnóstico IRI inicial</h3></div><small>${escapeHtml(iri?nextSessionPrepDate(iri.assessmentDate):'Sin IRI confirmado')}</small></div>
         <p>${escapeHtml(iri?.label||iri?.detail||'Sin contexto IRI disponible.')}</p>
         ${iri?.detail&&iri.detail!==iri.label?`<small>${escapeHtml(iri.detail)}</small>`:''}
       </article>
@@ -4964,9 +4964,9 @@ function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',pu
     </article>
     <div class="m26-next-session-actions">
       ${reviewAction}
-      ${builderAction}
+      ${contextOnly?'<a class="m26-text-action" href="#m26-coach-session-cards">Consultar sesiones preparadas</a>':builderAction}
       ${prep.reviewRequired?'':'<button type="button" data-m26-area="expediente">Abrir expediente completo</button>'}
-      ${canStartSession&&canReusePrepared?`<button type="button" data-workflow-action="start-published-session" data-entity-id="${escapeHtml(session.id)}">Comenzar entrenamiento preparado</button>`:''}
+      ${!contextOnly&&canStartSession&&canReusePrepared?`<button type="button" data-workflow-action="start-published-session" data-entity-id="${escapeHtml(session.id)}">Comenzar entrenamiento preparado</button>`:''}
     </div>
     <p class="m26-data-footnote">${escapeHtml(prep.safety.note)} La revisión del Coach es obligatoria antes de convertir este contexto en una decisión.</p>
   </section>`;
@@ -5444,12 +5444,22 @@ function injectIntelligenceDecisionBrief(markup,brief){
     (root)=>`${root}${panel}`
   );
 }
+// The canonical RC39 route owns start/appointment/recurrence controls.
+ // Pass the existing evidence-only preparation surface rather than creating
+ // another start path or a second computation of the client's context.
+export function renderCoachSessionPreparationContext(vm){
+  const prep=vm?.nextSessionPreparation;
+  const owner=String(vm?.clientId||'').trim();
+  if(vm?.kind!=='sesion'||vm.role!=='coach'||vm.rc39?.role!=='coach'||!owner||
+    String(prep?.clientId||'').trim()!==owner||prep?.kind!=='next-session-preparation')return '';
+  return renderNextSessionPreparation(prep,{role:'coach',canStartSession:false,contextOnly:true});
+}
 function renderRouteContent(vm) {
   const admin=renderAdminRoute(vm);
   if(admin!==null)return admin;
   const communication=renderCommunicationRoute(vm);
   if(communication!==null)return communication;
-  const rc39=renderRc39Route(vm);
+  const rc39=renderRc39Route(vm,{renderCoachPreparation:renderCoachSessionPreparationContext});
   if(rc39!==null)return rc39;
   if (vm.kind === 'hoy') return renderHoyRoute(vm);
   if (vm.kind === 'clientes') return renderClientsRoute(vm);
