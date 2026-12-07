@@ -6076,3 +6076,15 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 .m26-exercise-record-reading>span,.m26-exercise-record-reading>small{font-size:.8rem;color:var(--iberfit-color-text-secondary)}
 .m26-exercise-record-reading>strong{font-variant-numeric:tabular-nums;color:var(--iberfit-color-text-primary)}
 @media(forced-colors:active){.m26-exercise-record-reading{border-color:CanvasText}.m26-exercise-record-reading>*{color:CanvasText}}
+
+/* UX05C: published report reading, scoped to the existing client cards. */
+.m26-report-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.7rem 1rem;margin:.8rem 0;padding:.8rem 0;border-block:1px solid var(--iberfit-color-border);min-width:0}
+.m26-report-facts>div{min-width:0;overflow-wrap:anywhere}
+.m26-report-facts dt,.m26-report-document-note{font-size:.85rem;line-height:1.5;color:var(--iberfit-color-text-secondary)}
+.m26-report-facts dd{margin:.15rem 0 0;font-size:1.3rem;font-weight:650;font-variant-numeric:tabular-nums}
+.m26-report-document-note{flex:1 1 100%;margin:0;overflow-wrap:anywhere}
+.m26-report-evolution-link{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.7rem 1rem;min-width:0}
+.m26-report-evolution-link h3,.m26-report-evolution-link p{margin:.2rem 0;overflow-wrap:anywhere}
+.m26-report-evolution-link button,[data-m44-pdf-card] .m26-inline-actions button{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;touch-action:manipulation}
+@media(max-width:520px){.m26-report-evolution-link button{width:100%;min-height:48px}}
+@media(forced-colors:active){.m26-report-facts{border-color:CanvasText}.m26-report-facts dt,.m26-report-document-note{color:CanvasText}}

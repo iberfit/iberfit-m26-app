@@ -128,3 +128,6 @@ Direct client decision markup, IRI-only evidence excluded from daily evolution, 
 
 ## UX05B — Comparisons and bounded exercise records
 Prefer canonical comparable performance projection for existing client/professional chart; dated maximum of displayed period, descriptive history retained for insufficient/mixed context, Chilean dates, no automatic progress label or new request. Existing professional interpretation protected; Spanish copy. Tests extended, isolated checks only; no deployment.
+
+## UX05C — Client report library
+Whitelisted published snapshot supplies period, report type and confirmed count facts; chronological period ordering, separate preview versus official issuance, direct reports navigation from evolution. Preserve legacy reports and all existing approval/issuance controls. No PDF byte or backend changes. Isolated model and source checks; full CI and authenticated preview/issuance pending.

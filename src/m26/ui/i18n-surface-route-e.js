@@ -1,4 +1,12 @@
 export const ROUTE_SURFACE_ROWS_E=Object.freeze([
+  ["Informe de sesión","Session report","Rapport de séance","Relatório de sessão"],
+  ["Informe semanal","Weekly report","Rapport hebdomadaire","Relatório semanal"],
+  ["Leer conclusiones y próximos pasos","Read conclusions and next steps","Lire les conclusions et les prochaines étapes","Ler conclusões e próximos passos"],
+  ["Registros del periodo","Period records","Enregistrements de la période","Registos do período"],
+  ["Consulta el informe publicado. El PDF oficial, si ha sido emitido, está disponible por separado.","Read the published report. The official PDF, if issued, is available separately.","Consultez le rapport publié. Le PDF officiel, s’il a été émis, est disponible séparément.","Consulta o relatório publicado. O PDF oficial, se tiver sido emitido, está disponível separadamente."],
+  ["Consulta tus informes de entrenamiento y, por separado, tu diagnóstico inicial y su documento de bioimpedancia.","View your training reports and, separately, your initial assessment and bioimpedance document.","Consultez vos rapports d’entraînement et, séparément, votre diagnostic initial et son document de bio-impédance.","Consulta os relatórios de treino e, separadamente, o diagnóstico inicial e o documento de bioimpedância."],
+  ["Los informes con periodo confirmado aparecen del más reciente al más antiguo.","Reports with a confirmed period appear newest first.","Les rapports dont la période est confirmée apparaissent du plus récent au plus ancien.","Os relatórios com período confirmado aparecem do mais recente ao mais antigo."],
+  ["Consulta las conclusiones y los próximos pasos que ha compartido tu entrenador.","Read the conclusions and next steps shared by your coach.","Consultez les conclusions et prochaines étapes partagées par votre entraîneur.","Consulta as conclusões e os próximos passos partilhados pelo teu treinador."],
   ["IBERFIT · Historial de entrenamiento","IBERFIT · Training history","IBERFIT · Historique d’entraînement","IBERFIT · Histórico de treino"],
   ["Comparación en condiciones equivalentes","Comparison under equivalent conditions","Comparaison dans des conditions équivalentes","Comparação em condições equivalentes"],
   ["Historial de mediciones registradas","Recorded measurement history","Historique des mesures enregistrées","Histórico de medições registadas"],
