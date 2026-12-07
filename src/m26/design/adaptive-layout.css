@@ -57,7 +57,7 @@
   font-size: clamp(1.25rem,6vw,1.55rem);
 }
 
-[data-m26-layout="compact-touch"] .m26-operation-status {
+[data-m26-layout="compact-touch"] .m26-topbar-actions .m26-operation-status {
   display: none;
 }
 

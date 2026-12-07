@@ -1,6 +1,6 @@
 import { guardClientSelection, resolveM26Route } from './route-guard.js';
 import { createShellViewModel } from './shell-view-model.js';
-import {setMobileMoreOpen,syncMobileMoreBackground} from './mobile-more-disclosure.js';
+import {setMobileMoreOpen,syncMobileMoreBackground,closeUnavailableMobileMore} from './mobile-more-disclosure.js';
 import { renderM26Shell } from './shell-render.js';
 import {setIberfitLanguage} from '../ui/i18n.js';
 import {iberfitDomainTranslate} from '../ui/i18n-domain.js';
@@ -479,6 +479,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
       root.dataset.m26Layout=layout;
       root.dataset.m26Input=coarsePointer||touchPoints>0?'touch':'pointer';
     }
+    closeUnavailableMobileMore(root);
     return layout;
   }
 
