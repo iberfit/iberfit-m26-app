@@ -341,7 +341,7 @@ export function connected360WorkoutMix(rows){
   // Count observed dates and retain ranges only. No combined totals, averages
   // across sources, or claims of comparable performance.
   const fields=[
-    ['distanceMeters','Distancia registrada',0,500000,v=>decimal.format(v/1000)+' km'],
+    ['distanceMeters','Distancia registrada',0,500000,(v,sport)=>sport==='Natación'||v<1000?decimal.format(v)+' m':decimal.format(v/1000)+' km'],
     ['elapsedSeconds','Duración total registrada',0.001,86400,v=>observedDuration(v*1000)],
     ['elapsedPaceSecondsPerKm','Ritmo total estimado',60,3600,v=>formatPace(v)+' min/km'],
     ['elapsedPaceSecondsPer100m','Ritmo total estimado',15,1200,v=>formatPace(v)+' min/100 m'],
@@ -354,12 +354,18 @@ export function connected360WorkoutMix(rows){
   ];
   for(const row of rows){
     if(!allowed.has(row?.label)||typeof row.detail!=='string'||!row.detail)return Object.freeze([]);
-    if(!sports.has(row.label))sports.set(row.label,{label:row.label,detail:row.detail,days:new Set(),measures:new Map()});
+    if(!sports.has(row.label))sports.set(row.label,{label:row.label,detail:row.detail,latestAt:-Infinity,days:new Set(),measures:new Map(),sources:new Set(),generations:new Set()});
     if(row.source!=='imported'||!Number.isFinite(row.orderAt)||row.dayKey!==localWorkoutDay(row.orderAt))continue;
+    const provider=connected360ActivitySource(row);
+    if(!provider)return Object.freeze([]);
+    const generation=['current','retained','unknown'].includes(row.authorizationState)?row.authorizationState:'unknown';
     const group=sports.get(row.label);group.days.add(row.dayKey);
+    group.sources.add(provider);group.generations.add(generation);
+    if(row.orderAt>group.latestAt){group.latestAt=row.orderAt;group.detail=row.detail;}
     for(const [key,label,min,max,format] of fields){
       if(key.startsWith('active')&&row.provider!=='apple_health')continue;
       if(row.provider==='apple_health'&&(key.startsWith('elapsedPace')||key==='elapsedSpeedKmh'||key==='averageBpm'))continue;
+      if(key==='averageBpm'&&generation!=='current')continue;
       if(['elapsedSpeedKmh','activeSpeedKmh'].includes(key)&&row.label!=='Ciclismo')continue;
       const value=row.measurements?.[key];
       if(typeof value!=='number'||!Number.isFinite(value)||value<min||value>max)continue;
@@ -370,13 +376,20 @@ export function connected360WorkoutMix(rows){
       metric.min=Math.min(metric.min,value);metric.max=Math.max(metric.max,value);metric.days.add(row.dayKey);
     }
   }
-  return Object.freeze([...sports.values()].map(({days,measures,...row})=>Object.freeze({
-    ...row,observedDays:days.size||null,
-    ranges:Object.freeze([...measures].filter(([,metric])=>metric.days.size>=2)
-      .map(([key,metric])=>Object.freeze({key,label:metric.label,
-        min:metric.min,max:metric.max,observedDays:metric.days.size,
-        text:metric.min===metric.max?metric.format(metric.min):metric.format(metric.min)+' — '+metric.format(metric.max)}))),
-  })));
+  return Object.freeze([...sports.values()].map(({days,measures,sources,generations,latestAt,...row})=>{
+    // A range is descriptive only within a single provider and authorization
+    // class. Preserve the latest observation and day coverage even when mixed.
+    const rangeBoundary=sources.size>1?'mixed-provider':generations.size>1?'mixed-authorization':null;
+    return Object.freeze({...row,observedDays:days.size||null,rangeBoundary,
+      ranges:Object.freeze(rangeBoundary?[]:[...measures].filter(([,metric])=>metric.days.size>=2)
+        .map(([key,metric])=>{
+          const dates=[...metric.days].sort();
+          const low=metric.format(metric.min,row.label),high=metric.format(metric.max,row.label);
+          return Object.freeze({key,label:metric.label,min:metric.min,max:metric.max,observedDays:dates.length,
+            firstObservedDay:dates[0],lastObservedDay:dates.at(-1),text:metric.min===metric.max?low:low+' — '+high});
+        })),
+    });
+  }));
 }
 export function formatConnected360ProductionSummary(p,{nativeAvailable=true}={}){
   if(!p||p.ok!==true||p.provider!=='health_connect'||

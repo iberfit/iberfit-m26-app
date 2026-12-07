@@ -1466,10 +1466,12 @@ export function createWearableController({
           if(sport.ranges.length){
             const details=el('details'),ranges=el('ul');
             details.append(el('summary','Variación observada'));
-            for(const range of sport.ranges)ranges.append(el('li',range.label+': '+range.text));
+            for(const range of sport.ranges)ranges.append(el('li',range.label+': '+range.text+' · Días con medición: '+range.observedDays));
             details.append(ranges,el('small','Rangos de los registros disponibles; no acreditan mejora ni condiciones comparables.'));
             li.append(details);
           }
+          if(sport.observedDays!==null)li.append(el('small','Días con registros de este deporte: '+sport.observedDays));
+          if(sport.rangeBoundary)li.append(el('small','Los registros de distinto origen o autorización no se combinan en rangos.'));
           list.append(li);
         }
         children.push(list);
@@ -1509,7 +1511,15 @@ export function createWearableController({
           const list=el('ul');
           for(const sport of connected360WorkoutMix(rows.filter(row=>row.authorizationState==='current'))){
             const li=el('li');li.append(el('strong',sport.label),el('p',sport.detail));
-            for(const range of sport.ranges)li.append(el('p',range.label+': '+range.text));
+            if(sport.observedDays!==null)li.append(el('small','Días con registros de este deporte: '+sport.observedDays));
+            if(sport.ranges.length){
+              const details=el('details'),ranges=el('ul');
+              details.append(el('summary','Variación observada'));
+              for(const range of sport.ranges)ranges.append(el('li',range.label+': '+range.text+' · Días con medición: '+range.observedDays));
+              details.append(ranges,el('small','Rangos de los registros disponibles; no acreditan mejora ni condiciones comparables.'));
+              li.append(details);
+            }
+            if(sport.rangeBoundary)li.append(el('small','Los registros de distinto origen o autorización no se combinan en rangos.'));
             list.append(li);
           }
           if(list.childNodes.length)children.push(el('h5',label),list);
@@ -1679,6 +1689,11 @@ export function createWearableController({
                   labelDays.textContent='Días con registros de este deporte';
                   coverage.append(document.createTextNode(' · '),labelDays,document.createTextNode(': '+row.observedDays));
                   item.append(coverage);
+                }
+                if(row.rangeBoundary){
+                  const boundary=document.createElement('small');
+                  boundary.textContent='Los registros de distinto origen o autorización no se combinan en rangos.';
+                  item.append(boundary);
                 }
                 if(row.ranges?.length){
                   const ranges=document.createElement('details');

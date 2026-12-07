@@ -742,3 +742,46 @@ test('PM07C dual history reuses local filters and retries the failed source and 
   assert.ok(controller.includes('No hay actividades importadas en esta página.'));
   assert.ok(controller.includes("navigation.append(button('Volver al resumen',()=>load(null,[],null)))"));
 });
+
+
+test('PM07D sport ranges never pool providers or authorization generations',()=>{
+  const now=new Date('2026-11-28T18:00:00Z');
+  const rows=connected360WorkoutHistory({...empty(),exerciseEvidence:[27,28].map(day=>({
+    sport:'running',startedAt:'2026-11-'+day+'T12:00:00Z',endedAt:'2026-11-'+day+'T12:30:00Z',
+    distanceMeters:5000,authorizationState:'current',heartRateSamples:25,avgBpm:140,
+  }))},{now});
+  const mixed=connected360WorkoutMix([rows[0],{...rows[1],provider:'apple_health'}])[0];
+  assert.equal(mixed.rangeBoundary,'mixed-provider');
+  assert.equal(mixed.observedDays,2);
+  assert.deepEqual(mixed.ranges,[]);
+  const retained=connected360WorkoutMix([rows[0],{...rows[1],authorizationState:'retained'}])[0];
+  assert.equal(retained.rangeBoundary,'mixed-authorization');
+  assert.deepEqual(retained.ranges,[]);
+  assert.deepEqual(connected360WorkoutMix([{...rows[0],provider:'foreign'}]),[]);
+  const old=connected360WorkoutMix(rows.map(row=>({...row,authorizationState:'retained'})))[0];
+  assert.equal(old.ranges.some(range=>range.key==='averageBpm'),false);
+  assert.ok(old.ranges.some(range=>range.key==='distanceMeters'));
+});
+test('PM07D latest observation and per-metric dates survive unsorted and sparse history',()=>{
+  const now=new Date('2026-11-28T18:00:00Z');
+  const rows=connected360WorkoutHistory({...empty(),exerciseEvidence:[26,27,28].map(day=>({
+    sport:'swimming',startedAt:'2026-11-'+day+'T12:00:00Z',endedAt:'2026-11-'+day+'T12:30:00Z',
+    distanceMeters:day===27?null:day===26?950:1500,authorizationState:'current',
+  }))},{now});
+  const sport=connected360WorkoutMix([...rows].reverse())[0];
+  assert.equal(sport.detail,rows[0].detail);
+  assert.equal(sport.observedDays,3);
+  assert.equal(sport.rangeBoundary,null);
+  const distance=sport.ranges.find(range=>range.key==='distanceMeters');
+  assert.equal(distance.text,'950 m — 1500 m'.replace('1500',new Intl.NumberFormat('es-CL',{maximumFractionDigits:2}).format(1500)));
+  assert.equal(distance.observedDays,2);
+  assert.equal(distance.firstObservedDay,'2026-11-26');
+  assert.equal(distance.lastObservedDay,'2026-11-28');
+  assert.ok(Object.isFrozen(distance));
+});
+test('PM07D all Evolution views disclose the evidence coverage and descriptive range boundary',()=>{
+  const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+  assert.equal((controller.match(/Los registros de distinto origen o autorización no se combinan en rangos\./gu)||[]).length,3);
+  assert.equal((controller.match(/Rangos de los registros disponibles; no acreditan mejora ni condiciones comparables\./gu)||[]).length,3);
+  assert.ok(controller.includes("range.text+' · Días con medición: '+range.observedDays"));
+});
