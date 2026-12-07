@@ -3,6 +3,7 @@ import {focusFirstNeededControl} from '../ui/guided-input.js';
 import {createAdminRouteViewModel} from './view-model.js';
 import {openBusinessReport} from './business-report.js';
 import {coachAvailabilityMinute,COACH_AVAILABILITY_MODES} from './coach-capacity.js';
+import {LEAD_STATES,resolveLeadNextAction} from './lead-followup.js';
 const toast=(message)=>{try{globalThis.dispatchEvent(new CustomEvent('m26:toast',{detail:{message}}));}catch{}};
 const text=(data,key,max=4000)=>String(data.get(key)||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max);
 const rev=(data)=>{const n=Number(data.get('baseRevision')||0);return Number.isInteger(n)&&n>=0?n:0;};
@@ -385,7 +386,16 @@ export function createAdminController({root,store,service,render=()=>{},getSessi
     if(kind==='assignment-create')return run({type:'ADMIN_ASIGNACION_CREAR',entityId:org,organizationId:org,reason:text(data,'reason',500),payload:{coachUserId:text(data,'coachUserId',200),clientId:text(data,'clientId',200),startsAt:text(data,'startsAt',40)}},'Asignación creada.');
     if(kind==='assignment-end')return run({type:'ADMIN_ASIGNACION_FINALIZAR',entityId:text(data,'assignmentId',200),organizationId:org,baseRevision:rev(data),reason:text(data,'reason',500),payload:{assignmentId:text(data,'assignmentId',200)}},'Asignación finalizada.');
     if(kind==='lead-create')return run({type:'ADMIN_LEAD_CREAR',entityId:org,organizationId:org,payload:{name:text(data,'name',200),email:text(data,'email',254),phone:text(data,'phone',80),source:text(data,'source',120),objective:text(data,'objective',1000)}},'Lead registrado.');
-    if(kind==='lead-update')return run({type:'ADMIN_LEAD_ACTUALIZAR',entityId:text(data,'leadId',200),organizationId:org,baseRevision:rev(data),reason:text(data,'reason',500),payload:{leadId:text(data,'leadId',200),status:text(data,'status',40),nextActionAt:text(data,'nextActionAt',80)}},'Lead actualizado.');
+    if(kind==='lead-update'){
+      const leadId=text(data,'leadId',200),status=text(data,'status',40),mode=text(data,'nextActionMode',20)||'keep',local=text(data,'nextActionAt',80);
+      const records=(store.getState().admin?.collections?.leads||[]).filter(item=>String(item.id)===leadId);
+      if(records.length!==1||Number(records[0].revision)!==rev(data)||!Object.hasOwn(LEAD_STATES,status)){
+        toast('El contacto o su estado requiere revisión. Actualiza la información antes de guardar.');return false;
+      }
+      const nextActionAt=mode==='keep'&&local!==''?null:resolveLeadNextAction({mode,current:records[0].nextActionAt,local});
+      if(nextActionAt===null){toast('Revisa la opción de seguimiento y la fecha. Elige una hora válida y no ambigua.');return false;}
+      return run({type:'ADMIN_LEAD_ACTUALIZAR',entityId:leadId,organizationId:org,baseRevision:rev(data),reason:text(data,'reason',500),payload:{leadId,status,nextActionAt}},'Lead actualizado.');
+    }
     if(kind==='client-profile-update'){
       const weeklyFrequency=text(data,'weeklyFrequency',20);
       return run({

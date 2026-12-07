@@ -379,7 +379,7 @@ export function createAdminRouteViewModel(base,shellVm,state){const role=String(
     const coachProfiles360=buildCoach360Rows({coaches,users,clients,assignments:rawAssignments,appointments:clone(state.collections?.appointments||[]),planningSessions:clone(state.collections?.sessions||[]),sessionExecutions:clone(state.collections?.sessionExecutions||[]),availability:clone(state.collections?.coachAvailability||[]),timeZone:state.admin.organization?.timezone||'America/Santiago',now:rawNow});
     return Object.freeze({...common,kind:'admin-equipo',coaches,coachProfiles360,assignments,clients,canManage:adminCan(state.admin,ADMIN_CAPABILITIES.ASSIGNMENT_MANAGE),canManageAvailability:adminCan(state.admin,ADMIN_CAPABILITIES.APPOINTMENT_MANAGE_GLOBAL)});
   }
-  if(area==='admin-clientes')return Object.freeze({...common,kind:'admin-clientes',leads:Object.freeze(clone(adminCollection(state,'leads'))),clients:clientRows(state),coaches:Object.freeze(clone(adminCollection(state,'coachProfiles'))),canManage:adminCan(state.admin,ADMIN_CAPABILITIES.CLIENT_LIFECYCLE_MANAGE)});
+  if(area==='admin-clientes')return Object.freeze({...common,kind:'admin-clientes',serverTime:state.admin.serverTime,leads:Object.freeze(clone(adminCollection(state,'leads'))),clients:clientRows(state),coaches:Object.freeze(clone(adminCollection(state,'coachProfiles'))),canManage:adminCan(state.admin,ADMIN_CAPABILITIES.CLIENT_LIFECYCLE_MANAGE)});
   if(area==='admin-agenda'){
     // Agenda already owns the organization-wide, authorized collections; resolve
     // human labels here without adding network calls or exposing extra client fields.
