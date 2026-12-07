@@ -41,15 +41,41 @@ export function normalizeCoachAvailabilitySlot(row,coachId){
  !COACH_AVAILABILITY_MODES.includes(row.mode)||!Number.isSafeInteger(row.revision)||row.revision<0)return null;
  return Object.freeze({id:row.id,weekday,startMinute,endMinute,mode:row.mode,location:typeof row.location==='string'?row.location.slice(0,500):'',revision:row.revision});
 }
-function mergedLength(intervals){
+function mergedIntervals(intervals){
  const sorted=intervals.map(x=>[...x]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
- let total=0,start=null,end=null;
- for(const [a,b] of sorted){
-  if(start===null){start=a;end=b;continue;}
-  if(a<=end){end=Math.max(end,b);continue;}
-  total+=end-start;start=a;end=b;
+ const merged=[];
+ for(const [start,end] of sorted){
+  const last=merged.at(-1);
+  if(last&&start<=last[1])last[1]=Math.max(last[1],end);
+  else merged.push([start,end]);
  }
- return total+(start===null?0:end-start);
+ return merged;
+}
+function mergedLength(intervals){
+ return mergedIntervals(intervals).reduce((sum,[start,end])=>sum+end-start,0);
+}
+// Most appointments occupy a single civil day. Resolve interior midnight
+// boundaries only for spans that actually cross a day, sharing the result
+// across booked/completed/proposed. Never assume that a civil day is 24h.
+function dailyAgendaMinutes(week,intervals,boundaries){
+ const totals=new Map();
+ for(const [start,end] of mergedIntervals(intervals)){
+  let day=civilDateInTimeZone(start,week.timeZone);
+  const last=civilDateInTimeZone(end-1,week.timeZone);
+  let cursor=start;
+  while(day&&last&&day<=last&&day<week.until){
+   let stop=end;
+   const next=shiftDay(day,1);
+   if(day!==last){
+    if(!boundaries.has(next))boundaries.set(next,civilBoundary(next,week.timeZone));
+    stop=Math.min(end,boundaries.get(next));
+   }
+   totals.set(day,(totals.get(day)||0)+Math.max(0,stop-cursor)/60000);
+   cursor=stop;
+   day=next;
+  }
+ }
+ return totals;
 }
 function coachForAppointment(row){
  const values=['coachUserId','coach_user_id','coachId','coach_id','trainerUserId','trainer_user_id'].map(key=>id(row?.[key])).filter(Boolean);
@@ -72,11 +98,11 @@ export function buildCoachWeeklyCapacity({coachId,availability,appointments,now=
  const own=availability.filter(row=>field(row,'coachUserId','coach_user_id')===coachId&&row.active===true);
  const slots=own.map(row=>normalizeCoachAvailabilitySlot(row,coachId)).filter(Boolean).sort((a,b)=>((a.weekday+6)%7)-((b.weekday+6)%7)||a.startMinute-b.startMinute);
  const validSlots=slots.length===own.length&&new Set(slots.map(row=>row.id)).size===slots.length;
- const days=[1,2,3,4,5,6,0].map(weekday=>{
+ const nominalDays=[1,2,3,4,5,6,0].map((weekday,index)=>{
   const items=slots.filter(row=>row.weekday===weekday);
-  return Object.freeze({weekday,minutes:mergedLength(items.map(row=>[row.startMinute,row.endMinute])),slots:Object.freeze(items)});
+  return {weekday,date:shiftDay(week.from,index),minutes:mergedLength(items.map(row=>[row.startMinute,row.endMinute])),slots:Object.freeze(items)};
  });
- const capacityMinutes=validSlots&&slots.length?days.reduce((sum,day)=>sum+day.minutes,0):null;
+ const capacityMinutes=validSlots&&slots.length?nominalDays.reduce((sum,day)=>sum+day.minutes,0):null;
  const booked=[],completed=[],proposed=[];
  let unattributed=0,uncertain=0;
  for(const appointment of appointments){
@@ -93,6 +119,17 @@ export function buildCoachWeeklyCapacity({coachId,availability,appointments,now=
   if(kind==='proposed')proposed.push(span);
   else{booked.push(span);if(kind==='completed')completed.push(span);}
  }
+ const boundaries=new Map([[week.from,week.start],[week.until,week.end]]);
+ const occupiedByDay=dailyAgendaMinutes(week,booked,boundaries);
+ const completedByDay=dailyAgendaMinutes(week,completed,boundaries);
+ const proposedByDay=dailyAgendaMinutes(week,proposed,boundaries);
+ const days=nominalDays.map(day=>{
+  const occupiedMinutes=occupiedByDay.get(day.date)||0;
+  const completedMinutes=completedByDay.get(day.date)||0;
+  const proposedMinutes=proposedByDay.get(day.date)||0;
+  return Object.freeze({...day,occupiedMinutes,completedMinutes,proposedMinutes,
+   nominalExcessMinutes:validSlots&&day.minutes>0?Math.max(0,occupiedMinutes-day.minutes):null});
+ });
  const occupiedMinutes=mergedLength(booked)/60000;
  const completedMinutes=mergedLength(completed)/60000;
  const proposedMinutes=mergedLength(proposed)/60000;

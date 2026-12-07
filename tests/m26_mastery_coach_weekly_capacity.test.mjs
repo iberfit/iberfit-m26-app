@@ -80,3 +80,37 @@ test('PM09D both Admin views use the shared load evidence and disclose measureme
  assert.ok(renderer.includes('Agenda visible'));
  assert.ok(renderer.includes('data-coach-load-basis'));
 });
+
+test('UX07B daily capacity splits across Santiago midnight, unions overlaps and never infers spare capacity',()=>{
+ const m=build([slot('a',1,540,600),slot('b',2,540,660)],[
+  ap('a','2026-12-08T02:00:00Z','2026-12-08T04:00:00Z'),
+  ap('b','2026-12-08T03:30:00Z','2026-12-08T05:00:00Z','completada'),
+  ap('c','2026-12-08T04:00:00Z','2026-12-08T05:00:00Z','propuesta'),
+  ap('d','2026-12-08T04:00:00Z','2026-12-08T05:00:00Z','confirmada','other'),
+  ap('e','2026-12-09T10:00:00Z','2026-12-09T11:00:00Z')]);
+ assert.deepEqual(m.days.slice(0,3).map(d=>[d.date,d.minutes,d.occupiedMinutes,d.completedMinutes,d.proposedMinutes,d.nominalExcessMinutes]),[
+  ['2026-12-07',60,60,0,0,0],['2026-12-08',120,120,90,60,0],['2026-12-09',0,60,0,0,null]]);
+ for(const key of ['occupiedMinutes','completedMinutes','proposedMinutes'])assert.equal(m.days.reduce((sum,d)=>sum+d[key],0),m[key]);
+ assert.equal(m.coverage,'visible-agenda-only');
+ assert.equal(build([slot('bad',1,900,800)]).days[0].nominalExcessMinutes,null);
+ const excess=build([slot('a',1,540,570)],[ap('a','2026-12-07T12:00:00Z','2026-12-07T13:00:00Z')]);
+ assert.equal(excess.days[0].nominalExcessMinutes,30);
+});
+test('UX07B civil-day attribution respects both Chilean DST transitions and week clipping',()=>{
+ const spring=buildCoachWeeklyCapacity({coachId:'c',availability:[slot('a',0,0,1440)],now:'2026-09-06T12:00:00Z',appointments:[ap('a','2026-09-05T23:00:00-04:00','2026-09-06T04:00:00-03:00')]});
+ assert.equal(spring.days[5].occupiedMinutes,60);
+ assert.equal(spring.days[6].occupiedMinutes,180);
+ assert.equal(spring.occupiedMinutes,240);
+ const autumn=buildCoachWeeklyCapacity({coachId:'c',availability:[slot('a',6,0,1440)],now:'2026-04-04T12:00:00Z',appointments:[ap('a','2026-04-04T23:00:00-03:00','2026-04-05T01:00:00-04:00')]});
+ assert.equal(autumn.days[5].occupiedMinutes,120);
+ assert.equal(autumn.days[6].occupiedMinutes,60);
+ assert.equal(autumn.occupiedMinutes,180);
+});
+test('UX07B day breakdown discloses its evidence and keeps editing under the existing capability',()=>{
+ const renderer=readFileSync(new URL('../src/m26/admin/route-render.js',import.meta.url),'utf8');
+ assert.match(renderer,/Las completadas forman parte de las ocupadas; las propuestas se muestran aparte/u);
+ assert.match(renderer,/Citas sin horario configurado/u);
+ assert.match(renderer,/Supera la capacidad nominal diaria/u);
+ assert.match(renderer,/canEdit&&model.validSlots/u);
+ assert.match(renderer,/canManageAvailability&&coach.availabilityEditable===true/u);
+});
