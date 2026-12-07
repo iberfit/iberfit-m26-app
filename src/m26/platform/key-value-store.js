@@ -357,9 +357,11 @@ export function createBrowserKeyValueStore(options={}){
   return Object.freeze({
     async get(key){await mutationTail;return read(key);},
     async set(key,value){
+      // Capture the input at invocation, before waiting behind another write.
+      // Keep the existing serialized ordering and stale-mirror protocol.
+      const logical=String(key),payload=clone(value);
+      if(payload===undefined)throw new Error('M26_STORAGE_VALUE_INVALID');
       return serializeMutation(async()=>{
-        const logical=String(key),payload=clone(value);
-        if(payload===undefined)throw new Error('M26_STORAGE_VALUE_INVALID');
         const sessionOk=await sessionAttempt(async()=>{
           // Clear previous mirror provenance BEFORE storing an independent
           // fallback. A failed/aborted primary write must not hide that draft.

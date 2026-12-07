@@ -2,6 +2,7 @@ import {parseCivilDate,reportCivilDate,isWithinCivilPeriod} from '../domain/civi
 import {evidenceNumber,observedSet,observedLoadKg} from '../domain/evidence-signal.js';
 import {confirmedSessionExecutionsForClient,sessionExecutionCompletionDate,sessionExecutionId} from '../domain/session-execution-truth.js';
 import {recordsForClient} from '../modules/domain-selectors.js';
+import {normalizeAppointmentStatus} from '../domain/appointment.js';
 import {readGoalMeasurement,GOAL_UNITS} from './goal-measurement.js';
 import {buildGoalMeasurementReview,goalReviewText} from './goal-review.js';
 const unwrap=x=>x?.body&&typeof x.body==='object'&&!Array.isArray(x.body)?{...x,...x.body}:x||{};
@@ -16,18 +17,37 @@ function volumeOf(execution){
   // A results array or an explicitly skipped set is not a verified measured set.
   const rows=record.results&&typeof record.results==='object'&&!Array.isArray(record.results)
     ?Object.values(record.results):[];
-  let known=0,valid=0;
+  let known=0,valid=0,observed=0;
   for(const row of rows){
     if(!observedSet(row))continue;
+    observed+=1;
     const reps=evidenceNumber(val(row,'reps','actualReps'),{min:0,max:10000,integer:true});
     const kg=observedLoadKg(row);
     if(reps!==null&&kg!==null){known+=kg*reps;valid+=1;}
   }
-  return valid?{kgReps:Math.round(known),sets:valid}:null;
+  // Coverage is of observed result rows, not the original prescribed series.
+  return {kgReps:known,sets:valid,observedSets:observed};
 }
 function recordId(x){return String(val(unwrap(x),'id','entityId','entity_id')||'').trim();}
 function appointmentDate(x){return val(unwrap(x),'startAt','start_at','scheduledAt','scheduled_at');}
-function isConfirmedAppointment(x){const status=String(val(unwrap(x),'status','estado')||'').trim().toLowerCase();return ['confirmada','confirmed'].includes(status);}
+// Select one revision for each booking before filtering by status or week.
+// Equal-revision contradictions must not silently count in either week.
+function currentPeriodAppointments(rows,clientId){
+  const entries=new Map();
+  for(const row of rows){
+    const data=unwrap(row),id=recordId(row);
+    const owners=[row,row?.body].filter(Boolean).flatMap(x=>['clientId','client_id','clienteId','cliente_id'].map(k=>x[k])).filter(v=>v!=null&&v!=='');
+    if(!id||!owners.length||owners.some(v=>String(v)!==clientId))continue;
+    const revision=evidenceNumber(val(data,'revision','remoteRevision','remote_revision'),{min:0,integer:true})??0;
+    const date=isoOf(appointmentDate(row));
+    const status=normalizeAppointmentStatus(val(data,'status','estado'));
+    const signature=JSON.stringify([date,status]);
+    const prev=entries.get(id);
+    if(!prev||revision>prev.revision)entries.set(id,{id,date,status,revision,signature,conflict:false});
+    else if(revision===prev.revision&&signature!==prev.signature)prev.conflict=true;
+  }
+  return [...entries.values()].filter(x=>!x.conflict&&x.status==='confirmada'&&x.date);
+}
 export function buildPeriodizationSnapshot(state,clientId,{cycle,now=new Date()}={}){
   const safeId=String(clientId||'').trim(),c=unwrap(cycle);
   const wrapperOwner=cycle?.clientId??cycle?.client_id,bodyOwner=cycle?.body?.clientId??cycle?.body?.client_id;
@@ -43,15 +63,12 @@ export function buildPeriodizationSnapshot(state,clientId,{cycle,now=new Date()}
   const weeks=Array.from({length:span},(_,i)=>({
     index:i+1,start:new Date(start+i*604800000).toISOString().slice(0,10),
     end:new Date(Math.min(end,start+(i+1)*604800000-86400000)).toISOString().slice(0,10),
-    scheduledIds:new Set(),executedIds:new Set(),rpes:[],volumes:[],knownSets:0,
+    scheduledIds:new Set(),executedIds:new Set(),rpes:[],volumes:[],knownSets:0,observedSets:0,
   }));
   const weekOf=date=>{const ms=dayMs(date);if(ms===null||ms<start||ms>end)return null;return weeks[Math.floor((ms-start)/604800000)]??null;};
-  for(const appointment of recordsForClient(state,'appointments',safeId)){
-    if(!isConfirmedAppointment(appointment))continue;
-    const w=weekOf(isoOf(appointmentDate(appointment)));
-    const wrapper=appointment?.clientId??appointment?.client_id,body=appointment?.body?.clientId??appointment?.body?.client_id;
-    if((wrapper!=null&&String(wrapper)!==safeId)||(body!=null&&String(body)!==safeId))continue;
-    const id=recordId(appointment);if(w&&id)w.scheduledIds.add(id);
+  for(const appointment of currentPeriodAppointments(recordsForClient(state,'appointments',safeId),safeId)){
+    const w=weekOf(appointment.date);
+    if(w)w.scheduledIds.add(appointment.id);
   }
   for(const execution of confirmedSessionExecutionsForClient(state,safeId,{requireDate:false})){
     const item=unwrap(execution),id=sessionExecutionId(item),completedAt=sessionExecutionCompletionDate(item),date=reportCivilDate(completedAt),w=weekOf(date);
@@ -61,7 +78,8 @@ export function buildPeriodizationSnapshot(state,clientId,{cycle,now=new Date()}
     const rpe=finite(val(item.feedback,'sessionRpe','session_rpe'),1,10);
     if(rpe!==null)w.rpes.push(rpe);
     const volume=volumeOf(item);
-    if(volume){w.volumes.push(volume.kgReps);w.knownSets+=volume.sets;}
+    w.observedSets+=volume.observedSets;
+    if(volume.sets){w.volumes.push(volume.kgReps);w.knownSets+=volume.sets;}
   }
   const finalized=weeks.map(w=>Object.freeze({
     index:w.index,start:w.start,end:w.end,
@@ -72,6 +90,8 @@ export function buildPeriodizationSnapshot(state,clientId,{cycle,now=new Date()}
     rpe:w.rpes.length?Math.round(w.rpes.reduce((a,b)=>a+b,0)/w.rpes.length*10)/10:null,
     strengthVolume:w.knownSets?Math.round(w.volumes.reduce((a,b)=>a+b,0)):null,
     strengthSets:w.knownSets,
+    observedSets:w.observedSets,
+    strengthCoverage:w.knownSets===0?'missing':w.knownSets===w.observedSets?'all-observed-rows':'partial',
   }));
   const blocks=[];
   for(let i=0;i<finalized.length;i+=4){
@@ -150,7 +170,7 @@ export function renderPeriodizationBoard(snapshot,{role='coach',compact=false}={
   const detailed=coach&&!compact?'<details class="m28-period-week-detail"><summary>Cargas y RPE por semana · evidencias confirmadas</summary>'
     +'<div class="m28-week-rows">'+snapshot.weeks.map(w=>'<div><strong>S'+w.index+'</strong><span>'+(w.phase==='future'?'Pendiente de comenzar':w.completed+' sesiones')+'</span>'
       +'<span>RPE '+(w.rpe===null?'—':fmt(w.rpe,{decimals:1}))+'</span>'
-      +'<span>Fuerza '+(w.strengthVolume===null?'Sin kg verificables':fmt(w.strengthVolume)+' kg·rep')+'</span></div>').join('')+'</div></details>':'';
+      +'<span>Volumen registrado '+(w.strengthVolume===null?'Sin kg verificables':fmt(w.strengthVolume)+' kg·rep'+(w.strengthCoverage==='partial'?' (parcial)':''))+'<small> · '+ (Number.isSafeInteger(w.observedSets)&&w.observedSets>0?fmt(w.strengthSets)+' de '+fmt(w.observedSets)+' registros con kg y repeticiones':'Sin registros de series medidos')+'</small></span></div>').join('')+'</div></details>':'';
   return '<section class="m26-panel m28-periodization" data-m28-periodization aria-label="Periodización del ciclo">'
     +'<div class="m26-panel-heading"><div><p class="m26-eyebrow">Planificación por bloques</p><h2>'+escape(snapshot.cycleName)+'</h2>'
     +'<p>'+escape(snapshot.start)+' — '+escape(snapshot.end)+' · '+selected+'</p></div></div>'
@@ -158,6 +178,6 @@ export function renderPeriodizationBoard(snapshot,{role='coach',compact=false}={
     +renderMeasurableGoalSummary(snapshot.goalMeasurement)
     +renderGoalReview(snapshot.goalReview)
     +totals+frequency+'<div class="m28-week-chart" role="img" aria-label="Sesiones terminadas y confirmadas por semana">'
-    +bars+'</div><p class="m26-data-footnote">Cada bloque contiene hasta cuatro semanas desde el inicio del ciclo. Barras: sesiones ejecutadas y confirmadas, no carga fisiológica. Las semanas futuras se muestran con trazo discontinuo; la frecuencia acordada no es una tasa de adherencia. Citas y ejecuciones son conteos independientes; no se equiparan sin vínculo verificado.</p>'
+    +bars+'</div><p class="m26-data-footnote">Cada bloque contiene hasta cuatro semanas desde el inicio del ciclo. Barras: sesiones ejecutadas y confirmadas, no carga fisiológica. Las semanas futuras se muestran con trazo discontinuo; la frecuencia acordada no es una tasa de adherencia. Citas y ejecuciones son conteos independientes dentro de las fechas del ciclo, no una atribución a la prescripción. El volumen suma únicamente registros con kg y repeticiones verificables; no equivale a la carga externa total ni permite comparar bases de carga distintas.</p>'
     +overview+detailed+actions+'</section>';
 }

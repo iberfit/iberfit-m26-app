@@ -255,13 +255,15 @@ export function previousSetDraftValues(execution){
   if(!item||Number(execution.setIndex)<1)return null;
   const previousSetNumber=Number(execution.setIndex);
   const previous=executionResultForStep(execution,{...item,setNumber:previousSetNumber,totalSets:item.sets},previousSetNumber);
-  if(!previous)return null;
+  if(!previous||skippedSetForStep(execution,{...item,setNumber:previousSetNumber,totalSets:item.sets},previousSetNumber))return null;
+  const context=observedStrengthContext(previous,exerciseResultProfile(item));
   return {
     reps:previous.reps==null?'':String(previous.reps),
     seconds:previous.seconds==null?'':String(previous.seconds),
     load:previous.load==null?'':String(previous.load),
     rpe:previous.rpe==null?'':String(previous.rpe),
     rir:previous.rir==null?'':String(previous.rir),
+    ...context,
     ...(exerciseResultProfile(item).cardio?{durationMinutes:previous.seconds==null?'':String(Number(previous.seconds)/60),
     distanceKm:previous.distanceKm==null?'':String(previous.distanceKm),
     distanceM:previous.distanceM==null?'':String(previous.distanceM),
@@ -306,6 +308,13 @@ export function plannedSetDraftValues(execution,session){
   };
   return Object.values(values).some((value)=>String(value).trim())?values:null;
 }
+// A quick repeat must retain the meaning of the prior observation. Missing
+// context is not proof that a newly entered unit, side or implement matches.
+const REPEAT_STRENGTH_CONTEXT_FIELDS=['variantId','equipmentId','loadBasis','side','loadUnit'];
+function previousStrengthContextDraft(previous){
+  if(!REPEAT_STRENGTH_CONTEXT_FIELDS.some(key=>Object.hasOwn(previous,key)))return {};
+  return Object.fromEntries(REPEAT_STRENGTH_CONTEXT_FIELDS.map(key=>[key,previous[key]??'']));
+}
 export function previousSetReviewDraftValues(execution){
   const previous=previousSetDraftValues(execution);
   if(!previous)return null;
@@ -313,6 +322,8 @@ export function previousSetReviewDraftValues(execution){
     reps:previous.reps,
     seconds:previous.seconds,
     load:previous.load,
+    // Only an explicit review action may prepare these optional fields.
+    ...previousStrengthContextDraft(previous),
     ...('durationMinutes' in previous?{durationMinutes:previous.durationMinutes,distanceKm:previous.distanceKm}:{}),
     ...('distanceM' in previous?{distanceM:previous.distanceM}:{}),
     ...('intervalsCompleted' in previous?{intervalsCompleted:previous.intervalsCompleted}:{}),
@@ -323,7 +334,11 @@ export function previousSetReviewDraftValues(execution){
 }
 export function suggestedSetDraftValues(execution,session){
   const previous=previousSetReviewDraftValues(execution);
-  if(previous)return {source:'previous',values:previous};
+  if(previous){
+    // Do not implicitly seed a context-sensitive observation into an empty form.
+    if(REPEAT_STRENGTH_CONTEXT_FIELDS.some(key=>Object.hasOwn(previous,key)))return null;
+    return {source:'previous',values:previous};
+  }
   const planned=plannedSetDraftValues(execution,session);
   return planned?{source:'planned',values:planned}:null;
 }
@@ -335,6 +350,15 @@ export function repeatPreviousSet(execution,session,{restSeconds=null,rpe=null,r
   if(!values)throw new Error('M26_EXECUTION_PREVIOUS_SET_UNAVAILABLE');
   const step=currentStep(execution,session);
   if(!step)throw new Error('M26_EXECUTION_STEP_MISSING');
+  const profile=exerciseResultProfile(step);
+  if(profile.kind==='strength'){
+    const requested={variantId,equipmentId,loadBasis,side,loadUnit};
+    const actual=observedStrengthContext({...requested,load:values.load},profile);
+    const inconsistent=REPEAT_STRENGTH_CONTEXT_FIELDS.some(key=>
+      (requested[key]!=null&&String(requested[key]).trim()&&!Object.hasOwn(actual,key))||
+      (values[key]??null)!==(actual[key]??null));
+    if(inconsistent)throw new Error('M26_EXECUTION_REPEAT_CONTEXT_MISMATCH');
+  }
   const rest=restSeconds==null?Number(step?.prescription?.restSeconds??60):Number(restSeconds);
   if(!Number.isFinite(rest)||rest<0||rest>3600)throw new Error('M26_EXECUTION_REST_INVALID');
   const sourceSetNumber=Number(execution.setIndex);

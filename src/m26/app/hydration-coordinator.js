@@ -40,7 +40,10 @@ export function createHydrationCoordinator(run,{getOwner=()=>null}={}){
       let firstPass=true;
       do{
         // The owner may switch before this runner's first microtask.
-        if(inFlight!==job)throw new Error('M26_HYDRATION_OWNER_SUPERSEDED');
+        if(inFlight!==job||getOwner()!==owner){
+          job.controller.abort();
+          throw new Error('M26_HYDRATION_OWNER_SUPERSEDED');
+        }
         // Preserve requests queued before this deferred runner first started.
         // Otherwise same-session callers can silently lose the second pass.
         const queuedBeforeStart=firstPass&&job.queued;
@@ -49,6 +52,10 @@ export function createHydrationCoordinator(run,{getOwner=()=>null}={}){
         job.runningReason=currentReason;
         result=await run({reason:currentReason,ownerSession:owner,signal:job.controller.signal});
         if(job.controller.signal.aborted)throw new Error('M26_HYDRATION_CANCELLED');
+        if(inFlight!==job||getOwner()!==owner){
+          job.controller.abort();
+          throw new Error('M26_HYDRATION_OWNER_SUPERSEDED');
+        }
         if(queuedBeforeStart)job.queued=true;
         currentReason=job.queuedReason;
       }while(job.queued&&inFlight===job);

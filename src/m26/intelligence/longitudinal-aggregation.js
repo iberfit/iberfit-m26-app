@@ -11,6 +11,8 @@ import {
 } from '../engagement/progress-engine.js';
 import {buildProgressHub} from '../engagement/progress-hub.js';
 import {finiteOptionalNumber} from '../domain/optional-number.js';
+import {reportCivilDate} from '../domain/civil-date.js';
+import {confirmedScheduledCompletion} from '../engagement/progress-continuity.js';
 
 export const LONGITUDINAL_AGGREGATION_SCHEMA_VERSION=
   'iberfit.longitudinal-aggregation.v1';
@@ -92,7 +94,11 @@ function recordsForClient(state,clientId){
   const rows=Array.isArray(state?.collections?.wearableDailySummaries)
     ?state.collections.wearableDailySummaries
     :[];
+  // Reject contradictory owner aliases before flattening the record.
   const scoped=rows
+    .filter((row)=>[row,row?.body].filter(Boolean).every((part)=>
+      ['clientId','client_id','clienteId','cliente_id'].every((key)=>
+        part[key]==null||part[key]===''||part[key]===clientId)))
     .map(unwrap)
     .filter((item)=>clientIdOf(item)===clientId);
   return deduplicateWearableDailyRecords(scoped);
@@ -274,6 +280,16 @@ function windowSnapshot(records,endDate,days){
   });
 }
 
+// Descriptive values remain visible. A directional comparison requires a
+// single consistent measurement channel; a provider is not a device ID.
+function comparableMeasurementProvider(metric){
+  const providers=metric?.providers;
+  if(!Array.isArray(providers)||providers.length!==1||typeof providers[0]!=='string'||!providers[0])return null;
+  const points=metric.points;
+  if(!Array.isArray(points)||!points.length||points.some(point=>
+    !Array.isArray(point.providers)||point.providers.length!==1||point.providers[0]!==providers[0]))return null;
+  return providers[0];
+}
 function comparisonFor(current,baseline){
   const hasValues=
     Number.isFinite(current?.average)
@@ -301,6 +317,14 @@ function comparisonFor(current,baseline){
     }
   }
 
+  if(comparable){
+    const currentProvider=comparableMeasurementProvider(current);
+    const baselineProvider=comparableMeasurementProvider(baseline);
+    if(!currentProvider||!baselineProvider||currentProvider!==baselineProvider){
+      comparable=false;
+      reason='provider_context_changed';
+    }
+  }
   const absoluteChange=comparable
     ?round(current.average-baseline.average,1)
     :null;
@@ -399,6 +423,11 @@ function trendForMetric(metric){
       endDate:metric.endDate,
     });
   }
+  if(metric.points.length>=LONGITUDINAL_MIN_TREND_DAYS&&!comparableMeasurementProvider(metric)){
+    return deepFreeze({available:false,reason:'provider_context_changed',sampleDays:metric.daysWithData,
+      slopePerDay:null,slopePerWeek:null,direction:'insufficient',
+      startDate:metric.points[0]?.date||null,endDate:metric.points.at(-1)?.date||null});
+  }
   return linearTrend(metric.points);
 }
 
@@ -427,7 +456,8 @@ export function buildLongitudinalAggregation(
   }
 
   const end=safeDate(now);
-  const endDate=dateOnly(end);
+  const endDate=reportCivilDate(end);
+  if(!endDate)throw new Error('M26_LONGITUDINAL_DATE_INVALID');
   const records=recordsForClient(state,clientId);
 
   const windows=deepFreeze(
@@ -489,24 +519,23 @@ export function buildLongitudinalAggregation(
     state,
     clientId,
     {
-      now:new Date(`${previousEnd}T23:59:59Z`),
+      // Progress windows are rolling instants, unlike the wearable civil-day
+      // windows. End immediately before the current inclusive 28-day window.
+      now:new Date(end.getTime()-LONGITUDINAL_BASELINE_DAYS*86400000-1),
       days:LONGITUDINAL_BASELINE_DAYS,
     }
   );
 
+  const currentAdherence=confirmedScheduledCompletion(progress.d28)?.adherence??null;
+  const previousAdherence=confirmedScheduledCompletion(baselineProgress)?.adherence??null;
   const adherence=deepFreeze({
-    d7:progress.d7?.adherence??null,
-    d28:progress.d28?.adherence??null,
-    d90:progress.d90?.adherence??null,
-    baseline28:baselineProgress?.adherence??null,
+    d7:confirmedScheduledCompletion(progress.d7)?.adherence??null,
+    d28:currentAdherence,
+    d90:confirmedScheduledCompletion(progress.d90)?.adherence??null,
+    baseline28:previousAdherence,
     change28VsPrevious28:
-      Number.isFinite(progress.d28?.adherence)
-      &&Number.isFinite(baselineProgress?.adherence)
-        ?round(
-            progress.d28.adherence-baselineProgress.adherence,
-            3
-          )
-        :null,
+      Number.isFinite(currentAdherence)&&Number.isFinite(previousAdherence)
+        ?round(currentAdherence-previousAdherence,3):null,
   });
 
   const temporalComparisons=deepFreeze(
@@ -562,6 +591,8 @@ export function buildLongitudinalAggregation(
       baselineMethod:'current_28d_vs_immediately_previous_28d',
       trendMethod:'least_squares_on_daily_provider_mean',
       vfcComparability:'same_known_method_required',
+      providerComparability:'one_consistent_provider_required',
+      adherenceComparison:'adjacent_rolling_28d_confirmed_booked_counts',
       missingData:'not_imputed',
       coverageAlwaysReported:true,
       historicalWindowMaxDays:365,

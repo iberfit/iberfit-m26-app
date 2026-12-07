@@ -1648,7 +1648,9 @@ async function click(event){
 }if(action==='reuse-previous-set'){
   const values=previousSetReviewDraftValues(context?.execution);
   if(!values)return;
-  applySetDraftValues(context,values,{message:'Reps, tiempo y carga de la serie anterior preparados. Registra el esfuerzo real antes de confirmar.'});
+  const contextual=Object.hasOwn(values,'variantId');
+  if(contextual){const details=root.querySelector?.('[data-session-observed-context]');if(details)details.open=true;}
+  applySetDraftValues(context,values,{message:contextual?'Referencia y contexto anterior preparados como borrador. Comprueba variante, equipo, lado y unidad; registra el esfuerzo real.':'Reps, tiempo y carga de la serie anterior preparados. Registra el esfuerzo real antes de confirmar.'});
   return;
 }if(action==='set-rpe-quick'){
   const value=Number(button.getAttribute('data-rpe-value'));

@@ -343,7 +343,31 @@ async function verifyPrivilegedFailClosed(page,account,assurance){
     `${account.name}: privileged shell must remain unavailable before WebAuthn`,
   ).toHaveCount(0,{timeout:5_000});
   await expect(page.locator('#m26-auth-title'),`${account.name}: auth gate must remain visible`).toBeVisible({timeout:5_000});
-  await expect(page.locator('[data-auth-action="mfa-continue-webauthn"]'),`${account.name}: WebAuthn action`).toBeVisible({timeout:5_000});
+  // The privileged gate must stay closed on every engine, but unsupported
+  // browsers must not offer a device ceremony they cannot execute.
+  const deviceSupported=await page.evaluate(()=>Boolean(
+    globalThis.isSecureContext!==false&&globalThis.PublicKeyCredential
+    &&typeof globalThis.navigator?.credentials?.create==='function'
+    &&typeof globalThis.navigator?.credentials?.get==='function'
+  ));
+  const deviceAction=page.locator('[data-auth-action="mfa-continue-webauthn"]');
+  const emailAction=page.locator('[data-auth-action="mfa-send-email-code"]');
+  if(deviceSupported){
+    await expect(deviceAction,`${account.name}: WebAuthn action`).toBeVisible({timeout:5_000});
+    await expect(deviceAction).toBeEnabled();
+  }else{
+    await expect(deviceAction,`${account.name}: unsupported WebAuthn must not be offered`).toHaveCount(0);
+    await expect(page.locator('[data-auth-action="mfa-logout"]')).toBeVisible();
+    if(assurance.emailOtpAvailable===true){
+      await expect(emailAction).toBeVisible();
+      await expect(emailAction).toBeEnabled();
+      await expect(emailAction).toHaveClass(/m26-primary-action/u);
+    }else{
+      await expect(emailAction).toHaveCount(0);
+      await expect(page.locator('.m26-auth-copy')).toContainText('app.iberfit.cl');
+    }
+  }
+  if(assurance.emailOtpAvailable!==true)await expect(emailAction).toHaveCount(0);
   await expect(page.locator('.m26-role-choice[role="dialog"]'),`${account.name}: app choice must not precede MFA`).toHaveCount(0);
 }
 

@@ -674,10 +674,12 @@ function renderClientHoyRoute(vm) {
   const serviceActive=trainingSurface&&client?.serviceActive!==false;
   const name=client?.name||'IBERFIT';
   const communicationAvailable=vm?.clientGuide?.communicationAvailable!==false;
-  const appointments=Array.isArray(vm.appointments)?vm.appointments:[];
-  const upcoming=Array.isArray(vm.upcoming)?vm.upcoming:[];
+  const owner=String(client?.id||'').trim();
+  const owned=item=>Boolean(owner&&String(item?.clientId||'').trim()===owner);
+  const appointments=Array.isArray(vm.appointments)?vm.appointments.filter(owned):[];
+  const upcoming=Array.isArray(vm.upcoming)?vm.upcoming.filter(owned):[];
   const projections=trainingSurface&&Array.isArray(vm.rc39?.sessionProjections)
-    ?vm.rc39.sessionProjections.filter((item)=>item?.visible===true)
+    ?vm.rc39.sessionProjections.filter((item)=>owned(item)&&item?.visible===true)
     :[];
   const executableIds=new Set(
     (serviceActive?projections:[])
@@ -695,7 +697,9 @@ function renderClientHoyRoute(vm) {
     const sessionId=String(item?.sessionId||'').trim();
     return Boolean(sessionId)&&
       ['confirmada','confirmado','confirmed'].includes(status)&&
-      executableIds.has(sessionId);
+      executableIds.has(sessionId)&&projections.some(projection=>
+        String(projection.id||'').trim()===sessionId&&
+        String(projection.appointmentId||'').trim()===String(item.id||'').trim());
   })||null;
 
   const standaloneGuided=serviceActive?projections.find((item)=>{
@@ -807,7 +811,7 @@ function renderClientHoyRoute(vm) {
     primary={
       area:'sesion',
       eyebrow:'Tu sesión de hoy',
-      title:runnable.title||firstProjection?.session?.title||'Entrenamiento IBERFIT',
+      title:runnable.title||projections.find(item=>String(item?.id||'').trim()===String(runnable.sessionId||'').trim())?.title||'Entrenamiento IBERFIT',
       detail:[runnable.dateLabel,runnable.modality].filter(Boolean).join(' · ')||'Preparada para comenzar',
       markup:`<button type="button" class="m26-today-action is-primary" data-workflow-action="start-published-session" data-entity-id="${escapeHtml(runnable.sessionId)}">
         <span aria-hidden="true">▶</span>
@@ -835,6 +839,14 @@ function renderClientHoyRoute(vm) {
         <small>${executableIds.size===0?'Tus sesiones se pueden consultar. El inicio se habilitará cuando estén listas.':`Tienes ${executableIds.size} entrenamiento${executableIds.size===1?'':'s'} listo${executableIds.size===1?'':'s'} para iniciar.`}</small>
       </button>`,
     };
+  }else if(vm.clientDayContext?.wellbeing?.status==='today'){
+    primary={
+      area:'progreso',
+      eyebrow:'Tu seguimiento',
+      title:'Tu bienestar está registrado',
+      detail:'Consulta lo que has conseguido y tus próximos pasos.',
+      markup:'<button type="button" class="m26-today-action is-primary" data-m26-area="progreso"><span aria-hidden="true">↗</span><strong>Ver mi evolución</strong><small>Consulta tus registros y tu progreso confirmado.</small></button>',
+    };
   }else{
     primary={
       area:'actividad',
@@ -855,11 +867,17 @@ function renderClientHoyRoute(vm) {
     ?renderClientPublishedStructure(projections.find(item=>String(item?.id||'').trim()===structureId),client?.id)
     :'';
 
-  const agendaItems=appointments
-    .filter((item)=>!runnable||String(item?.id||'').trim()!==String(runnable?.id||'').trim())
+  const agendaItems=upcoming
+    .filter((item)=>String(item?.id||'').trim()&&
+      ['confirmada','confirmado','confirmed'].includes(String(item?.statusRaw||'').trim().toLowerCase())&&
+      (!runnable||String(item.id).trim()!==String(runnable.id).trim()))
     .slice(0,2);
+  const todayAppointmentIds=new Set(appointments.map(item=>String(item?.id||'').trim()).filter(Boolean));
   const appointmentMarkup=agendaItems.map((item)=>appointmentCard(item,{
-    canStartSession:serviceActive&&upcomingAppointmentIds.has(String(item?.id||'').trim())&&executableIds.has(String(item?.sessionId||'').trim()),
+    canStartSession:serviceActive&&todayAppointmentIds.has(String(item?.id||'').trim())&&
+      executableIds.has(String(item?.sessionId||'').trim())&&
+      projections.some(projection=>String(projection.id||'').trim()===String(item.sessionId||'').trim()&&
+        String(projection.appointmentId||'').trim()===String(item.id||'').trim()),
   })).join('');
   const iriCompleted=client?.iri?.confirmed===true;
   const iriPending=Boolean(client?.iri&&!iriCompleted);
@@ -944,7 +962,7 @@ function renderClientHoyRoute(vm) {
       </section>
     </section>
 
-    ${trainingSurface?renderClientWeekRail(upcoming):''}
+    ${trainingSurface?renderClientWeekRail(upcoming,vm.rc39?.generatedAt||new Date()):''}
     ${clientCompass}
     </section>
 

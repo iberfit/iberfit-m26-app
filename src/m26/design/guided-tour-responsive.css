@@ -10,18 +10,22 @@
 }
 
 /* SIGNATURE final acceptance: keep the three real guide regions reachable.
- * The copy, not the command row, scrolls on compact portrait displays.
+ * The copy scrolls first; the outer panel remains scrollable if large text
+ * or wrapped actions exceed the available height.
  * Keep measured dock clearance and existing dismiss/continue handlers. */
 @media (max-width:690px) and (min-height:480px){
   .m26-client-context-guide:not([hidden]),
   .m26-client-guided-welcome:not([hidden]){
     display:grid;
-    grid-template-rows:auto minmax(0,1fr) auto;
+    grid-template-rows:auto minmax(3rem,1fr) auto;
     box-sizing:border-box;
     gap:.45rem;
     padding:.75rem .85rem;
-    max-height:min(45dvh,22rem);
-    overflow:hidden;
+    max-height:min(45dvh,22rem,max(0px,calc(100dvh - var(--m26-guide-reserved-bottom) - max(.75rem,env(safe-area-inset-top)))));
+    overflow-x:hidden;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    scroll-padding-block:.5rem;
     border-radius:1rem;
   }
   .m26-client-context-guide-head,
@@ -54,8 +58,39 @@
   }
 }
 @media (max-width:690px) and (max-height:479px){
-  .m26-client-context-guide,.m26-client-guided-welcome{
-    box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;
-    max-height:calc(100dvh - max(calc(8.5rem + env(safe-area-inset-bottom)),var(--m26-client-guide-dock-clearance,0px)) - max(.75rem,env(safe-area-inset-top)));
+  .m26-client-context-guide:not([hidden]),
+  .m26-client-guided-welcome:not([hidden]){
+    box-sizing:border-box;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
+    scroll-padding-block:.5rem;
+    max-height:max(0px,calc(100dvh - var(--m26-guide-reserved-bottom) - max(.75rem,env(safe-area-inset-top))));
+  }
+}
+
+/* Use the same clearance for placement and height. The earlier context
+ * guide reserved less space than the welcome guide even on the same dock. */
+@media (max-width:690px){
+  .m26-client-context-guide:not([hidden]),
+  .m26-client-guided-welcome:not([hidden]){
+    --m26-guide-reserved-bottom:max(calc(8.5rem + env(safe-area-inset-bottom)),var(--m26-client-guide-dock-clearance,0px));
+    bottom:var(--m26-guide-reserved-bottom)!important;
+    left:max(.75rem,env(safe-area-inset-left))!important;
+    right:max(.75rem,env(safe-area-inset-right))!important;
+  }
+}
+/* The in-flow Client dock is still present at 691–900px. Do not revert
+ * to the desktop 1rem bottom anchor merely because the screen is wider. */
+@media (min-width:691px) and (max-width:900px){
+  body:has(.m26-shell[data-m26-role="client"] .m26-client-bottom-nav-layer) .m26-client-context-guide:not([hidden]),
+  body:has(.m26-shell[data-m26-role="client"] .m26-client-bottom-nav-layer) .m26-client-guided-welcome:not([hidden]){
+    --m26-guide-reserved-bottom:max(calc(8.5rem + env(safe-area-inset-bottom)),var(--m26-client-guide-dock-clearance,0px));
+    top:auto!important;
+    bottom:var(--m26-guide-reserved-bottom)!important;
+    right:max(1rem,env(safe-area-inset-right))!important;
+    box-sizing:border-box;
+    max-height:min(50dvh,22rem,max(0px,calc(100dvh - var(--m26-guide-reserved-bottom) - max(.75rem,env(safe-area-inset-top)))));
+    overflow-x:hidden;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    scroll-padding-block:.5rem;
   }
 }

@@ -4,6 +4,7 @@ import {deriveAdminOperationsTriage} from './operation-triage.js';
 import {deriveAdminAuditTimeline} from './audit-experience.js';
 import {renderBusinessReportContent} from './business-report.js';
 import {renderPosthogConsentPanel} from '../analytics/posthog-manual.js';
+import {readLocalSystemHealth} from '../quality/runtime-observability.js';
 const e=(v)=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');
 const safeJson=(value)=>JSON.stringify(value??null).replaceAll('&','\\u0026').replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('\\u2028','\\u2028').replaceAll('\\u2029','\\u2029');
 const badge=(v)=>`<span class="m26-admin-badge">${e(v||'Sin estado')}</span>`;
@@ -149,6 +150,18 @@ function operationItem(item,{canManage=false}={}){
     ${outcome}${resolve}
   </article>`;
 }
+function renderLocalSystemHealth(){
+  const health=readLocalSystemHealth();
+  const state={unavailable:'Medición no disponible',attention:'Incidencias observadas',degraded:'Degradación observada','no-observed-incidents':'Sin incidencias observadas'}[health.state];
+  const connection={offline:'Sin conexión de red',online:'Red disponible (según el navegador)',unknown:'Conexión no determinada'}[health.connection];
+  return `<section class="m26-admin-panel" aria-labelledby="m26-admin-system-health-title" data-admin-system-health="${e(health.state)}">
+    <div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Diagnóstico técnico local</p><h3 id="m26-admin-system-health-title">Salud del dispositivo</h3><p>Observaciones de esta apertura de IBERFIT. No representan la disponibilidad del servidor ni de otros usuarios.</p></div>${badge(state)}</div>
+    <p>${e(connection)}</p>
+    ${health.state==='unavailable'?'<p>La medición aún no está disponible. Vuelve a abrir este apartado más tarde.</p>':`<div class="m26-admin-operation-overview" aria-label="Observaciones técnicas locales">${stat('Errores observados',health.errors)}${stat('Degradaciones',health.degraded)}</div>`}
+    <p>Datos en memoria, sin envío adicional. Los eventos observados no identifican por sí solos la causa de un fallo.</p>
+  </section>`;
+}
+
 function renderOperations(vm){
   const triage=vm.operationTriage||deriveAdminOperationsTriage({tasks:vm.tasks||[],timeZone:vm.organization?.timezone||'America/Santiago'});
   const summary=triage.summary;
@@ -173,6 +186,7 @@ function renderOperations(vm){
     </section>
     <section class="m26-admin-panel" aria-labelledby="m26-operations-open-title"><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Acción prioritaria</p><h2 id="m26-operations-open-title">Pendientes · ${summary.open}</h2><p>Primero las críticas, después las próximas decisiones con plazo.</p></div></div>${pending}</section>
     ${create?`<details class="m26-admin-operation-create"><summary>Nueva incidencia manual</summary>${create}</details>`:''}
+    ${renderLocalSystemHealth()}
     ${history}
   </div>`;
 }

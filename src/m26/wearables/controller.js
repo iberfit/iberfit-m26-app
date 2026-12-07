@@ -1404,8 +1404,9 @@ export function createWearableController({
     panel.append(heading,status,retry,content,navigation);host.append(panel);host.hidden=false;
     const retire=()=>{if(retired)return;retired=true;refreshPending=false;epoch++;abort?.abort();abort=null;panel.remove();if(!host.querySelector?.('[data-prod-connected360]'))host.hidden=true;};
     function render(page,at,target,history,source='apple_health'){
-      const recent=source==='apple_health'?connected360AppleRecentRows(page.rows,{now:at,limit:mode==='compact'?3:10}):page.rows;
-      const rows=mode==='full'?page.rows:recent;
+      const recent=source==='apple_health'?connected360AppleRecentRows(page.rows,{now:at,limit:10}):page.rows;
+      // Today is a civil-day view, not a window of the latest seven days.
+      const rows=mode==='full'?page.rows:mode==='compact'?connected360TodayRows(recent,{now:at}).slice(0,3):recent;
       const children=[];
       if(mode==='evolution'){
         const list=el('ul');
@@ -1461,7 +1462,7 @@ export function createWearableController({
           }
           if(list.childNodes.length)children.push(el('h5',label),list);
         }
-      }else children.push(...renderProductionWorkoutDays(document,mode==='compact'?view.rows.slice(0,3):view.rows));
+      }else children.push(...renderProductionWorkoutDays(document,mode==='compact'?connected360TodayRows(view.rows,{now:at}).slice(0,3):view.rows));
       if(mode==='full'&&view.continuity){
         const notice=el('p');notice.className='m26-notice';
         notice.textContent='Continuidad de actividad: '+view.continuity.days+' días registrados. Comenta con tu entrenador cómo te encuentras antes de la próxima sesión.';
@@ -1471,7 +1472,7 @@ export function createWearableController({
       if(mode==='full')navigation.append(button('Historial Apple Salud',()=>load(null,[],'apple_health')),button('Historial Health Connect',()=>load(null,[],'health_connect')));
       const partial=!apple||!android;
       status.textContent=partial?'Una fuente no está disponible. Los registros de la otra fuente se conservan.':'Registros recientes de ambas fuentes. Pueden corresponder a la misma sesión; no se suman ni modifican la adherencia.';
-      panel.hidden=mode==='compact'&&!view.rows.length&&!partial;
+      panel.hidden=mode==='compact'&&!connected360TodayRows(view.rows,{now:at}).length&&!partial;
       host.hidden=panel.hidden;
     }
     async function load(target,history,source=null){

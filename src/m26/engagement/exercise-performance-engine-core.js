@@ -297,6 +297,12 @@ function normalizeSet(row,index){
     paceMinPerKm:observedPace(first(row,'paceMinPerKm','pace_min_per_km')),
     pacePer100M:observedPace(first(row,'pacePer100M','pace_per_100m')),
     load:normalizeExerciseLoad(row),
+    observedContext:Object.freeze(Object.fromEntries(
+      ['variantId','equipmentId','loadBasis','side','loadUnit'].map(key=>{
+        const value=row[key];
+        return [key,typeof value==='string'&&value.trim()?value.trim():null];
+      })
+    )),
     rpe:Number.isFinite(rpe)&&rpe>=1&&rpe<=10?rpe:null,
     rir:Number.isFinite(rir)&&rir>=0&&rir<=10?rir:null,
     notes:String(
@@ -572,8 +578,32 @@ function comparableLoadDelta(current,previous){
   });
 }
 
+// Compare observed context only. No inferred equipment, side or load basis.
+function performanceContextKey(exposure){
+  const rows=arr(exposure?.sets);
+  if(!rows.length)return 'legacy';
+  let key=null;
+  for(const row of rows){
+    const context=row?.observedContext||{};
+    // An opaque load (e.g. a band label) is not a numeric/unweighted reference.
+    if(row?.load?.raw&&!row.load.comparableKey)return null;
+    const current=JSON.stringify([
+      context.variantId??null,context.equipmentId??null,
+      context.loadBasis??null,context.side??null,context.loadUnit??null,
+      row?.load?.comparableKey??null,
+    ]);
+    if(key!==null&&key!==current)return null;
+    key=current;
+  }
+  return key;
+}
+function performanceContextsComparable(latest,previous){
+  const left=performanceContextKey(latest),right=performanceContextKey(previous);
+  return left!==null&&left===right;
+}
+
 function comparison(latest,previous){
-  if(!latest||!previous)return null;
+  if(!latest||!previous||!performanceContextsComparable(latest,previous))return null;
 
   return Object.freeze({
     lastLoad:comparableLoadDelta(
@@ -779,7 +809,11 @@ function performanceMetricTrend(
     points.at(-1)||
     null;
 
-  const hasComparison=points.length>=2&&Boolean(safeDate(firstPoint?.completedAt))
+  // Retain historical points, but never claim a directional comparison
+  // across different or mixed observed contexts in the displayed window.
+  const comparableContexts=history.length>0&&history.every(exposure=>
+    performanceContextsComparable(history.at(-1),exposure));
+  const hasComparison=comparableContexts&&points.length>=2&&Boolean(safeDate(firstPoint?.completedAt))
     &&Boolean(safeDate(latestPoint?.completedAt))
     &&safeDate(firstPoint.completedAt).getTime()<safeDate(latestPoint.completedAt).getTime();
   const absoluteDelta=
@@ -819,6 +853,7 @@ function performanceMetricTrend(
     percentageDelta,
     direction,
     comparable:hasComparison,
+    comparableContexts,
   });
 }
 
@@ -1262,6 +1297,12 @@ export function assessExercisePerformance(
     );
   }
 
+  if(!performanceContextsComparable(latest,previous)){
+    return exerciseAssessmentResult('indeterminate','low',
+      'Las condiciones registradas no son equivalentes o la carga no es comparable. Revisa variante, equipo, lateralidad y base de carga.',
+      {comparableExposures:false,loadContextChanged:true,loadDirection:normalizedLoadDirection});
+  }
+
   const latestLoad=
     latest.peakLoad||
     null;
@@ -1306,7 +1347,7 @@ export function assessExercisePerformance(
   const loadStable=
     loadComparable&&
     (
-      Math.abs(loadDeltaPercent??0)<=2
+      loadDelta===0||(Number.isFinite(loadDeltaPercent)&&Math.abs(loadDeltaPercent)<=2)
     );
 
   const latestRepsPerSet=
@@ -1524,10 +1565,7 @@ export function assessExercisePerformance(
 
     if(semanticLoadDelta>0){
       const outputPreserved=
-        !Number.isFinite(
-          outputDeltaPercent,
-        )||
-        outputDeltaPercent>=(-10);
+        Number.isFinite(outputDeltaPercent)&&outputDeltaPercent>=(-10);
 
       if(outputPreserved&&!effortWorse){
         return exerciseAssessmentResult(
@@ -1555,10 +1593,7 @@ export function assessExercisePerformance(
 
     if(semanticLoadDelta<0){
       const outputNotCompensated=
-        !Number.isFinite(
-          outputDeltaPercent,
-        )||
-        outputDeltaPercent<=10;
+        Number.isFinite(outputDeltaPercent)&&outputDeltaPercent<=10;
 
       if(
         outputNotCompensated&&
@@ -1819,6 +1854,8 @@ export function listExercisePerformanceMemories(
   outer:
   for(const execution of executions){
     for(const row of setRows(execution)){
+      // Excluded rows cannot consume the recent-memory quota.
+      if(!observedSet(row))continue;
       const exerciseId=String(
         first(
           row,

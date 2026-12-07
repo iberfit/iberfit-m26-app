@@ -5,7 +5,7 @@ import {
   isConfirmedAppointment,
   normalizeAppointmentStatus,
 } from '../domain/appointment.js';
-import { parseDateValue } from '../domain/civil-date.js';
+import { parseDateValue,reportCivilDate } from '../domain/civil-date.js';
 import {appointmentForSession,appointmentSessionId,clientSessionProjection,sessionIdOf,sessionRowsById} from '../rc39/session-policy.js';
 
 function clone(value) {
@@ -68,13 +68,8 @@ function safeDate(input) {
 }
 
 function sameLocalDay(a, b) {
-  return (
-    a &&
-    b &&
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
+  const day=reportCivilDate(a);
+  return Boolean(day&&day===reportCivilDate(b));
 }
 
 function byNewest(a, b) {
@@ -209,7 +204,7 @@ export function todaysAppointments(
         proposalOnly,
       })
     )
-    .filter((record) => sameLocalDay(safeDate(dateValue(record)), now))
+    .filter((record) => sameLocalDay(dateValue(record), now))
     .sort(bySoonest)
     .map(clone);
 }
@@ -377,6 +372,11 @@ export function todayOverview(state, now = new Date()) {
   const role = String(state?.identity?.role || '').toLowerCase();
   const clientId = role === 'client' ? state.identity?.clientId : null;
   const clientVisibleOnly = role === 'client';
+  // A missing client mapping is not permission to read the entire agenda.
+  if(clientVisibleOnly&&!String(clientId||'').trim())return {
+    role,appointments:[],proposals:[],upcoming:[],summaries:[],
+    operations:{pending:0,conflicts:0,rejected:0},
+  };
   const appointments = todaysAppointments(state, {
     clientId,
     now,

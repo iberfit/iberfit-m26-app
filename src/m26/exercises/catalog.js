@@ -81,7 +81,7 @@ async function loadPublicCatalogRemote(runtime,{forceRemoteRefresh=false}={}){
   }
 }
 
-function norm(value=''){return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();}
+function norm(value=''){return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/gu,' ' ).trim();}
 function stringList(value){return Object.freeze((Array.isArray(value)?value:[]).map((item)=>String(item||'').trim()).filter(Boolean));}
 function mergeAliasLists(baseAliases=[],remoteAliases=[]){
  const aliases=[],seen=new Set();
@@ -121,23 +121,26 @@ export function createExerciseCatalog(records=[]){
  }
  function search(query='',filters={},options={}){
   const q=norm(query);
+  const tokens=q.split(/\s+/u).filter(Boolean);
   const active=Object.entries(filters||{}).filter(([,value])=>value!=null&&value!==''&&!(Array.isArray(value)&&!value.length))
-   .map(([key,value])=>[key,(Array.isArray(value)?value:[value]).map(norm)]);
+   .map(([key,value])=>[key,(Array.isArray(value)?value:[value]).filter(v=>v!=null).map(norm).filter(Boolean)])
+   .filter(([,values])=>values.length);
   if(!q&&!active.length)return [...list];
   const prioritize=q&&options?.prioritizeNames===true;
-  const exact=[],prefix=[],other=[];
+  const exact=[],prefix=[],phrase=[],other=[];
   for(const ex of list){
    if(active.some(([key,expected])=>{
     const actual=norm(Array.isArray(ex[key])?ex[key].join(' '):ex[key]);
     return !expected.some(value=>actual.includes(value));
    }))continue;
    const parts=q?searchParts(ex):null;
-   if(q&&!parts.hay.includes(q))continue;
+   if(q&&!tokens.every(token=>parts.hay.includes(token)))continue;
    if(prioritize&&parts.names.includes(q))exact.push(ex);
    else if(prioritize&&parts.names.some(name=>name.startsWith(q)))prefix.push(ex);
+   else if(prioritize&&parts.hay.includes(q))phrase.push(ex);
    else other.push(ex);
   }
-  return exact.concat(prefix,other);
+  return exact.concat(prefix,phrase,other);
  }
  return Object.freeze({count:list.length,list:()=>list,get:id=>map.get(String(id))||null,has:id=>map.has(String(id)),search,facets});
 }

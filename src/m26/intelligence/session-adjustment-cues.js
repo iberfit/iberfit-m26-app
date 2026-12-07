@@ -1,7 +1,18 @@
 // Decision support for Coach, using already owner-scoped, confirmed preparation.
 // No scoring of health, automatic changes of training load, diagnosis or writes.
 const MAX_CHECKIN_AGE_HOURS=72;
-const ADVERSE_TRENDS=new Set(['energy','sleep','stress','fatigue','motivation']);
+const ADVERSE_TRENDS=new Map([['energy','lower'],['sleep','lower'],['stress','higher'],['fatigue','higher'],['motivation','lower']]);
+function isAdverseTrend(row){
+  const direction=ADVERSE_TRENDS.get(row?.key);
+  const recent=score(row?.recent),previous=score(row?.previous);
+  const delta=row?.delta;
+  // A change must be adverse for the actual metric, with observed values
+  // consistent with the rounded difference. Do not accept an improvement.
+  return Boolean(direction&&row.direction===direction&&recent!==null&&previous!==null&&
+    typeof delta==='number'&&Number.isFinite(delta)&&Math.abs(delta)<=10&&
+    Math.abs((recent-previous)-delta)<=0.101&&
+    (direction==='lower'?delta<=-2:delta>=2));
+}
 function score(value){
   return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=10?value:null;
 }
@@ -43,8 +54,7 @@ export function buildCoachSessionReviewCues(prep){
   }
   const signals=recent&&prep.wellbeingShift?.available===true
     ?(Array.isArray(prep.wellbeingShift.signals)?prep.wellbeingShift.signals:[])
-      .filter(row=>row&&ADVERSE_TRENDS.has(row.key)&&typeof row.delta==='number'
-        &&Number.isFinite(row.delta)&&Math.abs(row.delta)>=2)
+      .filter(isAdverseTrend)
     :[];
   if(signals.length){
     items.push(entry('trend','Cambio respecto a registros anteriores',

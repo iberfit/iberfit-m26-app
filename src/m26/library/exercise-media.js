@@ -141,10 +141,13 @@ function indexFor(manifest,provider){
     manifestIndexes.set(manifest,providerIndexes);
   }
   if(providerIndexes.has(provider))return providerIndexes.get(provider);
-  const index=new Map();
+  const index=new Map(),ambiguous=new Set();
   for(const item of manifest.items){
     const id=itemId(item,provider);
-    if(SAFE_ID.test(id)&&!index.has(id))index.set(id,item);
+    if(!SAFE_ID.test(id)||ambiguous.has(id))continue;
+    // A duplicate mapping is ambiguous, never a first-row-wins decision.
+    if(index.has(id)){index.delete(id);ambiguous.add(id);continue;}
+    index.set(id,item);
   }
   providerIndexes.set(provider,index);
   return index;
@@ -270,8 +273,13 @@ function resolveRepdbMedia(manifest,exerciseId,role){
   if(!source)return null;
   const visible=role==='coach'?source.coach_visible===true:source.client_visible===true;
   if(!visible)return null;
+  const sourceId=String(source.repdb_id||'').trim();
+  if(!/^[a-z0-9-]+$/u.test(sourceId))return null;
   const images=safeRepdbPaths(source.image_paths);
-  if(!images.length)return null;
+  // The approved mapping must reference the same RepDB asset identity.
+  // Never substitute a near match or partially display a conflicting pair.
+  const names=new Set(['main','start','peak'].map(kind=>sourceId+'-'+kind+'.webp'));
+  if(!images.length||images.some(path=>!names.has(path.split('/').at(-1))))return null;
   return Object.freeze({
     exerciseId,
     provider:'RepDB',
