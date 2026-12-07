@@ -6,6 +6,7 @@ import {renderBusinessReportContent} from './business-report.js';
 import {renderPosthogConsentPanel} from '../analytics/posthog-manual.js';
 import {readLocalSystemHealth} from '../quality/runtime-observability.js';
 import {COACH_AVAILABILITY_DAYS,coachAvailabilityClock} from './coach-capacity.js';
+import {coachLoadDisplayEvidence} from './command-center.js';
 const e=(v)=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');
 const safeJson=(value)=>JSON.stringify(value??null).replaceAll('&','\\u0026').replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('\\u2028','\\u2028').replaceAll('\\u2029','\\u2029');
 const badge=(v)=>`<span class="m26-admin-badge">${e(v||'Sin estado')}</span>`;
@@ -86,7 +87,7 @@ function capacityDuration(minutes){
 function weeklyCoachLoad(model){
   if(!model)return null;
   const percent=model.identifiedPercent;
-  return {value:percent===null?'Sin capacidad definida':percent+'% identificado',detail:capacityDuration(model.occupiedMinutes)+' / '+capacityDuration(model.capacityMinutes),percent};
+  return {value:model.validSlots!==true?'Revisar horarios':percent===null?'Sin capacidad definida':percent+'% identificado',detail:capacityDuration(model.occupiedMinutes)+' / '+capacityDuration(model.capacityMinutes)+' · Agenda visible',percent:model.validSlots===true?percent:null};
 }
 function renderCoachAvailabilityForm(coachId,slot=null){
   const modeLabels={presencial:'Presencial',guiada_en_app:'Guiada en app',videollamada:'Videollamada'};
@@ -106,16 +107,16 @@ function renderWeeklyCoachCapacity(model,{coachId='',canEdit=false}={}){
   return `<section class="m26-admin-coach-capacity-week" data-admin-coach-capacity-week><header><p class="m26-eyebrow">Disponibilidad y ocupación semanal</p><h4>${e(model.week.from)} — ${e(model.week.through)}</h4><p>${e(model.week.timeZone)}</p></header><div class="m26-admin-stats">${stat("Capacidad semanal nominal",capacityDuration(model.capacityMinutes))}${stat("Horas ocupadas identificadas",capacityDuration(model.occupiedMinutes))}${stat("Horas de citas completadas",capacityDuration(model.completedMinutes))}${stat("Horas propuestas",capacityDuration(model.proposedMinutes))}</div><p><strong>${e(load.value)}</strong> · ${e(load.detail)}</p>${load.percent===null?"":`<progress max="100" value="${e(Math.min(100,load.percent))}" aria-label="Ocupación identificada">${e(load.value)}</progress>`}<ul class="m26-admin-coach-availability-days">${rows}</ul>${canEdit&&model.validSlots?`<section class="m26-admin-availability-editors"><h5>Configurar disponibilidad</h5><p>Utiliza varios tramos para turnos partidos. Las horas de distintas modalidades no se suman si coinciden.</p>${model.days.flatMap(day=>day.slots).map(slot=>renderCoachAvailabilityForm(coachId,slot)).join("")}${renderCoachAvailabilityForm(coachId)}</section>`:""}${!model.validSlots?"<p>Existen tramos incompatibles. Revisa la configuración.</p>":""}${model.unattributed||model.uncertain?`<p>Hay ${e(model.unattributed)} citas sin Coach identificado y ${e(model.uncertain)} registros no verificables en la agenda visible. No se han atribuido por suposición.</p>`:""}<p>La capacidad es nominal; la ocupación usa las citas confirmadas o completadas de la semana visible, sin duplicar solapamientos. No equivale a disponibilidad de huecos ni a horas efectivamente trabajadas.</p></section>`;
 }
 function coachLoadCard(item){
-  const weekly=item.weeklyCapacity?.capacityMinutes!=null||item.capacityHours==null?weeklyCoachLoad(item.weeklyCapacity):null;
-  const value=weekly?.value??(item.loadPercent==null?(item.capacityHours==null||item.capacityHours<=0?'Sin capacidad definida':'Sin datos'):`${item.loadPercent}%`);
-  const detail=weekly?.detail??(item.capacityHours==null||item.capacityHours<=0||item.assignedHours==null?`${item.clientCount} clientes`:`${item.assignedHours} de ${item.capacityHours} h · ${item.clientCount} clientes`);
-  // A gauge is only rendered for a recorded finite load: no synthetic score
-  // and no inferred availability when the capacity denominator is missing.
-  const metric=weekly?weekly.percent:item.loadPercent;
+  const evidence=coachLoadDisplayEvidence(item);
+  const weekly=evidence.basis==='legacy'?null:weeklyCoachLoad(item.weeklyCapacity);
+  const value=weekly?.value??(evidence.percent==null?(item.capacityHours==null||item.capacityHours<=0?'Sin capacidad definida':'Sin datos'):`${evidence.percent}%`);
+  const detail=weekly?.detail??(evidence.basis==='legacy'?`${item.assignedHours} de ${item.capacityHours} h · Horas asignadas (registro anterior) · ${item.clientCount} clientes`:`${item.clientCount} clientes`);
+  // Only the displayed basis feeds its gauge; never substitute another period.
+  const metric=evidence.percent;
   const load=Number(metric);
   const hasLoad=metric!=null&&Number.isFinite(load)&&load>=0;
   const gauge=hasLoad?`<progress max="100" value="${e(Math.min(100,load))}" aria-label="Carga de ${e(item.coachName)}: ${e(value)}">${e(value)}</progress>`:'';
-  return `<article class="m26-admin-coach-load is-${e(item.status||'unknown')}"><div><strong>${e(item.coachName)}</strong><small>${e(detail)}</small>${gauge}</div><span>${e(value)}</span></article>`;
+  return `<article class="m26-admin-coach-load is-${e(evidence.status)}" data-coach-load-basis="${e(evidence.basis)}"><div><strong>${e(item.coachName)}</strong><small>${e(detail)}</small>${gauge}</div><span>${e(value)}</span></article>`;
 }
 function coachClientList(items=[]){
   return items.length
@@ -128,11 +129,12 @@ function coachSessionList(items=[],emptyTitle='Sin sesiones programadas'){
     :empty(emptyTitle,'La agenda del Coach no contiene sesiones visibles en este periodo.');
 }
 function coach360Card(coach={},canManageAvailability=false){
-  const weekly=coach.weeklyCapacity?.capacityMinutes!=null||coach.capacityHours==null?weeklyCoachLoad(coach.weeklyCapacity):null;
-  const load=weekly?.value??(coach.loadPercent==null?(coach.capacityHours==null||coach.capacityHours<=0?'Capacidad sin definir':'Sin datos'):`${coach.loadPercent}% de carga`);
-  const hours=coach.capacityHours==null||coach.capacityHours<=0?'Horas no configuradas':coach.assignedHours==null?'Horas asignadas sin confirmar':`${coach.assignedHours} / ${coach.capacityHours} h asignadas`;
+  const evidence=coachLoadDisplayEvidence(coach);
+  const weekly=evidence.basis==='legacy'?null:weeklyCoachLoad(coach.weeklyCapacity);
+  const load=weekly?.value??(evidence.percent==null?(coach.capacityHours==null||coach.capacityHours<=0?'Capacidad sin definir':'Sin datos'):`${evidence.percent}% de carga`);
+  const hours=coach.capacityHours==null||coach.capacityHours<=0?'Horas no configuradas':coach.assignedHours==null?'Horas asignadas sin confirmar':`${coach.assignedHours} / ${coach.capacityHours} h asignadas · registro anterior`;
   const initial=String(coach.name||'C').trim().slice(0,1).toUpperCase();
-  const progress=coach.loadPercent==null?'':`<progress class="m26-admin-coach360-progress" max="100" value="${e(Math.min(100,Math.max(0,coach.loadPercent)))}">${e(coach.loadPercent)}%</progress>`;
+  const progress=evidence.basis!=='legacy'?'':`<progress class="m26-admin-coach360-progress" max="100" value="${e(Math.min(100,evidence.percent))}">${e(evidence.percent)}%</progress>`;
   return `<details class="m26-admin-coach360" data-admin-coach-id="${e(coach.coachId||coach.id||'')}">
     <summary>
       <span class="m26-admin-coach360-avatar" aria-hidden="true">${e(initial)}</span>

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {coachLoadDisplayEvidence,deriveAdminCommandCenter} from '../src/m26/admin/command-center.js';
 import {buildCoachWeeklyCapacity,coachCapacityWeek,coachAvailabilityMinute,coachAvailabilityClock} from '../src/m26/admin/coach-capacity.js';
 const now=new Date('2026-12-07T18:00:00Z');
 const slot=(id,weekday,start_minute,end_minute,coach_user_id='c')=>({id,weekday,start_minute,end_minute,coach_user_id,mode:'presencial',active:true,revision:0});
@@ -42,4 +44,39 @@ test('MASTERY availability validates time values including midnight end',()=>{
  assert.equal(coachAvailabilityMinute('09:30'),570);assert.equal(coachAvailabilityMinute('24:00'),null);
  assert.equal(coachAvailabilityMinute('24:00',{end:true}),1440);assert.equal(coachAvailabilityMinute('12:60'),null);
  assert.equal(coachAvailabilityClock(1440),'24:00');
+});
+
+
+test('PM09D weekly and legacy load evidence never substitute invalid schedules or imply free capacity',()=>{
+ const old={capacityHours:20,assignedHours:18};
+ assert.equal(coachLoadDisplayEvidence(old).basis,'legacy');
+ assert.equal(coachLoadDisplayEvidence(old).percent,90);
+ const invalid=coachLoadDisplayEvidence({...old,weeklyCapacity:build([slot('bad',1,900,800)])});
+ assert.equal(invalid.basis,'invalid-weekly');assert.equal(invalid.percent,null);assert.equal(invalid.status,'unknown');
+ const weekly=coachLoadDisplayEvidence({...old,weeklyCapacity:build([slot('a',1,540,1020)])});
+ assert.equal(weekly.basis,'weekly');assert.equal(weekly.percent,0);assert.equal(weekly.status,'unknown');
+ const borderline=coachLoadDisplayEvidence({...old,weeklyCapacity:{validSlots:true,capacityMinutes:1000,occupiedMinutes:849}});
+ assert.equal(borderline.percent,85);assert.equal(borderline.status,'unknown');
+});
+test('PM09D Coach load sorting follows displayed weekly basis instead of legacy hours',()=>{
+ const cc=deriveAdminCommandCenter({now,coaches:[
+   {userId:'legacy',name:'Legacy',capacityHours:10,assignedHours:10},
+   {userId:'c',name:'Actual',capacityHours:20,assignedHours:1},
+   {userId:'other',name:'Otra',capacityHours:20,assignedHours:20}
+ ],availability:[slot('a',1,540,660),slot('b',1,540,660,'other')],appointments:[
+   ap('a','2026-12-07T12:00:00Z','2026-12-07T14:00:00Z')
+ ]});
+ assert.deepEqual(cc.coachLoad.map(row=>row.coachUserId),['c','other','legacy']);
+ assert.deepEqual(cc.coachLoad.map(row=>row.display.basis),['weekly','weekly','legacy']);
+ assert.equal(cc.coachLoad[0].display.percent,100);
+ assert.equal(cc.coachLoad[1].display.percent,0);
+ assert.equal(cc.summary.coachesNearCapacity,2);
+});
+test('PM09D both Admin views use the shared load evidence and disclose measurement basis',()=>{
+ const renderer=readFileSync(new URL('../src/m26/admin/route-render.js',import.meta.url),'utf8');
+ assert.ok(renderer.includes('const evidence=coachLoadDisplayEvidence(item)'));
+ assert.ok(renderer.includes('const evidence=coachLoadDisplayEvidence(coach)'));
+ assert.ok(renderer.includes('Horas asignadas (registro anterior)'));
+ assert.ok(renderer.includes('Agenda visible'));
+ assert.ok(renderer.includes('data-coach-load-basis'));
 });

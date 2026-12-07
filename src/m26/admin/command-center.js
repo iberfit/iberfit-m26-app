@@ -14,6 +14,22 @@ export function coachCapacityEvidence(coach={}){
   const loadRatio=raw!==null&&Number.isFinite(raw)&&Number.isFinite(raw*100)?raw:null;
   return Object.freeze({capacityHours,assignedHours,loadRatio,loadPercent:loadRatio===null?null:Math.round(loadRatio*100)});
 }
+// Weekly visible agenda and legacy assigned hours have different time bases.
+// Never silently replace an invalid schedule with a previous capacity figure.
+export function coachLoadDisplayEvidence(coach={}){
+  const weekly=coach.weeklyCapacity;
+  if(weekly&&weekly.validSlots!==true)return Object.freeze({basis:'invalid-weekly',ratio:null,percent:null,status:'unknown'});
+  if(weekly?.capacityMinutes>0){
+    const raw=Number.isFinite(weekly.capacityMinutes)&&Number.isFinite(weekly.occupiedMinutes)&&weekly.occupiedMinutes>=0
+      ?weekly.occupiedMinutes/weekly.capacityMinutes:null;
+    const ratio=raw!==null&&Number.isFinite(raw)&&Number.isFinite(raw*100)?raw:null;
+    return Object.freeze({basis:'weekly',ratio,percent:ratio===null?null:Math.round(ratio*100),
+      status:ratio===null?'unknown':ratio>=1?'full':ratio>=.85?'near':'unknown'});
+  }
+  const {loadRatio:ratio,loadPercent:percent}=coachCapacityEvidence(coach);
+  return Object.freeze({basis:ratio===null?'unknown':'legacy',ratio,percent,
+    status:ratio===null?'unknown':ratio>=1?'full':ratio>=.85?'near':'available'});
+}
 function stageKind(stage){if(stage==='onboarding'||stage==='evaluation')return 'warning';if(stage==='planning'||stage==='scheduling')return 'process';return 'clear';}
 function stageLabel(stage){if(stage==='onboarding')return 'Alta incompleta';if(stage==='evaluation')return 'IRI pendiente';if(stage==='planning')return 'Planificación pendiente';if(stage==='scheduling')return 'Próxima cita pendiente';return 'Seguimiento activo';}
 
@@ -60,7 +76,7 @@ export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operati
   const coachLoad=arr(coaches).map((coach)=>{
     const {capacityHours:capacity,assignedHours,loadRatio:ratio,loadPercent}=coachCapacityEvidence(coach);
     const weeklyCapacity=buildCoachWeeklyCapacity({coachId:text(coach?.userId||coach?.id),availability,appointments,now,timeZone});
-    const status=weeklyCapacity?.capacityMinutes>0?(weeklyCapacity.identifiedPercent>=100?'full':weeklyCapacity.identifiedPercent>=85?'near':'unknown'):ratio==null?'unknown':ratio>=1?'full':ratio>=.85?'near':'available';
+    const display=coachLoadDisplayEvidence({capacityHours:capacity,assignedHours,weeklyCapacity});
     return Object.freeze({
       coachUserId:text(coach?.userId||coach?.id),
       coachName:text(coach?.name||coach?.email,'Coach'),
@@ -70,12 +86,13 @@ export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operati
       loadRatio:ratio,
       loadPercent,
       weeklyCapacity,
-      status,
+      display,
+      status:display.status,
     });
   }).sort((a,b)=>{
-    const ar=a.loadRatio==null?-1:a.loadRatio;
-    const br=b.loadRatio==null?-1:b.loadRatio;
-    return br-ar||a.coachName.localeCompare(b.coachName,'es',{sensitivity:'base'});
+    const rank={weekly:0,legacy:1,'invalid-weekly':2,unknown:2};
+    return rank[a.display.basis]-rank[b.display.basis]||
+      (b.display.ratio??-1)-(a.display.ratio??-1)||a.coachName.localeCompare(b.coachName,'es',{sensitivity:'base'});
   });
 
   const operations=operationTriage||deriveAdminOperationsTriage({tasks});
