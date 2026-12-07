@@ -17,7 +17,8 @@ import {createM26Id} from '../platform/id.js';
 import {executionElapsedMs,formatDuration,restRemainingSeconds,restCountdownProgress,coachRestTransitionEligible} from './session-timer.js';
 import {enhanceSessionSyncRecoveryBanner,openSessionRecoveryReview,sessionExitTarget,sessionCommandFailureOutcome,sessionRejectedSyncOutcome} from './session-sync-recovery-ui.js';
 import {fillEmptyControls} from '../ui/guided-input.js';
-import {renderSessionLibraryResults,liveAlternativeOptions} from './session-ui.js';
+import {renderSessionLibraryResults} from './session-ui.js';
+import {liveAlternativeOptions} from './session-ui.js';
 import {applyIberfitSurfaceTranslations} from '../ui/i18n-surface.js';
 import {liveHeartRatePresentation} from './session-ui.js';
 import {deriveLiveSessionIntelligence,LIVE_SESSION_CURRENT_READING_MAX_AGE_MS} from '../intelligence/live-session-intelligence.js';
@@ -1497,8 +1498,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     // archive clones, delaying Coach route paint by seconds.
     // Keep all session affordances, timers and first-tap authorization checks.
     const context=getContext();
-    restoreAlternativeDraft(context);
-    bindSessionStickyTop();hydrateActiveSetDraft(context);hydrateFinalFeedbackDraft(context);syncLiveAddExerciseControl(context);syncFinishControl(context);syncManualSyncControl(context);syncQuickRpeControl();syncRecoveryReviewControl(context);scheduleCoachRestAutoAdvance(context);ensureSessionClockTicker(context);
+    bindSessionStickyTop();restoreAlternativeDraft(context);hydrateActiveSetDraft(context);hydrateFinalFeedbackDraft(context);syncLiveAddExerciseControl(context);syncFinishControl(context);syncManualSyncControl(context);syncQuickRpeControl();syncRecoveryReviewControl(context);scheduleCoachRestAutoAdvance(context);ensureSessionClockTicker(context);
     // A shell render can still show the previous area, a loading transition or
     // a different session. Do not consume the user's 30-second entry intent
     // until the exact authorized execution has been mounted and revalidated.
@@ -2125,5 +2125,5 @@ async function click(event){
         syncFinishControl(active);syncManualSyncControl(active);
         syncQuickRpeControl();syncRecoveryReviewControl(active);
         scheduleCoachRestAutoAdvance(active);ensureSessionClockTicker(active);
-      }},destroy(){if(!mounted)return;root.removeEventListener('click',captureSessionEntryIntent,true);root.removeEventListener('click',click);root.removeEventListener('input',input);root.removeEventListener('change',change);root.removeEventListener('keydown',keydown);root.removeEventListener('m26:shell-rendered',onShellRendered);lifecycleTarget?.removeEventListener?.('pagehide',pagehide);lifecycleTarget?.removeEventListener?.('pageshow',pageshow);visibilityTarget?.removeEventListener?.('visibilitychange',visibilitychange);clearPendingSessionEntry(root);captureState=null;alternativeDraft=null;mounted=false;unmountSessionStickyTop();stopSessionClockTicker();cancelCoachRestAutoAdvance();clearTimeout(autosaveTimer);clearTimeout(executionDraftTimer);clearTimeout(pendingExecutionSyncTimer);pendingExecutionSyncTimer=null;const context=getContext();void telemetry.stop(context?.execution,{reason:'controller-destroy'});persistLifecycleContext(context);},flushAutosave,start});
+      }},destroy(){if(!mounted)return;root.removeEventListener('click',captureSessionEntryIntent,true);root.removeEventListener('click',click);root.removeEventListener('input',input);root.removeEventListener('change',change);root.removeEventListener('keydown',keydown);root.removeEventListener('m26:shell-rendered',onShellRendered);lifecycleTarget?.removeEventListener?.('pagehide',pagehide);lifecycleTarget?.removeEventListener?.('pageshow',pageshow);visibilityTarget?.removeEventListener?.('visibilitychange',visibilitychange);clearPendingSessionEntry(root);captureState=null;mounted=false;alternativeDraft=null;unmountSessionStickyTop();stopSessionClockTicker();cancelCoachRestAutoAdvance();clearTimeout(autosaveTimer);clearTimeout(executionDraftTimer);clearTimeout(pendingExecutionSyncTimer);pendingExecutionSyncTimer=null;const context=getContext();void telemetry.stop(context?.execution,{reason:'controller-destroy'});persistLifecycleContext(context);},flushAutosave,start});
 }

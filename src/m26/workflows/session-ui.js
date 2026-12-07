@@ -585,7 +585,32 @@ function renderCoachProgressionEvidence(review){
   const {facts}=review;
   return `<div class="m26-field m26-wide" data-coach-progression-review="${e(review.kind)}"><span>Apoyo a la decisión</span><strong>${e(review.label)}</strong><small>${e(review.detail)}</small><details data-coach-progression-evidence><summary>Ver evidencia de la recomendación</summary><div class="m26-field-grid"><div class="m26-field"><span>Exposición anterior</span><strong>${e(facts.previous.totalReps)} reps · RPE ${e(facts.previous.averageRpe)}</strong></div><div class="m26-field"><span>Última exposición</span><strong>${e(facts.latest.totalReps)} reps · RPE ${e(facts.latest.averageRpe)}</strong></div><div class="m26-field"><span>Series y carga por exposición</span><strong>${e(facts.sets)} · ${e(facts.load)} ${e(facts.unit)}</strong></div><div class="m26-field"><span>Exposiciones consideradas</span><strong>${e(facts.pointsUsed)}</strong></div></div>${facts.explicitContext?'':'<small>Parte del contexto no está registrado. Confirma equipo, variante, lateralidad y base de carga antes de ajustar.</small>'}<small>La decisión final y cualquier cambio de prescripción corresponden al Coach.</small></details></div>`;
 }
-function renderExerciseMemoryInline(memory,{blockId,exerciseId,group=false,role,exercise={}}={}){
+// Historical set notes are already part of the confirmed performance memory.
+ // They are NOT editable persistent private notes and are never copied into a draft.
+export function historicalExerciseNotes(memory,{clientId,exerciseId}={}){
+  if(!clientId||!exerciseId||memory?.clientId!==clientId||memory?.exerciseId!==exerciseId||
+     memory.source!=='sessionExecutions.results')return null;
+  for(const exposure of (Array.isArray(memory.history)?memory.history:[])){
+    if(exposure?.clientId!==clientId||exposure?.exerciseId!==exerciseId||
+       !exposure.executionId||!exposure.completedAt||
+       !Number.isFinite(new Date(exposure.completedAt).getTime()))continue;
+    const notes=(Array.isArray(exposure.sets)?exposure.sets:[]).flatMap(row=>{
+      if(row?.exerciseId!==exerciseId||!Number.isSafeInteger(row.setNumber)||row.setNumber<1||
+         typeof row.notes!=='string'||!row.notes.trim())return [];
+      return [Object.freeze({setNumber:row.setNumber,text:row.notes.trim().slice(0,1000)})];
+    });
+    if(notes.length)return Object.freeze({completedAt:exposure.completedAt,notes:Object.freeze(notes)});
+  }
+  return null;
+}
+function renderHistoricalExerciseNotes(memory,{clientId,exerciseId,role}={}){
+  if(role!=='coach')return '';
+  const reference=historicalExerciseNotes(memory,{clientId,exerciseId});
+  if(!reference)return '';
+  const date=exerciseMemoryDate({latest:reference});
+  return `<details class="m26-session-options m26-wide" data-coach-historical-exercise-notes><summary>Últimas notas registradas del ejercicio · ${e(date)}</summary><p>Referencia histórica de series confirmadas. Revisa si sigue siendo aplicable; no se copia al entrenamiento actual.</p><ul>${reference.notes.map(row=>`<li><strong>Serie ${e(row.setNumber)}</strong><p>${e(row.text)}</p></li>`).join('')}</ul></details>`;
+}
+function renderExerciseMemoryInline(memory,{blockId,exerciseId,clientId,group=false,role,exercise={}}={}){
   const latest=memory?.latest;
   if(!latest)return '';
   const load=
@@ -638,6 +663,7 @@ function renderExerciseMemoryInline(memory,{blockId,exerciseId,group=false,role,
       <strong>${e(exerciseMemoryChange(memory))}</strong>
     </div>
     ${renderCoachProgressionEvidence(review)}
+    ${renderHistoricalExerciseNotes(memory,{clientId,exerciseId,role})}
   </div>`;
 }
 
@@ -707,7 +733,7 @@ function renderExerciseMemorySession(memory,{role,exercise}={}){
     </small>
   </section>`;
 }
-function exerciseEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks){
+function exerciseEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks,clientId){
   const exercise=catalog.get(block.exerciseId)||{id:block.exerciseId,name_es:block.name||block.exerciseId,pattern:''};
   const visual=renderExerciseMedia({manifest:mediaMap,exercise,role,compact:true,fallback:true});
   const memory=exerciseMemoryFor?.(block.exerciseId)||null;
@@ -724,7 +750,7 @@ function exerciseEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,tota
         <button type="button" data-session-action="remove-block" data-block-id="${e(block.id)}">Eliminar</button>
       </div>
     </header>
-    ${renderExerciseMemoryInline(memory,{blockId:block.id,exerciseId:block.exerciseId,role,exercise:{...exercise,measurementProfile:block.measurementProfile}})}
+    ${renderExerciseMemoryInline(memory,{blockId:block.id,exerciseId:block.exerciseId,clientId,role,exercise:{...exercise,measurementProfile:block.measurementProfile}})}
     <div class="m26-field-grid m26-builder-core-prescription">
       ${prescriptionWorkFields(block.id,'',exercise,block)}
     </div>
@@ -739,14 +765,14 @@ function exerciseEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,tota
     </details>
   </article>`;
 }
-function groupExerciseEditor(group,exerciseId,catalog,mediaMap,role,exerciseMemoryFor){
+function groupExerciseEditor(group,exerciseId,catalog,mediaMap,role,exerciseMemoryFor,clientId){
   const exercise=catalog.get(exerciseId)||{id:exerciseId,name_es:exerciseId,pattern:''};
   const p=group.prescriptions?.[exerciseId]||{};
   const visual=renderExerciseMedia({manifest:mediaMap,exercise,role,compact:true,fallback:true});
   const memory=exerciseMemoryFor?.(exerciseId)||null;
   return `<section class="m26-group-prescription">
     <div class="m26-group-prescription-heading">${visual}<h4>${e(exerciseDisplayName(exercise))}</h4></div>
-    ${renderExerciseMemoryInline(memory,{blockId:group.id,exerciseId,group:true,role,exercise:{...exercise,measurementProfile:p.measurementProfile}})}
+    ${renderExerciseMemoryInline(memory,{blockId:group.id,exerciseId,clientId,group:true,role,exercise:{...exercise,measurementProfile:p.measurementProfile}})}
     <div class="m26-field-grid m26-builder-core-prescription">
       ${prescriptionWorkFields(group.id,exerciseId,exercise,p,true)}
     </div>
@@ -761,8 +787,8 @@ function groupExerciseEditor(group,exerciseId,catalog,mediaMap,role,exerciseMemo
     </details>
   </section>`;
 }
-function groupEditor(group,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks){
-  const exercises=(group.exerciseIds||[]).map((id)=>groupExerciseEditor(group,id,catalog,mediaMap,role,exerciseMemoryFor)).join('')||'<p class="m26-empty-copy">Selecciona ejercicios desde la biblioteca.</p>';
+function groupEditor(group,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks,clientId){
+  const exercises=(group.exerciseIds||[]).map((id)=>groupExerciseEditor(group,id,catalog,mediaMap,role,exerciseMemoryFor,clientId)).join('')||'<p class="m26-empty-copy">Selecciona ejercicios desde la biblioteca.</p>';
   return `<article class="m26-builder-block m26-builder-editor" data-block-id="${e(group.id)}" tabindex="-1">
     <header>
       <span>${index+1}</span>
@@ -922,7 +948,7 @@ export function renderSessionBuilder({draft,catalog,query='',filters={},libraryV
   const activeGroupLimit=activeGroup?.type==='biserie'?2:activeGroup?.type==='triserie'?3:activeGroup?12:0;
   const activeGroupTargetMarkup=activeGroup?`<div class="m26-builder-group-target" data-session-active-group-target role="status" aria-live="polite"><span><small>Añadiendo al grupo activo</small><strong>${e(groupName(activeGroup.type))} · ${e(activeGroup.exerciseIds.length)}/${e(activeGroupLimit)} ejercicios</strong></span><button type="button" data-session-action="close-group">Cerrar grupo</button></div>`:'';
   const totalBlocks=(draft.blocks||[]).length;
-  const blocks=(draft.blocks||[]).map((block,index)=>block.type==='exercise'?exerciseEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks):groupEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks)).join('')||`<div class="m26-builder-program-empty" data-session-builder-empty><strong>Empieza por el primer ejercicio</strong><p>Busca en la biblioteca y construye el orden de la sesión. La revisión será necesaria antes de publicar.</p><button type="button" data-session-jump="library">Buscar ejercicios</button></div>`;
+  const blocks=(draft.blocks||[]).map((block,index)=>block.type==='exercise'?exerciseEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks,draft.clientId):groupEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,totalBlocks,draft.clientId)).join('')||`<div class="m26-builder-program-empty" data-session-builder-empty><strong>Empieza por el primer ejercicio</strong><p>Busca en la biblioteca y construye el orden de la sesión. La revisión será necesaria antes de publicar.</p><button type="button" data-session-jump="library">Buscar ejercicios</button></div>`;
   // SIGNATURE B13 · Coach navigation on long sessions. Existing read-only
   // focus handler scrolls to the real editor; this never changes a draft.
   const blockIndex=draft.previewAccepted||totalBlocks<2?'':`<details class="m26-builder-block-index" data-session-builder-block-index data-session-disclosure-key="block-index">
@@ -2092,6 +2118,7 @@ const exerciseMemory=exerciseMemoryFor?.(step.exerciseId)||null;
     </div>
 
     ${touchFocus}
+    ${renderHistoricalExerciseNotes(exerciseMemory,{clientId:execution.clientId,exerciseId:step.exerciseId,role})}
 
     <div class="m26-session-live-workbench is-${restActive?'rest':'active'}">
       ${clientMotion}

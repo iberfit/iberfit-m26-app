@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createExerciseCatalog} from '../src/m26/exercises/catalog.js';
+import {createSessionDraft,addCatalogExercise} from '../src/m26/workflows/session-builder.js';
+import {createExecution,startExecution} from '../src/m26/workflows/session-execution.js';
+import {historicalExerciseNotes,renderGuidedExecution,renderSessionBuilder} from '../src/m26/workflows/session-ui.js';
+import {buildExercisePerformanceMemory} from '../src/m26/engagement/exercise-performance-engine-core.js';
+const catalog=createExerciseCatalog([{id:'sq',name_es:'Sentadilla',pattern:'sentadilla',equipment:'mancuernas',difficulty:'inicial',intent:'fuerza'}]);
+const context={clientId:'c',exerciseId:'sq'};
+const row=(notes)=>({exerciseId:'sq',setNumber:1,reps:10,load:'20 kg',rpe:7,notes});
+const entry=(id,clientId,day,notes,syncStatus='clean')=>({id,clientId,status:'completed',syncStatus,completedAt:'2026-11-'+day+'T10:00:00Z',results:[row(notes)]});
+const state={collections:{sessionExecutions:[
+ entry('older','c','01','Banco 4 <script>'),
+ entry('newest','c','02',''),
+ entry('pending','c','03','NO PENDING','pending'),
+ entry('foreign','other','04','NO FOREIGN'),
+]}};
+const memory=()=>buildExercisePerformanceMemory(state,'c','sq',{now:new Date('2026-12-01T00:00:00Z')});
+test('latest historical note retains original confirmed date and excludes pending and foreign records',()=>{
+ const m=memory();
+ const note=historicalExerciseNotes(m,context);
+ assert.equal(note.completedAt,'2026-11-01T10:00:00Z');
+ assert.deepEqual(note.notes,[{setNumber:1,text:'Banco 4 <script>'}]);
+ assert.equal(historicalExerciseNotes(m,{clientId:'other',exerciseId:'sq'}),null);
+ assert.equal(historicalExerciseNotes(m,{clientId:'c',exerciseId:'other'}),null);
+ assert.equal(historicalExerciseNotes({...m,source:'unknown'},context),null);
+});
+test('Coach sees escaped historical notes in builder and live workout, never on Client surface',()=>{
+ const draft=createSessionDraft({clientId:'c'});
+ addCatalogExercise(draft,'sq',catalog,{sets:2,reps:'10'});
+ const execution=createExecution({session:draft,clientId:'c',executionId:'live'});
+ startExecution(execution,{actor:{role:'coach',id:'coach'}});
+ const exerciseMemoryFor=()=>memory();
+ const builder=renderSessionBuilder({draft,catalog,role:'coach',exerciseMemoryFor});
+ const live=renderGuidedExecution({execution,session:draft,catalog,role:'coach',exerciseMemoryFor});
+ const client=renderGuidedExecution({execution,session:draft,catalog,role:'client',exerciseMemoryFor});
+ for(const html of [builder,live]){
+   assert.match(html,/data-coach-historical-exercise-notes/);
+   assert.match(html,/Banco 4 &lt;script&gt;/);
+   assert.doesNotMatch(html,/NO PENDING|NO FOREIGN|Banco 4 <script>/);
+ }
+ assert.doesNotMatch(client,/data-coach-historical-exercise-notes|Banco 4/);
+ assert.equal(execution.activeSetDraft,undefined);
+});
