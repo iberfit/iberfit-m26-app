@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderHoyRoute} from '../src/m26/modules/route-render.js';
+import {renderHoyRoute,coachHomePortfolioEvidence} from '../src/m26/modules/route-render.js';
 
 const appointment=(id,title,clientId='a')=>({
   id,title,clientId,dateLabel:'Hoy, 14:00',statusRaw:'confirmada',modality:'Presencial'
@@ -108,4 +108,34 @@ test('Coach Today retains informational follow-ups even with no urgent priority'
  assert.match(html,/data-coach-priority-task=/u);
  assert.match(html,/1 seguimiento/u);
  assert.doesNotMatch(html,/1 requiere atención/u);
+});
+
+
+test('PM09C portfolio evidence never turns positive, unknown or contradictory counts into an all-clear',()=>{
+  for(const cockpit of [null,{}, {totalClients:2,attentionCount:3},{totalClients:2,attentionCount:-1},{totalClients:2,attentionCount:'0'},{totalClients:2,attentionCount:0,items:[{kind:'warning'}]}]){
+    const value=coachHomePortfolioEvidence(cockpit);
+    assert.equal(value.state,'unknown');
+    assert.equal(value.attentionCount,null);
+  }
+  assert.equal(coachHomePortfolioEvidence({totalClients:2,attentionCount:1,items:[]}).state,'attention');
+  assert.equal(coachHomePortfolioEvidence({totalClients:2,attentionCount:0,items:[]}).state,'clear');
+  assert.equal(coachHomePortfolioEvidence({totalClients:0,attentionCount:0,items:[]}).state,'empty');
+  assert.ok(Object.isFrozen(coachHomePortfolioEvidence({totalClients:2,attentionCount:1})));
+});
+test('PM09C missing detail keeps a real Coach recovery action and does not show false reassurance',()=>{
+  for(const cockpit of [{totalClients:2,attentionCount:1,items:[]},null,{totalClients:2,attentionCount:3,items:[]}]){
+    const html=renderHoyRoute(coach({coachCockpit:cockpit}));
+    assert.doesNotMatch(html,/Tu cartera está al día|Cartera al día|Sin revisiones prioritarias/u);
+    assert.match(html,/El detalle de atención no está disponible/u);
+    assert.match(html,/class="m26-primary-action" data-m26-area="clientes"/u);
+  }
+  assert.match(command(coach({coachCockpit:{totalClients:2,attentionCount:1,items:[]}})),/<progress max="2" value="1"/u);
+  assert.doesNotMatch(command(coach({coachCockpit:{totalClients:2,attentionCount:3,items:[]}})),/<progress/u);
+});
+test('PM09C unknown portfolio does not suppress a real urgent action or duplicate the global route',()=>{
+  const risk={kind:'critical',clientId:'a',clientName:'Cliente A',reason:'Atención confirmada'};
+  const html=renderHoyRoute(coach({coachCockpit:{totalClients:2,attentionCount:0,items:[risk],riskFocus:risk}}));
+  assert.match(html,/Atención confirmada/u);
+  assert.match(html,/data-m26-client-id="a" data-m26-target-area="expediente"/u);
+  assert.doesNotMatch(html,/Cartera al día|<progress max="2"/u);
 });

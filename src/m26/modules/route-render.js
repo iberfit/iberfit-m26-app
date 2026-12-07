@@ -268,6 +268,21 @@ function renderCoachProgressiveRecords(items,renderItem,{visible=4,batch=18,kind
     <div class="m26-coach-records-batches">${groups.join("")}</div>
   </details>`;
 }
+// A count can be available while the underlying decision cards are absent.
+ // Never interpret incomplete or inconsistent evidence as an all-clear.
+export function coachHomePortfolioEvidence(cockpit){
+  const total=cockpit?.totalClients;
+  const count=cockpit?.attentionCount;
+  const validTotal=Number.isSafeInteger(total)&&total>=0;
+  const validCount=validTotal&&Number.isSafeInteger(count)&&count>=0&&count<=total;
+  const items=Array.isArray(cockpit?.items)?cockpit.items:null;
+  const urgent=Boolean(cockpit?.riskFocus)||Boolean(items?.some(item=>['critical','warning','process'].includes(item?.kind)));
+  const attentionCount=validCount&&!(count===0&&urgent)?count:null;
+  const state=attentionCount===null?'unknown':attentionCount>0?'attention':total===0?'empty':'clear';
+  return Object.freeze({state,attentionCount,portfolioCount:validTotal?total:null,
+    hasDetails:Array.isArray(items)&&items.some(item=>['critical','warning','process'].includes(item?.kind))});
+}
+
 function renderCoachHoyRoute(vm) {
   const cockpit=vm.coachCockpit||null;
   const proposalCount=vm.proposals?.length||0;
@@ -292,17 +307,20 @@ function renderCoachHoyRoute(vm) {
     return clients.find((item)=>String(item?.id||'').trim()===clientId)||null;
   };
 
-  const attentionVerified=Number.isSafeInteger(cockpit?.attentionCount)&&cockpit.attentionCount>=0;
+  const portfolio=coachHomePortfolioEvidence(cockpit);
+  const portfolioClear=portfolio.state==='clear';
   let primary={
-    tone:attentionVerified?'success':'neutral',
-    eyebrow:attentionVerified?'Todo al día':'Seguimiento',
-    title:attentionVerified?'Tu cartera está al día':'Revisar seguimiento',
-    copy:clients.length
-      ?attentionVerified?'Continúa con la próxima sesión o prepara trabajo futuro.':'El estado de atención de la cartera aún no está disponible.'
-      :'Cuando tengas clientes asignados, su siguiente acción aparecerá aquí.',
-    area:clients.length&&attentionVerified?'agenda':'clientes',
+    tone:portfolioClear?'success':portfolio.state==='attention'?'pending':'neutral',
+    eyebrow:portfolioClear?'Todo al día':'Seguimiento',
+    title:portfolioClear?'Tu cartera está al día':portfolio.state==='empty'?'Empieza por tu cartera':'Revisar seguimiento',
+    copy:portfolio.state==='attention'
+      ?'Hay clientes que requieren atención. Revisa tu cartera antes de continuar.'
+      :portfolioClear?'Continúa con la próxima sesión o prepara trabajo futuro.'
+      :portfolio.state==='empty'?'Cuando tengas clientes asignados, su siguiente acción aparecerá aquí.'
+      :'El estado de atención de la cartera aún no está disponible.',
+    area:portfolioClear?'agenda':'clientes',
     clientId:null,
-    label:clients.length&&attentionVerified?'Abrir agenda':'Abrir clientes',
+    label:portfolioClear?'Abrir agenda':'Abrir clientes',
   };
 
   if(vm.operations?.conflicts){
@@ -407,13 +425,12 @@ function renderCoachHoyRoute(vm) {
       <div class="m26-stack">${coachPriorityCard(heroAttentionItem)}</div>
     </details>`:'';
 
-  const attentionCount=attentionVerified?cockpit.attentionCount:null;
+  const {attentionCount,portfolioCount}=portfolio;
   const attentionStatus=attentionCount===null?'Sin datos':attentionCount
     ?countLabel(attentionCount,'requiere atención','requieren atención')
-    :'Cartera al día';
-  const portfolioCount=Number(cockpit?.totalClients??clients.length);
-  const attentionMeter=attentionVerified&&Number.isFinite(portfolioCount)&&portfolioCount>0
-    ?`<progress max="${escapeHtml(portfolioCount)}" value="${escapeHtml(Math.min(attentionCount,portfolioCount))}" aria-label="${escapeHtml(attentionStatus)}">${escapeHtml(attentionStatus)}</progress>`
+    :portfolio.state==='empty'?'Sin clientes':'Cartera al día';
+  const attentionMeter=attentionCount!==null&&portfolioCount>0
+    ?`<progress max="${escapeHtml(portfolioCount)}" value="${escapeHtml(attentionCount)}" aria-label="${escapeHtml(attentionStatus)}">${escapeHtml(attentionStatus)}</progress>`
     :'';
   const operationStatus=vm.operations?.pending
     ?'Sincronizando cambios'
@@ -446,10 +463,11 @@ function renderCoachHoyRoute(vm) {
       ?`<div class="m26-stack">${heroAttentionDetails}${supportingAttentionItems.length
         ?renderCoachProgressiveRecords(supportingAttentionItems,coachPriorityCard,{visible:4,batch:18,kind:'prioridades',label:'Prioridades'})
         :''}</div>`
-      :`<div class="m26-coach-home-clear">
+      :portfolioClear?`<div class="m26-coach-home-clear">
           <span aria-hidden="true">✓</span>
           <div><strong>Cartera al día</strong><small>Sin revisiones prioritarias.</small></div>
-        </div>`;
+        </div>`
+      :`<div class="m26-notice" role="status"><strong>Revisar seguimiento</strong><p>El detalle de atención no está disponible. Consulta tu cartera.</p><button type="button" data-m26-area="clientes">Abrir clientes</button></div>`;
 
   // Put clients with upcoming appointments first, retaining the original order for everyone else.
   const clientById=new Map(clients.filter(item=>item?.id).map(item=>[String(item.id),item]));
@@ -475,7 +493,7 @@ function renderCoachHoyRoute(vm) {
         </div>
       </div>
       <div class="m26-coach-home-glance" aria-label="Resumen de hoy">
-        <span><strong>${escapeHtml((cockpit?.totalClients||clients.length)||'Sin clientes')}</strong>${(cockpit?.totalClients||clients.length)?' clientes en cartera':''}</span>
+        <span><strong>${escapeHtml((portfolioCount??clients.length)||'Sin clientes')}</strong>${(portfolioCount??clients.length)?' clientes en cartera':''}</span>
         <span><strong>${escapeHtml(appointments.length||'Agenda libre')}</strong>${appointments.length?' sesiones hoy':''}</span>
         <span class="m26-coach-home-attention-meter"><strong>${escapeHtml(attentionStatus)}</strong>${attentionMeter}</span>
         ${operationStatus?`<span class="m26-coach-home-sync"><strong>${escapeHtml(operationStatus)}</strong></span>`:''}
@@ -512,13 +530,13 @@ function renderCoachHoyRoute(vm) {
 
     </div>
 
-    ${allAttentionItems.length?`      <section class="m26-panel m26-panel-soft m26-coach-home-section m26-coach-home-attention">
+    ${allAttentionItems.length||portfolio.state==='attention'||(portfolio.state==='unknown'&&clients.length)?`      <section class="m26-panel m26-panel-soft m26-coach-home-section m26-coach-home-attention">
         <div class="m26-panel-heading">
           <div>
             <p class="m26-eyebrow">Atención de cartera</p>
             <h2>Atención</h2>
           </div>
-          ${badge(attentionCount?attentionStatus:countLabel(cockpit?.infoCount||0,'seguimiento','seguimientos'),attentionCount?'warning':'neutral')}
+          ${badge(attentionCount===null?'Sin datos':attentionCount?attentionStatus:countLabel(cockpit?.infoCount||0,'seguimiento','seguimientos'),attentionCount?'warning':'neutral')}
         </div>
         ${attentionBody}
         ${(cockpit?.items?.length||0)>4?'<button type="button" class="m26-text-action" data-m26-area="clientes">Gestionar cartera completa</button>':''}
