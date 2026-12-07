@@ -1,0 +1,382 @@
+{
+  "schema": "iberfit.exercise.media.approved-batch.v1",
+  "target": "prod",
+  "items": [
+    {
+      "exercise_id": "IBF-BOTTOM-UP-PRESS-CON-KETTLEBELL",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261206-B12/movement-41191a5a2dc0.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-06",
+        "note": "Aprobación explícita del propietario en conversación, lote B12 posición 01, consolidada el 2026-12-06. Original SHA256: 5defd9f412cb2c62eac641885ffdae3e6db05db93adbac8475d59395aaa987b5"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-BOTTOM-UP-PRESS-CON-KETTLEBELL/movement-41191a5a2dc0.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 787,
+          "sha256": "41191a5a2dc0cc2ae4ade740738819d35e0a246d33bf38e82fa1b74f730310de"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "deltoides",
+            "tríceps"
+          ],
+          "secondary": [
+            "core",
+            "serrato"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-PIKE-PUSH-UP",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261206-B12/movement-c9ed55526333.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-06",
+        "note": "Aprobación explícita del propietario en conversación, lote B12 posición 03, consolidada el 2026-12-06. Original SHA256: 88b6fd476ad120a094feb0804802f78831ce2613c3fa612d803360fc45b29468"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-PIKE-PUSH-UP/movement-c9ed55526333.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 787,
+          "sha256": "c9ed555263338a13c385da5502d72b77fceb4c7815ed27c406bff12638743297"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "deltoides",
+            "tríceps"
+          ],
+          "secondary": [
+            "core",
+            "serrato"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-PRESS-DE-HOMBROS-EN-MAQUINA",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261206-B12/movement-6d6561886ed5.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-06",
+        "note": "Aprobación explícita del propietario en conversación, lote B12 posición 04, consolidada el 2026-12-06. Original SHA256: 31a2e16537544f8e89b161a205fd94c34a851d519248ce30fc26365de47adb48"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-PRESS-DE-HOMBROS-EN-MAQUINA/movement-6d6561886ed5.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 787,
+          "sha256": "6d6561886ed54780c1ad973a8eadac753083264f25eccf61c0df8d4937f2aa31"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "deltoides",
+            "tríceps"
+          ],
+          "secondary": [
+            "core",
+            "serrato"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-PRESS-MILITAR-SENTADO-CON-BARRA",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261206-B12/movement-724fcc773d10.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-06",
+        "note": "Aprobación explícita del propietario en conversación, lote B12 posición 06, consolidada el 2026-12-06. Original SHA256: e19ce31d04c8d5ac3fcb16fc2a94812fa1a1c44b462f6debbcda3d361dbcbc54"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-PRESS-MILITAR-SENTADO-CON-BARRA/movement-724fcc773d10.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 787,
+          "sha256": "724fcc773d1022425d8ea52a40f13a0a4f8073fc6a523a754ddd11d47967ba19"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "deltoides",
+            "tríceps"
+          ],
+          "secondary": [
+            "core",
+            "serrato"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-PUSH-PRESS-CON-BARRA",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261206-B12/movement-729049deab31.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-06",
+        "note": "Aprobación explícita del propietario en conversación, lote B12 posición 07, consolidada el 2026-12-06. Original SHA256: 606e501517f3f6a29dc750402d73d83bd475707894510b6ec7abeb5c41ccd803"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-PUSH-PRESS-CON-BARRA/movement-729049deab31.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 787,
+          "sha256": "729049deab31ba57e8e9f028548b0df6ee70af27891a6a15de5fb858d220ab00"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "deltoides",
+            "tríceps"
+          ],
+          "secondary": [
+            "core",
+            "serrato"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-PUSH-PRESS-CON-MANCUERNAS",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261206-B12/movement-f7c553feea21.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-06",
+        "note": "Aprobación explícita del propietario en conversación, lote B12 posición 08, consolidada el 2026-12-06. Original SHA256: 79648a1409654fe97054b20a04b9833c3fb3f421236411e9ff30e560c7ae14b8"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-PUSH-PRESS-CON-MANCUERNAS/movement-f7c553feea21.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 801,
+          "sha256": "f7c553feea2131469b640f5e6fb9b2a1dbde19afc06006373a9e2a41fe05a21d"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "deltoides",
+            "tríceps"
+          ],
+          "secondary": [
+            "core",
+            "serrato"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-TURKISH-GET-UP-COMPLETO",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261206-B12/movement-ba005e0ae0f2.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-06",
+        "note": "Aprobación explícita del propietario en conversación, lote B12 posición 09, consolidada el 2026-12-06. Original SHA256: 39bcd31910f6bdbc473cef73d9443bd62d1141b0e24fe54b7a4d3698fd7b0a2d"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-TURKISH-GET-UP-COMPLETO/movement-ba005e0ae0f2.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "ba005e0ae0f2d79a98ff8504ee0b2153e40075a573c36d315c4f6b759b84a68d"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "deltoides",
+            "tríceps"
+          ],
+          "secondary": [
+            "core",
+            "serrato"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-Z-PRESS-CON-MANCUERNAS",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261206-B12/movement-594fb7163c5b.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-06",
+        "note": "Aprobación explícita del propietario en conversación, lote B12 posición 10, consolidada el 2026-12-06. Original SHA256: 1aed7342ec53b67677c895e0c08b416f70e91b92aa515436acc74ff043e329a4"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-Z-PRESS-CON-MANCUERNAS/movement-594fb7163c5b.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "594fb7163c5b0cce8564d49c36b80a5d186228e1134782d272ba4ca9940a2ca4"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "deltoides",
+            "tríceps"
+          ],
+          "secondary": [
+            "core",
+            "serrato"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    }
+  ]
+}
