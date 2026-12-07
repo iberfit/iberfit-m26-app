@@ -396,7 +396,7 @@ export function connected360WorkoutMix(rows){
     return Object.freeze({...row,observedDays:days.size||null,rangeBoundary,
       ranges:Object.freeze(rangeBoundary?[]:[...measures].filter(([,metric])=>metric.days.size>=2)
         .map(([key,metric])=>{
-          const dates=[...metric.days].sort();
+          const dates=[...metric.days].sort((a,b)=>a<b?-1:a>b?1:0);
           const low=metric.format(metric.min,row.label),high=metric.format(metric.max,row.label);
           return Object.freeze({key,label:metric.label,min:metric.min,max:metric.max,observedDays:dates.length,
             firstObservedDay:dates[0],lastObservedDay:dates.at(-1),text:metric.min===metric.max?low:low+' — '+high});

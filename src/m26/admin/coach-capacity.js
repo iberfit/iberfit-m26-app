@@ -63,7 +63,9 @@ function dailyAgendaMinutes(week,intervals,boundaries){
   let day=civilDateInTimeZone(start,week.timeZone);
   const last=civilDateInTimeZone(end-1,week.timeZone);
   let cursor=start;
-  while(day&&last&&day<=last&&day<week.until){
+  // A clipped weekly span can visit at most seven civil days.
+  for(let offset=0;offset<7;offset++){
+   if(!day||!last||day>last||day>=week.until||cursor>=end)break;
    let stop=end;
    const next=shiftDay(day,1);
    if(day!==last){

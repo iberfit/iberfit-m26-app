@@ -282,3 +282,10 @@ test('UX03B Planning exposes only the existing confirmed execution history, even
   assert.doesNotMatch(html,/No confirmado QA/u);
   assert.equal((html.match(/data-m43-completed-session/g)||[]).length,1);
 });
+
+test('Mastery calendar keeps ISO civil days chronological across month and year boundaries',()=>{
+ const items=[{startAt:'2027-01-01'},{startAt:null},{startAt:'2026-12-31'},{startAt:'2026-12-02'},{startAt:'2026-12-10'}];
+ const model=clientPlanningCalendarModel(items,'2026-12-07T14:00:00Z');
+ assert.deepEqual(model.navigationDays,['2026-12-02','2026-12-10','2026-12-31','2027-01-01','unscheduled']);
+ assert.equal(model.primaryDay,'2026-12-10');
+});

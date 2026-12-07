@@ -414,7 +414,7 @@ export function clientPlanningCalendarModel(items=[],now=new Date()){
     dates.get(day).push(item);
   }
   const today=civilDateInTimeZone(now);
-  const calendarDays=[...dates.keys()].filter(key=>key!=='unscheduled').sort();
+  const calendarDays=[...dates.keys()].filter(key=>key!=='unscheduled').sort((a,b)=>a<b?-1:a>b?1:0);
   const primaryDay=(today&&dates.has(today)?today:null)
     ||calendarDays.find(key=>today&&key>=today)
     ||(dates.has('unscheduled')?'unscheduled':null)
@@ -730,7 +730,7 @@ function renderCoachAgendaSections(appointments,renderCard,now){
   return coachAgendaSections(appointments,now).map(group=>{
     const count=group.items.length;
     const title=escape(group.label)+' · '+count;
-    const body='<div class="m26-agenda-section-cards">'+group.items.map(renderCard).join('')+'</div>';
+    const body='<div class="m26-agenda-section-cards">'+group.items.map(appointment=>renderCard(appointment)).join('')+'</div>';
     return group.key==='history'
       ?'<details class="m26-agenda-section" data-coach-agenda-group="history"><summary>'+title+'</summary>'+body+'</details>'
       :'<section class="m26-agenda-section" data-coach-agenda-group="'+escape(group.key)+'"><h3>'+title+'</h3>'+body+'</section>';
@@ -780,7 +780,7 @@ function renderAgenda(vm){
       :renderAgendaStandaloneCard(appointment,role);
   };
   const cards=appointments.length
-    ?role==='coach'?renderCoachAgendaSections(appointments,renderCard,new Date(nowMs)):appointments.map(renderCard).join('')
+    ?role==='coach'?renderCoachAgendaSections(appointments,renderCard,new Date(nowMs)):appointments.map(appointment=>renderCard(appointment)).join('')
     :'<section class="m26-empty"><h3>Agenda vacía</h3><p>No hay citas dentro del alcance actual.</p></section>';
 
   const calendar=role==='coach'?`<section class="m26-panel m26-rc62-agenda-calendar-panel m30-agenda-calendar" aria-labelledby="m26-rc62-agenda-title">

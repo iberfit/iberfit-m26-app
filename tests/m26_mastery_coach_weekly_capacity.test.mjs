@@ -114,3 +114,13 @@ test('UX07B day breakdown discloses its evidence and keeps editing under the exi
  assert.match(renderer,/canEdit&&model.validSlots/u);
  assert.match(renderer,/canManageAvailability&&coach.availabilityEditable===true/u);
 });
+
+test('Mastery weekly occupancy remains bounded across all seven civil days and clips both week edges',()=>{
+ const m=build([slot('a',1,540,600)],[ap('long','2026-12-06T03:00:00Z','2026-12-15T03:00:00Z','completada')]);
+ assert.equal(m.days.length,7);
+ assert.deepEqual(m.days.map(d=>d.occupiedMinutes),Array(7).fill(1440));
+ assert.deepEqual(m.days.map(d=>d.completedMinutes),Array(7).fill(1440));
+ assert.equal(m.occupiedMinutes,10080);
+ assert.equal(m.completedMinutes,10080);
+ assert.equal(m.proposedMinutes,0);
+});
