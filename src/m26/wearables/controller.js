@@ -27,7 +27,7 @@ import {createConnected360V46QaNativeChannel} from './v46-qa-native-channel.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable} from './v46-prod-native-channel.js';
 import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360FilterActivityRows,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360RecentOwnerRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360FilterActivityRows,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
@@ -1404,9 +1404,10 @@ export function createWearableController({
     panel.append(heading,status,retry,content,navigation);host.append(panel);host.hidden=false;
     const retire=()=>{if(retired)return;retired=true;refreshPending=false;epoch++;abort?.abort();abort=null;panel.remove();if(!host.querySelector?.('[data-prod-connected360]'))host.hidden=true;};
     function render(page,at,target,history,source='apple_health'){
-      const recent=source==='apple_health'?connected360AppleRecentRows(page.rows,{now:at,limit:10}):page.rows;
-      // Today is a civil-day view, not a window of the latest seven days.
-      const rows=mode==='full'?page.rows:mode==='compact'?connected360TodayRows(recent,{now:at}).slice(0,3):recent;
+      const recent=source==='apple_health'?connected360AppleRecentRows(page.rows,{now:at,limit:10}):connected360RecentOwnerRows(page.rows,{now:at,limit:10,provider:'health_connect'});
+      // Today shows the entire available first page for its civil day, not
+      // a three-item preview or a seven-day window. Evolution stays bounded.
+      const rows=mode==='full'?page.rows:mode==='compact'?connected360TodayRows(page.rows,{now:at}):recent;
       const children=[];
       if(mode==='evolution'){
         const list=el('ul');
@@ -1462,7 +1463,7 @@ export function createWearableController({
           }
           if(list.childNodes.length)children.push(el('h5',label),list);
         }
-      }else children.push(...renderProductionWorkoutDays(document,mode==='compact'?connected360TodayRows(view.rows,{now:at}).slice(0,3):view.rows));
+      }else children.push(...renderProductionWorkoutDays(document,mode==='compact'?connected360TodayRows(view.rows,{now:at}):view.rows));
       if(mode==='full'&&view.continuity){
         const notice=el('p');notice.className='m26-notice';
         notice.textContent='Continuidad de actividad: '+view.continuity.days+' días registrados. Comenta con tu entrenador cómo te encuentras antes de la próxima sesión.';

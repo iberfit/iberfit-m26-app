@@ -335,6 +335,8 @@ export function connected360WorkoutMix(rows){
     ['activeSeconds','Duración activa registrada',0.001,86400,v=>observedDuration(v*1000)],
     ['activePaceSecondsPerKm','Ritmo activo estimado',60,3600,v=>formatPace(v)+' min/km'],
     ['activePaceSecondsPer100m','Ritmo activo estimado',15,1200,v=>formatPace(v)+' min/100 m'],
+    ['elapsedSpeedKmh','Velocidad total estimada',0.1,140,v=>decimal.format(v)+' km/h'],
+    ['activeSpeedKmh','Velocidad activa estimada',0.1,140,v=>decimal.format(v)+' km/h'],
   ];
   for(const row of rows){
     if(!allowed.has(row?.label)||typeof row.detail!=='string'||!row.detail)return Object.freeze([]);
@@ -343,7 +345,8 @@ export function connected360WorkoutMix(rows){
     const group=sports.get(row.label);group.days.add(row.dayKey);
     for(const [key,label,min,max,format] of fields){
       if(key.startsWith('active')&&row.provider!=='apple_health')continue;
-      if(row.provider==='apple_health'&&(key.startsWith('elapsedPace')||key==='averageBpm'))continue;
+      if(row.provider==='apple_health'&&(key.startsWith('elapsedPace')||key==='elapsedSpeedKmh'||key==='averageBpm'))continue;
+      if(['elapsedSpeedKmh','activeSpeedKmh'].includes(key)&&row.label!=='Ciclismo')continue;
       const value=row.measurements?.[key];
       if(typeof value!=='number'||!Number.isFinite(value)||value<min||value>max)continue;
       if(['elapsedPaceSecondsPerKm','activePaceSecondsPerKm'].includes(key)&&(!['Carrera','Carrera por intervalos'].includes(row.label)||!Number.isSafeInteger(value)))continue;
