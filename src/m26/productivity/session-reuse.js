@@ -248,6 +248,10 @@ export function createSessionTemplateRepository({
       updatedAt:template.updatedAt||null,
       title:template.versions?.at?.(-1)?.snapshot?.title||'Sesión IBERFIT',
       blockCount:Number(template.versions?.at?.(-1)?.snapshot?.blocks?.length||0),
+      versions:Object.freeze(template.versions.map(entry=>Object.freeze({
+        version:entry.version,createdAt:entry.createdAt,
+        blockCount:entry.snapshot.blocks.length,
+      })).reverse()),
     })).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||''))));
   }
   function get(templateId,version=null){
@@ -320,6 +324,17 @@ export function createSessionTemplateRepository({
   return Object.freeze({key,list,get,save,workspace,replaceWorkspace,mergeWorkspace,clearOwner});
 }
 
+// Resolve the selected version, not whatever happens to be latest after sync.
+export function resolveSessionTemplateSelection(repository,{id,version=null,createdAt=null}={}){
+  if(typeof id!=='string'||!id.trim())throw new Error('M26_SESSION_TEMPLATE_SELECTION_REQUIRED');
+  if(version!=null&&(!Number.isSafeInteger(version)||version<1||version>1_000_000))
+    throw new Error('M26_SESSION_TEMPLATE_SELECTION_STALE');
+  const selected=repository?.get(id,version);
+  if(!selected||version!=null&&(selected.version!==version||
+    typeof createdAt!=='string'||selected.createdAt!==createdAt))
+    throw new Error('M26_SESSION_TEMPLATE_SELECTION_STALE');
+  return selected;
+}
 export function createDraftFromSessionTemplate(template,{clientId,catalog}={}){
   if(!template?.snapshot)throw new Error('M26_SESSION_TEMPLATE_NOT_FOUND');
   if(!clientId)throw new Error('M26_SESSION_TEMPLATE_CLIENT_REQUIRED');

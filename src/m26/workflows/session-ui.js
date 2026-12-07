@@ -403,7 +403,7 @@ function templateHistoryCoverage(draft={},exerciseMemoryFor=null){
   }
   let confirmed=0,firstMissingBlockId=null;
   for(const item of items){
-    if(exerciseMemoryFor?.(item.exerciseId)?.latest)confirmed+=1;
+    if(scopedSessionExerciseMemory(exerciseMemoryFor?.(item.exerciseId),draft.clientId,item.exerciseId)?.latest)confirmed+=1;
     else if(!firstMissingBlockId)firstMissingBlockId=item.blockId;
   }
   return Object.freeze({total:items.length,confirmed,firstMissingBlockId});
@@ -1009,7 +1009,14 @@ export function renderSessionBuilder({draft,catalog,query='',filters={},libraryV
   const primary=draft.previewAccepted?'':`<button type="button" class="m26-primary-action" data-session-action="preview"${reviewUnavailable}>Revisar sesión</button>`;
   const invalidBlockJump=reviewReadiness.targetBlockId?`<button type="button" data-session-review-block="${e(reviewReadiness.targetBlockId)}">Revisar bloque</button>`:'';
   const reviewGuidance=draft.previewAccepted||reviewReadiness.ready?'':`<p id="m26-builder-review-readiness" class="m26-builder-review-readiness" data-session-review-readiness role="status">${e(reviewReadiness.reason)}${reviewReadiness.next==='library'?'<button type="button" data-session-jump="library">Ir a la biblioteca</button>':''}${invalidBlockJump}</p>`;
-  const templateOptions=(templates||[]).map((item)=>`<option value="${e(item.id)}">${e(item.name)} · v${e(item.version)} · ${e(item.blockCount)} bloques</option>`).join('');
+  const templateOption=(item,version,latest)=>{
+    const meta=version?` data-template-id="${e(item.id)}" data-template-version="${e(version.version)}" data-template-created-at="${e(version.createdAt)}"`:'';
+    const value=latest?item.id:JSON.stringify([item.id,version.version]);
+    return `<option value="${e(value)}"${meta}>${e(item.name)} · v${e(version?.version??item.version)} · ${e(version?.blockCount??item.blockCount)} bloques</option>`;
+  };
+  const previousTemplateOptions=(templates||[]).flatMap(item=>(item.versions||[]).filter(v=>v.version!==item.version).map(v=>templateOption(item,v,false))).join('');
+  const templateOptions=(templates||[]).map(item=>templateOption(item,item.versions?.find(v=>v.version===item.version),true)).join('')
+    +(previousTemplateOptions?`<optgroup label="Versiones anteriores">${previousTemplateOptions}</optgroup>`:'');
   const adaptationSource=templateAdaptation?.source==='cycle'?'ciclo':templateAdaptation?.source==='profile'?'perfil':null;
   const adaptationDuration=Number(templateAdaptation?.clientDurationMinutes);
   const hasClientDuration=Boolean(adaptationSource&&Number.isInteger(adaptationDuration)&&adaptationDuration>=10&&adaptationDuration<=240);
@@ -1030,7 +1037,7 @@ export function renderSessionBuilder({draft,catalog,query='',filters={},libraryV
   const templateControls=['coach','admin'].includes(String(role||''))?`<details class="m26-panel m26-panel-soft m26-builder-template-drawer" data-session-template-tools data-session-disclosure-key="templates">
     <summary><span><small>Reutilización</small><strong>Plantillas versionadas</strong></span><span>${templates?.length||0} guardadas</span></summary>
     <div class="m26-builder-template-body">
-      <p>Se guardan en este dispositivo para tu usuario y no contienen el identificador del cliente.</p>
+      <p>Se guardan en tu espacio de usuario. Puedes recuperar versiones anteriores. Evita incluir nombres, datos personales u observaciones específicas de un cliente en las plantillas reutilizables.</p>
       <div class="m26-field-grid">
         <label>Plantilla guardada<select data-session-template-select><option value="">Seleccionar plantilla…</option>${templateOptions}</select></label>
         <label>Guardar sesión actual como plantilla<input data-session-template-name maxlength="60" placeholder="Ej. Fuerza base A"></label>
