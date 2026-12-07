@@ -215,6 +215,7 @@
 
 .m26-shell :is(
   [role="dialog"],
+  dialog[open],
   .m26-coach-command-dialog,
   .m26-mobile-more-menu,
   .m26-library-details-panel

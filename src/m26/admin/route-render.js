@@ -705,6 +705,7 @@ function clientEditDialog(vm={}){
       <form data-admin-form="client-profile-update" data-guided-required-form class="m26-admin-form m26-admin-client-edit-form" autocomplete="on">
         <input type="hidden" name="clientId">
         <input type="hidden" name="baseRevision">
+        <div class="m26-admin-client-edit-body">
         <section class="m26-admin-client-edit-access">
           <div><span>Correo de acceso</span><strong data-admin-client-edit-email>—</strong></div>
           <small>El correo de acceso está vinculado a la identidad y a la invitación. Se gestiona por un flujo de seguridad separado.</small>
@@ -739,6 +740,7 @@ function clientEditDialog(vm={}){
           <label>Teléfono de emergencia<input name="emergencyContactPhone" maxlength="80" inputmode="tel"></label>
         </div>
         <p class="m26-field-help" data-guided-required-progress aria-live="polite"></p>
+        </div>
         <footer class="m26-admin-client-edit-actions">
           <button type="button" data-admin-client-edit-close>Cancelar</button>
           <button type="submit" class="m26-primary-action">Guardar cambios</button>

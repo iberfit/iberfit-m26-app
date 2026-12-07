@@ -79,3 +79,19 @@ test('Admin client editor data is inert and never injects a script element',()=>
   assert.match(render,/data-admin-client-edit-data hidden/u);
   assert.doesNotMatch(render,/<script[^>]*data-admin-client-edit-data/iu);
 });
+
+test('UX08A native profile editor separates scrollable fields from save actions without changing form ownership',()=>{
+  const form=render.match(/data-admin-form="client-profile-update"[\s\S]*?<\/form>/u)?.[0]||'';
+  assert.match(form,/<div class="m26-admin-client-edit-body">[\s\S]*?data-guided-required-progress[\s\S]*?<\/div>\s*<footer class="m26-admin-client-edit-actions">[\s\S]*?type="submit"[\s\S]*?<\/footer>/u);
+  const editor=css.slice(css.indexOf('/* ADMIN_CLIENT_PROFILE_EDITOR_V1_START */'),css.indexOf('/* ADMIN_CLIENT_PROFILE_EDITOR_V1_END */'));
+  assert.match(editor,/grid-template-rows:minmax\(0,1fr\) auto/u);
+  assert.match(editor,/\.m26-admin-client-edit-body\{[\s\S]*?overflow:auto;[\s\S]*?overscroll-behavior:contain/u);
+  assert.doesNotMatch(editor,/position:sticky/u);
+  assert.match(editor,/@media\(max-height:480px\)\{[\s\S]*?\.m26-admin-client-edit-shell\{display:block;height:auto;max-height:none\}/u);
+  assert.match(editor,/\.m26-admin-client-edit-actions button\{width:100%;min-width:0;min-height:48px/u);
+  assert.match(editor,/\.m26-admin-client-edit-shell>header \.m26-icon-button\{flex:0 0 auto;width:auto/u);
+});
+test('UX08A native modal uses existing overlay scroll containment without changing global interaction',()=>{
+  const primitives=fs.readFileSync('src/m26/design/primitives.css','utf8');
+  assert.match(primitives,/\[role="dialog"\],\s*dialog\[open\],[\s\S]*?overscroll-behavior: contain/u);
+});
