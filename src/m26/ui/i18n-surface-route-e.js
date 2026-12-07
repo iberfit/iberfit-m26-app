@@ -1,4 +1,9 @@
 export const ROUTE_SURFACE_ROWS_E=Object.freeze([
+  ["Propuestas por resolver","Proposals to resolve","Propositions à traiter","Propostas a resolver"],
+  ["Resto de hoy","Rest of today","Reste de la journée","Resto de hoje"],
+  ["Próximas citas","Upcoming appointments","Prochains rendez-vous","Próximas marcações"],
+  ["Citas por revisar","Appointments to review","Rendez-vous à vérifier","Marcações a rever"],
+  ["Historial de citas","Appointment history","Historique des rendez-vous","Histórico de marcações"],
   ["Informe de sesión","Session report","Rapport de séance","Relatório de sessão"],
   ["Informe semanal","Weekly report","Rapport hebdomadaire","Relatório semanal"],
   ["Leer conclusiones y próximos pasos","Read conclusions and next steps","Lire les conclusions et les prochaines étapes","Ler conclusões e próximos passos"],

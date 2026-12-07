@@ -131,3 +131,6 @@ Prefer canonical comparable performance projection for existing client/professio
 
 ## UX05C — Client report library
 Whitelisted published snapshot supplies period, report type and confirmed count facts; chronological period ordering, separate preview versus official issuance, direct reports navigation from evolution. Preserve legacy reports and all existing approval/issuance controls. No PDF byte or backend changes. Isolated model and source checks; full CI and authenticated preview/issuance pending.
+
+## UX06A — Coach agenda working set
+Real RC39 agenda sections by actionable state and Chile civil day, with retained historical cards in native disclosure and calendar focus restoration. Existing availability/occupancy model preserved, no parallel capacity calculation. No commands, backend or permission change. Regression cases and isolated checks only; full CI/browser pending.

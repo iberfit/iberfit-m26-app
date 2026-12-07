@@ -390,6 +390,10 @@ export function createRc62AgendaCalendarController({
       }
       const focusAppointment=(appointmentId)=>{
         const card=fallbackCard(root,appointmentId);
+        // Calendar navigation must also reveal a historical card in the
+        // native disclosure. Open only its containing agenda group.
+        const group=card?.closest?.('details[data-coach-agenda-group]');
+        if(group)group.open=true;
         card?.scrollIntoView?.({block:'center',behavior:'auto'});
         card?.focus?.({preventScroll:true});
       };

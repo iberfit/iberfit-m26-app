@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import {renderRc39Route} from '../src/m26/rc39/route-render.js';
+import {renderRc39Route,coachAgendaSections} from '../src/m26/rc39/route-render.js';
 
 const coachVm=({
   appointments=[],
@@ -272,4 +272,29 @@ test('Agenda V2 adapta el workbench a escritorio tablet y móvil sin ocultar cap
   assert.match(added,/@media \(max-width:390px\)/);
   assert.doesNotMatch(added,/display\s*:\s*none|visibility\s*:\s*hidden/iu);
   assert.doesNotMatch(added,/pointer-events\s*:\s*none/iu);
+});
+
+test('UX06A coach agenda prioritizes actionable appointments and preserves all history once',()=>{
+ const slot=(id,status,startAt,endAt)=>({id,status,startAt,endAt});
+ const now=new Date('2026-12-07T15:00:00Z');
+ const rows=[
+  slot('future','confirmada','2026-12-08T12:00:00Z','2026-12-08T13:00:00Z'),
+  slot('past','confirmada','2026-12-07T10:00:00Z','2026-12-07T11:00:00Z'),
+  slot('proposal','propuesta','2026-12-06T12:00:00Z','2026-12-06T13:00:00Z'),
+  slot('active','confirmada','2026-12-07T14:30:00Z','2026-12-07T15:30:00Z'),
+  slot('cancelled','cancelada','2026-12-09T12:00:00Z','2026-12-09T13:00:00Z'),
+  slot('invalid','confirmada','2026-12-07',null)
+ ];
+ const groups=coachAgendaSections(rows,now);
+ assert.deepEqual(groups.map(g=>g.key),['pending','today','future','review','history']);
+ assert.deepEqual(groups.map(g=>g.items.map(r=>r.id)),[['proposal'],['active'],['future'],['invalid'],['cancelled','past']]);
+ assert.equal(groups.flatMap(g=>g.items).length,rows.length);
+ assert.equal(rows[0].id,'future');
+});
+test('UX06A calendar opens historical disclosure before focusing the exact appointment',()=>{
+ const source=fs.readFileSync(new URL('../src/m26/agenda/fullcalendar-agenda.js',import.meta.url),'utf8');
+ assert.match(source,/closest\?\.\('details\[data-coach-agenda-group\]'\)[\s\S]*?group\.open=true;[\s\S]*?scrollIntoView/u);
+ const html=renderRc39Route(coachVm({appointments:[{id:'old',status:'cancelada',title:'Cita anterior',startAt:'2026-09-15T14:00:00Z',endAt:'2026-09-15T15:00:00Z'}]}));
+ assert.match(html,/<details class="m26-agenda-section" data-coach-agenda-group="history"/u);
+ assert.equal((html.match(/data-appointment-card="old"/g)||[]).length,1);
 });

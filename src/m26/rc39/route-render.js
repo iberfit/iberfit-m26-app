@@ -1,5 +1,6 @@
 import {prioritizeClientSessionItems} from './client-session-priority.js';
-import {civilDateInTimeZone,parseCivilDate,reportCivilDate} from '../domain/civil-date.js';
+import {civilDateInTimeZone,parseCivilDate,reportCivilDate,parseDateValue} from '../domain/civil-date.js';
+import {normalizeAppointmentStatus} from '../domain/appointment.js';
 import {appointmentCalendarEvent,googleCalendarUrl} from './calendar.js';
 import {renderCompletedSessionHistory} from './completed-session-history.js';
 import {clientModalityLabel,normalizeClientModality,resolveSessionExperience} from '../domain/modality.js';
@@ -699,6 +700,43 @@ function renderAgendaStandaloneCard(appointment,role){
   </article>`;
 }
 
+// Presentation only: every authorized appointment remains available once.
+export function coachAgendaSections(appointments=[],now=new Date()){
+  const clock=parseDateValue(now)?.getTime();
+  const buckets={pending:[],today:[],future:[],review:[],history:[]};
+  for(const [index,item] of (Array.isArray(appointments)?appointments:[]).entries()){
+    const status=normalizeAppointmentStatus(item?.status);
+    const day=reportCivilDate(item?.startAt);
+    const start=day&&!parseCivilDate(item.startAt)?parseDateValue(item.startAt)?.getTime():null;
+    const end=reportCivilDate(item?.endAt)&&!parseCivilDate(item.endAt)?parseDateValue(item.endAt)?.getTime():null;
+    const valid=Number.isFinite(start)&&Number.isFinite(end)&&end>start;
+    const terminal=['cancelada','realizada','ausencia_cliente','ausencia_coach'].includes(status);
+    const section=terminal?'history':
+      ['propuesta','pendiente'].includes(status)?'pending':
+      !valid||!Number.isFinite(clock)||!['confirmada','reprogramada'].includes(status)?'review':
+      end<=clock?'history':day===reportCivilDate(new Date(clock))?'today':'future';
+    buckets[section].push({item,index,time:Number.isFinite(start)?start:null});
+  }
+  const labels={pending:'Propuestas por resolver',today:'Resto de hoy',future:'Próximas citas',review:'Citas por revisar',history:'Historial de citas'};
+  return Object.freeze(Object.entries(buckets).filter(([,rows])=>rows.length).map(([key,rows])=>Object.freeze({
+    key,label:labels[key],items:Object.freeze(rows.sort((a,b)=>{
+      if(a.time===null||b.time===null)return a.time===b.time?a.index-b.index:a.time===null?1:-1;
+      return (key==='history'?b.time-a.time:a.time-b.time)||a.index-b.index;
+    }).map(row=>row.item))
+  })));
+}
+
+function renderCoachAgendaSections(appointments,renderCard,now){
+  return coachAgendaSections(appointments,now).map(group=>{
+    const count=group.items.length;
+    const title=escape(group.label)+' · '+count;
+    const body='<div class="m26-agenda-section-cards">'+group.items.map(renderCard).join('')+'</div>';
+    return group.key==='history'
+      ?'<details class="m26-agenda-section" data-coach-agenda-group="history"><summary>'+title+'</summary>'+body+'</details>'
+      :'<section class="m26-agenda-section" data-coach-agenda-group="'+escape(group.key)+'"><h3>'+title+'</h3>'+body+'</section>';
+  }).join('');
+}
+
 function renderAgenda(vm){
   const role=vm.role||vm.rc39?.role;
   const isClient=role==='client';
@@ -735,13 +773,14 @@ function renderAgenda(vm){
     if(!projectionByAppointment.has(projection.appointmentId))
       projectionByAppointment.set(projection.appointmentId,projection);
   }
+  const renderCard=appointment=>{
+    const item=projectionByAppointment.get(appointment.id);
+    return item
+      ?sessionCard(item,role,contractModality,vm.sessionPreviewAssets||{})
+      :renderAgendaStandaloneCard(appointment,role);
+  };
   const cards=appointments.length
-    ?appointments.map((appointment)=>{
-      const item=projectionByAppointment.get(appointment.id);
-      return item
-        ?sessionCard(item,role,contractModality,vm.sessionPreviewAssets||{})
-        :renderAgendaStandaloneCard(appointment,role);
-    }).join('')
+    ?role==='coach'?renderCoachAgendaSections(appointments,renderCard,new Date(nowMs)):appointments.map(renderCard).join('')
     :'<section class="m26-empty"><h3>Agenda vacía</h3><p>No hay citas dentro del alcance actual.</p></section>';
 
   const calendar=role==='coach'?`<section class="m26-panel m26-rc62-agenda-calendar-panel m30-agenda-calendar" aria-labelledby="m26-rc62-agenda-title">
