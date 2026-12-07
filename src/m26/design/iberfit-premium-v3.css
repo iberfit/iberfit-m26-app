@@ -3354,9 +3354,12 @@
 }
 
 
-/* U100 · Desktop editorial two-row hierarchy, no fake cards or actions.
- * Row 1: verified greeting + primary action; row 2: actual week + real
- * Entreno/Evolución/Bienestar. Reading and tab order remain left → right. */
+/* U100 · Desktop editorial hierarchy, no fake cards or actions.
+ * Main action first, then today's real activity only when populated, then
+ * actual week and real Entreno/Evolución/Bienestar. Auto placement follows DOM order. */
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-stage > .m26-today-activity[hidden]{
+  display:none;
+}
 @media(min-width:1000px){
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-stage{
     grid-template-columns:minmax(0,1fr) minmax(0,1fr);
@@ -3369,14 +3372,16 @@
     gap:clamp(.9rem,2vw,1.5rem);
     align-items:center;
   }
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-stage > .m26-today-activity{
+    grid-column:1/-1;
+    min-width:0;
+  }
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-stage > .m26-client-week-rail{
     grid-column:1;
-    grid-row:2;
     min-width:0;
   }
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-stage > .m26-client-home-compass{
     grid-column:2;
-    grid-row:2;
     min-width:0;
   }
 }

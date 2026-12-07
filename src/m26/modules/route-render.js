@@ -803,7 +803,7 @@ function renderClientHoyRoute(vm) {
           </div>
           ${challengeProgress===null?'':`<progress max="100" value="${escapeHtml(challengeProgress)}" aria-label="${escapeHtml(challenge.title||'Reto')} ${escapeHtml(challengeProgress)}%">${escapeHtml(challengeProgress)}%</progress>`}
           <div class="m26-inline-actions">
-            <button type="button" class="m26-primary-action" data-m26-area="retos">Ver reto</button>
+            <button type="button" data-m26-area="retos">Ver reto</button>
           </div>
         </section>`
     :'';
@@ -987,11 +987,10 @@ function renderClientHoyRoute(vm) {
       </section>
     </section>
 
+    ${renderClientTodayActivity()}
     ${trainingSurface?renderClientWeekRail(upcoming,vm.rc39?.generatedAt||new Date()):''}
     ${clientCompass}
     </section>
-
-    ${renderClientTodayActivity()}
     ${trainingSurface?renderAthleticClientEvidence(vm.clientProgressSummary):''}
     ${renderClientDayContext(vm.clientDayContext,{heroArea:primary.area})}
 
