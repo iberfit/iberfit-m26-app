@@ -4996,3 +4996,16 @@
   }
   .m26-shell[data-m26-role="admin"] .m26-main .m26-admin-table tbody tr:nth-child(even){background:Canvas}
 }
+
+/* ULTIMATE 360: draft-only Coach adjustments; retain native input and focus. */
+.m26-session-coach-set-fields .m26-session-quick-adjust{
+  grid-column:1/-1;display:flex;gap:8px;margin-block:4px 8px;min-width:0;
+}
+.m26-session-coach-set-fields .m26-session-quick-adjust>button{
+  min-height:44px;min-width:44px;flex:1;max-width:100%;
+  font-variant-numeric:tabular-nums;touch-action:manipulation;
+}
+.m26-session-coach-set-fields .m26-session-quick-adjust>button:disabled{opacity:.45;cursor:default}
+.m26-session-coach-set-fields .m26-session-quick-adjust>button:focus-visible{
+  outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px;
+}

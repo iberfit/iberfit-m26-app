@@ -22,6 +22,29 @@ import {liveHeartRatePresentation} from './session-ui.js';
 import {deriveLiveSessionIntelligence,LIVE_SESSION_CURRENT_READING_MAX_AGE_MS} from '../intelligence/live-session-intelligence.js';
 import {sessionDeliveryModality,sessionDeliveryOwnership,sessionRequiresConfirmedAppointment,actorCanExecuteSession,sessionReadyToStart} from '../rc39/session-policy.js';
 
+// Draft-only adjustment. Never interpret ambiguous equipment, missing measurements or effort.
+export function quickSetAdjustment({field,value,direction,loadUnit}={}){
+  if(direction!==-1&&direction!==1)return null;
+  const raw=String(value??'').trim();
+  if(field==='reps'){
+    if(!/^\d{1,5}$/u.test(raw))return null;
+    const current=Number(raw),next=current+direction;
+    return current<=10000&&next>=0&&next<=10000?String(next):null;
+  }
+  if(field!=='load')return null;
+  const match=raw.match(/^(\d{1,6}(?:[.,]\d{1,3})?)(?:\s*(kg|lb))?$/iu);
+  if(!match)return null;
+  const suffix=String(match[2]||'').toLowerCase();
+  const selected=String(loadUnit??'').trim().toLowerCase();
+  if(selected&&!['kg','lb'].includes(selected))return null;
+  if(suffix&&selected&&suffix!==selected)return null;
+  if(!suffix&&!selected)return null;
+  const current=Number(match[1].replace(',','.'));
+  const next=Math.round((current+direction*0.5)*1000)/1000;
+  if(!Number.isFinite(next)||next<0||current>100000||next>100000)return null;
+  const formatted=String(next).replace('.',match[1].includes(',')?',':'.');
+  return formatted+(suffix?' '+suffix:'');
+}
 function fieldValues(root){const out={};for(const node of root.querySelectorAll?.('[data-set-field]')||[])out[node.getAttribute('data-set-field')]=node.value;return out;}
 function feedbackValues(root){return {sessionRpe:root.querySelector?.('[data-session-feedback-rpe]')?.value??'',comment:root.querySelector?.('[data-session-feedback-comment]')?.value??'',pain:Boolean(root.querySelector?.('[data-session-feedback-pain]')?.checked),painNotes:root.querySelector?.('[data-session-feedback-pain-notes]')?.value??''};}
 function authoritativeRevisionOrFallback(raw,fallback){
@@ -996,7 +1019,22 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     else if(pending)button.removeAttribute?.('title');
     else button.setAttribute?.('title','No hay cambios pendientes para sincronizar');
   }
+  function syncQuickAdjustmentControls(context=getContext()){
+    const step=context?.execution&&context?.session?currentStep(context.execution,context.session):null;
+    const available=Boolean(isCoachContext(context)&&step&&context.execution.status==='active'&&
+      !sessionActionPending&&!startPending&&!exitPending&&!executionResultForStep(context.execution,step));
+    for(const button of root.querySelectorAll?.('[data-session-action="adjust-set-draft"]')||[]){
+      const field=button.getAttribute?.('data-adjust-field');
+      const control=['reps','load'].includes(field)?root.querySelector?.('[data-set-field="'+field+'"]'):null;
+      const next=control?quickSetAdjustment({field,value:control.value,
+        direction:Number(button.getAttribute?.('data-adjust-direction')),
+        loadUnit:root.querySelector?.('[data-set-field="loadUnit"]')?.value}):null;
+      button.disabled=!available||!control||next===null;
+      button.setAttribute?.('aria-disabled',button.disabled?'true':'false');
+    }
+  }
   function syncQuickRpeControl(){
+    syncQuickAdjustmentControls();
     const input=root.querySelector?.('[data-set-field="rpe"]');
     const selected=Number(input?.value);
     for(const button of root.querySelectorAll?.('[data-session-action="set-rpe-quick"]')||[]){
@@ -1652,6 +1690,23 @@ async function click(event){
   if(contextual){const details=root.querySelector?.('[data-session-observed-context]');if(details)details.open=true;}
   applySetDraftValues(context,values,{message:contextual?'Referencia y contexto anterior preparados como borrador. Comprueba variante, equipo, lado y unidad; registra el esfuerzo real.':'Reps, tiempo y carga de la serie anterior preparados. Registra el esfuerzo real antes de confirmar.'});
   return;
+}if(action==='adjust-set-draft'){
+   const field=button.getAttribute('data-adjust-field');
+   if(!isCoachContext(context)||sessionActionPending||startPending||exitPending||
+     context?.execution?.status!=='active'||!context?.session||!['reps','load'].includes(field))return;
+   const step=currentStep(context.execution,context.session);
+   if(!step||executionResultForStep(context.execution,step))return;
+   const control=root.querySelector?.('[data-set-field="'+field+'"]');
+   const next=control?quickSetAdjustment({field,value:control.value,
+     direction:Number(button.getAttribute('data-adjust-direction')),
+     loadUnit:root.querySelector?.('[data-set-field="loadUnit"]')?.value}):null;
+   if(next===null)return;
+   // Reuse input persistence and validation. No network mutation or set ACK.
+   control.value=next;
+   const InputEventLike=control.ownerDocument?.defaultView?.Event||globalThis.Event;
+   control.dispatchEvent(new InputEventLike('input',{bubbles:true}));
+   syncQuickAdjustmentControls(context);
+   return;
 }if(action==='set-rpe-quick'){
   const value=Number(button.getAttribute('data-rpe-value'));
   const input=root.querySelector?.('[data-set-field="rpe"]');
@@ -1947,6 +2002,7 @@ async function click(event){
     const blockField=event.target.closest?.('[data-session-block-field]');if(blockField&&context.draft){try{context.clearTemplateUndo?.();dispatchSessionAction({...context,action:'update-block',payload:{blockId:blockField.getAttribute('data-block-id'),exerciseId:blockField.getAttribute('data-exercise-id')||null,field:blockField.getAttribute('data-session-block-field'),value:blockField.value}});}catch(error){onError(error);}}
     const setField=event.target.closest?.('[data-set-field]');if(setField&&context.execution&&context.session){try{const saved=updateActiveSetDraft(context.execution,context.session,fieldValues(root));if(saved)queueExecutionDraftPersist(context);}catch(error){onError(error);}}
     if(setField?.getAttribute?.('data-set-field')==='rpe')syncQuickRpeControl();
+    else if(setField)syncQuickAdjustmentControls(context);
     const feedbackField=event.target.closest?.('[data-session-feedback-rpe],[data-session-feedback-comment],[data-session-feedback-pain],[data-session-feedback-pain-notes]');if(feedbackField&&context.execution){try{const saved=updateFinalFeedbackDraft(context.execution,feedbackValues(root));if(saved)queueExecutionDraftPersist(context);}catch(error){onError(error);}if(feedbackField.matches?.('[data-session-feedback-pain]'))syncFeedbackPainControl();if(feedbackField.matches?.('[data-session-feedback-rpe]'))syncFeedbackRpeControl();}
     if(draftField||blockField)queueAutosave(context);
     if(sessionActionPending)queueMicrotask(syncPendingNextControls);

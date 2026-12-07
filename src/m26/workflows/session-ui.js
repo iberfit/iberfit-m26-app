@@ -1805,6 +1805,7 @@ const durationObservationField=`<label data-session-field-priority="${isTimedStr
 const strengthObservationFields=isTimedStrength
   ?`${durationObservationField}${repetitionObservationField}`
   :`${repetitionObservationField}${durationObservationField}`;
+const quickAdjustment=(field,label,minus,plus,amount)=>`<div class="m26-session-quick-adjust" role="group" aria-label="${e(label)}"><button type="button" data-session-action="adjust-set-draft" data-adjust-field="${field}" data-adjust-direction="-1" aria-label="${e(minus)}" disabled aria-disabled="true">−${amount}</button><button type="button" data-session-action="adjust-set-draft" data-adjust-field="${field}" data-adjust-direction="1" aria-label="${e(plus)}" disabled aria-disabled="true">+${amount}</button></div>`;
 const setEntryFields=executionProfile.cardio
   ?cardioSetEntryFields(executionProfile,planned,isCoach)
   :executionProfile.kind==='carry'?carrySetEntryFields(planned,isCoach)
@@ -1812,8 +1813,10 @@ const setEntryFields=executionProfile.cardio
   ?`<div class="m26-session-coach-set-fields" data-session-coach-set-fields>
       <div class="m26-session-coach-work-fields" data-session-entry-group="work">
         ${strengthObservationFields}
+        ${executionProfile.kind==='strength'?quickAdjustment('reps','Ajuste rápido de repeticiones','Restar una repetición','Añadir una repetición','1'):''}
       </div>
       <label class="m26-session-coach-load-field" data-session-field-priority="primary" data-session-entry-group="load">Carga<input type="text" maxlength="80" enterkeyhint="next" data-set-field="load"></label>
+      ${executionProfile.kind==='strength'?quickAdjustment('load','Ajuste rápido de carga','Restar media unidad de carga','Añadir media unidad de carga','½'):''}
       <div class="m26-session-coach-effort-fields" data-session-entry-group="effort">
         <div class="m26-session-coach-effort-pair">
           <label data-session-field-priority="primary">RPE<input type="number" min="1" max="10" step="0.5" inputmode="decimal" enterkeyhint="done" data-set-field="rpe" data-session-enter-complete required placeholder="${e(explicitRpe===null?'RPE real':`Objetivo ${explicitRpe}`)}"></label>

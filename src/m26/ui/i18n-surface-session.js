@@ -1,4 +1,10 @@
 export const SESSION_SURFACE_ROWS=Object.freeze([
+["Ajuste rápido de repeticiones","Quick repetition adjustment","Ajustement rapide des répétitions","Ajuste rápido de repetições"],
+["Restar una repetición","Subtract one repetition","Retirer une répétition","Retirar uma repetição"],
+["Añadir una repetición","Add one repetition","Ajouter une répétition","Adicionar uma repetição"],
+["Ajuste rápido de carga","Quick load adjustment","Ajustement rapide de la charge","Ajuste rápido de carga"],
+["Restar media unidad de carga","Subtract half a load unit","Retirer une demi-unité de charge","Retirar meia unidade de carga"],
+["Añadir media unidad de carga","Add half a load unit","Ajouter une demi-unité de charge","Adicionar meia unidade de carga"],
 ["Series de este ejercicio","Sets in this exercise","Séries de cet exercice","Séries deste exercício"],
 ["Registrada","Recorded","Enregistrée","Registada"],
 ["Omitida","Skipped","Ignorée","Omitida"],
