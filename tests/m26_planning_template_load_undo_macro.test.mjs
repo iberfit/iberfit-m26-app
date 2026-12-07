@@ -42,3 +42,8 @@ test('MASTERY selection is captured before awaiting draft flush and scoped again
  assert.match(load,/captureTemplateScope\(\)\.assertCurrent\(\)/u);
  assert.match(load,/resolveSessionTemplateSelection/u);
 });
+
+test('MASTERY stale selection recovery retains the draft and offers actionable focus',()=>{
+ const source=fs.readFileSync('src/m26/workflows/session-sync-recovery-ui.js','utf8');
+ assert.match(source,/M26_SESSION_TEMPLATE_SELECTION_STALE:\{message:'[^']*el borrador se conserva\.',focusSelector:'\[data-session-template-select\]'\}/u);
+});

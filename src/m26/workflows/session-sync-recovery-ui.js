@@ -1,6 +1,8 @@
 const REVIEWABLE_SYNC_STATES=new Set(['conflict','rejected']);
 export const TRAINING_SERVICE_NOT_ACTIVE='TRAINING_SERVICE_NOT_ACTIVE';
 const ACTIONABLE_FAILURE_MESSAGES=Object.freeze({
+  M26_SESSION_TEMPLATE_SELECTION_STALE:{message:'La versión de la plantilla seleccionada ha cambiado. Vuelve a seleccionarla; el borrador se conserva.',focusSelector:'[data-session-template-select]'},
+  M26_SESSION_TEMPLATE_SELECTION_REQUIRED:{message:'Selecciona una plantilla antes de cargarla.',focusSelector:'[data-session-template-select]'},
   ENTITY_NOT_FOUND:{message:'La sesión aún no existe en el servidor. El borrador está conservado: vuelve a revisar la sesión antes de publicar; no crees copias.',focusSelector:'[data-session-action="preview"]'},
   PREVIEW_REQUIRED:{message:'Revisa la vista previa de la sesión y confirma los datos antes de publicarla.',focusSelector:'[data-session-action="preview"]'},
   M26_SESSION_CONFIRM_NOT_VISIBLE:{message:'La publicación fue aceptada, pero no se pudo confirmar su visibilidad. El borrador se conserva. Revisa el estado antes de repetir.',focusSelector:'[data-session-action="preview"]'},
