@@ -5,6 +5,7 @@ import {iberfitExtraSurfaceTranslate} from './i18n-surface-extra.js';
 // Static, deterministic surface catalogue. Spanish is the canonical source text;
 // EN/FR/PT values are committed with the application and never generated at runtime.
 const ROWS=Object.freeze([
+  ['Guardar contacto','Save contact','Enregistrer le contact','Guardar contacto'],
   ["Bienestar, deportes y dispositivos","Wellbeing, sports and devices","Bien-être, sports et appareils","Bem-estar, desporto e dispositivos"],
   ["Miércoles","Wednesday","Mercredi","Quarta-feira"],
   ["Sábado","Saturday","Samedi","Sábado"],
