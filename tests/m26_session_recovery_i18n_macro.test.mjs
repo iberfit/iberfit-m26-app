@@ -17,7 +17,7 @@ function actionableMessages(source){
 
 test('todos los mensajes operativos recuperables están clasificados por i18n',()=>{
   const messages=actionableMessages(recovery());
-  assert.equal(messages.length,44,'44 mensajes efectivos, sin duplicar REVISION_MISMATCH');
+  assert.equal(messages.length,47,'47 mensajes efectivos, sin duplicar REVISION_MISMATCH');
   assert.ok(messages.includes('La variante, el equipo, el lado o la unidad no coinciden con la serie anterior. Usa «Usar y revisar», comprueba el contexto y confirma la serie manualmente.'));
   assert.equal((recovery().match(/^\s*REVISION_MISMATCH:/gmu)||[]).length,1,'cada código tiene un solo contrato de recuperación');
   assert.ok(messages.includes('La alternativa requiere una prescripción diferente. Conserva lo registrado y selecciona un ejercicio compatible o consulta con tu Coach.'));

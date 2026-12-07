@@ -113,8 +113,10 @@ test('RC61.2 controller primes existing states and uses WeakMap signatures',()=>
 
 test('RC61.2 observer includes semantic visibility and status attributes',()=>{
   const source=read('src/m26/motion/motion-controller.js');
-  assert.match(source,/attributeFilter:\['class','data-status','aria-busy','aria-hidden','hidden'\]/u);
-  assert.match(source,/interestingMutationNodes/u);
+  assert.match(source,/attributeFilter:\['class','data-status','aria-busy','aria-hidden','hidden','inert'\]/u);
+  assert.match(source,/function onMutations\(records\)/u);
+  assert.match(source,/characterData:true/u);
+  assert.match(source,/const targets=new Set\(\),subtrees=new Set\(\)/u);
   assert.match(source,/visitMotionStateNodes/u);
 });
 
