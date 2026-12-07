@@ -66,3 +66,22 @@ test('MASTERY legacy unscoped reference remains available, canonical ownership i
  assert.equal(scopedSessionExerciseMemory(legacy,'c','sq'),legacy);
  assert.equal(scopedSessionExerciseMemory({...legacy,source:'sessionExecutions.results'},'c','sq'),null);
 });
+
+test('MASTERY quantified progression stays in Coach planning and never mutates draft or live session',()=>{
+ const exerciseContext={variantId:'standard',equipmentId:'machine-a',loadBasis:'total',side:'bilateral',loadUnit:'kg'};
+ const entries=[8,10,12].map((reps,index)=>({id:'strength-'+index,clientId:'c',status:'completed',syncStatus:'clean',
+  completedAt:new Date(Date.UTC(2026,10,index+1)).toISOString(),results:[1,2].map(setNumber=>({
+   exerciseId:'sq',setNumber,reps,load:'20 kg',rpe:8-index*.5,rir:3,...exerciseContext
+  }))}));
+ const m=buildExercisePerformanceMemory({collections:{sessionExecutions:entries}},'c','sq',{now:new Date('2026-12-01T00:00:00Z')});
+ const draft=createSessionDraft({clientId:'c'});
+ addCatalogExercise(draft,'sq',catalog,{sets:2,reps:'8-15',plannedLoad:'20 kg',targetRpe:8,targetRir:2});
+ const before=structuredClone(draft),exerciseMemoryFor=()=>m;
+ const html=renderSessionBuilder({draft,catalog,role:'coach',exerciseMemoryFor});
+ assert.match(html,/data-coach-strength-range-proposal/);
+ assert.match(html,/2 × 13 reps · 20 kg/);
+ assert.deepEqual(draft,before);
+ const execution=createExecution({session:draft,clientId:'c',executionId:'live'});
+ startExecution(execution,{actor:{role:'coach',id:'coach'}});
+ assert.doesNotMatch(renderGuidedExecution({execution,session:draft,catalog,role:'coach',exerciseMemoryFor}),/data-coach-strength-range-proposal/);
+});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildExercisePerformanceMemory} from '../src/m26/engagement/exercise-performance-engine-core.js';
-import {coachProgressionReview,bestComparableStrengthExposure} from '../src/m26/workflows/coach-progression-review.js';
+import {coachProgressionReview,bestComparableStrengthExposure,coachStrengthRangeProposal} from '../src/m26/workflows/coach-progression-review.js';
 
 function memory(records){
  return buildExercisePerformanceMemory({collections:{sessionExecutions:records.map((row,i)=>({
@@ -67,4 +67,30 @@ test('MASTERY reference excludes incompatible loads, equipment, owner and insuff
  assert.equal(bestComparableStrengthExposure({...m,history:[m.latest,foreign]},strength),null);
  assert.equal(bestComparableStrengthExposure(memory([{reps:10,rpe:7},{reps:12,rpe:7}]),strength),null);
  assert.equal(bestComparableStrengthExposure(m,{measurementProfile:'endurance'}),null);
+});
+
+const rangePlan={sets:2,reps:'8–15',plannedLoad:'20 kg',targetRpe:8,targetRir:2};
+const progressionMemory=()=>memory([{reps:8,rpe:8,extra:{...context,rir:2}},
+ {reps:10,rpe:7.5,extra:{...context,rir:3}},{reps:12,rpe:7,extra:{...context,rir:3}}]);
+test('MASTERY progression proposal stays inside the Coach range without increasing load',()=>{
+ const m=progressionMemory(),before=structuredClone(rangePlan);
+ const p=coachStrengthRangeProposal(m,strength,rangePlan);
+ assert.deepEqual(p,{sets:2,reps:13,load:20,unit:'kg',priorReps:12,minRir:3,targetRir:2,pointsUsed:3,range:{low:8,high:15}});
+ assert.deepEqual(rangePlan,before);assert.ok(Object.isFrozen(p));
+ assert.equal(m.latest.sets[0].reps,12);
+});
+test('MASTERY no numerical proposal for incompatible or exhausted prescription',()=>{
+ const m=progressionMemory();
+ for(const patch of [{reps:'8–12'},{reps:'12'},{reps:'30 s'},{sets:3},{plannedLoad:'20 lb'},{plannedLoad:'22.5 kg'},
+ {plannedLoad:'20'},{targetRir:3},{targetRpe:6},{targetRir:null},{alternativeId:'another'}]){
+  assert.equal(coachStrengthRangeProposal(m,strength,{...rangePlan,...patch}),null,JSON.stringify(patch));
+ }
+ assert.equal(coachStrengthRangeProposal(m,{measurementProfile:'endurance'},rangePlan),null);
+});
+test('MASTERY proposal requires scoped longitudinal evidence and observed RIR on every latest set',()=>{
+ const m=progressionMemory();
+ const absent=memory([{reps:8,rpe:8,extra:context},{reps:10,rpe:7.5,extra:context},{reps:12,rpe:7,extra:context}]);
+ assert.equal(coachStrengthRangeProposal(absent,strength,rangePlan),null);
+ assert.equal(coachStrengthRangeProposal({...m,history:[m.latest,m.previous,{...m.history[2],clientId:'foreign'}]},strength,rangePlan),null);
+ assert.equal(coachStrengthRangeProposal({...m,history:[m.latest,m.previous,m.previous]},strength,rangePlan),null);
 });

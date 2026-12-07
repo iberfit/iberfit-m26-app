@@ -1,6 +1,6 @@
 import { currentExerciseSubstitutionScope,executionStructureUndoState,currentStep,nextExecutionStep,executionResultForStep,skippedSetForStep,hasNextExecutionStep,previousSetDraftValues,plannedSetDraftValues } from './session-execution.js';
 import {exerciseMemoryDraftSuggestion,validateSessionDraft} from './session-builder.js';
-import {coachProgressionReview,bestComparableStrengthExposure} from './coach-progression-review.js';
+import {coachProgressionReview,bestComparableStrengthExposure,coachStrengthRangeProposal} from './coach-progression-review.js';
 import { executionElapsedMs,formatDuration,restRemainingSeconds,restCountdownProgress } from './session-timer.js';
 import {renderExerciseMedia,renderExerciseMediaCredit} from '../library/exercise-media-ui.js';
 import {exerciseDisplayName} from '../exercises/names.js';
@@ -629,7 +629,13 @@ function renderBestComparableStrength(memory,exercise,role){
   const effort=Number.isFinite(best.averageRpe)?' · RPE '+e(best.averageRpe):'';
   return `<div class="m26-field m26-wide" data-coach-best-comparable-strength><span>Mejor referencia comparable a la misma carga</span><strong>${e(best.totalReps)} reps · ${e(best.sets)} series · ${e(best.load)} ${e(best.unit)}${effort}</strong><small>${e(exerciseMemoryDate({latest:best}))} · ${e(best.pointsUsed)} <span>exposiciones comparables revisadas</span></small></div>`;
 }
-function renderExerciseMemoryInline(memory,{blockId,exerciseId,clientId,group=false,role,exercise={}}={}){
+function renderCoachStrengthRangeProposal(memory,exercise,prescription,role){
+  if(role!=='coach')return '';
+  const proposal=coachStrengthRangeProposal(memory,exercise,prescription);
+  if(!proposal)return '';
+  return `<div class="m26-field m26-wide" data-coach-strength-range-proposal><span>Propuesta para revisar · misma carga</span><strong>${e(proposal.sets)} × ${e(proposal.reps)} reps · ${e(proposal.load)} ${e(proposal.unit)}</strong><small>RIR mínimo observado: ${e(proposal.minRir)} · RIR objetivo: ${e(proposal.targetRir)}</small><small>Una repetición más por serie dentro del rango previsto. Confirma técnica, material y recuperación antes de editar la prescripción. No se aplica automáticamente.</small></div>`;
+}
+function renderExerciseMemoryInline(memory,{blockId,exerciseId,clientId,group=false,role,exercise={},prescription=null}={}){
   const latest=memory?.latest;
   if(!latest)return '';
   const load=
@@ -683,6 +689,7 @@ function renderExerciseMemoryInline(memory,{blockId,exerciseId,clientId,group=fa
     </div>
     ${renderBestComparableStrength(memory,exercise,role)}
     ${renderCoachProgressionEvidence(review)}
+    ${!group&&prescription?renderCoachStrengthRangeProposal(memory,exercise,prescription,role):''}
     ${renderHistoricalExerciseNotes(memory,{clientId,exerciseId,role})}
   </div>`;
 }
@@ -771,7 +778,7 @@ function exerciseEditor(block,catalog,index,mediaMap,role,exerciseMemoryFor,tota
         <button type="button" data-session-action="remove-block" data-block-id="${e(block.id)}">Eliminar</button>
       </div>
     </header>
-    ${renderExerciseMemoryInline(memory,{blockId:block.id,exerciseId:block.exerciseId,clientId,role,exercise:{...exercise,measurementProfile:block.measurementProfile}})}
+    ${renderExerciseMemoryInline(memory,{blockId:block.id,exerciseId:block.exerciseId,clientId,role,exercise:{...exercise,measurementProfile:block.measurementProfile},prescription:block})}
     <div class="m26-field-grid m26-builder-core-prescription">
       ${prescriptionWorkFields(block.id,'',exercise,block)}
     </div>
