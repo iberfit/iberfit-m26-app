@@ -107,3 +107,15 @@ test('UX02B cardio and carry use explicit target semantics and retain required o
   const carry=source.slice(source.indexOf('function carrySetEntryFields'),source.indexOf('function actualStrengthContextFields'));
   assert.match(carry,/data-set-field="rpe" required placeholder=/u);
 });
+
+test('UX02C feedback context is visible before entry and finish remains explicit',()=>{
+  const context=fixture(1);
+  recordSet(context.execution,context.session,{reps:8,rpe:8});
+  advanceExecution(context.execution);
+  const html=htmlFor('coach',context);
+  assert.ok(html.indexOf('data-session-coach-feedback-privacy')<html.indexOf('data-session-feedback-comment'));
+  assert.ok(html.indexOf('El trabajo realizado está registrado.')<html.indexOf('data-session-feedback-rpe'));
+  assert.equal((html.match(/data-session-action="finish"/gu)||[]).length,1);
+  assert.match(html,/data-session-feedback-comment maxlength="2000" required/u);
+  assert.match(html,/data-session-feedback-pain-detail hidden/u);
+});

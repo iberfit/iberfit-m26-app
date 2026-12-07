@@ -104,3 +104,6 @@ Move existing next cue and action group near timer before correction/media in re
 
 ## UX02B — Plain-language actual effort
 Explicit objective placeholders replace default cardio RPE 7; observed RPE required markup, carry/strength client labels clarified, optional RIR explanation and existing quick effort scale before optional strength context. Four translations per locale catalogue. Four test cases prepared; isolated helper/template checks passed; full Node/browser and physical validation pending. No changes to controller or authorization. Preserve current branch and no PR.
+
+## UX02C — Preparation, sport-specific transitions and closeout
+Move sole ready start after summary and pre-start warnings, before full roadmap. Reuse canonical sport prescription for next-step preview, preserve strength references, display feedback/privacy/review context before entry. No changed action/controller/domain or persisted values. Three regression cases prepared; exact helper and source checks passed, full render/browser/physical acceptance pending. Continue UX03 without PR.

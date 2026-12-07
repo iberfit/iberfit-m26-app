@@ -5,7 +5,7 @@ import test from 'node:test';
 import {createExerciseCatalog} from '../src/m26/exercises/catalog.js';
 import {createSessionDraft,addCatalogExercise} from '../src/m26/workflows/session-builder.js';
 import {createExecution,startExecution,recordSet} from '../src/m26/workflows/session-execution.js';
-import {renderGuidedExecution} from '../src/m26/workflows/session-ui.js';
+import {renderGuidedExecution,nextSessionTargetSummary} from '../src/m26/workflows/session-ui.js';
 import {iberfitSurfaceTranslate} from '../src/m26/ui/i18n-surface.js';
 
 const data=JSON.parse(
@@ -216,4 +216,15 @@ test('SIGNATURE current exercise allows explicit large reference in both roles w
     assert.match(html.slice(current,currentEnd),/data-exercise-media-open/);
     assert.doesNotMatch(html.slice(upcoming,nextEnd),/data-exercise-media-open/);
   }
+});
+
+test('UX02C next-step objective preserves discipline-specific prescription and does not invent effort',()=>{
+  const running=nextSessionTargetSummary({plannedDistanceKm:5,plannedDurationMinutes:30,plannedPace:'06:00',targetRpe:6,targetRir:3},{name_es:'Carrera continua'});
+  assert.match(running,/5 km/);assert.match(running,/30 min/);assert.match(running,/06:00 min\/km/);assert.match(running,/RPE 6/);assert.doesNotMatch(running,/RIR/);
+  const swim=nextSessionTargetSummary({plannedDistanceM:400,plannedPacePer100M:'02:00',targetRpe:7},{name_es:'Natación'});
+  assert.match(swim,/400 m/);assert.match(swim,/02:00 min\/100 m/);assert.doesNotMatch(swim,/min\/km/);
+  const carry=nextSessionTargetSummary({plannedDistanceM:30,plannedLoad:'20 kg',targetRpe:5},{name_es:'Farmer carry'});
+  assert.match(carry,/30 m/);assert.match(carry,/20 kg/);
+  assert.equal(nextSessionTargetSummary({reps:'8',tempo:'controlado',targetRpe:7,targetRir:0},{name_es:'Sentadilla'}),'8 · ritmo controlado · RPE 7 · RIR 0');
+  assert.doesNotMatch(nextSessionTargetSummary({plannedDistanceKm:2,targetRpe:null},{name_es:'Carrera continua'}),/RPE/);
 });

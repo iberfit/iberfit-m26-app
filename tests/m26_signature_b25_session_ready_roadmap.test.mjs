@@ -48,3 +48,14 @@ test('B25 tipografía, interacción, tres roles y contraste preservados',()=>{
   for(const role of ['client','coach','admin'])assert.match(css,new RegExp('m26-shell\\[data-m26-role="'+role+'"\\]'));
   assert.match(css,/@media\(forced-colors:active\)/);
 });
+
+test('UX02C ready session has exactly one real start action before the complete roadmap',()=>{
+  for(const role of ['client','coach']){
+    const record=session('guided_in_app',8);
+    const html=renderGuidedExecution({execution:execution(record),session:record,catalog,role});
+    assert.equal((html.match(/data-session-action="start"/gu)||[]).length,1);
+    assert.ok(html.indexOf('data-session-live-summary')<html.indexOf('data-session-action="start"'));
+    assert.ok(html.indexOf('data-session-action="start"')<html.indexOf('data-signature-ready-playback'));
+    assert.equal((html.match(/class="m26-ready-roadmap-step"/gu)||[]).length,8);
+  }
+});

@@ -442,6 +442,19 @@ function nextExecutionCopy(execution,catalog){
     detail:exerciseDisplayName(ex||{})||'Siguiente ejercicio',
   };
 }
+// Keep the next-step preview consistent with the discipline's prescription.
+export function nextSessionTargetSummary(planned={},exercise={}){
+  const profile=exerciseMeasurementProfile({...exercise,measurementProfile:planned.measurementProfile});
+  return [
+    profile.cardio||profile.kind==='carry'
+      ?metricPrescriptionSummary(planned,{...exercise,measurementProfile:planned.measurementProfile})
+      :planned.reps||null,
+    planned.plannedLoad?`carga ${planned.plannedLoad}`:null,
+    !profile.cardio&&planned.tempo?`ritmo ${planned.tempo}`:null,
+    explicitSessionEffort(planned.targetRpe,{min:1,max:10})!==null?`RPE ${planned.targetRpe}`:null,
+    !profile.cardio&&profile.kind!=='carry'&&explicitSessionEffort(planned.targetRir,{min:0,max:10})!==null?`RIR ${planned.targetRir}`:null,
+  ].filter(Boolean).join(' · ')||'Según indicación';
+}
 function nextSessionPreparation(execution,catalog,mediaMap,role){
   const item=currentStep(execution);
   if(!item)return '';
@@ -458,13 +471,7 @@ function nextSessionPreparation(execution,catalog,mediaMap,role){
     fallback:false,
   });
   const planned=next.prescription||{};
-  const target=[
-    planned.reps||null,
-    planned.plannedLoad?`carga ${planned.plannedLoad}`:null,
-    planned.tempo?`ritmo ${planned.tempo}`:null,
-    explicitSessionEffort(planned.targetRpe,{min:1,max:10})!==null?`RPE ${planned.targetRpe}`:null,
-    explicitSessionEffort(planned.targetRir,{min:0})!==null?`RIR ${planned.targetRir}`:null,
-  ].filter(Boolean).join(' · ')||'Según indicación';
+  const target=nextSessionTargetSummary(planned,exercise);
   const media=visual
     ?`<div class="m26-session-next-exercise-media" data-session-next-exercise-media aria-label="Vista previa del siguiente ejercicio">${visual}</div>`
     :'';
@@ -1756,14 +1763,14 @@ export function renderGuidedExecution({execution,session,catalog,actionState,med
         </div>
         ${sessionLiveSummary(execution,session,{ready:true})}
         ${goal}
-        ${renderReadyWorkoutRoadmap({execution,session,catalog,role})}
-        ${readySportPreview}
         ${sessionDurationConsistencyNotice(execution,session,{role})}
         ${isCoach?'':renderSessionHealthContext(wearableContext)}
         <div class="m26-session-live-actions">
           <button type="button" data-session-action="exit-session">Volver</button>
           <button type="button" class="m26-primary-action" data-session-action="start">Comenzar entrenamiento</button>
         </div>
+        ${renderReadyWorkoutRoadmap({execution,session,catalog,role})}
+        ${readySportPreview}
       </div>
     </section>`;
   }
@@ -1798,6 +1805,9 @@ export function renderGuidedExecution({execution,session,catalog,actionState,med
       <div class="m26-panel" data-session-live-feedback>
         <p class="m26-eyebrow">Cierre del entrenamiento</p>
         <h2>${e(feedbackTitle)}</h2>
+        <p>${e(feedbackIntro)}</p>
+        ${feedbackReviewNotice}
+        ${feedbackPrivacyNote?`<p class="m26-notice" data-session-coach-feedback-privacy>${e(feedbackPrivacyNote)}</p>`:''}
         <div class="m26-field-grid">
           <label>${e(rpeLabel)}<input type="number" min="1" max="10" inputmode="numeric" data-session-feedback-rpe required></label>
           ${feedbackQuickRpe}
@@ -1805,8 +1815,6 @@ export function renderGuidedExecution({execution,session,catalog,actionState,med
           <label><input type="checkbox" data-session-feedback-pain aria-controls="m26-session-feedback-pain-detail" aria-expanded="false"> ${e(painLabel)}</label>
           <label data-session-feedback-pain-detail hidden>Detalle de dolor <small>Obligatorio si marcas dolor o molestia</small><textarea id="m26-session-feedback-pain-detail" data-session-feedback-pain-notes maxlength="1000"></textarea></label>
         </div>
-        ${feedbackPrivacyNote?`<p class="m26-notice" data-session-coach-feedback-privacy>${e(feedbackPrivacyNote)}</p>`:''}
-        ${feedbackReviewNotice}
         <p class="m26-notice">Puedes guardar y salir para terminar después. Lo que escribiste queda en este dispositivo; el entrenamiento solo se marca como completado cuando confirmas «Finalizar y guardar».</p>
         <div class="m26-session-live-actions">
           ${reviewLastSetAction}
@@ -1819,7 +1827,6 @@ export function renderGuidedExecution({execution,session,catalog,actionState,med
           <div>
             <p class="m26-eyebrow">Entrenamiento terminado</p>
             <h2>Último paso: cerrar la sesión</h2>
-            <p>${e(feedbackIntro)}</p>
           </div>
           <span class="m26-session-live-status">Cierre</span>
         </div>
