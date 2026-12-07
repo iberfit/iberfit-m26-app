@@ -5509,9 +5509,17 @@ function clientBottomNavItem(item,currentKind,{adherenceReview=false,progressRea
   return `<button type="button" class="m26-client-bottom-nav-item${active?' is-active':''}" data-m26-area="${escapeHtml(item.area)}"${guideAttribute} aria-label="${escapeHtml(item.label)}"${active?' aria-current="page"':''}><span class="m26-client-bottom-nav-icon" aria-hidden="true">${clientBottomNavIcon(item.key)}</span><span class="m26-client-bottom-nav-label m26-client-bottom-nav-label-full" aria-hidden="true">${escapeHtml(item.label)}</span><span class="m26-client-bottom-nav-label m26-client-bottom-nav-label-compact" aria-hidden="true">${escapeHtml(item.shortLabel||item.label)}</span></button>`;
 }
 
-function clientBottomNavMore(currentKind){
-  const active=CLIENT_BOTTOM_NAV_MORE_KINDS.includes(currentKind);
-  return `<details class="m26-client-bottom-nav-more${active?' is-active':''}"><summary class="m26-client-bottom-nav-item${active?' is-active':''}" aria-haspopup="menu" aria-controls="m26-client-bottom-nav-menu" aria-expanded="false"${active?' aria-current="page"':''}><span class="m26-client-bottom-nav-icon" aria-hidden="true">${clientBottomNavIcon('mas')}</span><span class="m26-client-bottom-nav-label">Más</span></summary><div id="m26-client-bottom-nav-menu" class="m26-client-bottom-nav-menu" role="menu" aria-label="Más opciones"><button type="button" role="menuitem" data-m26-client-context-guide-open><span>Guía IBERFIT</span><small>Explica esta pantalla cuando lo necesites</small></button><button type="button" role="menuitem" data-m26-area="informes"${currentKind==='informes'?' aria-current="page"':''}><span>Informes</span><small>Evaluaciones y evolución compartida</small></button><button type="button" role="menuitem" data-m26-area="actividad"${currentKind==='actividad'?' aria-current="page"':''}><span>Bienestar y hábitos</span><small>Registros y dispositivos</small></button><button type="button" role="menuitem" data-m26-area="mensajes"${currentKind==='mensajes'?' aria-current="page"':''}><span>Mensajes</span><small>Habla con tu entrenador</small></button><button type="button" role="menuitem" data-m26-area="retos"${currentKind==='retos'?' aria-current="page"':''}><span>Retos y comunidad</span><small>Constancia, objetivos e hitos</small></button><button type="button" role="menuitem" data-m26-area="ajustes"${currentKind==='ajustes'?' aria-current="page"':''}><span>Ajustes</span><small>Preferencias y privacidad</small></button></div></details>`;
+function clientBottomNavMore(currentKind,allowed,primaryAreas){
+  const active=CLIENT_BOTTOM_NAV_MORE_KINDS.includes(currentKind)&&allowed.has(currentKind)&&!primaryAreas.has(currentKind);
+  const destinations=[
+    ['informes','Informes','Evaluaciones y evolución compartida'],
+    ['actividad','Mi actividad','Bienestar, deportes y dispositivos'],
+    ['mensajes','Mensajes','Habla con tu entrenador'],
+    ['retos','Retos y comunidad','Constancia, objetivos e hitos'],
+    ['ajustes','Ajustes','Preferencias y privacidad'],
+  ].filter(([area])=>allowed.has(area)&&!primaryAreas.has(area)).map(([area,label,detail])=>
+    `<button type="button" role="menuitem" data-m26-area="${escapeHtml(area)}"${currentKind===area?' aria-current="page"':''}><span>${escapeHtml(label)}</span><small>${escapeHtml(detail)}</small></button>`).join('');
+  return `<details class="m26-client-bottom-nav-more${active?' is-active':''}"><summary class="m26-client-bottom-nav-item${active?' is-active':''}" aria-haspopup="menu" aria-controls="m26-client-bottom-nav-menu" aria-expanded="false"><span class="m26-client-bottom-nav-icon" aria-hidden="true">${clientBottomNavIcon('mas')}</span><span class="m26-client-bottom-nav-label">Más</span></summary><div id="m26-client-bottom-nav-menu" class="m26-client-bottom-nav-menu" role="menu" aria-label="Más opciones"><button type="button" role="menuitem" data-m26-client-context-guide-open><span>Guía IBERFIT</span><small>Explica esta pantalla cuando lo necesites</small></button>${destinations}</div></details>`;
 }
 
 
@@ -5530,7 +5538,18 @@ export function renderClientBottomNav(vm){
       currentKind==='hoy'&&
       vm?.clientGuide?.progressReady===true,
   };
-  return `<div class="m26-client-bottom-nav-layer"><nav class="m26-client-bottom-nav" aria-label="Navegación principal de la aplicación cliente">${CLIENT_BOTTOM_NAV_ITEMS.map((item)=>clientBottomNavItem(item,currentKind,guidance)).join('')}${clientBottomNavMore(currentKind)}</nav></div>`;
+  const allowed=new Set(Array.isArray(vm?.clientNavigationAreas)?vm.clientNavigationAreas:
+    [...CLIENT_BOTTOM_NAV_ITEMS.map(item=>item.area),...CLIENT_BOTTOM_NAV_MORE_KINDS]);
+  const items=CLIENT_BOTTOM_NAV_ITEMS.filter(item=>allowed.has(item.area));
+  // An IRI-only client needs reports, contact and account, not training
+  // shortcuts that send them back to the reports page.
+  if(allowed.has('informes')&&!allowed.has('planificacion')){
+    for(const [area,label,key] of [['informes','Informes','progreso'],['mensajes','Mensajes','mas']]){
+      if(allowed.has(area))items.push({area,label,key,activeKinds:[area]});
+    }
+  }
+  const primaryAreas=new Set(items.map(item=>item.area));
+  return `<div class="m26-client-bottom-nav-layer"><nav class="m26-client-bottom-nav"${items.length===3?' data-client-nav-size="four"':items.length===1?' data-client-nav-size="two"':items.length===2?' data-client-nav-size="three"':''} aria-label="Navegación principal de la aplicación cliente">${items.map((item)=>clientBottomNavItem(item,currentKind,guidance)).join('')}${clientBottomNavMore(currentKind,allowed,primaryAreas)}</nav></div>`;
 }
 
 function renderClientRouteShell(vm,content){

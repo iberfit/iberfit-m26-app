@@ -1438,7 +1438,14 @@ export function createRouteViewModel(shellVm,state,now=new Date(),options={}){
       adminContextBase,
     });
   }
-  const result=createAdminRouteViewModel(communication,shellVm,state,now);
+  let result=createAdminRouteViewModel(communication,shellVm,state,now);
+  if(directoryRole==='client'&&shellVm?.navigation){
+    const nav=shellVm.navigation;
+    const clientNavigationAreas=Object.freeze([...new Set(
+      [...(nav.primary||[]),...(nav.context||[]),...(nav.tools||[])].map(item=>item?.key).filter(Boolean)
+    )]);
+    result=Object.freeze({...result,clientNavigationAreas});
+  }
   if(!['planificacion','sesion','agenda'].includes(result?.kind))return result;
   // The catalogue and validated media manifest are presentation-only.
   // They never modify the Client's RLS-projected session data.

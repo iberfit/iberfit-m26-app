@@ -592,3 +592,8 @@
     max-width:100%;
   }
 }
+
+/* Client dock uses the authorized service-specific destinations. */
+.m26-client-bottom-nav[data-client-nav-size="four"]{grid-template-columns:repeat(4,minmax(0,1fr))}
+.m26-client-bottom-nav[data-client-nav-size="three"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+.m26-client-bottom-nav[data-client-nav-size="two"]{grid-template-columns:repeat(2,minmax(0,1fr))}
