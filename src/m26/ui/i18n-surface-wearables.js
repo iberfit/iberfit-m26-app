@@ -37,6 +37,8 @@ export const WEARABLE_SURFACE_ROWS=Object.freeze([
   ["Faltan permisos de lectura en Android. Pulsa Revisar permisos de Android.","Android read permissions are missing. Select Review Android permissions.","Des autorisations de lecture Android manquent. Sélectionnez Vérifier les autorisations Android.","Faltam permissões de leitura no Android. Seleciona Rever permissões do Android."],
   ["Entrenamiento IBERFIT confirmado","Confirmed IBERFIT workout","Entraînement IBERFIT confirmé","Treino IBERFIT confirmado"],
   ["Actividad importada · Health Connect","Imported activity · Health Connect","Activité importée · Health Connect","Atividade importada · Health Connect"],
+  ["Quitar filtros","Clear filters","Effacer les filtres","Limpar filtros"],
+  ["Frecuencia cardíaca media","Average heart rate","Fréquence cardiaque moyenne","Frequência cardíaca média"],
   ["Distancia","Distance","Distance","Distância"],
   ["FC media","Average heart rate","Fréquence cardiaque moyenne","FC média"],
   ["Sesiones IBERFIT confirmadas","Confirmed IBERFIT sessions","Séances IBERFIT confirmées","Sessões IBERFIT confirmadas"],

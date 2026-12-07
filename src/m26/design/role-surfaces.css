@@ -6065,3 +6065,8 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
   .m26-shell[data-m26-role="coach"] [data-exercise-memory="builder"] :is([data-coach-best-comparable-strength],[data-coach-strength-range-proposal],[data-coach-progression-review]){border-inline-start-color:CanvasText}
   .m26-shell[data-m26-role="coach"] [data-coach-progression-evidence]>summary:focus-visible{outline-color:Highlight}
 }
+
+/* UX04B: one accessible reset for page-local activity filters. */
+.m26-activity-reset{align-self:end;min-height:48px;min-width:0;max-width:100%;white-space:normal;touch-action:manipulation}
+.m26-activity-reset:focus-visible{outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px}
+@media(forced-colors:active){.m26-activity-reset:focus-visible{outline-color:Highlight}}

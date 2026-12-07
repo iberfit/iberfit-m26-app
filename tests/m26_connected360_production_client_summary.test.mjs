@@ -618,7 +618,7 @@ test('Today shows all available imported rows of the current Santiago civil day,
 
 test('journal filter only selects authorized visible rows and preserves order',async()=>{
   const {connected360FilterActivityRows}=await import('../src/m26/wearables/v46-production-summary.js');
-  const rows=[{label:'Carrera',orderAt:3},{label:'Ciclismo',orderAt:2},{label:'Carrera',orderAt:1}];
+  const rows=[{source:'imported',label:'Carrera',orderAt:3},{source:'imported',label:'Ciclismo',orderAt:2},{source:'imported',label:'Carrera',orderAt:1}];
   assert.deepEqual(connected360FilterActivityRows(rows,'Carrera'),[rows[0],rows[2]]);
   assert.deepEqual(connected360FilterActivityRows(rows,''),rows);
   assert.deepEqual(connected360FilterActivityRows(rows,'Natación'),[]);
@@ -801,4 +801,40 @@ test('PM09A new mastery surfaces preserve native disclosure, keyboard focus and 
   assert.match(admin,/\.m26-admin-availability-editor summary::marker\{color:var\(--iberfit-color-accent-strong\)\}/u);
   assert.match(admin,/\.m26-admin-availability-editor :is\(input,select\)\{width:100%;font-size:16px\}/u);
   assert.match(admin,/\.m26-admin-availability-editor :is\(summary,input,select,button\):focus-visible\{outline-color:Highlight\}/u);
+});
+
+test('UX04B orders sports metrics for reading without changing measurements or time basis',async()=>{
+ const {connected360ActivityMetricPresentation}=await import('../src/m26/wearables/v46-production-summary.js');
+ const row={source:'imported',label:'Carrera',dayDetail:'07:30 · Duración total 30 min · 5 km · FC media 148 lpm · Ritmo total estimado 6:00 min/km'};
+ assert.deepEqual(connected360ActivityMetricPresentation(row),{time:'07:30',metrics:[
+  {label:'Distancia',value:'5 km'},{label:'Ritmo total estimado',value:'6:00 min/km'},
+  {label:'Duración total',value:'30 min'},{label:'Frecuencia cardíaca media',value:'148 lpm'}
+ ]});
+ const apple={...row,label:'Ciclismo',dayDetail:'07:30 · Duración activa 25 min · Duración total 30 min · 10 km · Velocidad activa estimada 24 km/h'};
+ assert.deepEqual(connected360ActivityMetricPresentation(apple).metrics.map(m=>m.label),['Distancia','Velocidad activa estimada','Duración activa','Duración total']);
+ assert.deepEqual(connected360ActivityMetricPresentation({...row,label:'Fuerza',dayDetail:'07:30 · 30 min · FC media 148 lpm'}).metrics.map(m=>m.label),['Duración total','Frecuencia cardíaca media']);
+ assert.equal(connected360ActivityMetricPresentation({...row,dayDetail:'07:30 · formato nuevo'}),null);
+ assert.equal(connected360ActivityMetricPresentation({...row,source:'iberfit'}),null);
+});
+
+test('UX04B does not identify an unknown device as Health Connect even with all sources selected',async()=>{
+ const {connected360FilterActivityRows}=await import('../src/m26/wearables/v46-production-summary.js');
+ const row={source:'imported',label:'Carrera',dayKey:'2026-10-12',dayLabel:'12 octubre',dayDetail:'07:30 · 30 min'};
+ const foreign={...row,provider:'other'};
+ assert.deepEqual(connected360FilterActivityRows([row,foreign]),[row]);
+ assert.deepEqual(connected360WorkoutDays([foreign]),[]);
+ assert.equal(connected360WorkoutDays([row]).length,1);
+});
+
+test('UX04B authorized professional detail and journal share presentation with explicit scope and local reset',()=>{
+ const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
+ const detail=controller.slice(controller.indexOf('function mountConnected360CoachDetailPanel('),controller.indexOf('export function mountConnected360AppleExerciseQaPanel('));
+ assert.match(detail,/row\.authorizationState!=='current'/u);
+ assert.match(detail,/row\.source!=='imported'/u);
+ assert.match(detail,/renderProductionWorkoutDays\(document,page\.rows,target\?\.startedAt\?\?null\)/u);
+ assert.match(detail,/30000/u);
+ const journal=controller.slice(controller.indexOf('export function renderActivityJournalPage('),controller.indexOf('export function createWearableController('));
+ assert.match(journal,/Quitar filtros/u);
+ assert.match(journal,/source='';filter='';/u);
+ assert.doesNotMatch(journal,/localStorage|sessionStorage|fetch\(/u);
 });

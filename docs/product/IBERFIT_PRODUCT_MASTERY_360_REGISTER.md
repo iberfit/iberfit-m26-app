@@ -116,3 +116,6 @@ Extend calendar to independent dates and dated/undated mixtures in Planning, pre
 
 ## UX04A — Mi actividad and trainer access
 Native first authorization copy distinguishes recurring foreground sync from independent professional permission, respects revoked/paused source on reinstall, removes internal naming from device hub. Repair full activity feed exclusion of existing production coach consent panel; reuse server flag and current owner lease in visible host, no new reads or writes on mount. Tests prepared, isolated checks only. Remaining: authenticated permission journey and individual/longitudinal provider scope certification; no deployment.
+
+## UX04B — Readable activity and authorized trainer detail
+Shared chronology/metrics for client and individual trainer detail, discipline-aware metric ordering, unknown source exclusion and page-local filter reset. Existing provider/consent/lease boundaries remain; no extra queries, storage, backend or deployment. Regression cases prepared; isolated model/source checks only. Continue with actual synchronization recovery and historical navigation acceptance.

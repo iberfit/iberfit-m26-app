@@ -114,6 +114,19 @@ export function connected360ActivityDisplayParts(row){
   return {time,metrics};
 }
 
+// Presentation order only: retain every reported value and its time basis.
+export function connected360ActivityMetricPresentation(row){
+  const display=connected360ActivityDisplayParts(row);
+  if(!display)return null;
+  const endurance=['Carrera','Carrera por intervalos','Ciclismo','Natación','Caminata'].includes(row.label);
+  const rank=label=>endurance
+    ?label==='Distancia'?0:label.startsWith('Ritmo')||label.startsWith('Velocidad')?1:label.startsWith('Duración')?2:3
+    :label.startsWith('Duración')?0:label==='FC media'?1:label==='Distancia'?2:3;
+  return {time:display.time,metrics:display.metrics.map((metric,index)=>({metric,index}))
+    .sort((a,b)=>rank(a.metric.label)-rank(b.metric.label)||a.index-b.index)
+    .map(({metric})=>({...metric,label:metric.label==='FC media'?'Frecuencia cardíaca media':metric.label}))};
+}
+
 // The caller supplies only reconciled, confirmed canonical execution dates.
 // An imported record is not proof that it represents a different workout.
 // Keep provenance explicit and never calculate combined counts or adherence.
@@ -156,7 +169,7 @@ export function connected360ActivitySource(row){
 export function connected360FilterActivityRows(rows,filter='',source=''){
   if(!Array.isArray(rows)||rows.length>30||typeof filter!=='string'||
     !['','iberfit','health_connect','apple_health'].includes(source))return Object.freeze([]);
-  return Object.freeze(rows.filter(row=>(filter===''||row?.label===filter)&&
+  return Object.freeze(rows.filter(row=>connected360ActivitySource(row)!==null&&(filter===''||row?.label===filter)&&
     (source===''||connected360ActivitySource(row)===source)));
 }
 // Group by the same Chilean civil date used for visible training timestamps.
@@ -169,7 +182,7 @@ export function connected360WorkoutDays(rows,{beforeStartedAt=null}={}){
   for(const row of rows){
     if(!DAY.test(row?.dayKey||'')||typeof row.dayLabel!=='string'
       ||typeof row.dayDetail!=='string'||!row.dayDetail
-      ||!(row.source==='imported'&&Object.values(WORKOUT_SPORTS).includes(row.label)
+      ||!(row.source==='imported'&&connected360ActivitySource(row)!==null&&Object.values(WORKOUT_SPORTS).includes(row.label)
         ||row.source==='iberfit'&&typeof row.label==='string'&&row.label.trim()&&row.label.length<=120))
       return Object.freeze([]);
     if(!groups.has(row.dayKey))groups.set(row.dayKey,{

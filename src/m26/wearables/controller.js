@@ -27,7 +27,7 @@ import {createConnected360V46QaNativeChannel} from './v46-qa-native-channel.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable} from './v46-prod-native-channel.js';
 import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360RecentOwnerRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360FilterActivityRows,connected360ActivitySource,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360RecentOwnerRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360FilterActivityRows,connected360ActivitySource,connected360ActivityMetricPresentation,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
@@ -604,14 +604,14 @@ function mountConnected360CoachDetailPanel(wrap,{provider,stillCurrent,readProfe
  const controls=()=>{const busy=abort!==null;open.disabled=busy;previous.disabled=busy||!trail.length;next.disabled=busy||following===null;};
  const clear=()=>{epoch++;abort?.abort();abort=null;if(timer!==null){clearTimer(timer);timer=null;}trail=[];cursor=null;following=null;content.replaceChildren();status.textContent='';controls();};
  const retire=()=>{if(retired)return;retired=true;clear();panel.remove();};
- function render(page){
+ function render(page,target){
   if(page?.provider!==provider||page.purpose!==purpose||page.coverage!=='partial'||!Array.isArray(page.rows)||page.rows.length>20||!Object.hasOwn(page,'nextCursor'))throw Error('M26_V59_VIEW_INVALID');
-  let day=null,list=null;
   for(const row of page.rows){
-   if(row?.provider!==provider||row.authorizationState!=='current'||typeof row.dayKey!=='string'||typeof row.dayLabel!=='string'||typeof row.label!=='string'||typeof row.dayDetail!=='string')throw Error('M26_V59_VIEW_INVALID');
-   if(row.dayKey!==day){day=row.dayKey;list=el('ul');content.append(el('h5',row.dayLabel),list);}
-   const item=el('li');item.append(el('strong',row.label),el('p',row.dayDetail));list.append(item);
+   if(row?.provider!==provider||row.source!=='imported'||row.authorizationState!=='current'||typeof row.dayKey!=='string'||typeof row.dayLabel!=='string'||typeof row.label!=='string'||typeof row.dayDetail!=='string')throw Error('M26_V59_VIEW_INVALID');
   }
+  const groups=renderProductionWorkoutDays(document,page.rows,target?.startedAt??null);
+  if(page.rows.length&&!groups.length)throw Error('M26_V59_VIEW_INVALID');
+  content.replaceChildren(...groups);
   status.textContent=page.rows.length?"Entrenamientos autorizados disponibles.":"No hay entrenamientos individuales autorizados en esta página.";
  }
  async function load(target,history){
@@ -622,7 +622,7 @@ function mountConnected360CoachDetailPanel(wrap,{provider,stillCurrent,readProfe
   try{
    const page=await readProfessional(target,live,{signal:controller.signal});
    if(!live())return;
-   render(page);trail=history;cursor=target;following=page.nextCursor;
+   render(page,target);trail=history;cursor=target;following=page.nextCursor;
    timer=setTimer(()=>{if(request===epoch)clear();},30000);
   }catch{if(live()){clear();status.textContent="No se pudieron consultar los entrenamientos autorizados. Comprueba el permiso específico y vuelve a intentarlo.";}}
   finally{if(request===epoch){abort=null;if(active())controls();else clear();}}
@@ -753,7 +753,7 @@ export function renderProductionWorkoutDays(document,rows,beforeStartedAt=null){
       titleRow.className='m26-activity-entry-heading';
       titleRow.append(label,detail);
       item.append(titleRow);
-      const display=connected360ActivityDisplayParts(row);
+      const display=connected360ActivityMetricPresentation(row);
       if(display){
         detail.textContent=display.time;
         titleRow.dataset.activityClock='observed';
@@ -795,6 +795,9 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
   const controls=document.createElement('div');
   controls.className='m26-activity-filters';
   let source='',filter='';
+  const reset=document.createElement('button');
+  reset.type='button';reset.className='m26-activity-reset';reset.textContent='Quitar filtros';
+  let originField=null;
   const sources=[
     ['iberfit','Entrenamiento IBERFIT confirmado'],
     ['health_connect','Health Connect'],
@@ -818,10 +821,13 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
   };
   const render=()=>{
     const visible=connected360FilterActivityRows(rows,filter,source);
-    list.replaceChildren(...renderProductionWorkoutDays(document,visible,beforeStartedAt));
-    status.textContent=visible.length
-      ?'Registros visibles: '+visible.length+' / '+rows.length
-      :rows.length?'No hay registros con estos filtros en esta página.':'No hay registros en esta página.';
+    const groups=renderProductionWorkoutDays(document,visible,beforeStartedAt);
+    list.replaceChildren(...groups);
+    const total=connected360FilterActivityRows(rows).length;
+    status.textContent=groups.length
+      ?'Registros visibles: '+visible.length+' / '+total
+      :total?'No hay registros con estos filtros en esta página.':'No hay registros en esta página.';
+    reset.disabled=!source&&!filter;
   };
   let activityField=null;
   const refreshActivityOptions=()=>{
@@ -833,7 +839,7 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
     activityField.field.hidden=labels.length<2;
   };
   if(sources.length>1){
-    const origin=createFilter('Origen de los registros');
+    const origin=createFilter('Origen de los registros');originField=origin;
     options(origin.select,sources,'Todas las fuentes');
     origin.select.addEventListener('change',()=>{
       source=origin.select.value;refreshActivityOptions();render();
@@ -846,7 +852,14 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
       filter=activityField.select.value;render();
     });
   }
-  if(controls.childNodes.length)content.append(controls);
+  if(controls.childNodes.length){
+    reset.addEventListener('click',()=>{
+      source='';filter='';
+      if(originField)originField.select.value='';
+      refreshActivityOptions();render();
+    });
+    controls.append(reset);content.append(controls);
+  }
   content.append(status,list);render();
   return content;
 }
