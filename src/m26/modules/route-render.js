@@ -6,7 +6,7 @@ import {renderAdminRoute} from '../admin/route-render.js';
 import {renderRc39Route} from '../rc39/route-render.js';
 import {sessionHasExecutableBlocks,sessionReadyToStart,actorCanExecuteSession,sessionIdOf,clientIdOf} from '../rc39/session-policy.js';
 import {IBERFIT_UI_LOCALE,castilianEntityLabel,castilianOperationDetail,castilianPlatformLabel,castilianSourceLabel,castilianStatusLabel} from '../ui/castellano.js';
-import {formatIberfitDate} from '../domain/civil-date.js';
+import {formatIberfitDate,reportCivilDate} from '../domain/civil-date.js';
 import {finiteOptionalNumber} from '../domain/optional-number.js';
 import {formatSleepDuration} from '../wearables/duration-format.js';
 import {renderClientDeviceHub,deviceConfirmedStats} from '../wearables/device-hub.js';
@@ -2077,7 +2077,38 @@ function exerciseProgressSparkline(points,key){
   </svg>`;
 }
 
-function exerciseProgressChartModel(exercise){
+// Use the existing owner-scoped performance engine, not a second comparison
+// algorithm. Legacy recorded points remain visible as descriptive history.
+export function exerciseComparableChartModel(exercise,performance){
+  const facts=performance?.facts||performance;
+  if(!exercise?.exerciseId||String(facts?.exerciseId||'')!==String(exercise.exerciseId))return null;
+  const metrics=facts?.trend?.metrics||{};
+  const definitions=[
+    ['load','Carga registrada'],
+    ['repsPerSet','Repeticiones por serie'],
+    ['secondsPerSet','Tiempo por serie'],
+    ['volumeKg','Volumen registrado'],
+  ];
+  for(const [key,label] of definitions){
+    const metric=metrics[key];
+    if(metric?.comparable!==true||!Array.isArray(metric.points)||metric.points.length<2||metric.points.length>50||
+      typeof metric.unit!=='string'||!metric.unit.trim())continue;
+    const readings=metric.points.map(point=>({
+      date:reportCivilDate(point?.completedAt),value:point?.value,
+    }));
+    if(readings.some(point=>!point.date||typeof point.value!=='number'||!Number.isFinite(point.value)||point.value<0))continue;
+    if(readings.some((point,i)=>i>0&&point.date<readings[i-1].date))continue;
+    const peak=readings.reduce((best,point)=>point.value>=best.value?point:best);
+    return Object.freeze({key,label,unit:metric.unit,points:Object.freeze(readings),
+      pointCount:readings.length,referenceValue:peak.value,referenceDate:peak.date,
+      referenceLabel:'Máximo del periodo mostrado',comparable:true});
+  }
+  return null;
+}
+
+function exerciseProgressChartModel(exercise,performance){
+  const comparable=exerciseComparableChartModel(exercise,performance);
+  if(comparable)return comparable;
   const history=Array.isArray(exercise?.history)
     ?exercise.history
     :[];
@@ -2120,8 +2151,8 @@ function exerciseProgressChartModel(exercise){
             raw===''
               ?null
               :Number(raw);
-          const date=String(point?.at||'').slice(0,10);
-          return Number.isFinite(value)&&/^\d{4}-\d{2}-\d{2}$/u.test(date)
+          const date=reportCivilDate(point?.at);
+          return Number.isFinite(value)&&value>=0&&date
             ?Object.freeze({date,value})
             :null;
         })
@@ -2154,11 +2185,12 @@ function exerciseProgressChartModel(exercise){
     pointCount:selected.points.length,
     referenceValue,
     referenceLabel:'Máximo registrado',
+    comparable:false,
   });
 }
 
-function exerciseProgressChart(exercise,{compact=false}={}){
-  const model=exerciseProgressChartModel(exercise);
+function exerciseProgressChart(exercise,{compact=false,performance=null}={}){
+  const model=exerciseProgressChartModel(exercise,performance);
 
   if(!model){
     return `<div
@@ -2182,11 +2214,12 @@ function exerciseProgressChart(exercise,{compact=false}={}){
   >
     <div class="m26-exercise-progress-chart-heading">
       <div>
-        <small>Métrica con mayor cobertura comparable</small>
+        <small>${model.comparable?'Comparación en condiciones equivalentes':'Historial de mediciones registradas'}</small>
         <strong>${escapeHtml(model.label)}</strong>
       </div>
       ${badge(`${model.pointCount} registros`,'neutral')}
     </div>
+    ${model.comparable?`<div class="m26-exercise-record-reading"><span>Máximo del periodo mostrado</span><strong>${escapeHtml(model.referenceValue)} ${escapeHtml(model.unit)}</strong><small>${escapeHtml(safeDateLabel(model.referenceDate))}</small></div>`:''}
 
     <m26-echart role="group"
       class="m26-echart m26-exercise-progress-echart"
@@ -2198,11 +2231,11 @@ function exerciseProgressChart(exercise,{compact=false}={}){
       data-reference-value="${escapeHtml(model.referenceValue)}"
       data-reference-label="${escapeHtml(model.referenceLabel)}"
       aria-label="${escapeHtml(
-        `${exercise?.exerciseName||'Ejercicio'}: ${model.label}, ${model.pointCount} registros comparables. Máximo registrado ${model.referenceValue} ${model.unit}. La gráfica no interpreta progreso automáticamente.`
+        `${exercise?.exerciseName||'Ejercicio'}: ${model.label}, ${model.pointCount} registros${model.comparable?' comparables':' históricos'}. Máximo registrado ${model.referenceValue} ${model.unit}. La gráfica no interpreta progreso automáticamente.`
       )}"
     ></m26-echart>
 
-    <p class="m26-data-footnote">Se prioriza la métrica comparable con mayor cobertura. El cambio numérico no se interpreta automáticamente como mejora o retroceso.</p>
+    <p class="m26-data-footnote">${model.comparable?'Comparación del historial reciente con condiciones equivalentes según los registros.':'Las condiciones de las mediciones históricas pueden ser distintas; no constituyen una comparación de rendimiento.'} El cambio numérico no se interpreta automáticamente como mejora o retroceso.</p>
   </section>`;
 }
 
@@ -2281,7 +2314,7 @@ function exerciseStudyChart(metricKey,metric,label,assessment,{compact=false}={}
 
   const payload=escapeHtml(JSON.stringify(points));
   const unit=metric?.unit||'';
-  const tone=exerciseStudyTone(assessment,metricKey);
+  const tone=metric?.comparable===true?exerciseStudyTone(assessment,metricKey):'neutral';
   const delta=exerciseStudyMetricDelta(metric);
 
   return `<section
@@ -2558,7 +2591,7 @@ function renderExerciseProgressSection(
     return `<section class="m26-panel m26-exercise-progress-panel">
       <div class="m26-panel-heading">
         <div>
-          <p class="m26-eyebrow">IBERFIT · Evolución 360</p>
+          <p class="m26-eyebrow">IBERFIT · Historial de entrenamiento</p>
           <h2>Evolución por ejercicio</h2>
         </div>
       </div>
@@ -2608,17 +2641,8 @@ function renderExerciseProgressSection(
       ? history.slice(0,5)
       : history.slice(0,16);
 
-    const progressChart=exerciseProgressChart(
-      exercise,
-      {compact}
-    );
-
-    const performanceItem=
-      coachMode
-        ?performanceMap.get(
-            String(exercise.exerciseId),
-          )||null
-        :null;
+    const performanceItem=performanceMap.get(String(exercise.exerciseId))||null;
+    const progressChart=exerciseProgressChart(exercise,{compact,performance:performanceItem});
 
     const decisionState=
       coachMode
@@ -2664,7 +2688,7 @@ function renderExerciseProgressSection(
 
       <div class="m26-exercise-progress-body">
         <div class="m26-exercise-progress-stats">
-          <div><span>Mejor carga conocida</span><strong>${escapeHtml(
+          <div><span>Mayor carga registrada</span><strong>${escapeHtml(
             Number.isFinite(exercise.bestLoadKg)
               ? `${exercise.bestLoadKg} kg`
               : 'Sin kg confirmados'
@@ -2690,7 +2714,8 @@ function renderExerciseProgressSection(
           )}</strong></div>
         </div>
 
-        <div class="m26-exercise-progress-trends">
+        <div class="m26-exercise-progress-trends" aria-label="Cambios numéricos registrados">
+          <p class="m26-data-footnote">Cambios entre registros; las condiciones pueden ser distintas.</p>
           ${exerciseProgressTrend(exercise.loadTrend,'Carga')}
           ${exerciseProgressTrend(exercise.repsTrend,'Reps')}
           ${exerciseProgressTrend(exercise.volumeTrend,'Volumen')}
@@ -2725,7 +2750,7 @@ function renderExerciseProgressSection(
   return `<section class="m26-panel m26-exercise-progress-panel">
     <div class="m26-panel-heading">
       <div>
-        <p class="m26-eyebrow">IBERFIT · Evolución 360</p>
+        <p class="m26-eyebrow">IBERFIT · Historial de entrenamiento</p>
         <h2>Evolución por ejercicio</h2>
         <p>Carga, repeticiones, tiempo y esfuerzo de ejecuciones completadas. La carga solo se trata como kg cuando la unidad es explícita.</p>
       </div>

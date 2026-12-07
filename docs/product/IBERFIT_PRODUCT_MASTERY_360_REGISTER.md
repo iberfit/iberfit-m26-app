@@ -125,3 +125,6 @@ Restore one active history surface after resume or online, including device cont
 
 ## UX05A — Evolución, useful evidence first
 Direct client decision markup, IRI-only evidence excluded from daily evolution, initial diagnosis remains available separately; move existing longitudinal surface ahead of detail only when there are real recent client chart points. Preserve full optional history and professional hierarchy, no duplicate charts or data reads. Regression cases prepared and isolated checks; browser and CI pending.
+
+## UX05B — Comparisons and bounded exercise records
+Prefer canonical comparable performance projection for existing client/professional chart; dated maximum of displayed period, descriptive history retained for insufficient/mixed context, Chilean dates, no automatic progress label or new request. Existing professional interpretation protected; Spanish copy. Tests extended, isolated checks only; no deployment.

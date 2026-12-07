@@ -6070,3 +6070,9 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 .m26-activity-reset{align-self:end;min-height:48px;min-width:0;max-width:100%;white-space:normal;touch-action:manipulation}
 .m26-activity-reset:focus-visible{outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px}
 @media(forced-colors:active){.m26-activity-reset:focus-visible{outline-color:Highlight}}
+
+/* UX05B: bounded comparable record, without a second chart/card. */
+.m26-exercise-record-reading{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .75rem;margin:.55rem 0;padding:.55rem 0;border-block-start:1px solid var(--iberfit-color-border);min-width:0;overflow-wrap:anywhere}
+.m26-exercise-record-reading>span,.m26-exercise-record-reading>small{font-size:.8rem;color:var(--iberfit-color-text-secondary)}
+.m26-exercise-record-reading>strong{font-variant-numeric:tabular-nums;color:var(--iberfit-color-text-primary)}
+@media(forced-colors:active){.m26-exercise-record-reading{border-color:CanvasText}.m26-exercise-record-reading>*{color:CanvasText}}
