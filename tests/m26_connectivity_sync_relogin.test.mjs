@@ -126,6 +126,8 @@ test('concurrent reconciliation requests share the same in-flight operation',asy
   const second=sync.sync();
 
   assert.equal(first,second);
+  assert.equal(synchronizeCalls,0,'publish the in-flight promise before invoking coordinator code');
+  await Promise.resolve();
   assert.equal(synchronizeCalls,1);
 
   gate.resolve();
