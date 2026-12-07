@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {buildClientPlanningItems} from '../src/m26/rc39/session-policy.js';
-import {renderRc39Route} from '../src/m26/rc39/route-render.js';
+import {renderRc39Route,clientPlanningCalendarModel} from '../src/m26/rc39/route-render.js';
 import {augmentRc39ViewModel} from '../src/m26/rc39/view-model.js';
 
 const CLIENT='10000000-0000-4000-8000-000000000101';
@@ -109,7 +109,7 @@ test('U35 date navigation opens target, restores keyboard focus and rejects inva
   const root={
     addEventListener:(name,handler)=>handlers.set(name,[...(handlers.get(name)||[]),handler]),
     removeEventListener:()=>{},
-    querySelector:(selector)=>selector==='#m26-plan-day-2026-10-27'?day:null,
+    querySelector:(selector)=>['#m26-plan-day-2026-10-27','#m26-plan-day-unscheduled'].includes(selector)?day:null,
   };
   const store={getState:()=>({identity:{role:'client'},collections:{appointments:[]}})};
   const controller=createRc39Controller({root,store});
@@ -123,9 +123,12 @@ test('U35 date navigation opens target, restores keyboard focus and rejects inva
   assert.equal(focused,1);
   assert.equal(scrolled,1);
   assert.equal(prevented,1);
+  key.current='unscheduled';day.open=false;
+  for(const handler of handlers.get('click')||[])await handler(event);
+  assert.equal(day.open,true);assert.equal(focused,2);assert.equal(prevented,2);
   key.current='../2026-10-27';
   for(const handler of handlers.get('click')||[])await handler(event);
-  assert.equal(prevented,1,'invalid selector data cannot activate arbitrary targets');
+  assert.equal(prevented,2,'invalid selector data cannot activate arbitrary targets');
   controller.destroy();
 });
 
@@ -237,4 +240,45 @@ test('B17 date navigation synchronizes active day, focus and layout mode',async(
  assert.equal(prevented,original,'modified shortcuts remain untouched');
  controller.destroy();
  assert.equal(handlers.has('keydown'),false);
+});
+
+test('UX03B independent prescriptions use civil dates and keep undated sessions reachable',()=>{
+  const sessions=[
+    {...source,id:'past',title:'Plan anterior',date:'2026-12-06'},
+    {...source,id:'today',title:'Plan de hoy',date:'2026-12-07'},
+    {...source,id:'future',title:'Plan siguiente',date:'2026-12-08'},
+    {...source,id:'undated',title:'Plan sin fecha'},
+  ];
+  const items=buildClientPlanningItems({sessions});
+  const now='2026-12-07T14:00:00Z';
+  const model=clientPlanningCalendarModel(items,now);
+  assert.equal(model.useCalendar,true);
+  assert.equal(model.primaryDay,'2026-12-07');
+  assert.deepEqual(model.navigationDays,['2026-12-06','2026-12-07','2026-12-08','unscheduled']);
+  const html=renderRc39Route({...view(items),rc39:{planningItems:items,generatedAt:now}});
+  assert.match(html,/data-rc39-date-target="unscheduled"/u);
+  assert.match(html,/data-rc39-date-target="2026-12-07"[^>]*aria-current="date"/u);
+  assert.match(html,/Fecha anterior/u);
+  assert.equal((html.match(/data-rc39-session="/g)||[]).length,4);
+  assert.doesNotMatch(html,/data-m43-completed-session/u);
+});
+test('UX03B local civil day is not an instant and past date does not prove completion',()=>{
+  const items=[{startAt:'2026-12-08'},{startAt:'2026-12-08T01:00:00Z'},{startAt:'2026-02-30'},{startAt:null}];
+  const model=clientPlanningCalendarModel(items,'2026-12-07T14:00:00Z');
+  assert.equal(model.dates.get('2026-12-08')[0],items[0]);
+  assert.equal(model.dates.get('2026-12-07')[0],items[1]);
+  assert.equal(model.dates.get('unscheduled').length,2);
+  assert.equal(clientPlanningCalendarModel([{startAt:'2026-12-01'},{}],'2026-12-07T14:00:00Z').primaryDay,'unscheduled');
+});
+test('UX03B Planning exposes only the existing confirmed execution history, even without a published plan',()=>{
+  const html=renderRc39Route({...view([]),executions:[
+    {title:'Confirmado QA',statusRaw:'completada',date:'2026-12-07',body:{}},
+    {title:'No confirmado QA',statusRaw:'en_curso',date:'2026-12-06',body:{}}
+  ]});
+  assert.match(html,/href="#m26-planning-completed"/u);
+  assert.match(html,/id="m26-planning-completed"/u);
+  assert.match(html,/Confirmado QA/u);
+  assert.match(html,/7 de diciembre de 2026/u);
+  assert.doesNotMatch(html,/No confirmado QA/u);
+  assert.equal((html.match(/data-m43-completed-session/g)||[]).length,1);
 });

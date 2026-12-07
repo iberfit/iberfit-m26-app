@@ -110,3 +110,6 @@ Move sole ready start after summary and pre-start warnings, before full roadmap.
 
 ## UX03A — Planning focus and truthful scope
 RC39 Client planning identifies recovery, ready, paused, review using canonical permissions; removes misleading weekly label on full collection, clarifies executable count and empty state. No added start action or capability change. Existing calendar and appointments retained. Regression cases prepared, exact model and source checks executed; full Node/CI/browser pending. No PR or production mutation.
+
+## UX03B — Calendar and history continuity
+Extend calendar to independent dates and dated/undated mixtures in Planning, preserve date-only values and Santiago projection of instants, expose undated navigation and selected state, add link to existing confirmed history and disclose its 12-record cap. No new data request, authorization, schema or deployment. Calendar model/history and source checks executed; full renderer/controller test suite and devices pending.

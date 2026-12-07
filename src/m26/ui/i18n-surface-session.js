@@ -1,4 +1,8 @@
 export const SESSION_SURFACE_ROWS=Object.freeze([
+["Sin fecha asignada","No date assigned","Sans date attribuée","Sem data atribuída"],
+["Fecha anterior","Past date","Date passée","Data anterior"],
+["Ver entrenamientos realizados","View completed workouts","Voir les entraînements réalisés","Ver treinos concluídos"],
+["Se muestran los 12 entrenamientos confirmados más recientes.","Showing the 12 most recent confirmed workouts.","Les 12 entraînements confirmés les plus récents sont affichés.","São apresentados os 12 treinos confirmados mais recentes."],
 ["Tu planificación de un vistazo","Your plan at a glance","Votre plan en un coup d’œil","O seu plano em resumo"],
 ["Tu plan IBERFIT","Your IBERFIT plan","Votre plan IBERFIT","O seu plano IBERFIT"],
 ["Aún no hay sesiones publicadas en tu plan. Cuando tu Coach las publique, aparecerán aquí.","No sessions have been published in your plan yet. They will appear here when your coach publishes them.","Aucune séance n’a encore été publiée dans votre plan. Elles apparaîtront ici lorsque votre coach les publiera.","Ainda não há sessões publicadas no seu plano. Quando o seu treinador as publicar, aparecerão aqui."],
