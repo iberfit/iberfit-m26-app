@@ -1,3 +1,5 @@
+# PM08C Pages-only release: renew protected exact-SHA evidence after dormant SQL separation.
+# Trigger-only; no change to workflow logic, permissions, credentials, QA write scope or rollback.
 name: IBERFIT U71 Real QA Coach Client Coach Dated E2E
 
 # Attempt 1: READ-ONLY hosted JWT preflight. No writes. Only an explicit

@@ -1,3 +1,5 @@
+# PM08C Pages-only release: renew protected exact-SHA evidence after dormant SQL separation.
+# Trigger-only; no change to workflow logic, permissions, credentials, QA write scope or rollback.
 # M44_SECURITY_FINAL_EXACT_SHA_REATTESTATION: rerun signed U74 QA Client/Coach
 # after ephemeral database credential and encrypted Hosted Auth/Vault backup changes.
 # Preflight attempt 1 READ-ONLY; attempt 2 requires explicit same-run rerun.

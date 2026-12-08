@@ -1,24 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {createAdminCommand} from '../src/m26/admin/command-catalog.js';
 import {projectAdminSnapshot} from '../src/m26/admin/admin-state.js';
 import {canWriteCoachAvailability} from '../src/m26/admin/permission-policy.js';
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
-test('MASTERY availability writer is admin-capability and assurance fenced, with existing receipt/audit and CAS',()=>{
- const sql=read('supabase/release-procedures/pm08_coach_availability_v1.sql');
- assert.match(sql,/iberfit_current_role_v26\(\)<>'admin'/u);
- assert.match(sql,/iberfit_require_privileged_assurance_v65d\(\)/u);
- assert.match(sql,/iberfit_assert_org_user_scope_v65e\(v_org,v_coach,true,'coach'\)/u);
- assert.match(sql,/iberfit_assert_global_role_mutation_scope_v65e/u);
- assert.match(sql,/pg_advisory_xact_lock/u);
- assert.match(sql,/commandFingerprint/u);
- assert.match(sql,/revision=v_revision/u);
- assert.match(sql,/a.start_minute<v_end AND a.end_minute>v_start/u);
- assert.match(sql,/INSERT INTO public.iberfit_admin_audit_events/u);
- assert.match(sql,/INSERT INTO public.iberfit_admin_mutation_receipts/u);
- assert.match(sql,/REVOKE ALL ON FUNCTION.*FROM PUBLIC, anon, authenticated/u);
- assert.doesNotMatch(sql,/DELETE FROM|GRANT (?:INSERT|UPDATE|DELETE)/iu);
+// The full SQL contract is preserved with the exact candidate in
+// feature/pm08-backend-certification-c29071bf (c29071bf101b).
+// This Pages-only candidate must not carry executable release procedures.
+test('MASTERY PM08 SQL stays outside the Pages-only candidate until backend certification',()=>{
+ for(const name of ['pm08_coach_availability_v1.sql','pm08_coach_availability_v1.rollback.sql']){
+  assert.equal(existsSync(new URL('../supabase/release-procedures/'+name,import.meta.url)),false);
+ }
 });
 test('MASTERY availability command cannot be dispatched without global appointment capability',()=>{
  const raw={ok:true,organization:{id:'o'},permissions:['appointment.manage_global'],data:{}};
