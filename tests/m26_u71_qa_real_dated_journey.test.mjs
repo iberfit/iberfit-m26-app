@@ -487,6 +487,8 @@ test('U71 renewed write requires distinct preceding immutable artifact and no at
  assert.ok(runner.includes('original.attempt===ctx.attempt-1'));
  assert.ok(runner.includes('original.renewedAfterAttempt===2'));
  assert.ok(runner.indexOf('ctx.renewalFailure=error.message')<runner.indexOf("proof.status='QA_SYNTHETIC_WRITE_STARTED'"));
- assert.match(runner,/ctx\.renewalFailure&&authCleanupVerified/u);
+ assert.match(runner,/ctx\.renewalFailure&&ctx\.authCleanupVerified/u);
+ assert.ok(runner.indexOf("throw Error('U71_QA_AUTH_CLEANUP_INCOMPLETE')")<runner.indexOf('ctx.authCleanupVerified=true'));
+ assert.match(runner,/authCleanupVerified:false/u);
  assert.doesNotMatch(wf,/workflow_dispatch|SUPABASE_SERVICE_ROLE_KEY|pjhmrhejsoofmouedavw/u);
 });

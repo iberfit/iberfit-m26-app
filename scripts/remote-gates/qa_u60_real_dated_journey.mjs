@@ -275,7 +275,7 @@ function context(mode){
   'NON_EXPLICIT_ATTEMPT');
  const key=e.M26_SUPABASE_PUBLISHABLE_KEY;
  assert(key.length>20&&!/service.?role|sb_secret/i.test(key),'PRIVILEGED_KEY_DENIED');
- return {e,key,branch,autonomous,sessions:[],attempt:Number(e.GITHUB_RUN_ATTEMPT),renewalFailure:null};
+ return {e,key,branch,autonomous,sessions:[],attempt:Number(e.GITHUB_RUN_ATTEMPT),renewalFailure:null,authCleanupVerified:false};
 }
 async function currentSha(ctx){
  const res=await fetch('https://api.github.com/repos/'+REPO+'/git/ref/heads/'+
@@ -627,17 +627,16 @@ async function main(){
  const mode=process.argv[2];
  assert(['preflight','apply','preflight-browser','prepare-browser','verify-browser'].includes(mode),'STAGE_INVALID');
  const ctx=context(mode);
- let authCleanupVerified=false;
  try{
   await runQaStageWithCleanup(
     ()=>runStage(ctx,mode),
-    async()=>{await releaseCurrentRun(ctx);authCleanupVerified=true;},
+    ()=>releaseCurrentRun(ctx),
     ()=>process.stderr.write('U71_QA_AUTH_CLEANUP_INCOMPLETE_AFTER_STAGE_FAILURE\n'),
   );
  }catch(error){
   // Only the read-only planning boundary can set renewalFailure.
   // A command/transport failure or incomplete cleanup never qualifies.
-  if(ctx.renewalFailure&&authCleanupVerified){
+  if(ctx.renewalFailure&&ctx.authCleanupVerified){
    await save({schema:'iberfit.u71.qa-preflight-renewal.v1',project:'QA',
     sha:ctx.e.GITHUB_SHA,runId:ctx.e.GITHUB_RUN_ID,attempt:2,stage:'apply',
     status:'NO_MUTATION_RENEWAL_REQUIRED',reason:ctx.renewalFailure,
@@ -953,6 +952,8 @@ async function releaseCurrentRun(ctx){
      if(result.failed!==0||result.skipped!==0||result.released!==issued)
        throw Error('U71_QA_AUTH_CLEANUP_INCOMPLETE');
    }
+   // Mark cleanup only after all current-run leases were released successfully.
+   ctx.authCleanupVerified=true;
 }
 if(process.argv[1]?.endsWith('/qa_u60_real_dated_journey.mjs')){
  main().catch(error=>{
