@@ -37,7 +37,7 @@ test('Admin Command Center is decision-first while retaining operational surface
     audit:[{summary:'Acción trazada',occurredAt:'2026-09-10'}],
   });
 
-  const hero=html.indexOf('IBERFIT Command Center');
+  const hero=html.indexOf('Centro de dirección');
   const decisions=html.indexOf('data-admin-priority-center');
   const kpis=html.indexOf('m30-admin-kpis');
   const operations=html.indexOf('m30-admin-operations-grid');

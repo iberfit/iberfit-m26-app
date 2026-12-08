@@ -29,3 +29,21 @@ test('UI ofrece deshacer sin serializar el borrador previo',()=>{
   assert.match(ui,/data-session-action="restore-template-load"/u);
   assert.doesNotMatch(ui,/JSON\.stringify\(templateUndo/u);
 });
+
+test('MASTERY selection is captured before awaiting draft flush and scoped again before template load',()=>{
+ const app=fs.readFileSync('src/m26/app/application.js','utf8');
+ const c=fs.readFileSync('src/m26/workflows/session-controller.js','utf8');
+ const selection=c.indexOf('const selectedTemplate=templateSelect?');
+ const task=c.indexOf('const task=async()=>',selection);
+ assert.ok(selection>=0&&task>selection);
+ assert.match(c.slice(task),/sameSessionExitWorkspace\(context,getContext\(\)\)/u);
+ assert.match(c.slice(task),/context\.loadTemplate\(selectedTemplate\.id,\{version:selectedTemplate\.version,createdAt:selectedTemplate\.createdAt\}\)/u);
+ const load=app.slice(app.indexOf('function loadCurrentSessionTemplate('),app.indexOf('function restoreCurrentTemplateLoad('));
+ assert.match(load,/captureTemplateScope\(\)\.assertCurrent\(\)/u);
+ assert.match(load,/resolveSessionTemplateSelection/u);
+});
+
+test('MASTERY stale selection recovery retains the draft and offers actionable focus',()=>{
+ const source=fs.readFileSync('src/m26/workflows/session-sync-recovery-ui.js','utf8');
+ assert.match(source,/M26_SESSION_TEMPLATE_SELECTION_STALE:\{message:'[^']*el borrador se conserva\.',focusSelector:'\[data-session-template-select\]'\}/u);
+});

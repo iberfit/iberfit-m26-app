@@ -119,18 +119,23 @@ test('Connected360 populated longitudinal journal remains usable across device s
   await expect(journal.locator('.m26-activity-entry')).toHaveCount(10);
   await expect(journal.locator('.m26-activity-day')).toHaveCount(5);
   await expect(journal.locator('.m26-activity-entry-retained')).toHaveCount(1);
-  await expect(journal.locator('.m26-activity-entry').filter({hasText:'Registro conservado de una autorización anterior'})).not.toContainText('FC media');
-  await expect(journal.locator('.m26-activity-entry').filter({hasText:'Carrera'}).first()).toContainText('FC media');
+  const retained=journal.locator('.m26-activity-entry-retained');
+  await expect(retained).not.toContainText(/FC media|Frecuencia cardíaca media|\blpm\b/u);
+  const currentRun=journal.locator('.m26-activity-entry').filter({hasText:'Carrera'}).first();
+  await expect(currentRun.locator('dt').filter({hasText:'Frecuencia cardíaca media'})).toHaveCount(1);
+  await expect(currentRun).toContainText('148 lpm');
   await expect(journal.locator('.m26-activity-entry').filter({hasText:'Natación'}).first()).toContainText('min/100 m');
-  const select=journal.locator('select');
-  await select.selectOption('Carrera');
+  const select=journal.getByRole('combobox',{name:'Filtrar actividades visibles',exact:true});
+  await expect(select).toBeVisible();
+  await select.selectOption('Carrera',{timeout:10000});
   await expect(journal.locator('.m26-activity-entry')).toHaveCount(2);
-  await select.selectOption('');
+  await journal.getByRole('button',{name:'Quitar filtros',exact:true}).click();
+  await expect(select).toHaveValue('');
   await expect(journal.locator('.m26-activity-entry')).toHaveCount(10);
   const layout=await journal.evaluate(node=>({
     pageWidth:document.documentElement.scrollWidth,
     viewport:document.documentElement.clientWidth,
-    filterHeight:node.querySelector('select').getBoundingClientRect().height,
+    filterHeight:[...node.querySelectorAll('select')].filter(el=>el.getClientRects().length).reduce((min,el)=>Math.min(min,el.getBoundingClientRect().height),Infinity),
     overflows:[...node.querySelectorAll('.m26-activity-entry,.m26-activity-metrics')].some(el=>el.scrollWidth>el.clientWidth+2),
   }));
   expect(layout.pageWidth).toBeLessThanOrEqual(layout.viewport+2);

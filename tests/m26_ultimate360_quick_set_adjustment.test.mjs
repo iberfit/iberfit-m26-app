@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {quickSetAdjustment} from '../src/m26/workflows/session-controller.js';
+import {quickRepeatDraftCompatible} from '../src/m26/workflows/session-execution.js';
 const adjust=(field,value,direction,loadUnit)=>quickSetAdjustment({field,value,direction,loadUnit});
 test('Coach quick adjustments never infer a missing repetition or load',()=>{
  for(const value of ['',null,undefined,'8–12','x','RPE 8','1.5','10001'])assert.equal(adjust('reps',value,1),null);
@@ -33,4 +34,21 @@ test('Coach quick controls are draft only, unavailable for recorded sets and una
  assert.doesNotMatch(block,/recordSet\(|commandBus|finishExecution/);
  assert.match(ui,/data-session-action="adjust-set-draft"/);
  assert.match(audit,/'adjust-set-draft':\{roles:\['coach'\],domain:'execution'\}/);
+});
+
+test('MASTERY quick repeat preserves explicitly edited work and notes',()=>{
+ const prior={reps:'10',load:'20 kg',seconds:'',rpe:'7'};
+ assert.equal(quickRepeatDraftCompatible(prior,{}),true);
+ assert.equal(quickRepeatDraftCompatible(prior,{reps:'10',load:'20 kg',rpe:'8',rir:'2'}),true);
+ for(const edit of [{reps:'11'},{load:'20.5 kg'},{seconds:'30'},{notes:'Banco 4'},{distanceM:'50'}])
+  assert.equal(quickRepeatDraftCompatible(prior,edit),false);
+ assert.equal(quickRepeatDraftCompatible(null,{}),false);
+});
+test('MASTERY quick repeat requires exact observed context rather than silently reusing it',()=>{
+ const context={equipmentId:'machine-a',variantId:'standard',loadBasis:'total',side:'left',loadUnit:'kg'};
+ const prior={reps:'10',load:'20',...context};
+ assert.equal(quickRepeatDraftCompatible(prior,context),true);
+ assert.equal(quickRepeatDraftCompatible(prior,{}),false);
+ assert.equal(quickRepeatDraftCompatible(prior,{...context,side:'right'}),false);
+ assert.equal(quickRepeatDraftCompatible({reps:'10'},context),false);
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderRc39Route} from '../src/m26/rc39/route-render.js';
+import {renderRc39Route,clientPlanningFocusModel} from '../src/m26/rc39/route-render.js';
 import {renderAdminRoute} from '../src/m26/admin/route-render.js';
 
 function session(id,ready=true){
@@ -58,4 +58,32 @@ test('B32 Admin: all open incidents and guarded resolution controls stay accessi
   for(let i=0;i<11;i++)assert.match(html,new RegExp('Incidencia '+i+'(?:<|\\b)'));
   assert.equal((html.match(/data-admin-form="task-resolve"/g)||[]).length,11);
   assert.ok(html.indexOf('Incidencia 0')<html.indexOf('data-admin-operation-more'));
+});
+
+
+test('UX03 planning focus prioritizes recovery, not a second start',()=>{
+  const fresh=session('fresh');
+  const active=session('active');
+  active.canClientStart=false;active.canClientResume=true;active.session.status='en_curso';
+  const model=clientPlanningFocusModel([fresh,active]);
+  assert.equal(model.kind,'resume');
+  assert.equal(model.item.id,'active');
+  assert.equal(clientPlanningFocusModel([fresh]).kind,'ready');
+  assert.equal(clientPlanningFocusModel([fresh,active],{serviceActive:false}).kind,'paused');
+  assert.equal(clientPlanningFocusModel([session('review',false)]).kind,'review');
+  const html=renderRc39Route(client('planificacion',[fresh,active]));
+  assert.match(html,/data-signature-planning-focus="resume"/u);
+  assert.doesNotMatch(html,/data-signature-planning-focus="ready"/u);
+  assert.match(html,/data-workflow-action="start-published-session" data-entity-id="active">Continuar entrenamiento<\/button>/u);
+  assert.doesNotMatch(html,/data-workflow-action="start-published-session" data-entity-id="active">(?:Preparar entrenamiento|Comenzar)/u);
+  assert.match(html,/Tu planificación de un vistazo/u);
+  assert.match(html,/para iniciar o recuperar/u);
+});
+test('UX03 planning pause is explicit without deleting appointment or session context',()=>{
+  const html=renderRc39Route(client('planificacion',[session('A')],{serviceActive:false,clientAppointments:[{id:'a',title:'Cita QA',dateLabel:'8 de diciembre',status:'Confirmada'}]}));
+  assert.match(html,/data-signature-planning-focus="paused"/u);
+  assert.match(html,/Entrenamiento en pausa/u);
+  assert.match(html,/Cita QA/u);
+  assert.match(html,/data-rc39-session="A"/u);
+  assert.doesNotMatch(html,/data-workflow-action="start-published-session"/u);
 });

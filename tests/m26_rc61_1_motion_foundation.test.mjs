@@ -151,3 +151,36 @@ test('SIGNATURE motion never pulses unconfirmed writes, coalesces filters and fe
   frames.shift()();assert.equal(calls,1);
   controller.destroy();
 });
+
+test('UX08C background and reduced motion invalidate queued feedback and cancel running animation',async()=>{
+ const listeners=new Map(),documentListeners=new Map(),frames=[];
+ let calls=0,cancelled=0,preference;
+ const node={dataset:{},animate(){calls++;return {finished:new Promise(()=>{}),cancel(){cancelled++;}};}};
+ const root={dataset:{},addEventListener(k,f){listeners.set(k,f);},removeEventListener(k){listeners.delete(k);},querySelector(){return node;},querySelectorAll(){return [];}};
+ const document={visibilityState:'visible',addEventListener(k,f){documentListeners.set(k,f);},removeEventListener(k){documentListeners.delete(k);}};
+ const media={matches:false,addListener(f){preference=f;},removeListener(f){assert.equal(f,preference);preference=null;}};
+ const scope={document,matchMedia:()=>media,requestAnimationFrame(f){frames.push(f);}};
+ const c=createM26MotionController({root,scope});c.mount();
+ const input=()=>listeners.get('input')({target:{closest:()=>true}});
+ input();await Promise.resolve();frames.shift()();assert.equal(calls,1);
+ input();await Promise.resolve();document.visibilityState='hidden';documentListeners.get('visibilitychange')();assert.equal(cancelled,1);
+ frames.shift()();assert.equal(calls,1);
+ input();await Promise.resolve();assert.equal(frames.length,0);
+ document.visibilityState='visible';documentListeners.get('visibilitychange')();
+ input();await Promise.resolve();preference({matches:true});preference({matches:false});
+ frames.shift()();assert.equal(calls,1);
+ input();await Promise.resolve();frames.shift()();assert.equal(calls,2);
+ c.destroy();assert.equal(cancelled,2);assert.equal(preference,null);assert.equal(documentListeners.size,0);
+});
+test('UX08C status mutation batch visits changed nodes once and avoids rescanning whole workspace',()=>{
+ let callback,scans=0,calls=0,cancelled=0;
+ const node={nodeType:1,dataset:{},textContent:'Guardado',isConnected:true,matches:s=>s==='.m26-action-state.is-success',getAttribute:()=>null,closest(s){return s.startsWith('.m26-sync-banner')?this:null;},animate(){calls++;return {finished:new Promise(()=>{}),cancel(){cancelled++;}};}};
+ const root={nodeType:1,dataset:{},addEventListener(){},removeEventListener(){},contains:n=>n.isConnected!==false,querySelectorAll(){scans++;return [];}};
+ const scope={matchMedia:()=>({matches:false}),MutationObserver:class{constructor(f){callback=f;}observe(){}disconnect(){}}};
+ const c=createM26MotionController({root,scope});c.mount();assert.equal(scans,1);
+ callback([{type:'attributes',target:node,attributeName:'class'},{type:'characterData',target:{parentElement:node}},{type:'attributes',target:root,attributeName:'class'}]);
+ assert.equal(calls,1);assert.equal(scans,1);
+ callback([{type:'attributes',target:node,attributeName:'class'}]);assert.equal(calls,1);
+ node.isConnected=false;callback([{type:'childList',target:root,removedNodes:[node]}]);assert.equal(cancelled,1);assert.equal(scans,1);
+ c.destroy();
+});

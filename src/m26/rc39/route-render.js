@@ -1,5 +1,6 @@
 import {prioritizeClientSessionItems} from './client-session-priority.js';
-import {civilDateInTimeZone} from '../domain/civil-date.js';
+import {civilDateInTimeZone,parseCivilDate,reportCivilDate,parseDateValue} from '../domain/civil-date.js';
+import {normalizeAppointmentStatus} from '../domain/appointment.js';
 import {appointmentCalendarEvent,googleCalendarUrl} from './calendar.js';
 import {renderCompletedSessionHistory} from './completed-session-history.js';
 import {clientModalityLabel,normalizeClientModality,resolveSessionExperience} from '../domain/modality.js';
@@ -13,6 +14,8 @@ const escape=(value)=>String(value??'')
   .replaceAll('"','&quot;').replaceAll("'",'&#039;');
 const formatDate=(value,options={})=>{
   if(!value)return 'Fecha por definir';
+  const civil=parseCivilDate(value);
+  if(civil)return new Intl.DateTimeFormat('es-CL',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(civil.iso+'T12:00:00Z'));
   const date=new Date(value);
   if(Number.isNaN(date.getTime()))return 'Fecha por definir';
   return new Intl.DateTimeFormat('es-CL',{
@@ -402,31 +405,39 @@ function clientHasDatedRepeats(items=[]){
   }
   return false;
 }
-function renderClientDatedPlanning(items,options){
+// Date-only values are already Chilean civil days, not UTC instants.
+export function clientPlanningCalendarModel(items=[],now=new Date()){
   const dates=new Map();
   for(const item of items){
-    const key=item.startAt?civilDateInTimeZone(item.startAt):null;
-    const day=key||'unscheduled';
+    const day=reportCivilDate(item.startAt)||'unscheduled';
     if(!dates.has(day))dates.set(day,[]);
     dates.get(day).push(item);
   }
-  const today=civilDateInTimeZone(new Date());
-  const calendarDays=[...dates.keys()].filter((key)=>key!=='unscheduled').sort();
-  const primaryDay=dates.has(today)?today
-    :calendarDays.find((key)=>key>=today)
-      ||calendarDays[calendarDays.length-1]||'unscheduled';
+  const today=civilDateInTimeZone(now);
+  const calendarDays=[...dates.keys()].filter(key=>key!=='unscheduled').sort((a,b)=>a<b?-1:a>b?1:0);
+  const primaryDay=(today&&dates.has(today)?today:null)
+    ||calendarDays.find(key=>today&&key>=today)
+    ||(dates.has('unscheduled')?'unscheduled':null)
+    ||calendarDays[calendarDays.length-1]||null;
+  const navigationDays=dates.has('unscheduled')?[...calendarDays,'unscheduled']:calendarDays;
+  return {dates,today,calendarDays,navigationDays,primaryDay,
+    useCalendar:calendarDays.length>1||(calendarDays.length>0&&dates.has('unscheduled'))||clientHasDatedRepeats(items)};
+}
+function renderClientDatedPlanning(items,options){
+  const {dates,today,calendarDays,navigationDays,primaryDay}=clientPlanningCalendarModel(items,options.now);
   const calendarNav=calendarDays.length?`<nav class="m26-rc39-date-navigation" aria-label="Fechas de entrenamiento programadas">
     <p class="m26-eyebrow">Calendario de entrenamientos</p>
-    <div class="m26-rc39-date-links">${calendarDays.map((key)=>{
+    <div class="m26-rc39-date-links">${navigationDays.map((key)=>{
       const dayItems=dates.get(key)||[];
-      const label=key===today?'Hoy':new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',day:'numeric',month:'short'}).format(new Date(key+'T12:00:00Z'));
-      return `<a href="#m26-plan-day-${escape(key)}" data-rc39-date-target="${escape(key)}" ${key===today?'data-rc39-today="true"':''} ${key===primaryDay?`aria-current="${key===today?'date':'location'}"`:''}><strong>${escape(label)}</strong><small>${escape(dayItems.length)} ${dayItems.length===1?'sesión':'sesiones'}</small></a>`;
+      const label=key==='unscheduled'?'Sin fecha asignada':key===today?'Hoy':new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',day:'numeric',month:'short',...(today&&key.slice(0,4)!==today.slice(0,4)?{year:'numeric'}:{})}).format(new Date(key+'T12:00:00Z'));
+      const previous=today&&key!=='unscheduled'&&key<today;
+      return `<a href="#m26-plan-day-${escape(key)}" data-rc39-date-target="${escape(key)}" ${key===today?'data-rc39-today="true"':''} ${key===primaryDay?`aria-current="${key===today?'date':'location'}"`:''}><strong>${escape(label)}</strong><small>${escape(dayItems.length)} ${dayItems.length===1?'sesión':'sesiones'}</small>${previous?'<small>Fecha anterior</small>':''}</a>`;
     }).join('')}</div>
   </nav>`:'';
   const groups=[...dates.entries()].sort(([a],[b])=>a==='unscheduled'?1:b==='unscheduled'?-1:a.localeCompare(b)).map(([key,dayItems])=>{
     const dated=key!=='unscheduled';
     const label=dated
-      ?key===today?'Hoy':new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long'}).format(new Date(key+'T12:00:00Z'))
+      ?key===today?'Hoy':new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long',...(today&&key.slice(0,4)!==today.slice(0,4)?{year:'numeric'}:{})}).format(new Date(key+'T12:00:00Z'))
       :'Sesiones sin fecha asignada';
     const isPrimary=key===primaryDay;
     // In Sessions, hiding the preview behind a second date disclosure
@@ -462,6 +473,14 @@ function renderTraining360DecisionSummary(vm,{coach=false}={}){
     ${next?`<p>${escape(next.label)}: ${escape(next.reason)}</p>`:''}
   </aside>`;
 }
+// Planning is a published collection, not a weekly measurement window.
+export function clientPlanningFocusModel(items=[],{serviceActive=true,contractModality=null}={}){
+  const actionable=item=>serviceActive!==false&&clientSessionActionable(item)&&
+    experienceFor(item,'client',contractModality).clientLiveWorkout;
+  const ordered=prioritizeClientPublishedSessions(items,{serviceActive,contractModality});
+  const item=ordered.find(actionable)||null;
+  return Object.freeze({kind:serviceActive===false?'paused':item?(clientCanResumeProjection(item)?'resume':'ready'):'review',item});
+}
 function renderClientPlanning(vm){
   const items=vm.rc39?.planningItems||[];
   // Client-only appointments were scoped by ownership, publication and time in the view model.
@@ -478,14 +497,19 @@ function renderClientPlanning(vm){
   const sessionCountLabel=distinctSessionCount===1?'1 sesión publicada':`${distinctSessionCount} sesiones publicadas`;
   const sessionCountShort=scheduledDates?`${scheduledDates} fechas programadas`:distinctSessionCount===1?'1 sesión':`${distinctSessionCount} sesiones`;
   const hasPublished=items.length>0;
-  const multipleDates=clientHasDatedRepeats(items);
+  const planningClock=vm.rc39?.generatedAt||new Date();
+  const multipleDates=clientPlanningCalendarModel(items,planningClock).useCalendar;
   const actionable=(item)=>vm.serviceActive!==false&&clientSessionActionable(item)&&
     experienceFor(item,'client',contractModality).clientLiveWorkout;
   const prioritizedItems=prioritizeClientPublishedSessions(items,{serviceActive:vm.serviceActive!==false,contractModality});
-  const readyItems=prioritizedItems.filter(actionable);
+  const focusModel=clientPlanningFocusModel(prioritizedItems,{serviceActive:vm.serviceActive!==false,contractModality});
   const nearestAppointment=clientAppointments[0]||null;
-  const focus=readyItems[0]
-    ?`<section class="m26-signature-task-focus is-ready" data-signature-planning-focus="ready" aria-label="Siguiente acción de entrenamiento"><div><p class="m26-eyebrow">Listo para ti</p><h3>${escape(readyItems[0].title)}</h3><p>Tu Coach ha publicado una sesión que puedes revisar y realizar en la aplicación.</p></div><button type="button" class="m26-primary-action" data-m26-area="sesion">Ver entrenamiento</button></section>`
+  const focus=focusModel.kind==='resume'
+    ?`<section class="m26-signature-task-focus is-ready" data-signature-planning-focus="resume" aria-label="Siguiente acción de entrenamiento"><div><p class="m26-eyebrow">Entrenamiento en curso</p><h3>${escape(focusModel.item.title)}</h3><p>Recupera el entrenamiento que ya habías iniciado y revisa su estado antes de continuar.</p></div><button type="button" class="m26-primary-action" data-m26-area="sesion">Recuperar entrenamiento</button></section>`
+    :focusModel.kind==='ready'
+      ?`<section class="m26-signature-task-focus is-ready" data-signature-planning-focus="ready" aria-label="Siguiente acción de entrenamiento"><div><p class="m26-eyebrow">Listo para ti</p><h3>${escape(focusModel.item.title)}</h3><p>Tu Coach ha publicado una sesión que puedes revisar y realizar en la aplicación.</p></div><button type="button" class="m26-primary-action" data-m26-area="sesion">Ver entrenamiento</button></section>`
+    :focusModel.kind==='paused'
+      ?'<section class="m26-signature-task-focus" data-signature-planning-focus="paused" aria-label="Siguiente acción de entrenamiento"><div><p class="m26-eyebrow">Tu entrenamiento</p><h3>Entrenamiento en pausa</h3><p>Puedes consultar tu planificación y tus registros, pero no iniciar otra sesión mientras el servicio esté en pausa.</p></div><button type="button" class="m26-rc39-button" data-m26-area="sesion">Ver mis sesiones</button></section>'
     :nearestAppointment
       ?`<section class="m26-signature-task-focus" data-signature-planning-focus="appointment" aria-label="Próxima cita confirmada"><div><p class="m26-eyebrow">Lo próximo</p><h3>${escape(nearestAppointment.title||'Tu próxima cita')}</h3><p>${escape(nearestAppointment.dateLabel||'Consulta la fecha en tu agenda')}. Tu Coach dirige las sesiones supervisadas.</p></div><a class="m26-rc39-button" href="#m26-client-next-appointment">Consultar cita</a></section>`
       :'';
@@ -496,22 +520,24 @@ function renderClientPlanning(vm){
   const cards=hasPublished
     ?multipleDates
       ?renderClientDatedPlanning(prioritizedItems,{contractModality,serviceActive:vm.serviceActive!==false,
-        assets:vm.sessionPreviewAssets||{},expandAll:false})
+        assets:vm.sessionPreviewAssets||{},expandAll:false,now:planningClock})
       :`${display.foreground.map(makePlanningCard).join('')}${display.additionalReady.length
         ?`<details class="m26-signature-ready-overflow" data-signature-ready-overflow><summary>Ver otros ${display.additionalReady.length} entrenamientos disponibles</summary><div class="m26-signature-archive-list">${display.additionalReady.map(makePlanningCard).join('')}</div></details>`:''}${display.history.length
         ?`<details class="m26-signature-session-archive" data-signature-planning-archive><summary>Ver otras ${display.history.length} sesiones publicadas</summary><div class="m26-signature-archive-list">${display.history.map(makePlanningCard).join('')}</div></details>`:''}`
     :'';
+  const completedHistory=renderCompletedSessionHistory(vm,{hideEmpty:true});
   const overview=`<section class="m30-planning-overview${hasPublished?'':' is-pending'}" data-m30-planning-overview data-m30-planning-state="${hasPublished?'published':'pending'}" aria-label="Resumen de tu planificación">
     <div class="m30-planning-overview-copy">
-      <p class="m26-eyebrow">Tu semana de un vistazo</p>
+      <p class="m26-eyebrow">Tu planificación de un vistazo</p>
       <h3>${hasPublished?escape(sessionCountLabel):'Planificación pendiente'}</h3>
-      <p>${hasPublished?'Cada sesión mantiene su modalidad real, permisos de ejecución y contexto. IBERFIT no convierte una sesión supervisada en autónoma.':'Tu semana aún no está publicada. Cuando tu Coach la confirme, verás aquí las sesiones presenciales y las que puedas realizar en la aplicación.'}</p>
+      <p>${hasPublished?'Cada sesión mantiene su modalidad real, permisos de ejecución y contexto. IBERFIT no convierte una sesión supervisada en autónoma.':'Aún no hay sesiones publicadas en tu plan. Cuando tu Coach las publique, aparecerán aquí.'}</p>
       ${hasPublished?'':`<div class="m30-planning-pending-actions"><button type="button" data-m26-area="actividad">Registrar cómo estoy</button><button type="button" data-m26-area="progreso">Ver mi evolución</button></div>`}
+      ${completedHistory?'<div class="m26-inline-actions"><a class="m26-rc39-button" href="#m26-planning-completed">Ver entrenamientos realizados</a></div>':''}
     </div>
     ${hasPublished?`<div class="m30-planning-overview-metrics" aria-label="Sesiones publicadas por modalidad">
       <div><span>Total</span><strong>${escape(distinctSessionCount)}</strong><small>sesiones</small></div>
       <div><span>Con Coach</span><strong>${escape(supervised)}</strong><small>supervisadas</small></div>
-      <div><span>En app</span><strong>${escape(appExecutable)}</strong><small>entrenamiento guiado</small></div>
+      <div><span>En app</span><strong>${escape(appExecutable)}</strong><small>para iniciar o recuperar</small></div>
     </div>`:''}
   </section>`;
   const training360Summary=renderTraining360DecisionSummary(vm);
@@ -524,7 +550,7 @@ function renderClientPlanning(vm){
   const planningIntro=hasPublished
     ?'Consulta tus sesiones publicadas, cuándo realizarlas y cuáles puedes iniciar desde la aplicación.'
     :'Aquí tendrás tus sesiones y próximas citas cuando estén confirmadas.';
-  return `<div class="m26-route m26-rc39-planning" data-m27-session-surface="planning"><section class="m26-route-intro"><div><p class="m26-eyebrow">Tu semana IBERFIT</p><h2>${escape(planningTitle)}</h2><p>${escape(planningIntro)}</p></div>${hasPublished?statusBadge(sessionCountShort,'neutral'):''}</section>${focus}${overview}${training360Summary}${nextAppointmentPanel}${hasPublished?`<section class="m26-rc39-week">${cards}</section>`:''}</div>`;
+  return `<div class="m26-route m26-rc39-planning" data-m27-session-surface="planning"><section class="m26-route-intro"><div><p class="m26-eyebrow">Tu plan IBERFIT</p><h2>${escape(planningTitle)}</h2><p>${escape(planningIntro)}</p></div>${hasPublished?statusBadge(sessionCountShort,'neutral'):''}</section>${focus}${overview}${training360Summary}${nextAppointmentPanel}${hasPublished?`<section class="m26-rc39-week">${cards}</section>`:''}${completedHistory?`<div id="m26-planning-completed" class="m26-planning-completed" tabindex="-1">${completedHistory}</div>`:''}</div>`;
 }
 function renderCoachToday(vm){
   const items=vm.rc39?.sessionProjections||[];
@@ -674,6 +700,43 @@ function renderAgendaStandaloneCard(appointment,role){
   </article>`;
 }
 
+// Presentation only: every authorized appointment remains available once.
+export function coachAgendaSections(appointments=[],now=new Date()){
+  const clock=parseDateValue(now)?.getTime();
+  const buckets={pending:[],today:[],future:[],review:[],history:[]};
+  for(const [index,item] of (Array.isArray(appointments)?appointments:[]).entries()){
+    const status=normalizeAppointmentStatus(item?.status);
+    const day=reportCivilDate(item?.startAt);
+    const start=day&&!parseCivilDate(item.startAt)?parseDateValue(item.startAt)?.getTime():null;
+    const end=reportCivilDate(item?.endAt)&&!parseCivilDate(item.endAt)?parseDateValue(item.endAt)?.getTime():null;
+    const valid=Number.isFinite(start)&&Number.isFinite(end)&&end>start;
+    const terminal=['cancelada','realizada','ausencia_cliente','ausencia_coach'].includes(status);
+    const section=terminal?'history':
+      ['propuesta','pendiente'].includes(status)?'pending':
+      !valid||!Number.isFinite(clock)||!['confirmada','reprogramada'].includes(status)?'review':
+      end<=clock?'history':day===reportCivilDate(new Date(clock))?'today':'future';
+    buckets[section].push({item,index,time:Number.isFinite(start)?start:null});
+  }
+  const labels={pending:'Propuestas por resolver',today:'Resto de hoy',future:'Próximas citas',review:'Citas por revisar',history:'Historial de citas'};
+  return Object.freeze(Object.entries(buckets).filter(([,rows])=>rows.length).map(([key,rows])=>Object.freeze({
+    key,label:labels[key],items:Object.freeze(rows.sort((a,b)=>{
+      if(a.time===null||b.time===null)return a.time===b.time?a.index-b.index:a.time===null?1:-1;
+      return (key==='history'?b.time-a.time:a.time-b.time)||a.index-b.index;
+    }).map(row=>row.item))
+  })));
+}
+
+function renderCoachAgendaSections(appointments,renderCard,now){
+  return coachAgendaSections(appointments,now).map(group=>{
+    const count=group.items.length;
+    const title=escape(group.label)+' · '+count;
+    const body='<div class="m26-agenda-section-cards">'+group.items.map(appointment=>renderCard(appointment)).join('')+'</div>';
+    return group.key==='history'
+      ?'<details class="m26-agenda-section" data-coach-agenda-group="history"><summary>'+title+'</summary>'+body+'</details>'
+      :'<section class="m26-agenda-section" data-coach-agenda-group="'+escape(group.key)+'"><h3>'+title+'</h3>'+body+'</section>';
+  }).join('');
+}
+
 function renderAgenda(vm){
   const role=vm.role||vm.rc39?.role;
   const isClient=role==='client';
@@ -710,13 +773,14 @@ function renderAgenda(vm){
     if(!projectionByAppointment.has(projection.appointmentId))
       projectionByAppointment.set(projection.appointmentId,projection);
   }
+  const renderCard=appointment=>{
+    const item=projectionByAppointment.get(appointment.id);
+    return item
+      ?sessionCard(item,role,contractModality,vm.sessionPreviewAssets||{})
+      :renderAgendaStandaloneCard(appointment,role);
+  };
   const cards=appointments.length
-    ?appointments.map((appointment)=>{
-      const item=projectionByAppointment.get(appointment.id);
-      return item
-        ?sessionCard(item,role,contractModality,vm.sessionPreviewAssets||{})
-        :renderAgendaStandaloneCard(appointment,role);
-    }).join('')
+    ?role==='coach'?renderCoachAgendaSections(appointments,renderCard,new Date(nowMs)):appointments.map(appointment=>renderCard(appointment)).join('')
     :'<section class="m26-empty"><h3>Agenda vacía</h3><p>No hay citas dentro del alcance actual.</p></section>';
 
   const calendar=role==='coach'?`<section class="m26-panel m26-rc62-agenda-calendar-panel m30-agenda-calendar" aria-labelledby="m26-rc62-agenda-title">
@@ -862,7 +926,7 @@ function renderClientSessionsProgressive(items,contractModality,options={}){
   const render=(item)=>sessionCard(item,'client',contractModality,options);
   return `${display.readyCount>1?`<p class="m26-session-available-summary" data-session-available-count="${display.readyCount}">${display.readyCount} entrenamientos disponibles</p>`:''}${display.foreground.map(render).join('')}${display.additionalReady.length?`<details class="m26-signature-ready-overflow" data-signature-ready-overflow><summary>Ver otros ${display.additionalReady.length} entrenamientos disponibles</summary><div class="m26-signature-archive-list">${display.additionalReady.map(render).join('')}</div></details>`:''}${display.history.length?`<details class="m26-signature-session-archive" data-signature-session-archive><summary>Ver otras ${display.history.length} sesiones para consultar</summary><div class="m26-signature-archive-list">${display.history.map(render).join('')}</div></details>`:''}`;
 }
-function renderSessions(vm){
+function renderSessions(vm,{renderCoachPreparation=null}={}){
   const role=vm.role||vm.rc39?.role;
   const contractModality=contractModalityOf(vm);
   const items=(role==='client'&&clientHasDatedRepeats(vm.rc39?.planningItems||[])
@@ -898,16 +962,17 @@ function renderSessions(vm){
       ?renderCoachSessionsProgressive(items,contractModality,{serviceActive:vm.serviceActive!==false,...(vm.sessionPreviewAssets||{})})
       :client
         ?multipleDates
-          ?renderClientDatedPlanning(items,{contractModality,serviceActive:vm.serviceActive!==false,assets:vm.sessionPreviewAssets||{},expandAll:true})
+          ?renderClientDatedPlanning(items,{contractModality,serviceActive:vm.serviceActive!==false,assets:vm.sessionPreviewAssets||{},expandAll:true,now:vm.rc39?.generatedAt||new Date()})
           :renderClientSessionsProgressive(items,contractModality,{serviceActive:vm.serviceActive!==false,...(vm.sessionPreviewAssets||{})})
         :items.map((item)=>sessionCard(item,role,contractModality,{serviceActive:vm.serviceActive!==false,...(vm.sessionPreviewAssets||{})})).join('')
     :empty;
-  return `<div class="m26-route m26-rc39-sessions" data-m27-session-surface="sessions" data-client-session-state="${client?clientState:'professional'}" data-client-modality="${escape(normalizeClientModality(contractModality)||'unknown')}"><section class="m26-route-intro"><div><p class="m26-eyebrow">${introLabel}</p><h2>${client?'Tu entrenamiento':'Preparación y ejecución'}</h2>${client?'':`<p>${escape(modalityIntro(role,contractModality))}</p>`}</div>${routePrimary}</section>${sessionJourney}${clientBriefMarkup}<section class="m26-rc39-week">${sessionCards}</section>${client?renderCompletedSessionHistory(vm,{hideEmpty:!items.length}):''}${client&&typeof vm.qaDatedPanel==='string'?vm.qaDatedPanel:''}</div>`;
+  const preparation=role==='coach'&&typeof renderCoachPreparation==='function'?renderCoachPreparation(vm):'';
+  return `<div class="m26-route m26-rc39-sessions" data-m27-session-surface="sessions" data-client-session-state="${client?clientState:'professional'}" data-client-modality="${escape(normalizeClientModality(contractModality)||'unknown')}"><section class="m26-route-intro"><div><p class="m26-eyebrow">${introLabel}</p><h2>${client?'Tu entrenamiento':'Preparación y ejecución'}</h2>${client?'':`<p>${escape(modalityIntro(role,contractModality))}</p>`}</div>${routePrimary}</section>${sessionJourney}${clientBriefMarkup}${preparation}<section class="m26-rc39-week"${role==='coach'?' id="m26-coach-session-cards"':''}>${sessionCards}</section>${client?renderCompletedSessionHistory(vm,{hideEmpty:!items.length}):''}${client&&typeof vm.qaDatedPanel==='string'?vm.qaDatedPanel:''}</div>`;
 }
-export function renderRc39Route(vm){
+export function renderRc39Route(vm,options={}){
   if(!vm?.rc39)return null;
   if(vm.kind==='planificacion'&&vm.role==='client')return renderClientPlanning(vm);
   if(vm.kind==='agenda')return renderAgenda(vm);
-  if(vm.kind==='sesion')return renderSessions(vm);
+  if(vm.kind==='sesion')return renderSessions(vm,options);
   return null;
 }

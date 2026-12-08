@@ -36,7 +36,9 @@ test('U51 Coach portfolio attention is visibly proportional to confirmed client 
 });
 test('U51 Admin Coach bar is sourced only from recorded finite capacity',()=>{
  const s=read('../src/m26/admin/route-render.js');
- assert.ok(s.includes('item.loadPercent!=null&&Number.isFinite(load)&&load>=0'));
+ assert.ok(s.includes('const evidence=coachLoadDisplayEvidence(item)'));
+ assert.ok(s.includes('const metric=evidence.percent'));
+ assert.ok(s.includes('metric!=null&&Number.isFinite(load)&&load>=0'));
  assert.ok(s.includes('max="100"'));
  assert.ok(s.includes('aria-label="Carga de'));
  assert.ok(s.includes("Math.min(100,load)"));

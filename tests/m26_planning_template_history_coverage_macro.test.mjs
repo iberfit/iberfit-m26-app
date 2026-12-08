@@ -62,3 +62,23 @@ test('copy y controles de adaptación conservan estilos independientes',()=>{
   assert.match(css,/\.m26-builder-template-copy\{/u);
   assert.doesNotMatch(css,/\.m26-builder-template-adaptation > div\{/u);
 });
+
+test('MASTERY template coverage refuses conflicting client memory',()=>{
+ const draft=templateDraft();
+ const html=renderSessionBuilder({draft,catalog,role:'coach',
+  templateAdaptation:{templateName:'Base A',templateVersion:3},
+  exerciseMemoryFor:id=>({clientId:'other',exerciseId:id,latest:{completedAt:'2026-10-01T10:00:00Z'}})});
+ assert.match(html,/0\/2 ejercicios con historial confirmado/u);
+ assert.match(html,/Revisar primer bloque sin historial/u);
+});
+test('MASTERY planner shows retained versions without serializing historical prescriptions',()=>{
+ const html=renderSessionBuilder({draft:templateDraft(),catalog,role:'coach',templates:[
+ {id:'template-a',name:'Fuerza',version:2,blockCount:2,versions:[
+ {version:2,createdAt:'2026-10-02T00:00:00Z',blockCount:2},
+ {version:1,createdAt:'2026-10-01T00:00:00Z',blockCount:1,snapshot:{private:'must-not-render'}}
+ ]}]});
+ assert.match(html,/data-template-version="2"/u);
+ assert.match(html,/<optgroup label="Versiones anteriores">/u);
+ assert.match(html,/data-template-version="1"/u);
+ assert.doesNotMatch(html,/must-not-render/u);
+});

@@ -1,4 +1,4 @@
-import {mkdir} from 'node:fs/promises';
+import {mkdir,readFile} from 'node:fs/promises';
 import {test,expect} from '@playwright/test';
 import {captureEvidenceScreenshot} from './reliable-screenshot.mjs';
 
@@ -20,6 +20,16 @@ test('Client Progress decision evidence mounts above collapsed longitudinal deta
     {waitUntil:'domcontentloaded',timeout:15_000},
   );
   expect(response?.ok(),'Client Progress fixture must load').toBeTruthy();
+
+  // The RC13 HTML embeds only the historical shell CSS. Reuse the current
+  // role fixture's real stylesheet stack, including the fixed Client dock,
+  // instead of testing a browser-default disclosure against legacy styling.
+  const roleFixture=await readFile(new URL('../visual/signature-route-shell.fixture.html',import.meta.url),'utf8');
+  const styleUrls=[...roleFixture.matchAll(/<link rel="stylesheet" href="([^"]+)"/gu)].map(match=>match[1]);
+  expect(styleUrls).toContain('/src/m26/design/role-surfaces.css');
+  expect(styleUrls).toContain('/src/m26/ui/client-bottom-nav.css');
+  for(const url of styleUrls)await page.addStyleTag({url});
+  await page.evaluate(()=>document.fonts.ready);
 
   await page.addScriptTag({
     type:'module',
@@ -60,10 +70,50 @@ test('Client Progress decision evidence mounts above collapsed longitudinal deta
     precedesDetail:true,
   });
 
-  await expect(
-    decision.locator('[data-progress-baseline="iri"]'),
-    'Confirmed synthetic IRI baseline must remain visible as a separate starting point',
-  ).toBeVisible();
+  // UX05A keeps the diagnosis separate from the evolution decision, in the
+  // existing complete-detail disclosure. Verify it is unique and reachable.
+  await expect(decision.locator('[data-progress-baseline="iri"],[data-iri-baseline]')).toHaveCount(0);
+  const baseline=page.locator('[data-iri-baseline]');
+  await expect(baseline).toHaveCount(1);
+  await expect(detail.locator('[data-iri-baseline]')).toHaveCount(1);
+  const detailSummary=detail.locator(':scope > summary');
+  const title=detailSummary.locator('strong');
+  await expect(title).toHaveText('Ver detalle completo');
+  await expect(detailSummary).toBeVisible();
+  expect((await detailSummary.boundingBox())?.height??0).toBeGreaterThanOrEqual(44);
+  // Scroll to the actual target as a person would. Check hit-testing before
+  // a trusted pointer/touch action; never force a click or set details.open.
+  const activate=async()=>{
+    await detailSummary.evaluate(node=>node.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+    await expect(title).toBeInViewport({ratio:1});
+    await expect.poll(()=>title.evaluate(node=>{
+      const rect=node.getBoundingClientRect();
+      const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+      return !!hit&&node.closest('summary').contains(hit);
+    }),{message:'Disclosure title must not be covered by header, dock or overlay'}).toBe(true);
+    if(testInfo.project.use.hasTouch)await title.tap();
+    else await title.click();
+  };
+  await expect(detail).toHaveJSProperty('open',false);
+  await expect(baseline).toBeHidden();
+  await activate();
+  await expect(detail).toHaveJSProperty('open',true);
+  await expect(baseline,'Confirmed initial diagnosis must be reachable as a separate starting point').toBeVisible();
+  await expect(baseline).toContainText('Diagnóstico IRI inicial');
+  await expect(baseline).toContainText('Punto de partida confirmado');
+  await activate();
+  await expect(detail).toHaveJSProperty('open',false);
+  await expect(baseline).toBeHidden();
+  // Native disclosure semantics must also work independently of pointer input.
+  await detailSummary.focus();
+  await expect(detailSummary).toBeFocused();
+  await detailSummary.press('Enter');
+  await expect(detail).toHaveJSProperty('open',true);
+  await expect(baseline).toBeVisible();
+  await detailSummary.press('Enter');
+  await expect(detail).toHaveJSProperty('open',false);
+  await expect(baseline).toBeHidden();
+  await expect(decision).toBeVisible();
   await expect(
     decision,
     'Client summary must not expose insufficient-data filler cards',
@@ -140,9 +190,10 @@ test('SIGNATURE Connected360 real day renderer keeps source, metrics and long la
   await expect(page.locator('.m26-activity-entry-heading')).toHaveCount(3);
   await expect(page.locator('[data-activity-clock="observed"] .m26-activity-entry-detail')).toHaveText(['09:00','08:00']);
   await expect(page.locator('[data-activity-origin="confirmed"] .m26-activity-entry-detail')).toHaveText('Finalizado 18:00');
-  await expect(page.locator('.m26-activity-metrics').first().locator('dt')).toHaveText(['Duración activa','Duración total','Distancia','Ritmo activo estimado']);
-  await expect(page.locator('.m26-activity-metrics').last().locator('dt')).toHaveText(['Duración total','Distancia','Ritmo total estimado']);
-  await expect(page.locator('.m26-activity-metrics').last().locator('dd').last()).toHaveText('3:00 min/100 m');
+  await expect(page.locator('.m26-activity-metrics').first().locator('dt')).toHaveText(['Distancia','Ritmo activo estimado','Duración activa','Duración total']);
+  await expect(page.locator('.m26-activity-metrics').last().locator('dt')).toHaveText(['Distancia','Ritmo total estimado','Duración total']);
+  await expect(page.locator('.m26-activity-metrics').first().locator('dd')).toHaveText(['5 km','6:24 min/km','32 min','45 min']);
+  await expect(page.locator('.m26-activity-metrics').last().locator('dd')).toHaveText(['1000 m','3:00 min/100 m','30 min']);
   const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth-innerWidth,clipped:[...document.querySelectorAll('.m26-activity-entry,.m26-activity-metrics dd')].some(el=>el.scrollWidth>el.clientWidth+1)}));
   expect(layout.overflow).toBeLessThanOrEqual(1);
   expect(layout.clipped).toBe(false);

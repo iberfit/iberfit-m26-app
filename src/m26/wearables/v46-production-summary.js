@@ -64,7 +64,7 @@ export function connected360WorkoutHistory(p,{now=new Date()}={}){
   const rows=[];
   for(const row of p.exerciseEvidence){
     if(!row||typeof row!=='object'||Array.isArray(row)||!Object.hasOwn(WORKOUT_SPORTS,row.sport)
-      ||row.linkedToTraining===true)continue;
+      ||row.linkedToTraining===true||(row.provider!=null&&row.provider!=='health_connect'))continue;
     const start=observedInstant(row.startedAt),end=observedInstant(row.endedAt);
     if(start===null||end===null||start>=end||end-start>86400000||end>now.getTime()+300000)continue;
     const d=row.distanceMeters, distance=typeof d==='number'&&Number.isFinite(d)&&d>=0&&d<=500000
@@ -114,6 +114,19 @@ export function connected360ActivityDisplayParts(row){
   return {time,metrics};
 }
 
+// Presentation order only: retain every reported value and its time basis.
+export function connected360ActivityMetricPresentation(row){
+  const display=connected360ActivityDisplayParts(row);
+  if(!display)return null;
+  const endurance=['Carrera','Carrera por intervalos','Ciclismo','Natación','Caminata'].includes(row.label);
+  const rank=label=>endurance
+    ?label==='Distancia'?0:label.startsWith('Ritmo')||label.startsWith('Velocidad')?1:label.startsWith('Duración')?2:3
+    :label.startsWith('Duración')?0:label==='FC media'?1:label==='Distancia'?2:3;
+  return {time:display.time,metrics:display.metrics.map((metric,index)=>({metric,index}))
+    .sort((a,b)=>rank(a.metric.label)-rank(b.metric.label)||a.index-b.index)
+    .map(({metric})=>({...metric,label:metric.label==='FC media'?'Frecuencia cardíaca media':metric.label}))};
+}
+
 // The caller supplies only reconciled, confirmed canonical execution dates.
 // An imported record is not proof that it represents a different workout.
 // Keep provenance explicit and never calculate combined counts or adherence.
@@ -146,9 +159,18 @@ export function connected360TodayRows(rows,{now=new Date()}={}){
   return Object.freeze(rows.filter(row=>row?.source==='imported'&&row.dayKey===today&&Number.isFinite(row.orderAt)&&row.orderAt<=now.getTime()).sort((a,b)=>b.orderAt-a.orderAt));
 }
 // Filter only the rows loaded and authorized on this page; never imply a server-wide search.
-export function connected360FilterActivityRows(rows,filter=''){
-  if(!Array.isArray(rows)||rows.length>30||typeof filter!=='string')return Object.freeze([]);
-  return Object.freeze(rows.filter(row=>filter===''||row?.label===filter));
+export function connected360ActivitySource(row){
+  if(row?.source==='iberfit')return 'iberfit';
+  if(row?.source!=='imported')return null;
+  if(row.provider==='apple_health')return 'apple_health';
+  // Existing V46 owner DTOs omit the provider on individual observations.
+  return row.provider==null||row.provider==='health_connect'?'health_connect':null;
+}
+export function connected360FilterActivityRows(rows,filter='',source=''){
+  if(!Array.isArray(rows)||rows.length>30||typeof filter!=='string'||
+    !['','iberfit','health_connect','apple_health'].includes(source))return Object.freeze([]);
+  return Object.freeze(rows.filter(row=>connected360ActivitySource(row)!==null&&(filter===''||row?.label===filter)&&
+    (source===''||connected360ActivitySource(row)===source)));
 }
 // Group by the same Chilean civil date used for visible training timestamps.
 // A session spanning midnight belongs to its start day; never combine sessions.
@@ -160,7 +182,7 @@ export function connected360WorkoutDays(rows,{beforeStartedAt=null}={}){
   for(const row of rows){
     if(!DAY.test(row?.dayKey||'')||typeof row.dayLabel!=='string'
       ||typeof row.dayDetail!=='string'||!row.dayDetail
-      ||!(row.source==='imported'&&Object.values(WORKOUT_SPORTS).includes(row.label)
+      ||!(row.source==='imported'&&connected360ActivitySource(row)!==null&&Object.values(WORKOUT_SPORTS).includes(row.label)
         ||row.source==='iberfit'&&typeof row.label==='string'&&row.label.trim()&&row.label.length<=120))
       return Object.freeze([]);
     if(!groups.has(row.dayKey))groups.set(row.dayKey,{
@@ -295,10 +317,15 @@ export function connected360ActivityPage(p,{cursor=null,now=new Date()}={}){
     ||p.provider!=='health_connect'||!Array.isArray(p.exerciseEvidence)
     ||p.exerciseEvidence.length>CONNECTED360_ACTIVITY_PAGE_SIZE
     ||!Object.hasOwn(p,'nextCursor')||!Number.isFinite(now?.getTime?.()))fail();
-  return collectObservedActivityPage(p,cursor,{fail,formatRow:row=>{
+  return collectObservedActivityPage(p,cursor,{fail,validateRow:row=>{
+    // Unlike the legacy summary, the paginated RPC always declares the
+    // authorization generation and the absence of a canonical training link.
+    if(!row||!['current','retained'].includes(row.authorizationState)||row.linkedToTraining!==false
+      ||!HISTORY_UTC.test(row.endedAt||''))fail();
+  },formatRow:row=>{
     const formatted=connected360WorkoutHistory({ok:true,provider:'health_connect',exerciseEvidence:[row]},{now});
     if(formatted.length!==1)fail();
-    return formatted[0];
+    return Object.freeze({...formatted[0],provider:'health_connect'});
   }});
 }
 // Describe only the bounded list received from the server, not the user's
@@ -327,7 +354,7 @@ export function connected360WorkoutMix(rows){
   // Count observed dates and retain ranges only. No combined totals, averages
   // across sources, or claims of comparable performance.
   const fields=[
-    ['distanceMeters','Distancia registrada',0,500000,v=>decimal.format(v/1000)+' km'],
+    ['distanceMeters','Distancia registrada',0,500000,(v,sport)=>sport==='Natación'||v<1000?decimal.format(v)+' m':decimal.format(v/1000)+' km'],
     ['elapsedSeconds','Duración total registrada',0.001,86400,v=>observedDuration(v*1000)],
     ['elapsedPaceSecondsPerKm','Ritmo total estimado',60,3600,v=>formatPace(v)+' min/km'],
     ['elapsedPaceSecondsPer100m','Ritmo total estimado',15,1200,v=>formatPace(v)+' min/100 m'],
@@ -340,12 +367,18 @@ export function connected360WorkoutMix(rows){
   ];
   for(const row of rows){
     if(!allowed.has(row?.label)||typeof row.detail!=='string'||!row.detail)return Object.freeze([]);
-    if(!sports.has(row.label))sports.set(row.label,{label:row.label,detail:row.detail,days:new Set(),measures:new Map()});
+    if(!sports.has(row.label))sports.set(row.label,{label:row.label,detail:row.detail,latestAt:-Infinity,days:new Set(),measures:new Map(),sources:new Set(),generations:new Set()});
     if(row.source!=='imported'||!Number.isFinite(row.orderAt)||row.dayKey!==localWorkoutDay(row.orderAt))continue;
+    const provider=connected360ActivitySource(row);
+    if(!provider)return Object.freeze([]);
+    const generation=['current','retained','unknown'].includes(row.authorizationState)?row.authorizationState:'unknown';
     const group=sports.get(row.label);group.days.add(row.dayKey);
+    group.sources.add(provider);group.generations.add(generation);
+    if(row.orderAt>group.latestAt){group.latestAt=row.orderAt;group.detail=row.detail;}
     for(const [key,label,min,max,format] of fields){
       if(key.startsWith('active')&&row.provider!=='apple_health')continue;
       if(row.provider==='apple_health'&&(key.startsWith('elapsedPace')||key==='elapsedSpeedKmh'||key==='averageBpm'))continue;
+      if(key==='averageBpm'&&generation!=='current')continue;
       if(['elapsedSpeedKmh','activeSpeedKmh'].includes(key)&&row.label!=='Ciclismo')continue;
       const value=row.measurements?.[key];
       if(typeof value!=='number'||!Number.isFinite(value)||value<min||value>max)continue;
@@ -356,13 +389,20 @@ export function connected360WorkoutMix(rows){
       metric.min=Math.min(metric.min,value);metric.max=Math.max(metric.max,value);metric.days.add(row.dayKey);
     }
   }
-  return Object.freeze([...sports.values()].map(({days,measures,...row})=>Object.freeze({
-    ...row,observedDays:days.size||null,
-    ranges:Object.freeze([...measures].filter(([,metric])=>metric.days.size>=2)
-      .map(([key,metric])=>Object.freeze({key,label:metric.label,
-        min:metric.min,max:metric.max,observedDays:metric.days.size,
-        text:metric.min===metric.max?metric.format(metric.min):metric.format(metric.min)+' — '+metric.format(metric.max)}))),
-  })));
+  return Object.freeze([...sports.values()].map(({days,measures,sources,generations,latestAt,...row})=>{
+    // A range is descriptive only within a single provider and authorization
+    // class. Preserve the latest observation and day coverage even when mixed.
+    const rangeBoundary=sources.size>1?'mixed-provider':generations.size>1?'mixed-authorization':null;
+    return Object.freeze({...row,observedDays:days.size||null,rangeBoundary,
+      ranges:Object.freeze(rangeBoundary?[]:[...measures].filter(([,metric])=>metric.days.size>=2)
+        .map(([key,metric])=>{
+          const dates=[...metric.days].sort((a,b)=>a<b?-1:a>b?1:0);
+          const low=metric.format(metric.min,row.label),high=metric.format(metric.max,row.label);
+          return Object.freeze({key,label:metric.label,min:metric.min,max:metric.max,observedDays:dates.length,
+            firstObservedDay:dates[0],lastObservedDay:dates.at(-1),text:metric.min===metric.max?low:low+' — '+high});
+        })),
+    });
+  }));
 }
 export function formatConnected360ProductionSummary(p,{nativeAvailable=true}={}){
   if(!p||p.ok!==true||p.provider!=='health_connect'||

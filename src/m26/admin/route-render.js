@@ -2,9 +2,12 @@ import {renderIberfitIcon} from '../design/icons.js';
 import {appointmentModalityLabel,clientModalityLabel,normalizeAppointmentModality,normalizeClientModality} from '../domain/modality.js';
 import {deriveAdminOperationsTriage} from './operation-triage.js';
 import {deriveAdminAuditTimeline} from './audit-experience.js';
-import {renderBusinessReportContent} from './business-report.js';
+import {businessOverview,renderBusinessReportContent} from './business-report.js';
 import {renderPosthogConsentPanel} from '../analytics/posthog-manual.js';
 import {readLocalSystemHealth} from '../quality/runtime-observability.js';
+import {COACH_AVAILABILITY_DAYS,coachAvailabilityClock} from './coach-capacity.js';
+import {adminPrimaryDecision,coachLoadDisplayEvidence} from './command-center.js';
+import {LEAD_STATES,leadFollowup} from './lead-followup.js';
 const e=(v)=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');
 const safeJson=(value)=>JSON.stringify(value??null).replaceAll('&','\\u0026').replaceAll('<','\\u003c').replaceAll('>','\\u003e').replaceAll('\\u2028','\\u2028').replaceAll('\\u2029','\\u2029');
 const badge=(v)=>`<span class="m26-admin-badge">${e(v||'Sin estado')}</span>`;
@@ -78,15 +81,49 @@ function commandPriority(item){
   const action=item?.action||{};
   return `<article class="m26-admin-priority is-${e(item.kind||'process')}"><div><p class="m26-eyebrow">${e(item.stageLabel||'Seguimiento')}</p><h3>${e(item.clientName||'Cliente')}</h3><p>${e(action.reason||'Revisión pendiente')}</p><small>${e(item.coachNames?.length?`Coach: ${item.coachNames.join(', ')}`:'Sin Coach asignado')}</small></div><button type="button" data-m26-area="${e(action.area||'admin-clientes')}">${e(action.label||'Revisar')}</button></article>`;
 }
+function capacityDuration(minutes){
+  if(!Number.isFinite(minutes)||minutes<0)return '—';
+  const whole=Math.round(minutes);return Math.floor(whole/60)+' h '+String(whole%60).padStart(2,'0')+' min';
+}
+function weeklyCoachLoad(model){
+  if(!model)return null;
+  const percent=model.identifiedPercent;
+  return {value:model.validSlots!==true?'Revisar horarios':percent===null?'Sin capacidad definida':percent+'% identificado',detail:capacityDuration(model.occupiedMinutes)+' / '+capacityDuration(model.capacityMinutes)+' · Agenda visible',percent:model.validSlots===true?percent:null};
+}
+function renderCoachAvailabilityForm(coachId,slot=null){
+  const modeLabels={presencial:'Presencial',guiada_en_app:'Guiada en app',videollamada:'Videollamada'};
+  const identity=`<input type="hidden" name="coachUserId" value="${e(coachId)}"><input type="hidden" name="slotId" value="${e(slot?.id||"")}"><input type="hidden" name="baseRevision" value="${e(slot?.revision??0)}">`;
+  const weekdays=[1,2,3,4,5,6,0].map(day=>`<option value="${day}"${day===(slot?.weekday??1)?" selected":""}>${e(COACH_AVAILABILITY_DAYS[day])}</option>`).join("");
+  const modes=Object.entries(modeLabels).map(([key,label])=>`<option value="${e(key)}"${key===(slot?.mode||"presencial")?" selected":""}>${e(label)}</option>`).join("");
+  const fields=`${identity}<label>Día<select name="weekday" required>${weekdays}</select></label><div class="m26-admin-availability-times"><label>Desde (HH:MM)<input name="startTime" value="${e(slot?coachAvailabilityClock(slot.startMinute):"09:00")}" required maxlength="5" pattern="[0-9]{2}:[0-9]{2}" autocomplete="off"></label><label>Hasta (HH:MM)<input name="endTime" value="${e(slot?coachAvailabilityClock(slot.endMinute):"13:00")}" required maxlength="5" pattern="[0-9]{2}:[0-9]{2}" autocomplete="off"></label></div><label>Modalidad<select name="mode" required>${modes}</select></label>`;
+  const save=form("coach-availability-save",fields,slot?"Guardar tramo":"Añadir tramo");
+  const retire=slot?form("coach-availability-retire",identity+`<p>Desactivar el tramo conserva su histórico y no cancela citas.</p>`,"Desactivar tramo"):"";
+  return `<details class="m26-admin-availability-editor"><summary>${e(slot?`${COACH_AVAILABILITY_DAYS[slot.weekday]} · ${coachAvailabilityClock(slot.startMinute)}–${coachAvailabilityClock(slot.endMinute)} · ${modeLabels[slot.mode]}`:"Añadir horario semanal")}</summary>${save}${retire}</details>`;
+}
+function renderWeeklyCoachCapacity(model,{coachId='',canEdit=false}={}){
+  if(!model)return '';
+  const load=weeklyCoachLoad(model);
+  const modeLabels={presencial:'Presencial',guiada_en_app:'Guiada en app',videollamada:'Videollamada'};
+  const rows=model.days.map(day=>{
+    const nominal=model.validSlots!==true?'Horario por verificar':day.slots.length?capacityDuration(day.minutes):'Sin tramos';
+    const hasAgenda=Number.isFinite(day.occupiedMinutes)&&Number.isFinite(day.completedMinutes)&&Number.isFinite(day.proposedMinutes);
+    const notice=model.validSlots===true&&hasAgenda&&day.occupiedMinutes>0
+      ?day.minutes===0?'Citas sin horario configurado':day.nominalExcessMinutes>0?'Supera la capacidad nominal diaria':'':'';
+    return `<li><strong>${e(COACH_AVAILABILITY_DAYS[day.weekday])} ${day.date?`<time datetime="${e(day.date)}">${e(day.date.slice(8,10))}/${e(day.date.slice(5,7))}</time>`:''}</strong><span>${e(nominal)}</span>${day.slots.map(slot=>`<small>${e(coachAvailabilityClock(slot.startMinute))}–${e(coachAvailabilityClock(slot.endMinute))} · ${e(modeLabels[slot.mode])}</small>`).join("")}${hasAgenda?`<dl class="m26-admin-capacity-day-agenda"><div><dt>Ocupadas</dt><dd>${e(capacityDuration(day.occupiedMinutes))}</dd></div><div><dt>Completadas</dt><dd>${e(capacityDuration(day.completedMinutes))}</dd></div><div><dt>Propuestas</dt><dd>${e(capacityDuration(day.proposedMinutes))}</dd></div></dl>`:''}${notice?`<small class="m26-admin-capacity-day-notice">${e(notice)}</small>`:''}</li>`;
+  }).join("");
+  return `<section class="m26-admin-coach-capacity-week" data-admin-coach-capacity-week><header><p class="m26-eyebrow">Disponibilidad y ocupación semanal</p><h4>${e(model.week.from)} — ${e(model.week.through)}</h4><p>${e(model.week.timeZone)}</p></header><div class="m26-admin-stats">${stat("Capacidad semanal nominal",capacityDuration(model.capacityMinutes))}${stat("Horas ocupadas identificadas",capacityDuration(model.occupiedMinutes))}${stat("Horas de citas completadas",capacityDuration(model.completedMinutes))}${stat("Horas propuestas",capacityDuration(model.proposedMinutes))}</div><p><strong>${e(load.value)}</strong> · ${e(load.detail)}</p>${load.percent===null?"":`<progress max="100" value="${e(Math.min(100,load.percent))}" aria-label="Ocupación identificada">${e(load.value)}</progress>`}<h5 class="m26-admin-capacity-day-heading">Semana por día</h5><p>Horario configurado y citas identificadas en la agenda visible. Las completadas forman parte de las ocupadas; las propuestas se muestran aparte.</p><ul class="m26-admin-coach-availability-days">${rows}</ul>${canEdit&&model.validSlots?`<section class="m26-admin-availability-editors"><h5>Configurar disponibilidad</h5><p>Utiliza varios tramos para turnos partidos. Las horas de distintas modalidades no se suman si coinciden.</p>${model.days.flatMap(day=>day.slots).map(slot=>renderCoachAvailabilityForm(coachId,slot)).join("")}${renderCoachAvailabilityForm(coachId)}</section>`:""}${!model.validSlots?"<p>Existen tramos incompatibles. Revisa la configuración.</p>":""}${model.unattributed||model.uncertain?`<p>Hay ${e(model.unattributed)} citas sin Coach identificado y ${e(model.uncertain)} registros no verificables en la agenda visible. No se han atribuido por suposición.</p>`:""}<p>La capacidad es nominal; la ocupación usa las citas confirmadas o completadas de la semana visible, sin duplicar solapamientos. No equivale a disponibilidad de huecos ni a horas efectivamente trabajadas.</p></section>`;
+}
 function coachLoadCard(item){
-  const value=item.loadPercent==null?(item.capacityHours==null||item.capacityHours<=0?'Sin capacidad definida':'Sin datos'):`${item.loadPercent}%`;
-  const detail=item.capacityHours==null||item.capacityHours<=0||item.assignedHours==null?`${item.clientCount} clientes`:`${item.assignedHours} de ${item.capacityHours} h · ${item.clientCount} clientes`;
-  // A gauge is only rendered for a recorded finite load: no synthetic score
-  // and no inferred availability when the capacity denominator is missing.
-  const load=Number(item.loadPercent);
-  const hasLoad=item.loadPercent!=null&&Number.isFinite(load)&&load>=0;
+  const evidence=coachLoadDisplayEvidence(item);
+  const weekly=evidence.basis==='legacy'?null:weeklyCoachLoad(item.weeklyCapacity);
+  const value=weekly?.value??(evidence.percent==null?(item.capacityHours==null||item.capacityHours<=0?'Sin capacidad definida':'Sin datos'):`${evidence.percent}%`);
+  const detail=weekly?.detail??(evidence.basis==='legacy'?`${item.assignedHours} de ${item.capacityHours} h · Horas asignadas (registro anterior) · ${item.clientCount} clientes`:`${item.clientCount} clientes`);
+  // Only the displayed basis feeds its gauge; never substitute another period.
+  const metric=evidence.percent;
+  const load=Number(metric);
+  const hasLoad=metric!=null&&Number.isFinite(load)&&load>=0;
   const gauge=hasLoad?`<progress max="100" value="${e(Math.min(100,load))}" aria-label="Carga de ${e(item.coachName)}: ${e(value)}">${e(value)}</progress>`:'';
-  return `<article class="m26-admin-coach-load is-${e(item.status||'unknown')}"><div><strong>${e(item.coachName)}</strong><small>${e(detail)}</small>${gauge}</div><span>${e(value)}</span></article>`;
+  return `<article class="m26-admin-coach-load is-${e(evidence.status)}" data-coach-load-basis="${e(evidence.basis)}"><div><strong>${e(item.coachName)}</strong><small>${e(detail)}</small>${gauge}</div><span>${e(value)}</span></article>`;
 }
 function coachClientList(items=[]){
   return items.length
@@ -98,11 +135,13 @@ function coachSessionList(items=[],emptyTitle='Sin sesiones programadas'){
     ?`<div class="m26-admin-coach360-sessions">${items.map((session)=>`<article><div><strong>${e(session.clientName||session.title||'Entrenamiento')}</strong><small>${e([session.startAt,session.modality,session.location].filter(Boolean).join(' · ')||'Fecha por confirmar')}</small></div>${badge(session.status||'Programada')}</article>`).join('')}</div>`
     :empty(emptyTitle,'La agenda del Coach no contiene sesiones visibles en este periodo.');
 }
-function coach360Card(coach={}){
-  const load=coach.loadPercent==null?(coach.capacityHours==null||coach.capacityHours<=0?'Capacidad sin definir':'Sin datos'):`${coach.loadPercent}% de carga`;
-  const hours=coach.capacityHours==null||coach.capacityHours<=0?'Horas no configuradas':coach.assignedHours==null?'Horas asignadas sin confirmar':`${coach.assignedHours} / ${coach.capacityHours} h asignadas`;
+function coach360Card(coach={},canManageAvailability=false){
+  const evidence=coachLoadDisplayEvidence(coach);
+  const weekly=evidence.basis==='legacy'?null:weeklyCoachLoad(coach.weeklyCapacity);
+  const load=weekly?.value??(evidence.percent==null?(coach.capacityHours==null||coach.capacityHours<=0?'Capacidad sin definir':'Sin datos'):`${evidence.percent}% de carga`);
+  const hours=coach.capacityHours==null||coach.capacityHours<=0?'Horas no configuradas':coach.assignedHours==null?'Horas asignadas sin confirmar':`${coach.assignedHours} / ${coach.capacityHours} h asignadas · registro anterior`;
   const initial=String(coach.name||'C').trim().slice(0,1).toUpperCase();
-  const progress=coach.loadPercent==null?'':`<progress class="m26-admin-coach360-progress" max="100" value="${e(Math.min(100,Math.max(0,coach.loadPercent)))}">${e(coach.loadPercent)}%</progress>`;
+  const progress=evidence.basis!=='legacy'?'':`<progress class="m26-admin-coach360-progress" max="100" value="${e(Math.min(100,evidence.percent))}">${e(evidence.percent)}%</progress>`;
   return `<details class="m26-admin-coach360" data-admin-coach-id="${e(coach.coachId||coach.id||'')}">
     <summary>
       <span class="m26-admin-coach360-avatar" aria-hidden="true">${e(initial)}</span>
@@ -119,7 +158,7 @@ function coach360Card(coach={}){
         ${stat('Sesiones completadas',coach.completedCount||0)}
         ${stat('Carga',load)}
       </section>
-      <section class="m26-admin-coach360-load"><div><strong>Capacidad de servicio</strong><small>${e(hours)}</small></div>${progress}</section>
+      ${!weekly?`<section class="m26-admin-coach360-load"><div><strong>Capacidad de servicio</strong><small>${e(hours)}</small></div>${progress}</section>`:""}${renderWeeklyCoachCapacity(coach.weeklyCapacity,{coachId:coach.coachId,canEdit:canManageAvailability&&coach.availabilityEditable===true})}
       <div class="m26-admin-coach360-columns">
         <section><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Cartera</p><h4>Clientes asignados</h4></div>${badge(`${coach.clientCount||0} activos`)}</div>${coachClientList(coach.clients)}</section>
         <section><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Agenda</p><h4>Próximos entrenamientos</h4></div>${badge(`${coach.upcomingCount||0} próximos`)}</div>${coachSessionList(coach.upcomingSessions)}</section>
@@ -247,11 +286,7 @@ function renderHome(vm){
   const urgency=urgent.length
     ?`<section class="m26-admin-command-urgent" aria-labelledby="m26-admin-urgent-title"><header><div><p class="m26-eyebrow">Incidencias verificadas</p><h4 id="m26-admin-urgent-title">Operación que requiere atención</h4></div>${badge(urgent.length===1?'1 incidencia prioritaria':String(urgent.length)+' incidencias prioritarias')}</header><ol>${urgentRows}</ol>${urgent.length>3?'<p class="m26-admin-command-more">Se muestran 3 de '+urgent.length+'. Consulta el centro operativo para revisar todas.</p>':''}</section>`
     :'';
-  const adminNext=urgent.length
-    ?{area:'admin-operaciones',kind:'urgent'}
-    :Number(s.unassignedClients||0)>0
-      ?{area:'admin-clientes',kind:'unassigned'}
-      :{area:'admin-operaciones',kind:'routine'};
+  const adminNext=adminPrimaryDecision(cc,triage);
   const clientCount=cc.priorities?.length||0;
   const hasClientPriorities=Array.isArray(vm.commandCenter?.priorities);
   const priorities=clientCount?cc.priorities.slice(0,8).map(commandPriority).join(''):hasClientPriorities?empty('Recorridos sin alertas','No hay recorridos de cliente que requieran una decisión administrativa.'):empty('Seguimiento pendiente de cargar','No hay datos suficientes para confirmar el estado de los recorridos.');
@@ -267,10 +302,10 @@ function renderHome(vm){
   }).events.slice(0,8);
   const recentAudit=audit.map((item)=>`<div class="m26-admin-list-item"><strong>${e(item.title)}</strong><time${item.dateIso?(' datetime="'+e(item.dateIso)+'"'):''}>${e(item.dateLabel)}</time></div>`).join('');
   return `<div class="m26-admin-route m30-admin-command-route" data-admin-surface="command-center">
-    ${intro('Dirección del servicio','IBERFIT Command Center','Prioridades verificadas, capacidad de equipo y trazabilidad. Primero lo que requiere una decisión.')}
+    ${intro('Dirección del servicio','Centro de dirección','Prioridades verificadas, capacidad de equipo y trazabilidad. Primero lo que requiere una decisión.')}
     <nav class="m26-signature-admin-next" aria-label="Siguiente decisión administrativa" data-admin-primary-action>
-      <div><span>Decisión prioritaria</span><strong>${adminNext.kind==='urgent'?'Resolver incidencias prioritarias':adminNext.kind==='unassigned'?'Revisar clientes sin Coach':'Revisar la operación'}</strong><small>${adminNext.kind==='urgent'?'Incidencias verificadas pendientes de decisión':adminNext.kind==='unassigned'?'La asignación de responsable necesita una decisión':'Controlar tareas abiertas y trazabilidad'}</small></div>
-      <button type="button" class="m26-primary-action" data-m26-area="${e(adminNext.area)}">Abrir gestión</button>
+      <div><span>Decisión prioritaria</span><strong>${e(adminNext.title)}</strong><small>${e(adminNext.detail)}</small></div>
+      <button type="button" class="m26-primary-action" data-m26-area="${e(adminNext.area)}">${e(adminNext.label)}</button>
     </nav>
     <section class="m26-admin-panel m26-admin-command m30-admin-decision-center" data-admin-priority-center aria-labelledby="m30-admin-priority-title">
       <div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Decisiones</p><h3 id="m30-admin-priority-title">Qué requiere atención ahora</h3><p>Incidencias abiertas por gravedad y plazo; después, recorridos de cliente por etapa y asignación.</p></div>${badge(clientCount===1?'1 cliente por revisar':clientCount>1?String(clientCount)+' clientes por revisar':hasClientPriorities?'Clientes al día':'Estado no disponible')}</div>
@@ -444,14 +479,14 @@ function renderTeam(vm){
   const activeTable=rows(['Coach','Cliente','Estado','Acción'],triage.active.map((a)=>renderAssignment(a,true)),{className:'m26-admin-team-table',scrollLabel:'Relaciones activas de Coach y cliente'});
   const historyTable=rows(['Coach','Cliente','Estado','Acción'],triage.history.map((a)=>renderAssignment(a,false)),{className:'m26-admin-team-table',scrollLabel:'Historial de asignaciones Coach y cliente'});
   return `<div class="m26-admin-route m26-admin-team360">
-    ${intro('Dirección de equipo','Coach 360','Consulta el perfil operativo de cada Coach, su cartera, carga y entrenamientos desde una sola vista.')}
+    ${intro('Dirección de equipo','Equipo de entrenadores','Consulta el perfil de cada entrenador, sus clientes, ocupación y próximas sesiones.')}
     <section class="m26-admin-stats m26-admin-team-overview">
-      ${stat('Coaches',profiles.length)}
+      ${stat('Entrenadores',profiles.length)}
       ${stat('Activos',triage.activeCoaches)}
       ${stat('Clientes asignados',assignedClients)}
       ${stat('Próximas sesiones',upcoming)}
     </section>
-    <section class="m26-admin-panel m26-admin-team-directory"><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Equipo profesional</p><h3>Perfiles de Coach</h3><p>Abre cada perfil para revisar carga, clientes y agenda sin abandonar Admin.</p></div>${badge(`${profiles.length} perfiles`)}</div><div class="m26-admin-coach360-grid">${profiles.length?profiles.map(coach360Card).join(''):empty('Sin Coaches','No hay perfiles de Coach visibles.')}</div></section>
+    <section class="m26-admin-panel m26-admin-team-directory"><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Equipo profesional</p><h3>Perfiles de entrenadores</h3><p>Revisa la ocupación, los clientes y la agenda de cada entrenador.</p>${vm.availabilityWritePending===true?'<p>La consulta de horarios está disponible; la edición aún no está habilitada.</p>':''}</div>${badge(`${profiles.length} perfiles`)}</div><div class="m26-admin-coach360-grid">${profiles.length?profiles.map(coach=>coach360Card(coach,vm.canManageAvailability===true)).join(''):empty('Sin entrenadores','No hay perfiles de entrenadores visibles.')}</div></section>
     ${vm.canManage?`<section class="m26-admin-panel m26-admin-assignment-create"><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Asignación</p><h3>Vincular Coach y cliente</h3><p>La relación queda trazada y puede finalizarse sin borrar el histórico.</p></div></div>${assign}</section>`:''}
     <section class="m26-admin-panel m26-admin-team-active"><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Relaciones vigentes</p><h3>Asignaciones Coach–Cliente activas</h3></div>${badge(`${triage.activeAssignmentCount} activas`)}</div>${triage.active.length?'<p class="m26-admin-table-scroll-hint">Desplaza la tabla lateralmente para ver todas las columnas y acciones.</p>'+activeTable:empty('Sin asignaciones activas','No existen relaciones Coach–Cliente activas verificadas.')}</section>
     ${triage.history.length?`<details class="m26-admin-team-history"><summary>Historial de asignaciones <span aria-label="Cantidad">${triage.history.length}</span></summary><p class="m26-admin-table-scroll-hint">Desplaza la tabla lateralmente para ver todas las columnas y acciones.</p>${historyTable}</details>`:''}
@@ -670,6 +705,7 @@ function clientEditDialog(vm={}){
       <form data-admin-form="client-profile-update" data-guided-required-form class="m26-admin-form m26-admin-client-edit-form" autocomplete="on">
         <input type="hidden" name="clientId">
         <input type="hidden" name="baseRevision">
+        <div class="m26-admin-client-edit-body">
         <section class="m26-admin-client-edit-access">
           <div><span>Correo de acceso</span><strong data-admin-client-edit-email>—</strong></div>
           <small>El correo de acceso está vinculado a la identidad y a la invitación. Se gestiona por un flujo de seguridad separado.</small>
@@ -704,6 +740,7 @@ function clientEditDialog(vm={}){
           <label>Teléfono de emergencia<input name="emergencyContactPhone" maxlength="80" inputmode="tel"></label>
         </div>
         <p class="m26-field-help" data-guided-required-progress aria-live="polite"></p>
+        </div>
         <footer class="m26-admin-client-edit-actions">
           <button type="button" data-admin-client-edit-close>Cancelar</button>
           <button type="submit" class="m26-primary-action">Guardar cambios</button>
@@ -714,8 +751,17 @@ function clientEditDialog(vm={}){
 }
 function renderClients(vm){
   const create=vm.canManage?clientCreateWizardForm(vm):'';
-  const lead=vm.canManage?`<details class="m26-admin-panel m26-admin-lead-capture m26-admin-lead-disclosure" data-admin-lead-disclosure><summary class="m26-admin-lead-summary"><div><p class="m26-eyebrow">Prospección</p><h3>Registrar lead</h3><p>Guarda un contacto inicial para seguimiento comercial. Todavía no crea un expediente de cliente ni envía acceso a la app.</p></div><span class="m26-admin-lead-summary-meta">${badge('Contacto inicial')}<span class="m26-admin-lead-toggle" aria-hidden="true">＋</span></span></summary><div class="m26-admin-lead-disclosure-body">${form('lead-create',`<input name="name" maxlength="200" required placeholder="Nombre"><input type="email" name="email" maxlength="254" placeholder="Correo"><input name="phone" maxlength="80" placeholder="Teléfono"><input name="source" maxlength="120" placeholder="Origen"><textarea name="objective" maxlength="1000" placeholder="Objetivo o necesidad principal"></textarea>`,'Registrar lead')}</div></details>`:'';
-  const leadTable=rows(['Lead','Origen','Estado','Gestión'],vm.leads.map((l)=>`<tr><td><strong>${e(l.name)}</strong><small>${e(l.email||l.phone||'')}</small></td><td>${e(l.source||'')}</td><td>${badge(l.status)}</td><td>${vm.canManage?form('lead-update',`<input type="hidden" name="leadId" value="${e(l.id)}"><input type="hidden" name="baseRevision" value="${e(l.revision||0)}"><label>Estado del lead<select name="status"><option value="new">Nuevo</option><option value="contacted">Contactado</option><option value="qualified">Cualificado</option><option value="evaluation">Evaluación</option><option value="won">Ganado</option><option value="lost">Perdido</option></select></label><label>Próxima acción<input type="datetime-local" name="nextActionAt"></label><label>Motivo<input name="reason" minlength="3" required placeholder="Motivo"></label>`,'Actualizar'):'—'}</td></tr>`),{className:'m26-admin-lead-table',scrollLabel:'Leads y seguimiento'});
+  const lead=vm.canManage?`<details class="m26-admin-panel m26-admin-lead-capture m26-admin-lead-disclosure" data-admin-lead-disclosure><summary class="m26-admin-lead-summary"><div><p class="m26-eyebrow">Prospección</p><h3>Registrar contacto</h3><p>Guarda un contacto inicial para seguimiento comercial. Todavía no crea un expediente de cliente ni envía acceso a la app.</p></div><span class="m26-admin-lead-summary-meta">${badge('Contacto inicial')}<span class="m26-admin-lead-toggle" aria-hidden="true">＋</span></span></summary><div class="m26-admin-lead-disclosure-body">${form('lead-create',`<input name="name" maxlength="200" required placeholder="Nombre"><input type="email" name="email" maxlength="254" placeholder="Correo"><input name="phone" maxlength="80" placeholder="Teléfono"><input name="source" maxlength="120" placeholder="Origen"><textarea name="objective" maxlength="1000" placeholder="Objetivo o necesidad principal"></textarea>`,'Registrar contacto')}</div></details>`:'';
+  const followup=leadFollowup(vm.leads,{now:vm.serverTime,timeZone:vm.organization?.timezone||'America/Santiago'});
+  const followupLabels={overdue:'Seguimiento vencido',today:'Seguimiento hoy',review:'Revisar registro',unscheduled:'Sin próxima acción',unverified:'Fecha sin corte confirmado',future:'Seguimiento programado',closed:'Contacto cerrado'};
+  const leadTable=rows(['Contacto','Origen','Estado','Gestión'],followup.map(({lead:l,state,date,kind})=>{
+    const known=Object.hasOwn(LEAD_STATES,state);
+    const dateLabel=date===null?'':adminDateLabel(l.nextActionAt,{timeZone:vm.organization?.timezone||'America/Santiago',locale:vm.organization?.locale||'es-CL'});
+    const options=(known?'':'<option value="" selected disabled>Seleccionar estado</option>')+Object.entries(LEAD_STATES).map(([value,label])=>`<option value="${e(value)}"${state===value?' selected':''}>${e(label)}</option>`).join('');
+    const edit=vm.canManage?form('lead-update',`<input type="hidden" name="leadId" value="${e(l.id)}"><input type="hidden" name="baseRevision" value="${e(l.revision||0)}"><label>Estado del contacto<select name="status" required>${options}</select></label><label>Gestión de próxima acción<select name="nextActionMode"><option value="keep">Conservar fecha actual</option><option value="replace">Programar nueva fecha</option><option value="remove">Quitar fecha</option></select></label><label>Próxima acción<input type="datetime-local" name="nextActionAt"></label><small>La nueva fecha usa la zona horaria de este dispositivo. Selecciona Programar nueva fecha para cambiarla.</small><label>Motivo<input name="reason" minlength="3" required placeholder="Motivo"></label>`,'Actualizar'):'—';
+    return `<tr><td><strong>${e(l.name)}</strong><small>${e(l.email||l.phone||'')}</small></td><td>${e(l.source||'')}</td><td>${badge(known?LEAD_STATES[state]:'Estado por verificar')}<small class="m26-admin-lead-followup">${e(followupLabels[kind])}${dateLabel?' · '+e(dateLabel):''}</small></td><td>${edit}</td></tr>`;
+  }),{className:'m26-admin-lead-table',scrollLabel:'Contactos y seguimiento'});
+  const dueCount=followup.filter(x=>x.kind==='overdue'||x.kind==='today').length;
   const directory=vm.clients.map((c,index)=>`<button type="button" class="m26-crm-person" data-admin-person-select="${e(c.id)}" aria-pressed="${index===0}" aria-controls="m26-crm-record-${e(c.id)}"><span class="m26-admin-client-avatar" data-iberfit-avatar-client="${e(c.id)}" aria-hidden="true">${e(String(c.name||'C').slice(0,1).toUpperCase())}</span><span><strong>${e(c.name)}</strong><small>${e(c.email||'')}</small></span></button>`).join('');
   const clients=vm.clients.map((c,index)=>{
     const training=String(c.serviceKind||'none')==='training';
@@ -745,7 +791,7 @@ function renderClients(vm){
     <div class="m26-crm-workspace"><nav class="m26-crm-directory" aria-label="Expedientes"><h2>Expedientes <span>${vm.clients.length}</span></h2>${directory||'<p>No hay expedientes visibles.</p>'}</nav><div class="m26-crm-detail">${clients||empty('Sin personas','No hay expedientes visibles.')}<p data-admin-person-empty hidden>No hay personas con este filtro.</p></div></div>
     <p class="m26-data-footnote">Persona, evaluación IRI y servicio de entrenamiento son dimensiones distintas. Una evaluación no activa entrenamiento y el entrenamiento no exige un IRI previo.</p>
     ${vm.canManage?`<details class="m26-admin-panel m26-crm-create"><summary><h3>Nueva persona</h3><span>Crear expediente</span></summary><p>El acceso a la app se gestiona por separado del expediente.</p>${create}</details>`:''}
-    ${lead}<details class="m26-admin-panel m26-admin-person-secondary" data-admin-leads-disclosure><summary><span><strong>Leads</strong><small>${vm.leads.length} contactos · abrir seguimiento comercial</small></span></summary><div class="m26-admin-person-secondary-body">${vm.leads.length?leadTable:empty('Sin leads','Los contactos aparecerán aquí.')}</div></details>
+    ${lead}<details class="m26-admin-panel m26-admin-person-secondary" data-admin-leads-disclosure><summary><span><strong>Seguimiento comercial</strong><small>${vm.leads.length} contactos visibles${dueCount?' · '+dueCount+' con seguimiento vencido o previsto hoy':''} · abrir seguimiento comercial</small></span></summary><div class="m26-admin-person-secondary-body"><p>Los contactos comerciales no son altas de entrenamiento. Primero se muestran las próximas acciones vencidas o de hoy, según el corte del servidor.</p>${vm.leads.length?leadTable:empty('Sin contactos comerciales','Los contactos aparecerán aquí.')}</div></details>
     ${vm.canManage&&vm.clients.length?clientEditDialog(vm):''}</div>`;
 }
 function adminAgendaTimestamp(item){
@@ -759,7 +805,7 @@ function renderSimple(vm){if(vm.kind==='admin-agenda'){
   if(vm.kind==='admin-operaciones')return renderOperations(vm);
   if(vm.kind==='admin-comunicacion'){const create=vm.canManage?form('template-save',`<input name="key" pattern="[a-z0-9_.:-]{3,80}" required placeholder="Clave"><input name="name" required placeholder="Nombre"><select name="channel"><option value="in_app">In-app</option><option value="email">Email</option><option value="push">Push</option></select><input name="subject" placeholder="Asunto"><textarea name="body" required placeholder="Contenido"></textarea>`,'Guardar plantilla'):'';return `<div class="m26-admin-route">${intro('Relación','Comunicación','Gestiona plantillas y revisa entregas.')}${create}<section class="m26-admin-panel">${vm.templates.length?vm.templates.map((x)=>`<div class="m26-admin-list-item"><strong>${e(x.name||x.key)}</strong>${badge(x.status)}</div>`).join(''):empty('Sin plantillas','Crea la primera plantilla.')}</section></div>`;}
   if(vm.kind==='admin-automatizaciones'){const create=vm.canManage?form('automation-save',`<input name="key" pattern="[a-z0-9_.:-]{3,80}" required placeholder="Clave"><input name="name" required placeholder="Nombre"><select name="triggerType"><option value="appointment_window_open">Cita</option><option value="client_inactive">Inactividad</option><option value="checkin_due">Check-in</option><option value="iri_review_due">Revisión IRI</option></select><select name="actionType"><option value="notification">Notificación</option><option value="operational_task">Tarea</option></select><select name="status"><option value="draft">Borrador</option><option value="active">Activa</option><option value="paused">Pausada</option></select><textarea name="configuration" placeholder='{"templateKey":"appointment.reminder"}'></textarea>`,'Guardar regla'):'';return `<div class="m26-admin-route">${intro('Eficiencia','Automatizaciones','Automatiza tareas, nunca decisiones profesionales.')}${create}<section class="m26-admin-panel">${vm.rules.length?vm.rules.map((x)=>`<div class="m26-admin-list-item"><strong>${e(x.name||x.key)}</strong>${badge(x.status)}</div>`).join(''):empty('Sin reglas','No hay automatizaciones.')}</section></div>`;}
-  if(vm.kind==='admin-analitica'){const evaluatedWithoutTraining=(vm.clients||[]).filter((client)=>String(client?.serviceKind||'none')!=='training'&&client?.experience?.readiness?.iriConfirmed===true).length;return `<div class="m26-admin-route">${intro('Decisiones','Analítica del servicio','Datos operativos sin mezclar personas evaluadas con clientes de entrenamiento.')}<section class="m26-admin-stats">${stat('Clientes activos',vm.analytics?.activeClients??'Sin datos')}${stat('Evaluadas sin entrenamiento',evaluatedWithoutTraining)}${stat('Adherencia',vm.analytics?.averageAdherence??'Sin datos')}${stat('Bajas 30 días',vm.analytics?.churn30d??'Sin datos')}${stat('Conversión',vm.analytics?.conversionRate??'Sin datos')}</section>${vm.businessReport?`<section class="m26-admin-panel m26-business-report"><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Dirección · Uso interno</p><h3>Informe ejecutivo de IBERFIT</h3><p>Resumen agregado con cobertura de registros y permisos.</p></div><button type="button" data-admin-business-report>Informe A4</button></div>${renderBusinessReportContent(vm.businessReport)}</section>`:''}</div>`;}
+  if(vm.kind==='admin-analitica'){const overview=businessOverview(vm.businessReport);return `<div class="m26-admin-route">${intro('Decisiones','Analítica del servicio','Datos operativos sin mezclar personas evaluadas con clientes de entrenamiento.')}<section class="m26-admin-stats">${stat('Clientes activos',overview.activeClients??'Sin datos')}${stat('Evaluadas sin entrenamiento',overview.evaluatedWithoutTraining??'Sin datos')}${stat('Adherencia',overview.averageAdherence??'Sin datos')}${stat('Bajas 30 días',overview.churn30d??'Sin datos')}${stat('Conversión',overview.conversionRate??'Sin datos')}</section><p class="m26-business-scope">Adherencia, bajas y conversión: valores recibidos de analítica, sin estimaciones locales. Sin datos significa que no hay un valor confirmado.</p>${vm.businessReport?`<section class="m26-admin-panel m26-business-report"><div class="m26-admin-section-heading"><div><p class="m26-eyebrow">Dirección · Uso interno</p><h3>Informe ejecutivo de IBERFIT</h3><p>Resumen agregado con cobertura de registros y permisos.</p></div><button type="button" data-admin-business-report>Informe A4</button></div>${renderBusinessReportContent(vm.businessReport)}</section>`:''}</div>`;}
   if(vm.kind==='admin-auditoria')return renderAudit(vm);
   const org=vm.organization||{};return `<div class="m26-admin-route">${intro('Sistema','Configuración de IBERFIT','Parámetros comunes de las tres aplicaciones.')}<section class="m26-admin-stats">${stat('Organización',org.name||'IBERFIT')}${stat('Zona horaria',org.timezone||'America/Santiago')}${stat('Idioma',org.locale||'es-CL')}</section>${vm.canManage?form('settings-save',`<input type="hidden" name="organizationId" value="${e(org.id)}"><input type="hidden" name="baseRevision" value="${e(org.revision||0)}"><input name="name" value="${e(org.name||'IBERFIT')}" required><input name="timezone" value="${e(org.timezone||'America/Santiago')}" required><input name="locale" value="${e(org.locale||'es-CL')}" required><textarea name="reason" minlength="3" required placeholder="Motivo"></textarea>`,'Guardar configuración'):''}<section class="m26-admin-notice"><strong>Pagos no incluidos</strong><p>Se implementarán al final y únicamente en Admin.</p></section></div>`;}
 export function renderAdminRoute(vm){if(!vm?.admin)return null;if(vm.kind==='admin-unavailable')return `<div class="m26-admin-route">${intro('Aplicación Admin','Administración no disponible','El backend RC40 no está instalado o no respondió. Cliente y Coach continúan funcionando.')}</div>`;if(vm.kind==='admin-forbidden')return `<div class="m26-admin-route">${intro('Acceso protegido','Permiso insuficiente','La interfaz no puede conceder capacidades.')}</div>`;if(vm.kind==='admin-inicio')return renderHome(vm);if(vm.kind==='admin-usuarios')return renderUsers(vm);if(vm.kind==='admin-equipo')return renderTeam(vm);if(vm.kind==='admin-clientes')return renderClients(vm);if(vm.kind==='admin-configuracion')return renderSimple(vm).replace(/<\/div>$/u,renderPosthogConsentPanel({admin:true})+'</div>');return renderSimple(vm);}

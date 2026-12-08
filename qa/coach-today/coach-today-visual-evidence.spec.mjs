@@ -122,3 +122,47 @@ test('Coach Hoy visual evidence keeps operational content ahead of optional shor
     'utf8',
   );
 });
+
+test('Coach Hoy quick actions preserve whole words and touch geometry',async({page},testInfo)=>{
+  const compact=testInfo.project.use.hasTouch===true;
+  const widths=compact?[320,390,430,640]:[1440];
+  for(const width of widths){
+    await page.setViewportSize({width,height:compact?844:1000});
+    await page.goto('/qa/coach-today/fixture.html',{waitUntil:'domcontentloaded'});
+    await expect.poll(()=>page.evaluate(()=>globalThis.__IBERFIT_COACH_TODAY_VISUAL__?.mounted===true)).toBe(true);
+    await settle(page);
+    const nav=page.locator('.m26-coach-home-v1 .m26-coach-home-quick');
+    await expect(nav).toBeVisible();
+    await expect(nav.locator(':scope > button')).toHaveCount(3);
+    for(const area of ['clientes','planificacion','agenda']){
+      await expect(nav.locator('button[data-m26-area="'+area+'"]')).toBeVisible();
+    }
+    const geometry=await nav.evaluate(node=>{
+      const navRect=node.getBoundingClientRect();
+      return [...node.querySelectorAll(':scope > button')].map(button=>{
+        const box=button.getBoundingClientRect();
+        const label=button.querySelector('strong');
+        const textNode=label?.firstChild;
+        let wholeWords=Boolean(textNode&&textNode.nodeType===Node.TEXT_NODE&&label.childNodes.length===1);
+        if(wholeWords){
+          for(const match of textNode.textContent.matchAll(/\S+/gu)){
+            const range=document.createRange();
+            range.setStart(textNode,match.index);
+            range.setEnd(textNode,match.index+match[0].length);
+            const rects=[...range.getClientRects()].filter(rect=>rect.width>0&&rect.height>0);
+            if(rects.length!==1||rects[0].left<box.left-1||rects[0].right>box.right+1)wholeWords=false;
+          }
+        }
+        return {area:button.dataset.m26Area,left:box.left,right:box.right,top:box.top,bottom:box.bottom,width:box.width,height:box.height,navWidth:navRect.width,wholeWords};
+      });
+    });
+    for(const [index,button] of geometry.entries()){
+      expect(button.height,'touch target at '+width+': '+button.area).toBeGreaterThanOrEqual(48);
+      expect(button.wholeWords,'word clipping or fragmentation at '+width+': '+button.area).toBe(true);
+      if(compact){
+        expect(button.width,'full-width command at '+width).toBeGreaterThanOrEqual(button.navWidth-24);
+        if(index>0)expect(button.top,'visual order matches DOM at '+width).toBeGreaterThanOrEqual(geometry[index-1].bottom-1);
+      }
+    }
+  }
+});

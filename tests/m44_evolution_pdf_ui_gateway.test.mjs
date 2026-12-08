@@ -100,3 +100,13 @@ test('M44 interactive action registry closes Client/Coach/Admin buttons under th
    assert.equal(assertActionAllowed(action,role),roles.includes(role),action+' '+role);
  }
 });
+
+test('UX05C client reports order confirmed periods and keep every existing document gateway',async()=>{
+ const {orderClientReports}=await import('../src/m26/modules/route-render.js');
+ const rows=[{id:'old',clientContent:{reportPeriodEnd:'2026-10-31'}},{id:'undated'},{id:'new',clientContent:{reportPeriodEnd:'2026-12-06'}}];
+ assert.deepEqual(orderClientReports(rows).map(row=>row.id),['new','old','undated']);
+ assert.equal(rows[0].id,'old');
+ const source=await readFile(new URL('../src/m26/modules/route-render.js',import.meta.url),'utf8');
+ assert.match(source,/Consulta el informe publicado\. El PDF oficial, si ha sido emitido/u);
+ for(const action of ['open-published-evolution-report','open-issued-evolution-pdf','show-issued-evolution-history'])assert.ok(source.includes(action));
+});

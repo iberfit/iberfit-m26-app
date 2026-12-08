@@ -6,6 +6,7 @@ import {
   areaAllowedForRole,
   navigationForRole,
 } from '../src/m26/shell/navigation.js';
+import {createShellViewModel} from '../src/m26/shell/shell-view-model.js';
 import { resolveM26Route } from '../src/m26/shell/route-guard.js';
 
 const CLIENT_ID='client-route-contract';
@@ -159,4 +160,21 @@ test('La corrección no altera la navegación móvil Coach ni la navegación Cli
     navigationKeys('client').mobile,
     ['hoy','planificacion','sesion','progreso'],
   );
+});
+
+test('UX09 shell uses canonical service evidence, including explicit status overriding legacy lifecycle',()=>{
+ for(const [record,expected] of [
+   [{trainingServiceStatus:'none'},false],
+   [{trainingServiceStatus:'ended'},false],
+   [{trainingServiceStatus:'paused'},true],
+   [{lifecycleStatus:'iri_only'},false],
+   [{lifecycleStatus:'iri_only',trainingServiceStatus:'active'},true],
+ ]){
+   const state=readyState('client',{collections:{clients:[{id:CLIENT_ID,...record}]}});
+   const vm=createShellViewModel(state);
+   const keys=[...vm.navigation.primary,...vm.navigation.context,...vm.navigation.tools].map(x=>x.key);
+   assert.equal(keys.includes('planificacion'),expected);
+   for(const key of keys)assert.equal(resolveM26Route(state,key).allowed,true,key);
+   for(const key of ['hoy','informes','mensajes','ajustes'])assert.ok(keys.includes(key),key);
+ }
 });

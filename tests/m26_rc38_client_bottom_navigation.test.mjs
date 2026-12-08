@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { renderRouteView } from '../src/m26/modules/route-render.js';
+import { renderRouteView, renderClientBottomNav } from '../src/m26/modules/route-render.js';
 import { areaAllowedForRole } from '../src/m26/shell/navigation.js';
 
 const route = await readFile(new URL('../src/m26/modules/route-render.js', import.meta.url), 'utf8');
@@ -82,3 +82,33 @@ test('escritorio con puntero conserva todas las rutas en sidebar y evita navegac
   assert.match(css, /@media \(max-width:\s*690px\)/u);
 });
 
+
+test('UX09 client dock respects authorized service destinations and keeps reports reachable',()=>{
+ const html=renderClientBottomNav({kind:'informes',clientNavigationAreas:['hoy','informes','mensajes','ajustes']});
+ const areas=[...html.matchAll(/data-m26-area="([^"]+)"/g)].map(m=>m[1]);
+ assert.deepEqual(areas,['hoy','informes','mensajes','ajustes']);
+ assert.match(html,/data-client-nav-size="four"/);
+ assert.equal((html.match(/aria-current="page"/g)||[]).length,1);
+ assert.doesNotMatch(html,/data-m26-area="planificacion"|data-m26-area="sesion"|data-m26-area="progreso"|data-m26-area="actividad"|data-m26-area="retos"/);
+ const training=renderClientBottomNav({kind:'actividad',clientNavigationAreas:['hoy','planificacion','sesion','progreso','informes','actividad','mensajes','retos','ajustes']});
+ assert.match(training,/Mi actividad/);
+ assert.equal((training.match(/aria-current="page"/g)||[]).length,1);
+ assert.equal((training.match(/data-m26-area="/g)||[]).length,9);
+ assert.match(training,/data-m26-area="actividad" aria-current="page"/);
+});
+
+test('Signature menu: destinations precede guidance, distinct report/message icons and accessible row composition',()=>{
+ const html=renderClientBottomNav({kind:'actividad'});
+ assert.ok(html.indexOf('data-m26-area="actividad"')<html.indexOf('data-m26-client-context-guide-open'));
+ assert.ok(html.indexOf('data-m26-area="ajustes"')<html.indexOf('data-m26-client-context-guide-open'));
+ const restricted=renderClientBottomNav({kind:'informes',clientNavigationAreas:['hoy','informes','mensajes','ajustes']});
+ assert.match(restricted,/data-m26-area="informes"[^>]*aria-current="page"/u);
+ assert.match(restricted,/data-m26-area="mensajes"/u);
+ assert.equal((restricted.match(/data-m26-client-context-guide-open/g)||[]).length,1);
+});
+
+test('Signature menu keeps readable native rows and unobscured keyboard focus',()=>{
+ assert.match(css,/\.m26-client-bottom-nav-menu button \{[\s\S]*?min-height:52px/u);
+ assert.match(css,/\.m26-client-bottom-nav-menu button:focus-visible \{[\s\S]*?outline-offset:-3px/u);
+ assert.match(css,/\.m26-client-bottom-nav-menu button small \{[\s\S]*?color:var\(--iberfit-color-text-secondary\)/u);
+});

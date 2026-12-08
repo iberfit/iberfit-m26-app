@@ -322,3 +322,27 @@ test('SIGNATURE warm Client Today differentiates optional empty health from conf
   assert.match(action,/border-radius:1\.35rem/u);
   assert.doesNotMatch(action,/gradient\(|translateY/u);
 });
+
+
+test('UX01 Today prioritizes actual imported activity immediately after the real main action',()=>{
+  const html=renderHoyRoute(vm());
+  const action=html.indexOf('class="m26-client-home-primary-zone"');
+  const feed=html.indexOf('data-prod-connected360-feed="compact" hidden');
+  const week=html.indexOf('data-client-week-rail');
+  const compass=html.indexOf('data-client-home-compass');
+  assert.ok(action>=0&&feed>action&&week>feed&&compass>week);
+  assert.equal((html.match(/data-prod-connected360-feed="compact"/gu)||[]).length,1);
+  assert.equal((html.match(/class="m26-today-action is-primary"/gu)||[]).length,1);
+});
+test('UX01 desktop activity takes a full row only when populated, preserving DOM order',()=>{
+  const source=fs.readFileSync('src/m26/design/iberfit-premium-v3.css','utf8').split('/* U100 · Desktop editorial hierarchy')[1]?.split('/* SIGNATURE U104')[0]||'';
+  assert.match(source,/\.m26-today-activity\[hidden\]\{\s*display:none;/u);
+  assert.match(source,/\.m26-today-activity\{\s*grid-column:1\/-1;/u);
+  assert.doesNotMatch(source,/grid-row:2;/u);
+});
+test('UX01 active challenge keeps its route without competing with the primary workout action',()=>{
+  const html=renderHoyRoute(vm({challengePreview:{id:'challenge-qa',title:'Reto de prueba',progress:30,current:3,target:10}}));
+  assert.match(html,/data-m26-community-entry/u);
+  assert.match(html,/data-m26-area="retos">Ver reto/u);
+  assert.doesNotMatch(html,/class="m26-primary-action" data-m26-area="retos">Ver reto/u);
+});

@@ -1,6 +1,8 @@
 const REVIEWABLE_SYNC_STATES=new Set(['conflict','rejected']);
 export const TRAINING_SERVICE_NOT_ACTIVE='TRAINING_SERVICE_NOT_ACTIVE';
 const ACTIONABLE_FAILURE_MESSAGES=Object.freeze({
+  M26_SESSION_TEMPLATE_SELECTION_STALE:{message:'La versión de la plantilla seleccionada ha cambiado. Vuelve a seleccionarla; el borrador se conserva.',focusSelector:'[data-session-template-select]'},
+  M26_SESSION_TEMPLATE_SELECTION_REQUIRED:{message:'Selecciona una plantilla antes de cargarla.',focusSelector:'[data-session-template-select]'},
   ENTITY_NOT_FOUND:{message:'La sesión aún no existe en el servidor. El borrador está conservado: vuelve a revisar la sesión antes de publicar; no crees copias.',focusSelector:'[data-session-action="preview"]'},
   PREVIEW_REQUIRED:{message:'Revisa la vista previa de la sesión y confirma los datos antes de publicarla.',focusSelector:'[data-session-action="preview"]'},
   M26_SESSION_CONFIRM_NOT_VISIBLE:{message:'La publicación fue aceptada, pero no se pudo confirmar su visibilidad. El borrador se conserva. Revisa el estado antes de repetir.',focusSelector:'[data-session-action="preview"]'},
@@ -45,6 +47,7 @@ const ACTIONABLE_FAILURE_MESSAGES=Object.freeze({
   M26_EXECUTION_EXTRA_SET_LAST_SET_REQUIRED:'La serie extra rápida solo puede añadirse después de completar la última serie actual.',
   M26_EXECUTION_EXTRA_SET_GROUP_ORDER_REQUIRED:'Completa primero el orden actual del grupo antes de añadir una ronda o serie extra.',
   M26_EXECUTION_PREVIOUS_SET_UNAVAILABLE:'Aún no hay una serie anterior válida para reutilizar.',
+  M26_EXECUTION_REPEAT_DRAFT_MISMATCH:'Hay datos distintos o contexto pendiente. Revisa y registra la serie con los datos actuales.',
   M26_EXECUTION_REPEAT_CONTEXT_MISMATCH:'La variante, el equipo, el lado o la unidad no coinciden con la serie anterior. Usa «Usar y revisar», comprueba el contexto y confirma la serie manualmente.',
   M26_EXECUTION_STRUCTURE_UNDO_UNAVAILABLE:'Este ajuste ya tiene trabajo registrado o dejó de ser la última modificación; no puede deshacerse de forma segura.',
 });

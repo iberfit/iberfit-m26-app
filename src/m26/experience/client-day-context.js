@@ -1,6 +1,6 @@
 // IBERFIT U63 · bounded, owner-scoped daily context; no extra requests or medical scoring.
 import {formatSleepDuration} from '../wearables/duration-format.js';
-import {parseCivilDate,reportCivilDate,isWithinCivilPeriod} from '../domain/civil-date.js';
+import {parseCivilDate,parseDateValue,reportCivilDate,isWithinCivilPeriod} from '../domain/civil-date.js';
 import {wearableProviderDefinition} from '../wearables/contracts.js';
 
 const CHECKIN_FIELDS=Object.freeze([
@@ -44,6 +44,17 @@ function metricRows(rows,day){
   }
   return {metrics:Object.freeze(metrics),provenance:Object.freeze(provenance),ambiguous};
 }
+// Rolling aggregates must describe this exact frame; dated individual
+// observations are checked separately. Preserve undated legacy summaries.
+function hasCurrentTrainingWindow(progress,now){
+  if(!progress||(progress.days!=null&&progress.days!==28))return false;
+  if(progress.startAt==null&&progress.endAt==null)return true;
+  const end=parseDateValue(now);
+  if(!end)return false;
+  const start=new Date(end.getTime());
+  start.setUTCDate(start.getUTCDate()-28);
+  return progress.startAt===start.toISOString()&&progress.endAt===end.toISOString();
+}
 /** Inputs are already authorized in route-view-model; double-fence clientId. */
 export function buildClientDayContext({clientId,progress=null,wearables=null,now=new Date()}={}){
   const id=String(clientId||'').trim();
@@ -51,7 +62,7 @@ export function buildClientDayContext({clientId,progress=null,wearables=null,now
   const today=chileDate(now);
   if(!today)throw new Error('M26_DAY_CONTEXT_DATE_REQUIRED');
   const scopedProgress=String(progress?.clientId||'')===id?progress:null;
-  const currentWindow=scopedProgress?.days==null||scopedProgress.days===28;
+  const currentWindow=hasCurrentTrainingWindow(scopedProgress,now);
   const checkinAt=scopedProgress?.latestCheckinAt;
   const checkinDay=isWithinCivilPeriod(checkinAt,'0001-01-01',today,now)?chileDate(checkinAt):null;
   const checkinAge=ageDays(checkinDay,today);

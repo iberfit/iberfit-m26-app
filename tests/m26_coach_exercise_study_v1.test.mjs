@@ -412,3 +412,11 @@ test('Coach Exercise Study decision scan uses explicit non-automatic labels',()=
     {label:'Sin comparación',summary:'sin comparación'},
   );
 });
+
+test('UX05B Client sees canonical comparable chart and bounded maximum, not professional interpretation',()=>{
+ const html=render('client');
+ assert.match(html,/Comparación en condiciones equivalentes/u);
+ assert.match(html,/Máximo del periodo mostrado/u);
+ assert.match(html,/data-m26-exercise-chart-metric="load"/u);
+ assert.doesNotMatch(html,/data-m26-coach-exercise-study/u);
+});

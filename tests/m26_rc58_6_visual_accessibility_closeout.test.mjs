@@ -24,7 +24,7 @@ test('RC58.6 restaura foco visible de teclado en navegacion Cliente',()=>{
 
   assert.match(
     clientNav,
-    /\.m26-client-bottom-nav-menu button:focus-visible\s*\{[^}]*outline:\s*3px solid var\(--iberfit-color-focus,\s*#f2dca8\);[^}]*outline-offset:\s*3px;/u
+    /\.m26-client-bottom-nav-menu button:focus-visible\s*\{[^}]*outline:\s*3px solid var\(--iberfit-color-focus,\s*#f2dca8\);[^}]*outline-offset:\s*-3px;/u
   );
 });
 

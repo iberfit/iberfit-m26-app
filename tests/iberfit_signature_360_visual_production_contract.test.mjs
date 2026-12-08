@@ -417,7 +417,7 @@ test('Signature360 Admin compact navigation has 320px browser evidence for real 
   assert.match(shellRender, /<summary aria-expanded="false" aria-controls="m26-mobile-more-menu"/, 'Más disclosure must start collapsed');
   const disclosure=fs.readFileSync(new URL('../src/m26/shell/mobile-more-disclosure.js',import.meta.url),'utf8');
   const visualFixture=fs.readFileSync(new URL('../qa/admin-interaction/fixture.mjs',import.meta.url),'utf8');
-  assert.match(shellController, /import \{setMobileMoreOpen,syncMobileMoreBackground\}/, 'production shell must use shared disclosure control');
+  assert.match(shellController, /import \{setMobileMoreOpen,syncMobileMoreBackground,closeUnavailableMobileMore\}/, 'production shell must use shared disclosure control');
   assert.match(disclosure, /setAttribute\?\.\('aria-expanded',next\?'true':'false'\)/, 'shared disclosure must synchronize its expanded state');
   assert.match(visualFixture, /import \{setMobileMoreOpen\}/, 'real visual fixture must import production disclosure behavior');
   assert.match(visualFixture, /setMobileMoreOpen\(details,!\(details\.open\|\|details\.hasAttribute\('open'\)\)\)/, 'real touch fixture must toggle the shared disclosure');

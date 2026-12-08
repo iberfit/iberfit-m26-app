@@ -176,15 +176,6 @@ function isFilterControl(target){
   );
 }
 
-function interestingMutationNodes(record){
-  const nodes=[];
-  for(const added of record?.addedNodes||[]){
-    if(added?.nodeType===1)nodes.push(added);
-  }
-  if(record?.target?.nodeType===1)nodes.push(record.target);
-  return nodes;
-}
-
 export const M26_MOTION_STATE_SELECTOR=[
   '.m26-sync-banner',
   '.m26-action-state.is-success',
@@ -252,12 +243,19 @@ export function createM26MotionController({
   const running=new Map();
   const pending=new Map();
   let epoch=0,frameQueued=false;
+  const documentLike=scope?.document;
+  const isHidden=()=>documentLike?.visibilityState==='hidden';
+  function invalidatePending(){
+    epoch++;
+    frameQueued=false;
+    pending.clear();
+  }
   function cancelRunning(){
     for(const node of running.keys())cancelM26NodeAnimation(node);
     running.clear();
   }
   function enqueue(key,callback){
-    if(!mounted||reduced)return;
+    if(!mounted||reduced||isHidden())return;
     pending.set(key,callback);
     if(frameQueued)return;
     frameQueued=true;
@@ -267,7 +265,7 @@ export function createM26MotionController({
       frameQueued=false;
       const work=[...pending.values()];
       pending.clear();
-      if(!reduced)for(const task of work)task();
+      if(!reduced&&!isHidden())for(const task of work)task();
     });
   }
 
@@ -279,7 +277,7 @@ export function createM26MotionController({
   }
 
   function animate(node,preset){
-    if(!mounted||!node||node.isConnected===false||root.contains?.(node)===false)return;
+    if(!mounted||reduced||isHidden()||!node||node.isConnected===false||root.contains?.(node)===false)return;
     const result=animateM26Node(node,preset,{reduced});
     if(!result.animated)return;
     const animation=result.animation;
@@ -295,16 +293,55 @@ export function createM26MotionController({
     });
   }
 
-  function animateStatusNode(node){
-    visitMotionStateNodes(node,(target)=>{
-      const nextState=describeM26MotionState(target);
-      if(!nextState)return;
-      const previousSignature=stateSignatures.get(target)||null;
-      stateSignatures.set(target,nextState.signature);
-      if(shouldAnimateM26StateTransition(previousSignature,nextState)){
-        animate(target,nextState.preset);
+  function animateStatusNode(target){
+    if(!target||target.isConnected===false||root.contains?.(target)===false)return;
+    const nextState=describeM26MotionState(target);
+    if(!nextState){
+      stateSignatures.delete(target);
+      return;
+    }
+    const previousSignature=stateSignatures.get(target)||null;
+    stateSignatures.set(target,nextState.signature);
+    if(shouldAnimateM26StateTransition(previousSignature,nextState)){
+      animate(target,nextState.preset);
+    }
+  }
+
+  function onMutations(records){
+    if(!mounted||isHidden())return;
+    const targets=new Set(),subtrees=new Set();
+    let visibilityChanged=false,removed=false;
+    for(const record of records){
+      const target=record.target?.nodeType===1?record.target:record.target?.parentElement;
+      if(target){
+        // Inspect changed state nodes and their closest status ancestor,
+        // not the entire workspace for every class mutation.
+        targets.add(target);
+        const ancestor=target.closest?.(M26_MOTION_STATE_SELECTOR);
+        if(ancestor)targets.add(ancestor);
       }
-    });
+      if(record.type==='attributes'&&['hidden','aria-hidden','inert'].includes(record.attributeName))visibilityChanged=true;
+      for(const added of record.addedNodes||[])if(added?.nodeType===1)subtrees.add(added);
+      if(record.removedNodes?.length)removed=true;
+    }
+    if(removed||visibilityChanged){
+      for(const node of running.keys()){
+        if(node.isConnected===false||root.contains?.(node)===false||node.hidden||node.closest?.('[hidden],[aria-hidden="true"],[inert]')){
+          cancelM26NodeAnimation(node);
+          running.delete(node);
+        }
+      }
+    }
+    for(const subtree of subtrees){
+      if(subtree.isConnected===false||root.contains?.(subtree)===false)continue;
+      let nested=false;
+      for(let parent=subtree.parentElement;parent;parent=parent.parentElement){
+        if(subtrees.has(parent)){nested=true;break;}
+        if(parent===root)break;
+      }
+      if(!nested)visitMotionStateNodes(subtree,target=>targets.add(target));
+    }
+    for(const target of targets)animateStatusNode(target);
   }
 
   function onClick(event){
@@ -335,8 +372,16 @@ export function createM26MotionController({
 
   function onPreferenceChange(event){
     reduced=Boolean(event?.matches);
-    if(reduced){pending.clear();cancelRunning();}
+    if(reduced){invalidatePending();cancelRunning();}
     markRoot();
+  }
+
+  function onVisibilityChange(){
+    invalidatePending();
+    cancelRunning();
+    // Foreground hydration reflects current evidence rather than replaying
+    // effects that arrived while the app was out of view.
+    if(!isHidden())primeMotionStates();
   }
 
   return Object.freeze({
@@ -351,22 +396,21 @@ export function createM26MotionController({
       root.addEventListener('input',onFilter,true);
       root.addEventListener('change',onFilter,true);
       root.addEventListener('m26:motion-feedback',onExternalFeedback);
+      documentLike?.addEventListener?.('visibilitychange',onVisibilityChange);
       if(typeof scope?.MutationObserver==='function'){
-        observer=new scope.MutationObserver((records)=>{
-          for(const record of records){
-            for(const node of interestingMutationNodes(record))animateStatusNode(node);
-          }
-        });
+        observer=new scope.MutationObserver(onMutations);
         observer.observe(root,{
           childList:true,
           subtree:true,
+          characterData:true,
           attributes:true,
-          attributeFilter:['class','data-status','aria-busy','aria-hidden','hidden'],
+          attributeFilter:['class','data-status','aria-busy','aria-hidden','hidden','inert'],
         });
       }
       try{
         mediaQuery=scope?.matchMedia?.('(prefers-reduced-motion: reduce)')||null;
-        mediaQuery?.addEventListener?.('change',onPreferenceChange);
+        if(typeof mediaQuery?.addEventListener==='function')mediaQuery.addEventListener('change',onPreferenceChange);
+        else mediaQuery?.addListener?.(onPreferenceChange);
       }catch{
         mediaQuery=null;
       }
@@ -374,17 +418,17 @@ export function createM26MotionController({
     destroy(){
       if(!mounted)return;
       mounted=false;
-      epoch++;
-      frameQueued=false;
-      pending.clear();
+      invalidatePending();
       cancelRunning();
+      documentLike?.removeEventListener?.('visibilitychange',onVisibilityChange);
       root.removeEventListener('click',onClick,true);
       root.removeEventListener('input',onFilter,true);
       root.removeEventListener('change',onFilter,true);
       root.removeEventListener('m26:motion-feedback',onExternalFeedback);
       observer?.disconnect?.();
       observer=null;
-      mediaQuery?.removeEventListener?.('change',onPreferenceChange);
+      if(typeof mediaQuery?.removeEventListener==='function')mediaQuery.removeEventListener('change',onPreferenceChange);
+      else mediaQuery?.removeListener?.(onPreferenceChange);
       mediaQuery=null;
       try{
         delete root.dataset.motionEngine;

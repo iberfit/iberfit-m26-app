@@ -1221,6 +1221,14 @@ body {
   font-weight:650;
   line-height:1.45;
 }
+.m26-session-live-v3 .m26-session-client-rpe-quick>.m26-session-effort-scale{
+  grid-column:1/-1;
+  min-width:0;
+  color:var(--iberfit-color-text-secondary);
+  font-size:.82rem;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
 .m26-session-live-v3 .m26-session-client-rpe-quick button{
   min-width:0;
   min-height:3.15rem;
@@ -1299,6 +1307,18 @@ body {
 
 .m26-session-live-v3 .m26-session-rest-focus-v3 .m26-session-live-actions{
   margin-top:.25rem;
+  align-items:stretch;
+}
+.m26-session-live-v3 .m26-session-rest-focus-v3 .m26-session-live-actions > button{
+  min-height:48px;
+  min-width:0;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.m26-session-live-v3 .m26-session-rest-focus-v3 .m26-session-live-actions > button:focus-visible,
+.m26-session-live-v3 .m26-session-rest-focus-v3 [data-session-rest-correction]>summary:focus-visible{
+  outline:3px solid var(--iberfit-color-accent);
+  outline-offset:2px;
 }
 
 .m26-session-live-v3 .m26-session-rest-focus-v3 .m26-session-live-actions .m26-primary-action{

@@ -3767,7 +3767,12 @@ m26-echart[data-density="compact"]{
   min-height:58px;
   padding:.85rem 1rem;
   cursor:pointer;
+  touch-action:manipulation;
   list-style:none;
+}
+.m26-shell[data-m26-role="client"] .m26-client-progress-detail>summary:focus-visible{
+  outline:2px solid var(--iberfit-color-accent-strong,#C5A059);
+  outline-offset:-3px;
 }
 .m26-shell[data-m26-role="client"] .m26-client-progress-detail>summary::-webkit-details-marker{
   display:none;
@@ -5263,7 +5268,7 @@ m26-echart[data-density="compact"]{
   min-width:0;max-width:100%;margin:0;
 }
 .m26-shell .m26-session-athlete-motion .m26-exercise-media-image{
-  display:block;max-height:24rem;object-fit:contain;
+  display:block;inline-size:100%;block-size:auto;max-block-size:32rem;object-fit:contain;
 }
 .m26-shell .m26-session-live-v3[data-session-role="client"]
   .m26-session-live-workbench:has(>.m26-session-athlete-motion){
@@ -5297,7 +5302,7 @@ m26-echart[data-density="compact"]{
 }
 @media(max-width:580px){
   .m26-shell .m26-session-athlete-motion{padding:.55rem;border-radius:.65rem}
-  .m26-shell .m26-session-athlete-motion .m26-exercise-media-image{max-height:13rem}
+  .m26-shell .m26-session-athlete-motion .m26-exercise-media-image{max-block-size:clamp(13rem,42vh,20rem);max-block-size:clamp(13rem,42svh,20rem)}
   .m26-shell .m26-session-live-v3 .m26-session-live-heading h2{font-size:clamp(1.45rem,7vw,1.95rem)}
   .m26-shell .m26-session-live-v3 .m26-session-live-hero{padding:.85rem}
 }
@@ -6032,10 +6037,105 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 .m26-connected360-current button{min-height:44px}
 .m26-samsung-guide-help>summary{cursor:pointer;min-height:44px;padding:.6rem 0}
 .m26-activity-journal,.m26-activity-filter{min-width:0}
-.m26-activity-filter{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin-block:.65rem;font-size:.86rem}
-.m26-activity-filter select{min-height:44px;max-width:100%;min-width:0}
+.m26-activity-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.75rem 1rem;min-width:0;max-width:46rem}
+.m26-activity-filter-status{margin:.55rem 0 .75rem;font-size:.875rem;line-height:1.5;color:var(--iberfit-color-text-secondary);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.m26-activity-filter{display:grid;align-content:start;gap:.35rem;margin:0;font-size:.875rem;line-height:1.4;color:var(--iberfit-color-text-subtle)}
+.m26-activity-filter[hidden]{display:none}
+.m26-activity-filter select{min-height:48px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;font-size:1rem;touch-action:manipulation}
+.m26-activity-filter select:focus-visible,.m26-activity-history-navigation>button:focus-visible{outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px}
+@media(forced-colors:active){.m26-activity-filter select:focus-visible,.m26-activity-history-navigation>button:focus-visible{outline-color:Highlight}}
 
 /* Connected360 · longitudinal journal navigation, keyboard and touch. */
 .m26-activity-history-navigation{display:flex;flex-wrap:wrap;align-items:stretch;gap:.6rem;margin-block:1rem .25rem;min-width:0}
-.m26-activity-history-navigation>button{min-height:44px;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
-@media(max-width:520px){.m26-activity-history-navigation>button{flex:1 1 8rem}}
+.m26-activity-history-navigation>button{min-height:44px;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;touch-action:manipulation}
+@media(max-width:520px){.m26-activity-history-navigation>button{flex:1 1 8rem;min-height:48px}.m26-activity-filter select{font-size:16px}}
+
+/* PRODUCT MASTERY · Coach evidence, not an automatic prescription action. */
+.m26-shell[data-m26-role="coach"] [data-exercise-memory="builder"] :is([data-coach-best-comparable-strength],[data-coach-strength-range-proposal],[data-coach-progression-review]){
+  min-inline-size:0;max-inline-size:100%;gap:.45rem;overflow-wrap:anywhere;
+  border-inline-start:2px solid var(--iberfit-color-border-strong);
+}
+.m26-shell[data-m26-role="coach"] [data-exercise-memory="builder"] :is([data-coach-best-comparable-strength],[data-coach-strength-range-proposal])>strong{
+  font-variant-numeric:tabular-nums;line-height:1.35;white-space:normal;
+}
+.m26-shell[data-m26-role="coach"] [data-exercise-memory="builder"] [data-coach-strength-range-proposal]{border-inline-start-color:var(--iberfit-color-accent)}
+.m26-shell[data-m26-role="coach"] [data-exercise-memory="builder"] :is([data-coach-best-comparable-strength],[data-coach-strength-range-proposal],[data-coach-progression-review]) small{
+  line-height:1.5;color:var(--iberfit-color-text-secondary);white-space:normal;
+}
+.m26-shell[data-m26-role="coach"] [data-coach-progression-evidence]>summary{
+  min-block-size:44px;box-sizing:border-box;padding-block:.65rem;cursor:pointer;touch-action:manipulation;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="coach"] [data-coach-progression-evidence]>summary:focus-visible{outline:2px solid var(--iberfit-color-focus);outline-offset:2px}
+@media(forced-colors:active){
+  .m26-shell[data-m26-role="coach"] [data-exercise-memory="builder"] :is([data-coach-best-comparable-strength],[data-coach-strength-range-proposal],[data-coach-progression-review]){border-inline-start-color:CanvasText}
+  .m26-shell[data-m26-role="coach"] [data-coach-progression-evidence]>summary:focus-visible{outline-color:Highlight}
+}
+
+/* UX04B: one accessible reset for page-local activity filters. */
+.m26-activity-reset{align-self:end;min-height:48px;min-width:0;max-width:100%;white-space:normal;touch-action:manipulation}
+.m26-activity-reset:focus-visible{outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px}
+@media(forced-colors:active){.m26-activity-reset:focus-visible{outline-color:Highlight}}
+
+/* UX05B: bounded comparable record, without a second chart/card. */
+.m26-exercise-record-reading{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .75rem;margin:.55rem 0;padding:.55rem 0;border-block-start:1px solid var(--iberfit-color-border);min-width:0;overflow-wrap:anywhere}
+.m26-exercise-record-reading>span,.m26-exercise-record-reading>small{font-size:.8rem;color:var(--iberfit-color-text-secondary)}
+.m26-exercise-record-reading>strong{font-variant-numeric:tabular-nums;color:var(--iberfit-color-text-primary)}
+@media(forced-colors:active){.m26-exercise-record-reading{border-color:CanvasText}.m26-exercise-record-reading>*{color:CanvasText}}
+
+/* UX05C: published report reading, scoped to the existing client cards. */
+.m26-report-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.7rem 1rem;margin:.8rem 0;padding:.8rem 0;border-block:1px solid var(--iberfit-color-border);min-width:0}
+.m26-report-facts>div{min-width:0;overflow-wrap:anywhere}
+.m26-report-facts dt,.m26-report-document-note{font-size:.85rem;line-height:1.5;color:var(--iberfit-color-text-secondary)}
+.m26-report-facts dd{margin:.15rem 0 0;font-size:1.3rem;font-weight:650;font-variant-numeric:tabular-nums}
+.m26-report-document-note{flex:1 1 100%;margin:0;overflow-wrap:anywhere}
+.m26-report-evolution-link{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.7rem 1rem;min-width:0}
+.m26-report-evolution-link h3,.m26-report-evolution-link p{margin:.2rem 0;overflow-wrap:anywhere}
+.m26-report-evolution-link button,[data-m44-pdf-card] .m26-inline-actions button{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;touch-action:manipulation}
+@media(max-width:520px){.m26-report-evolution-link button{width:100%;min-height:48px}}
+@media(forced-colors:active){.m26-report-facts{border-color:CanvasText}.m26-report-facts dt,.m26-report-document-note{color:CanvasText}}
+
+/* UX06A agenda working set, same canonical actions and calendar anchors. */
+.m30-agenda-list>.m26-agenda-section{grid-column:1/-1;min-width:0;display:grid;gap:.65rem}
+.m26-agenda-section>h3,.m26-agenda-section>summary{font-size:.95rem;font-weight:650;margin:0;padding:.5rem 0;overflow-wrap:anywhere}
+.m26-agenda-section>summary{min-height:44px;cursor:pointer;border-block-start:1px solid var(--iberfit-color-border);touch-action:manipulation}
+.m26-agenda-section>summary:focus-visible{outline:2px solid var(--iberfit-color-focus,#C5A059);outline-offset:2px}
+.m26-agenda-section-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:.75rem;min-width:0}
+.m26-agenda-section:not([open])>summary{margin:0}
+@media(max-width:620px){.m26-agenda-section-cards{grid-template-columns:minmax(0,1fr)}}
+@media(forced-colors:active){.m26-agenda-section>summary{border-color:CanvasText}.m26-agenda-section>summary:focus-visible{outline-color:Highlight}}
+
+/* UX06B: canonical sessions context, no duplicate execution entry. */
+#m26-coach-session-cards{scroll-margin-block-start:var(--m26-sticky-header-height,5rem)}
+.m26-next-session-actions>a{display:inline-flex;align-items:center;min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.m26-next-session-actions>a:focus-visible{outline:2px solid var(--iberfit-color-focus,#C5A059);outline-offset:3px}
+@media(max-width:520px){.m26-next-session-actions>a{min-height:48px}}
+@media(forced-colors:active){.m26-next-session-actions>a:focus-visible{outline-color:Highlight}}
+
+/* UX06C: immediate, occurrence-scoped reference without another tap. */
+.m26-session-live-primary>[data-session-current-exercise-history]{margin-block-start:.75rem;min-width:0}
+.m26-session-live-primary>[data-session-current-exercise-history] .m26-field-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}
+.m26-session-live-primary>[data-session-current-exercise-history] .m26-field{min-width:0;overflow-wrap:anywhere}
+[data-session-repeat-rpe]{font-variant-numeric:tabular-nums;white-space:nowrap}
+[data-session-action="repeat-previous-set"]{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:520px){[data-session-action="repeat-previous-set"]{min-height:48px}}
+
+/* UX06C visual refinement: the same validated assets, sized without crop. */
+.m26-shell .m26-session-athlete-motion .m26-exercise-media-frames{inline-size:100%;min-inline-size:0;gap:.35rem}
+.m26-shell .m26-session-athlete-motion .m26-exercise-media-frame{min-inline-size:0;max-inline-size:100%}
+.m26-shell .m26-session-athlete-motion .m26-exercise-media-open{padding:.35rem;min-block-size:48px}
+.m26-shell .m26-session-live-v3[data-session-role="client"] [data-session-next-exercise-preparation]{display:grid;gap:.65rem;min-inline-size:0}
+.m26-shell .m26-session-live-v3[data-session-role="client"] .m26-session-next-exercise-media{inline-size:100%;min-inline-size:0;max-inline-size:26rem}
+.m26-shell .m26-session-live-v3[data-session-role="client"] .m26-session-next-exercise-media .m26-exercise-media-image{inline-size:100%;block-size:auto;max-block-size:clamp(10rem,35vh,18rem);object-fit:contain}
+.m26-shell .m26-session-live-v3[data-session-role="client"] .m26-session-rest-current-reference .m26-session-rest-current-media{max-inline-size:26rem}
+.m26-shell .m26-session-live-v3 .m26-session-rest-current-reference>summary:focus-visible{outline:2px solid var(--iberfit-color-accent);outline-offset:2px}
+@media(max-height:500px) and (orientation:landscape){.m26-shell .m26-session-athlete-motion .m26-exercise-media-image{max-block-size:12rem}}
+@media(forced-colors:active){.m26-shell .m26-session-live-v3 .m26-session-rest-current-reference>summary:focus-visible{outline-color:Highlight}}
+
+/* UX06D: verified completion and explicit professional continuation. */
+.m26-session-completion-continuity{min-inline-size:0;margin-block:.9rem;padding-block:.75rem;border-block-start:1px solid var(--iberfit-color-border);overflow-wrap:anywhere}
+.m26-session-completion-continuity>strong{font-size:1rem;font-weight:650}
+.m26-session-completion-continuity>p{margin:.3rem 0;line-height:1.5;color:var(--iberfit-color-text-secondary)}
+[data-session-completion-actions]{flex-wrap:wrap;min-inline-size:0}
+[data-session-completion-actions]>button{min-block-size:44px;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:520px){[data-session-completion-actions]>button{min-block-size:48px;inline-size:100%}}
+@media(forced-colors:active){.m26-session-completion-continuity{border-color:CanvasText}}

@@ -280,3 +280,18 @@ test('Strava is not offered as zero-cost direct sync while developer access requ
   assert.equal(strava.fileImportAllowed,true,'compatible local files remain supported');
   assert.equal(strava.tier,'subscription_required');
 });
+
+test('UX04A native first-run invitation explains persistent sync and separate trainer access',()=>{
+ const capabilities={nativeReady:true,direct:[{key:'health_connect',label:'Android'}],importReady:true};
+ const base={role:'client',userId:'qa-ux04',guideStatus:'completed',capabilities};
+ assert.equal(connected360InvitationDecision(base).show,true);
+ for(const status of ['paused','pausado','revoked','revocado']){
+  assert.equal(connected360InvitationDecision({...base,connections:[{provider:'health_connect',status}]}).show,false);
+ }
+ assert.equal(connected360InvitationDecision({...base,connections:[{provider:'normalized_file',status:'revoked'}]}).show,true);
+ const html=connected360InvitationMarkup(capabilities);
+ assert.match(html,/automáticamente al abrir la aplicación/u);
+ assert.match(html,/permiso independiente en Mi actividad/u);
+ assert.doesNotMatch(html,/\bchecked\b/u);
+ assert.doesNotMatch(html,/>[^<]*Connected\s?360/iu);
+});

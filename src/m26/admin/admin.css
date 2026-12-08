@@ -1344,15 +1344,30 @@ html:has(.m26-shell[data-m26-role="admin"] form[data-client-create-wizard]){
 }
 .m26-admin-client-edit-shell>header h3{margin:.16rem 0 .22rem;font-size:1.22rem}
 .m26-admin-client-edit-shell>header p:last-child{margin:0;color:var(--iberfit-color-text-secondary);font-size:.82rem}
-.m26-admin-client-edit-shell>header .m26-icon-button{min-width:2.75rem;min-height:2.75rem;font-size:1.35rem}
+.m26-admin-client-edit-shell>header>div{min-width:0;overflow-wrap:anywhere}
+.m26-admin-client-edit-shell>header .m26-icon-button{flex:0 0 auto;width:auto;min-width:2.75rem;min-height:2.75rem;font-size:1.35rem}
 .m26-admin-client-edit-form{
-  display:block!important;
+  display:grid!important;
+  grid-template-rows:minmax(0,1fr) auto;
+  min-height:0;
+  min-width:0;
   margin:0!important;
-  padding:1rem 1.15rem calc(1rem + env(safe-area-inset-bottom))!important;
-  overflow:auto;
+  padding:0!important;
+  overflow:hidden;
   border:0!important;
   border-radius:0!important;
   background:transparent!important;
+}
+.m26-admin-client-edit-body{
+  min-height:0;
+  min-width:0;
+  padding:1rem 1.15rem;
+  overflow:auto;
+  overscroll-behavior:contain;
+  scroll-padding-block:1rem;
+}
+.m26-admin-client-edit-body :is(input,select,textarea){
+  scroll-margin-block:.5rem;
 }
 .m26-admin-client-edit-access{
   display:grid;
@@ -1368,16 +1383,14 @@ html:has(.m26-shell[data-m26-role="admin"] form[data-client-create-wizard]){
 .m26-admin-client-edit-access strong{overflow-wrap:anywhere}
 .m26-admin-client-edit-access small{color:var(--iberfit-color-text-muted);line-height:1.4}
 .m26-admin-client-edit-actions{
-  position:sticky;
-  bottom:calc(-1rem - env(safe-area-inset-bottom));
   display:flex;
+  flex-wrap:wrap;
   justify-content:flex-end;
   gap:.65rem;
-  margin:1rem -1.15rem calc(-1rem - env(safe-area-inset-bottom));
+  margin:0;
   padding:.85rem 1.15rem calc(.85rem + env(safe-area-inset-bottom));
   border-top:1px solid var(--m26-admin-border);
-  background:color-mix(in srgb,var(--m26-admin-surface) 96%,transparent);
-  backdrop-filter:blur(10px);
+  background:var(--m26-admin-surface);
 }
 .m26-admin-client-edit-actions button{min-height:2.85rem;min-width:9rem}
 @media(max-width:700px){
@@ -1389,18 +1402,28 @@ html:has(.m26-shell[data-m26-role="admin"] form[data-client-create-wizard]){
   }
   .m26-admin-client-edit-shell{max-height:calc(100dvh - 1rem - env(safe-area-inset-top))}
   .m26-admin-client-edit-shell>header{padding:.9rem}
-  .m26-admin-client-edit-form{padding:.9rem .9rem calc(.9rem + env(safe-area-inset-bottom))!important}
+  .m26-admin-client-edit-body{padding:.9rem}
   .m26-admin-client-edit-actions{
     display:grid;
-    grid-template-columns:1fr 1fr;
-    margin:1rem -.9rem calc(-.9rem - env(safe-area-inset-bottom));
+    grid-template-columns:repeat(2,minmax(0,1fr));
     padding:.8rem .9rem calc(.8rem + env(safe-area-inset-bottom));
   }
-  .m26-admin-client-edit-actions button{width:100%;min-width:0}
+  .m26-admin-client-edit-actions button{width:100%;min-width:0;min-height:48px;white-space:normal;overflow-wrap:anywhere}
 }
 @media(max-width:430px){
   .m26-admin-client-edit-dialog{width:100vw;max-height:100dvh;height:100dvh;border:0;border-radius:0}
   .m26-admin-client-edit-shell{max-height:100dvh;height:100dvh;padding-top:env(safe-area-inset-top)}
+}
+/* Small landscape and reduced available height: one scroll surface so
+   header and actions cannot consume the entire editable viewport. */
+@media(max-height:480px){
+  .m26-admin-client-edit-dialog{overflow:auto;scroll-padding-block:1rem}
+  .m26-admin-client-edit-shell{display:block;height:auto;max-height:none}
+  .m26-admin-client-edit-form{grid-template-rows:auto auto;overflow:visible}
+  .m26-admin-client-edit-body{overflow:visible}
+}
+@media(prefers-reduced-transparency:reduce){
+  .m26-admin-client-edit-dialog::backdrop{backdrop-filter:none}
 }
 /* ADMIN_CLIENT_PROFILE_EDITOR_V1_END */
 
@@ -2324,3 +2347,37 @@ html:has(.m26-shell[data-m26-role="admin"] form[data-client-create-wizard]){
 @media(forced-colors:active){.m26-shell[data-m26-role="admin"] .m26-client-create-optional>summary,.m26-shell[data-m26-role="admin"] .m26-admin-person-secondary>summary{outline-color:Highlight;border-color:CanvasText}}
 
 .m26-business-report .m26-business-group{margin-block:16px}.m26-business-report .m26-business-group h3{font-size:1rem;margin-bottom:8px}.m26-business-report dl{margin:0}.m26-business-report dl>div{display:flex;justify-content:space-between;gap:16px;align-items:baseline;border-top:1px solid currentColor;padding:9px 0}.m26-business-report dt{min-width:0}.m26-business-report dt small{display:block;font-size:.75rem;opacity:.8}.m26-business-report dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;flex-shrink:0}.m26-business-scope{font-size:.82rem;line-height:1.5}
+
+/* PRODUCT MASTERY · Coach weekly capacity */
+.m26-admin-coach-capacity-week{display:grid;gap:.85rem;min-width:0}
+.m26-admin-coach-capacity-week header p,.m26-admin-coach-capacity-week header h4{margin:.2rem 0}
+.m26-admin-coach-capacity-week progress{width:100%;height:.65rem;accent-color:var(--iberfit-color-accent-strong);max-width:100%}
+.m26-admin-coach-capacity-week>p{line-height:1.5;overflow-wrap:anywhere}
+.m26-admin-coach-capacity-week>p>strong,.m26-admin-coach-availability-days li>span{font-variant-numeric:tabular-nums}
+.m26-admin-coach-capacity-week>header h4{font-family:var(--iberfit-font-family-ui);font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.m26-admin-coach-availability-days{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:.5rem}
+.m26-admin-coach-availability-days li{display:grid;gap:.25rem;align-content:start;border:1px solid var(--m26-border,#66756c);border-radius:.5rem;padding:.7rem;min-width:0;overflow-wrap:anywhere}
+
+.m26-admin-capacity-day-heading{margin:0;font-weight:650;line-height:1.4}
+.m26-admin-coach-availability-days li>strong{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.25rem .5rem}
+.m26-admin-coach-availability-days time{font-size:.78rem;font-weight:500;font-variant-numeric:tabular-nums}
+.m26-admin-capacity-day-agenda{display:grid;gap:.25rem;margin:.35rem 0 0;padding-top:.5rem;border-top:1px solid var(--m26-border,#66756c);min-width:0}
+.m26-admin-capacity-day-agenda>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.15rem .5rem;font-size:.78rem;line-height:1.45}
+.m26-admin-capacity-day-agenda dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
+.m26-admin-capacity-day-notice{border-inline-start:2px solid var(--iberfit-color-accent-strong);padding-inline-start:.5rem;font-weight:600;line-height:1.4}
+.m26-admin-availability-editors{display:grid;gap:.6rem;min-width:0}
+.m26-admin-availability-editor{border:1px solid var(--m26-border,#66756c);border-radius:.5rem;padding:.7rem;min-width:0}
+.m26-admin-availability-editor summary{min-height:44px;display:list-item;box-sizing:border-box;padding:.65rem .2rem;line-height:1.4;cursor:pointer;overflow-wrap:anywhere;touch-action:manipulation}
+.m26-admin-availability-editor summary::marker{color:var(--iberfit-color-accent-strong)}
+.m26-admin-availability-editor :is(summary,input,select,button):focus-visible{outline:2px solid var(--iberfit-color-focus);outline-offset:2px}
+.m26-admin-availability-editor .m26-admin-form{margin-block:.7rem;min-width:0}
+.m26-admin-availability-times{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:.65rem;min-width:0}
+.m26-admin-availability-editor input,.m26-admin-availability-editor select,.m26-admin-availability-editor button{min-height:44px;min-width:0;max-width:100%;box-sizing:border-box}
+@media(max-width:520px){
+  .m26-admin-availability-editor :is(input,select){width:100%;font-size:16px}
+  .m26-admin-availability-editor button{min-height:48px;white-space:normal;overflow-wrap:anywhere}
+}
+@media(forced-colors:active){
+  .m26-admin-availability-editor summary::marker{color:CanvasText}
+  .m26-admin-availability-editor :is(summary,input,select,button):focus-visible{outline-color:Highlight}
+}

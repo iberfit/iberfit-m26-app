@@ -8,6 +8,7 @@ import { areaDefinition, navigationForRole } from './navigation.js';
 import { resolveM26Route } from './route-guard.js';
 import { assertKnownRole, isCoachRole, roleLabel } from './role-policy.js';
 import {clientModalityLabel} from '../domain/modality.js';
+import {hasTrainingService} from '../domain/training-service.js';
 import {
   getIberfitLanguage,
   getIberfitLocale,
@@ -36,9 +37,6 @@ function operationalStatus(state) {
   const kind = conflicts > 0 ? 'conflict' : rejected > 0 ? 'attention' : pending > 0 ? 'pending' : 'clear';
   return Object.freeze({ pending, conflicts, rejected, kind });
 }
-function lifecycleStatus(client){
-  return String(client?.lifecycleStatus||client?.lifecycle_status||client?.status||'').trim().toLowerCase();
-}
 function filterNavigation(nav,allowed){
   const keep=(items)=>Object.freeze((items||[]).filter((item)=>allowed.has(item.key)));
   return Object.freeze({
@@ -50,7 +48,7 @@ function filterNavigation(nav,allowed){
   });
 }
 function serviceAwareNavigation(baseNavigation,{role,selected}={}){
-  if(lifecycleStatus(selected)!=='iri_only')return baseNavigation;
+  if(!selected||hasTrainingService(selected))return baseNavigation;
   if(role==='client'){
     return filterNavigation(baseNavigation,new Set(['hoy','informes','mensajes','ajustes']));
   }

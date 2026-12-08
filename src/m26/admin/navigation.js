@@ -2,7 +2,7 @@ export const ADMIN_AREAS=Object.freeze({
   'admin-inicio':{key:'admin-inicio',label:'Inicio',title:'Centro de control',scope:'admin-global',roles:['admin']},
   'admin-usuarios':{key:'admin-usuarios',label:'Usuarios',title:'Usuarios y accesos',scope:'admin-global',roles:['admin']},
   'admin-equipo':{key:'admin-equipo',label:'Equipo',title:'Equipo y asignaciones',scope:'admin-global',roles:['admin']},
-  'admin-clientes':{key:'admin-clientes',label:'CRM y clientes',title:'CRM y ciclo de vida',scope:'admin-global',roles:['admin']},
+  'admin-clientes':{key:'admin-clientes',label:'Clientes y contactos',title:'Gestión de clientes y contactos',scope:'admin-global',roles:['admin']},
   'admin-expediente':{key:'admin-expediente',label:'Expediente técnico',title:'Expediente de persona',scope:'selected-client',roles:['admin']},
   'admin-iri':{key:'admin-iri',label:'Diagnóstico IRI',title:'Diagnóstico IRI · Admin',scope:'selected-client',roles:['admin']},
   'admin-informes':{key:'admin-informes',label:'Informes IRI',title:'Informes IRI · Admin',scope:'client-context',roles:['admin']},

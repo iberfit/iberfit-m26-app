@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {renderAdminRoute} from '../src/m26/admin/route-render.js';
 import {deriveAdminOperationsTriage} from '../src/m26/admin/operation-triage.js';
+import {adminPrimaryDecision} from '../src/m26/admin/command-center.js';
 
 const home=({tasks=[],clients=[],audit=[]}={})=>renderAdminRoute({
   admin:true,kind:'admin-inicio',summary:{activeClients:2},
@@ -77,4 +78,34 @@ test('Admin surfaces deadlines due today and distinguishes missing counts from v
  assert.match(partial,/Sin Coach<\/span><strong>—<\/strong>/u);
  assert.match(partial,/Estado no disponible/u);
  assert.doesNotMatch(partial,/Clientes al día/u);
+});
+
+test('UX07A leads with the highest actionable evidence and never guesses free capacity',()=>{
+  const cc={summary:{unassignedClients:1},priorities:[{kind:'warning'}]};
+  const empty={open:[],unverifiedCount:0};
+  assert.equal(adminPrimaryDecision(cc,{open:[{priorityRank:0}],unverifiedCount:2}).kind,'urgent');
+  assert.equal(adminPrimaryDecision(cc,{open:[],unverifiedCount:2}).kind,'verification');
+  assert.equal(adminPrimaryDecision(cc,empty).area,'admin-equipo');
+  assert.equal(adminPrimaryDecision({...cc,summary:{}},empty).kind,'client');
+  const weeklyCapacity={validSlots:true,capacityMinutes:100,occupiedMinutes:85};
+  const capacity={priorities:[],coachLoad:[{weeklyCapacity}]};
+  assert.equal(adminPrimaryDecision(capacity,empty).kind,'capacity');
+  assert.equal(adminPrimaryDecision({coachLoad:[{capacityHours:10,assignedHours:10}]},empty).kind,'routine');
+  assert.equal(adminPrimaryDecision({coachLoad:[{weeklyCapacity:{...weeklyCapacity,validSlots:false}}]},empty).kind,'routine');
+  assert.equal(adminPrimaryDecision({coachLoad:[{weeklyCapacity:{...weeklyCapacity,occupiedMinutes:84.9}}]},empty).kind,'routine');
+  assert.equal(adminPrimaryDecision({},{}).kind,'routine');
+});
+test('UX07A primary action opens team, clients or verification without relying on selected client',()=>{
+  const render=(commandCenter,operationTriage)=>renderAdminRoute({admin:true,kind:'admin-inicio',commandCenter,operationTriage});
+  const base={summary:{},priorities:[],coachLoad:[]};
+  const triage=deriveAdminOperationsTriage({tasks:[]});
+  const nav=html=>html.match(/<nav class="m26-signature-admin-next"[\s\S]*?<\/nav>/u)?.[0]||'';
+  const assignment=nav(render({...base,summary:{unassignedClients:1}},triage));
+  assert.match(assignment,/Asignar entrenador a clientes[\s\S]*?data-m26-area="admin-equipo">Ver equipo/u);
+  const clients=nav(render({...base,priorities:[{kind:'warning',clientName:'Cliente',action:{area:'admin-expediente'}}]},triage));
+  assert.match(clients,/Revisar seguimiento de clientes[\s\S]*?data-m26-area="admin-clientes">Ver clientes/u);
+  const verification=nav(render(base,{...triage,unverifiedCount:1}));
+  assert.match(verification,/Verificar incidencias pendientes[\s\S]*?data-m26-area="admin-operaciones">Ver incidencias/u);
+  const capacity=nav(render({...base,coachLoad:[{coachName:'Entrenador',weeklyCapacity:{validSlots:true,capacityMinutes:100,occupiedMinutes:100,identifiedPercent:100}}]},triage));
+  assert.match(capacity,/Revisar ocupación del equipo[\s\S]*?data-m26-area="admin-equipo">Ver equipo/u);
 });

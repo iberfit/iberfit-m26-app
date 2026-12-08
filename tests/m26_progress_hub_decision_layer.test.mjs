@@ -199,3 +199,26 @@ test('Client signal layer rejects absent and malformed values, preserves real ze
   assert.match(html,/class="m26-progress-reading">0<span>%<\/span>/u);
   assert.doesNotMatch(html,/false/);
 });
+
+test('UX05A initial IRI alone never creates a progress signal; route can keep it outside the decision summary',()=>{
+ const hub=meaningfulHub();
+ const onlyIri={...hub,pillars:[],actionable:[]};
+ assert.equal(renderProgressDecisionLayer(onlyIri,{role:'client'}),'');
+ const html=renderProgressDecisionLayer(hub,{role:'client',includeDiagnostic:false});
+ assert.match(html,/¿Estoy progresando\?/u);
+ assert.doesNotMatch(html,/data-progress-baseline/u);
+ assert.equal((html.match(/data-progress-pillar=/g)||[]).length,3);
+});
+test('UX05A direct route rendering can suppress the legacy relocation portal without losing charts',()=>{
+ const aggregate={...buildLongitudinalAggregation(emptyState(),'client-progress-wrapper',{now:NOW}),progressHub:meaningfulHub()};
+ const html=renderLongitudinalDataExperience(aggregate,{role:'client',decisionPlacement:'none'});
+ assert.doesNotMatch(html,/data-progress-decision-portal|data-progress-decision-layer/u);
+ assert.match(html,/data-m26-evolution-explorer/u);
+});
+test('UX05A real recent observations promote charts; missing values, diagnosis and unsupported metrics do not',async()=>{
+ const {clientHasLongitudinalObservations}=await import('../src/m26/data-experience/longitudinal-ui.js');
+ const aggregate=points=>({windows:{d28:{metrics:{steps:{points}}},d90:{metrics:{}}}});
+ assert.equal(clientHasLongitudinalObservations(aggregate([{value:0}])),true);
+ for(const points of [[],[{value:null}],[{value:'100'}],[{value:NaN}]])assert.equal(clientHasLongitudinalObservations(aggregate(points)),false);
+ assert.equal(clientHasLongitudinalObservations({progressHub:meaningfulHub()}),false);
+});

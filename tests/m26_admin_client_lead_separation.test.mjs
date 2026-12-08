@@ -7,7 +7,7 @@ const adminRoute=fs.readFileSync('src/m26/admin/route-render.js','utf8');
 
 test('lead capture is never presented as real client onboarding',()=>{
   assert.match(nativeWorkspace,/eyebrow\.textContent='Prospección'/u);
-  assert.match(nativeWorkspace,/title\.textContent='Registrar un lead'/u);
+  assert.match(nativeWorkspace,/title\.textContent='Registrar un contacto'/u);
   assert.match(nativeWorkspace,/utiliza “Nuevo cliente” para crear su expediente real/u);
   assert.doesNotMatch(nativeWorkspace,/eyebrow\.textContent='Alta de cliente'/u);
   assert.doesNotMatch(nativeWorkspace,/open\.textContent='Empezar alta'/u);

@@ -69,7 +69,7 @@ import {withAuthOperationTimeout} from './auth-operation-timeout.js';
 import {inspectPasswordRecoveryHash,recoveryUrlWithoutFragment} from './password-recovery.js';
 import {loadExerciseCatalog} from '../exercises/catalog.js';
 import {createSessionDraft,sessionDraftDefaultsFromState} from '../workflows/session-builder.js';
-import {createReusableSessionDraft,createSessionTemplateRepository,createDraftFromSessionTemplate} from '../productivity/session-reuse.js';
+import {createReusableSessionDraft,createSessionTemplateRepository,createDraftFromSessionTemplate,resolveSessionTemplateSelection} from '../productivity/session-reuse.js';
 import {createExecution} from '../workflows/session-execution.js';
 import {renderSessionBuilder,renderGuidedExecution} from '../workflows/session-ui.js';
 import {createExercisePerformanceMemoryReader} from '../engagement/exercise-performance-engine.js';
@@ -1376,10 +1376,15 @@ export async function createM26Application({root=document.querySelector('#app'),
     if(scope.isCurrent()&&sessionUi===editor)sessionUi.templates=sessionTemplateRepository.list();
     return saved;
   }
-  function loadCurrentSessionTemplate(templateId){
+  function loadCurrentSessionTemplate(templateId,selection={}){
     if(!sessionUi?.draft||!sessionTemplateRepository)throw new Error('M26_SESSION_TEMPLATE_REPOSITORY_REQUIRED');
-    const template=sessionTemplateRepository.get(templateId);
-    if(!template)throw new Error('M26_SESSION_TEMPLATE_NOT_FOUND');
+    captureTemplateScope().assertCurrent();
+    let template;
+    try{template=resolveSessionTemplateSelection(sessionTemplateRepository,{id:templateId,...selection});}
+    catch(error){
+      sessionUi.templates=sessionTemplateRepository.list();
+      throw error;
+    }
     const previousDraft=structuredClone(sessionUi.draft);
     const nextDraft=createDraftFromSessionTemplate(template,{clientId:sessionUi.draft.clientId,catalog});
     const clientDefaults=sessionDraftDefaultsFromState(store.getState(),sessionUi.draft.clientId);
@@ -1395,6 +1400,7 @@ export async function createM26Application({root=document.querySelector('#app'),
   function restoreCurrentTemplateLoad(){
     const previous=sessionUi?.templateUndo?.draft;
     if(!sessionUi?.draft||!previous?.id)throw new Error('M26_SESSION_TEMPLATE_UNDO_UNAVAILABLE');
+    captureTemplateScope().assertCurrent();
     if(String(previous.clientId||'')!==String(sessionUi.draft.clientId||''))throw new Error('M26_SESSION_TEMPLATE_UNDO_SCOPE_MISMATCH');
     sessionUi.draft=structuredClone(previous);
     sessionUi.templateUndo=null;

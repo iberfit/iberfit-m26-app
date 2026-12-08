@@ -264,6 +264,21 @@ export function originalSeriesCoverage(record,snapshot){
  const completeEvidence=!result.conflict&&!skips.conflict&&excludedRows===0&&conflictingCoordinates===0;
  return Object.freeze({plannedSets:expected.size,matchedRecordedSets,matchedSkippedSets,unlinkedRecordedSets,unlinkedSkippedSets,unresolvedPlannedSets,excludedRows,conflictingCoordinates,completeEvidence,collectionConflict:result.conflict||skips.conflict});
 }
+// Closing review uses the same immutable plan and coordinate truth as longitudinal reporting.
+export function sessionCompletionPlanEvidence(record){
+ const original=readOriginalExecutionPrescription(record);
+ const item=unwrap(record);
+ const confirmed=sessionExecutionIsCompleted(record,{allowDatedFallback:false})&&
+   sessionExecutionIsConfirmed(record)&&item?.syncStatus==='clean'&&
+   !(Array.isArray(item.pendingOperationIds)&&item.pendingOperationIds.length);
+ if(!confirmed)return Object.freeze({kind:'pending',coverage:null});
+ if(original.kind==='invalid'||original.kind==='absent')
+   return Object.freeze({kind:original.kind,coverage:null});
+ const coverage=originalSeriesCoverage(record,original.snapshot);
+ if(!coverage||!coverage.completeEvidence)
+   return Object.freeze({kind:'unverified',coverage:null});
+ return Object.freeze({kind:'verified',coverage});
+}
 export function sessionExecutionEvidenceSignature(record){
   const row=unwrap(record);
   const aliasEvidence=(...keys)=>[...new Set([record,record?.body].filter(r=>r&&typeof r==='object'&&!Array.isArray(r)).flatMap(r=>keys.map(key=>r[key])).filter(v=>v!==undefined&&v!==null&&v!=='').map(stableEvidenceJson))].sort((a,b)=>a<b?-1:a>b?1:0);

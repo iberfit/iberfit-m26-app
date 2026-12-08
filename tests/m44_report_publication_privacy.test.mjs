@@ -49,3 +49,19 @@ test('client document refuses invalid canonical chart data without turning missi
   assert.equal(clientContentView('report',{...report,periodEnd:'2026-09-31'}).reportDocument,null);
   assert.equal(clientContentView('report',{...report,activitySeries:[{from:'2026-09-07',to:'2026-09-10',count:1},{from:'2026-09-10',to:'2026-09-13',count:2}]}).reportDocument,null);
 });
+
+test('UX05C report period and visible facts come from the published snapshot, not live data or private notes',()=>{
+ const report={id:'r1',status:'publicado',audience:'cliente',coachComment:'PRIVATE',content:{reportType:'weekly',periodStart:'2026-11-30',periodEnd:'2026-12-06',summary:'Informe',conclusions:'Revisión',recommendations:'Continuar',evidence:[
+  {label:'Sesiones confirmadas',text:'0',source:'sessionExecutions'},
+  {label:'Constancia',text:'2 de 3 citas programadas cumplidas en 7 días',source:'appointments+sessionExecutions'}
+ ]}};
+ const result=clientContentView('report',report);
+ assert.equal(result.reportPeriodEnd,'2026-12-06');
+ assert.ok(result.dateRange);
+ assert.equal(result.eyebrow,'Informe semanal');
+ assert.deepEqual(result.reportFacts,[{label:'Sesiones confirmadas',value:'0'},{label:'Citas cumplidas',value:'2 / 3'}]);
+ assert.doesNotMatch(JSON.stringify(result),/PRIVATE/u);
+ assert.deepEqual(clientContentView('report',{...report,status:'aprobado'}).reportFacts,[]);
+ const conflicting={...report,content:{...report.content,evidence:[...report.content.evidence,{label:'Sesiones ejecutadas',text:'4',source:'sessionExecutions'}]}};
+ assert.equal(clientContentView('report',conflicting).reportFacts.some(fact=>fact.label==='Sesiones confirmadas'),false);
+});

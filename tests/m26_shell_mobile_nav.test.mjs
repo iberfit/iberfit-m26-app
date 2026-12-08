@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {closeUnavailableMobileMore} from '../src/m26/shell/mobile-more-disclosure.js';
 import {createProductionState} from '../src/m26/production-state.js';
 import {createShellViewModel} from '../src/m26/shell/shell-view-model.js';
 import {renderM26Shell} from '../src/m26/shell/shell-render.js';
@@ -161,4 +162,58 @@ test('sidebar marca el grupo activo y permanece utilizable en escritorio',()=>{
   const html=renderM26Shell(vm);
   assert.match(html,/<section class="m26-nav-group is-active-group">[\s\S]*?data-m26-area="agenda" aria-current="page"[\s\S]*?<\/section>/u);
   assert.match(runtimeCss,/@media \(min-width: 901px\) \{[\s\S]*?\.m26-sidebar \{ position: sticky; top: 0; height: 100dvh; max-height: 100dvh; overscroll-behavior: contain; \}/u);
+});
+
+function unavailableMoreHarness({client=false,visible=false,focused=true,foreignInert=false}={}){
+ const attributes=new Set(),attrs=new Map();
+ const element=()=>({dataset:{},hasAttribute:k=>attributes.has(k),setAttribute(k){attributes.add(k);},removeAttribute(k){attributes.delete(k);}});
+ const main=element(),topbar=element();
+ // This separate pre-existing lock must survive dismissal.
+ const topAttrs=new Set(foreignInert?['inert']:[]);
+ topbar.hasAttribute=k=>topAttrs.has(k);
+ topbar.setAttribute=k=>topAttrs.add(k);
+ topbar.removeAttribute=k=>topAttrs.delete(k);
+ main.dataset.m26MobileMoreInert='true';main.setAttribute('inert');
+ if(!foreignInert){topbar.dataset.m26MobileMoreInert='true';topbar.setAttribute('inert');}
+ let focusCount=0;
+ main.closest=()=>main.hasAttribute('inert')?main:null;
+ main.focus=()=>{focusCount++;};
+ const workspace={dataset:{m26MobileMoreOpen:'true'},querySelector:s=>s.endsWith('.m26-main')?main:topbar};
+ const shell={dataset:{m26MobileMoreOpen:'true'},querySelector:()=>workspace};
+ const document={activeElement:null,defaultView:{getComputedStyle:()=>({visibility:'visible'})}};
+ const summary={ownerDocument:document,getClientRects:()=>visible?[{}]:[],setAttribute:(k,v)=>attrs.set(k,v)};
+ document.activeElement=focused?summary:{};
+ const details={open:true,querySelector:()=>summary,contains:n=>n===summary,closest:()=>shell,matches:s=>!client&&s==='details.m26-mobile-more',removeAttribute(k){if(k==='open')this.open=false;}};
+ const root={querySelectorAll:()=>details.open?[details]:[],querySelector:()=>main};
+ return {root,details,main,topbar,shell,workspace,attrs,focusCount:()=>focusCount};
+}
+test('UX08E hidden professional dock releases its own inert lock and restores usable focus',()=>{
+ const h=unavailableMoreHarness({foreignInert:true});
+ assert.equal(closeUnavailableMobileMore(h.root),1);
+ assert.equal(h.details.open,false);
+ assert.equal(h.attrs.get('aria-expanded'),'false');
+ assert.equal(h.main.hasAttribute('inert'),false);
+ assert.equal(h.topbar.hasAttribute('inert'),true);
+ assert.equal(h.shell.dataset.m26MobileMoreOpen,undefined);
+ assert.equal(h.workspace.dataset.m26MobileMoreOpen,undefined);
+ assert.equal(h.focusCount(),1);
+ assert.equal(closeUnavailableMobileMore(h.root),0);
+});
+test('UX08E visible drawer remains open; hidden client drawer closes without stealing unrelated focus',()=>{
+ const visible=unavailableMoreHarness({visible:true});
+ assert.equal(closeUnavailableMobileMore(visible.root),0);
+ assert.equal(visible.details.open,true);
+ assert.equal(visible.main.hasAttribute('inert'),true);
+ const client=unavailableMoreHarness({client:true,focused:false});
+ assert.equal(closeUnavailableMobileMore(client.root),1);
+ assert.equal(client.details.open,false);
+ assert.equal(client.attrs.get('aria-expanded'),'false');
+ assert.equal(client.focusCount(),0);
+});
+test('UX08E adaptive layout keeps professional synchronization visible and checks drawer availability',()=>{
+ const css=fs.readFileSync('src/m26/design/adaptive-layout.css','utf8');
+ const controller=fs.readFileSync('src/m26/shell/shell-controller.js','utf8');
+ assert.match(css,/\[data-m26-layout="compact-touch"\] \.m26-topbar-actions \.m26-operation-status/u);
+ assert.doesNotMatch(css,/\[data-m26-layout="compact-touch"\] \.m26-operation-status\s*\{/u);
+ assert.match(controller,/function syncAdaptiveLayout\(\)[\s\S]*?closeUnavailableMobileMore\(root\);\s*return layout;/u);
 });

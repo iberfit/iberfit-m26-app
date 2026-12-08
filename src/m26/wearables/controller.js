@@ -16,7 +16,7 @@ import {
   createWearableRemoteSync,
 } from './remote-sync.js';
 import {formatSleepDuration} from './duration-format.js';
-import {assertWearableClientContinuity,createWearableForegroundSync,createNativeForegroundHeartbeat,isCertifiedNativeAutoSyncSource,runConnected360ForegroundPages} from './foreground-sync.js';
+import {assertWearableClientContinuity,createWearableForegroundSync,createNativeForegroundHeartbeat,isCertifiedNativeAutoSyncSource,runConnected360ForegroundPages,visibleWearableHistoryWrap,wearableManualSyncMessage} from './foreground-sync.js';
 import {
   createConnected360QaNativeChannel,
   isConnected360QaNativeAvailable,
@@ -27,7 +27,7 @@ import {createConnected360V46QaNativeChannel} from './v46-qa-native-channel.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable} from './v46-prod-native-channel.js';
 import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360RecentOwnerRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360FilterActivityRows,connected360ActivityDisplayParts,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360RecentOwnerRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360FilterActivityRows,connected360ActivitySource,connected360ActivityMetricPresentation,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
@@ -425,6 +425,8 @@ export function mountConnected360CoachSharingPanel(wrap,{provider,clientId,still
     const status=document.createElement('p');status.setAttribute('role','status');
     const content=document.createElement('div');
     const open=document.createElement('button');open.type='button';open.textContent=detail?"Gestionar permiso de entrenamientos individuales":longitudinal?"Gestionar permisos de tendencias":'Gestionar permisos del entrenador';
+    panel.className='m26-panel m26-panel-soft';
+    open.className='m26-primary-action';
     panel.append(title,description,open,status,content);wrap.append(panel);
     let busy=false,retired=false,controller=null;
     const active=()=>!retired&&stillCurrent()&&panel.isConnected&&(!apple||transport.connected360AppleCandidateAvailable?.()===true)&&(!detail||apple||transport.connected360AndroidDetailCandidateAvailable?.()===true);
@@ -602,14 +604,14 @@ function mountConnected360CoachDetailPanel(wrap,{provider,stillCurrent,readProfe
  const controls=()=>{const busy=abort!==null;open.disabled=busy;previous.disabled=busy||!trail.length;next.disabled=busy||following===null;};
  const clear=()=>{epoch++;abort?.abort();abort=null;if(timer!==null){clearTimer(timer);timer=null;}trail=[];cursor=null;following=null;content.replaceChildren();status.textContent='';controls();};
  const retire=()=>{if(retired)return;retired=true;clear();panel.remove();};
- function render(page){
+ function render(page,target){
   if(page?.provider!==provider||page.purpose!==purpose||page.coverage!=='partial'||!Array.isArray(page.rows)||page.rows.length>20||!Object.hasOwn(page,'nextCursor'))throw Error('M26_V59_VIEW_INVALID');
-  let day=null,list=null;
   for(const row of page.rows){
-   if(row?.provider!==provider||row.authorizationState!=='current'||typeof row.dayKey!=='string'||typeof row.dayLabel!=='string'||typeof row.label!=='string'||typeof row.dayDetail!=='string')throw Error('M26_V59_VIEW_INVALID');
-   if(row.dayKey!==day){day=row.dayKey;list=el('ul');content.append(el('h5',row.dayLabel),list);}
-   const item=el('li');item.append(el('strong',row.label),el('p',row.dayDetail));list.append(item);
+   if(row?.provider!==provider||row.source!=='imported'||row.authorizationState!=='current'||typeof row.dayKey!=='string'||typeof row.dayLabel!=='string'||typeof row.label!=='string'||typeof row.dayDetail!=='string')throw Error('M26_V59_VIEW_INVALID');
   }
+  const groups=renderProductionWorkoutDays(document,page.rows,target?.startedAt??null);
+  if(page.rows.length&&!groups.length)throw Error('M26_V59_VIEW_INVALID');
+  content.replaceChildren(...groups);
   status.textContent=page.rows.length?"Entrenamientos autorizados disponibles.":"No hay entrenamientos individuales autorizados en esta página.";
  }
  async function load(target,history){
@@ -620,7 +622,7 @@ function mountConnected360CoachDetailPanel(wrap,{provider,stillCurrent,readProfe
   try{
    const page=await readProfessional(target,live,{signal:controller.signal});
    if(!live())return;
-   render(page);trail=history;cursor=target;following=page.nextCursor;
+   render(page,target);trail=history;cursor=target;following=page.nextCursor;
    timer=setTimer(()=>{if(request===epoch)clear();},30000);
   }catch{if(live()){clear();status.textContent="No se pudieron consultar los entrenamientos autorizados. Comprueba el permiso específico y vuelve a intentarlo.";}}
   finally{if(request===epoch){abort=null;if(active())controls();else clear();}}
@@ -751,7 +753,7 @@ export function renderProductionWorkoutDays(document,rows,beforeStartedAt=null){
       titleRow.className='m26-activity-entry-heading';
       titleRow.append(label,detail);
       item.append(titleRow);
-      const display=connected360ActivityDisplayParts(row);
+      const display=connected360ActivityMetricPresentation(row);
       if(display){
         detail.textContent=display.time;
         titleRow.dataset.activityClock='observed';
@@ -787,19 +789,79 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
   const content=document.createElement('section');
   content.className='m26-activity-journal';
   const list=document.createElement('div');
-  const render=filter=>list.replaceChildren(...renderProductionWorkoutDays(document,connected360FilterActivityRows(rows,filter),beforeStartedAt));
-  const labels=[...new Set(rows.map(row=>row.label))].sort((a,b)=>a.localeCompare(b,'es'));
-  if(labels.length>1){
+  const status=document.createElement('p');
+  status.className='m26-activity-filter-status';
+  status.setAttribute('role','status');
+  const controls=document.createElement('div');
+  controls.className='m26-activity-filters';
+  let source='',filter='';
+  const reset=document.createElement('button');
+  reset.type='button';reset.className='m26-activity-reset';reset.textContent='Quitar filtros';
+  let originField=null;
+  const sources=[
+    ['iberfit','Entrenamiento IBERFIT confirmado'],
+    ['health_connect','Health Connect'],
+    ['apple_health','Apple Salud'],
+  ].filter(([key])=>rows.some(row=>connected360ActivitySource(row)===key));
+  const labelsForSource=()=>[...new Set(connected360FilterActivityRows(rows,'',source).map(row=>row.label))]
+    .sort((a,b)=>a.localeCompare(b,'es'));
+  const createFilter=(captionText)=>{
     const field=document.createElement('label');
     field.className='m26-activity-filter';
-    const caption=document.createElement('span');caption.textContent='Filtrar actividades visibles';
+    const caption=document.createElement('span');caption.textContent=captionText;
     const select=document.createElement('select');
-    const all=document.createElement('option');all.value='';all.textContent='Todas';select.append(all);
-    for(const label of labels){const option=document.createElement('option');option.value=label;option.textContent=label;select.append(option);}
-    select.addEventListener('change',()=>render(select.value));
-    field.append(caption,select);content.append(field);
+    select.setAttribute('aria-label',captionText);
+    field.append(caption,select);controls.append(field);return {field,select};
+  };
+  const options=(select,entries,allLabel)=>{
+    const all=document.createElement('option');all.value='';all.textContent=allLabel;
+    const items=entries.map(([key,label])=>{
+      const option=document.createElement('option');option.value=key;option.textContent=label;return option;
+    });
+    select.replaceChildren(all,...items);
+  };
+  const render=()=>{
+    const visible=connected360FilterActivityRows(rows,filter,source);
+    const groups=renderProductionWorkoutDays(document,visible,beforeStartedAt);
+    list.replaceChildren(...groups);
+    const total=connected360FilterActivityRows(rows).length;
+    status.textContent=groups.length
+      ?'Registros visibles: '+visible.length+' / '+total
+      :total?'No hay registros con estos filtros en esta página.':'No hay registros en esta página.';
+    reset.disabled=!source&&!filter;
+  };
+  let activityField=null;
+  const refreshActivityOptions=()=>{
+    if(!activityField)return;
+    const labels=labelsForSource();
+    if(!labels.includes(filter))filter='';
+    options(activityField.select,labels.map(label=>[label,label]),'Todas');
+    activityField.select.value=filter;
+    activityField.field.hidden=labels.length<2;
+  };
+  if(sources.length>1){
+    const origin=createFilter('Origen de los registros');originField=origin;
+    options(origin.select,sources,'Todas las fuentes');
+    origin.select.addEventListener('change',()=>{
+      source=origin.select.value;refreshActivityOptions();render();
+    });
   }
-  render('');content.append(list);
+  if(labelsForSource().length>1){
+    activityField=createFilter('Filtrar actividades visibles');
+    refreshActivityOptions();
+    activityField.select.addEventListener('change',()=>{
+      filter=activityField.select.value;render();
+    });
+  }
+  if(controls.childNodes.length){
+    reset.addEventListener('click',()=>{
+      source='';filter='';
+      if(originField)originField.select.value='';
+      refreshActivityOptions();render();
+    });
+    controls.append(reset);content.append(controls);
+  }
+  content.append(status,list);render();
   return content;
 }
 
@@ -1394,15 +1456,20 @@ export function createWearableController({
     const heading=el('h4',dual?'Actividad de dispositivos (QA)':mode==='evolution'?'Actividad complementaria · Apple Salud (QA)':'Actividad registrada · Apple Salud (QA)');
     const status=el('p');status.setAttribute('role','status');
     const content=el('div'),navigation=el('div');
+    navigation.className='m26-activity-history-navigation';
     const button=(copy,handler)=>{const b=el('button',copy);b.type='button';b.addEventListener('click',()=>{if(active()&&!abort)void handler();});return b;};
     let retired=false,epoch=0,abort=null,cursor=null,trail=[],nextCursor=null,provider=null,refreshPending=false;
     const active=()=>{const current=qaClientIdentity();return !retired&&mounted&&!productionHistoryRetired&&productionHistoryMutationDepth===0
       &&host.isConnected&&panel.isConnected&&isOnline()&&root.ownerDocument?.visibilityState!=='hidden'
       &&transport.connected360AppleCandidateAvailable?.()===true&&(!dual||transport.connected360DualOwnerCandidateAvailable?.()===true)&&identityEpoch===nativeIdentityEpoch
       &&current.role==='client'&&current.ownerId===expected.ownerId&&current.clientId===expected.clientId;};
-    const retry=button('Actualizar actividad',()=>load(null,[],null));
+    // Retry the exact failed page and source, not a different summary.
+    // Keep only navigation coordinates in memory; no retained health rows.
+    let failedRead=null;
+    const retry=button('Actualizar actividad',()=>failedRead
+      ?load(failedRead.target,failedRead.history,failedRead.source):load(null,[],null));
     panel.append(heading,status,retry,content,navigation);host.append(panel);host.hidden=false;
-    const retire=()=>{if(retired)return;retired=true;refreshPending=false;epoch++;abort?.abort();abort=null;panel.remove();if(!host.querySelector?.('[data-prod-connected360]'))host.hidden=true;};
+    const retire=()=>{if(retired)return;retired=true;refreshPending=false;failedRead=null;epoch++;abort?.abort();abort=null;panel.remove();if(!host.querySelector?.('[data-prod-connected360]'))host.hidden=true;};
     function render(page,at,target,history,source='apple_health'){
       const recent=source==='apple_health'?connected360AppleRecentRows(page.rows,{now:at,limit:10}):connected360RecentOwnerRows(page.rows,{now:at,limit:10,provider:'health_connect'});
       // Today shows the entire available first page for its civil day, not
@@ -1416,15 +1483,18 @@ export function createWearableController({
           if(sport.ranges.length){
             const details=el('details'),ranges=el('ul');
             details.append(el('summary','Variación observada'));
-            for(const range of sport.ranges)ranges.append(el('li',range.label+': '+range.text));
+            for(const range of sport.ranges)ranges.append(el('li',range.label+': '+range.text+' · Días con medición: '+range.observedDays));
             details.append(ranges,el('small','Rangos de los registros disponibles; no acreditan mejora ni condiciones comparables.'));
             li.append(details);
           }
+          if(sport.observedDays!==null)li.append(el('small','Días con registros de este deporte: '+sport.observedDays));
+          if(sport.rangeBoundary)li.append(el('small','Los registros de distinto origen o autorización no se combinan en rangos.'));
           list.append(li);
         }
         children.push(list);
       }else{
-        children.push(...renderProductionWorkoutDays(document,rows,target?.startedAt??null));
+        children.push(...(mode==='full'?[renderActivityJournalPage(document,rows,target?.startedAt??null)]:
+          renderProductionWorkoutDays(document,rows,target?.startedAt??null)));
       }
       if(mode==='full'&&target===null&&source==='apple_health'&&!dual){
         const continuity=connected360OwnerProviderContinuity({apple:recent,confirmed:recentConfirmedTrainingRows(expected.clientId,at),now:at});
@@ -1435,7 +1505,7 @@ export function createWearableController({
         }
       }
       content.replaceChildren(...children);
-      status.textContent=rows.length?(source==='apple_health'?'Registros de Apple Salud; no equivalen a sesiones confirmadas ni modifican la adherencia.':'Registros de Health Connect; no equivalen a sesiones confirmadas ni modifican la adherencia.'):'No hay actividades deportivas recientes importadas.';
+      status.textContent=rows.length?(source==='apple_health'?'Registros de Apple Salud; no equivalen a sesiones confirmadas ni modifican la adherencia.':'Registros de Health Connect; no equivalen a sesiones confirmadas ni modifican la adherencia.'):(mode==='full'?'No hay actividades importadas en esta página.':'No hay actividades deportivas recientes importadas.');
       cursor=target;trail=history;nextCursor=page.nextCursor;provider=source;
       navigation.replaceChildren();
       if(mode==='full'){
@@ -1458,12 +1528,21 @@ export function createWearableController({
           const list=el('ul');
           for(const sport of connected360WorkoutMix(rows.filter(row=>row.authorizationState==='current'))){
             const li=el('li');li.append(el('strong',sport.label),el('p',sport.detail));
-            for(const range of sport.ranges)li.append(el('p',range.label+': '+range.text));
+            if(sport.observedDays!==null)li.append(el('small','Días con registros de este deporte: '+sport.observedDays));
+            if(sport.ranges.length){
+              const details=el('details'),ranges=el('ul');
+              details.append(el('summary','Variación observada'));
+              for(const range of sport.ranges)ranges.append(el('li',range.label+': '+range.text+' · Días con medición: '+range.observedDays));
+              details.append(ranges,el('small','Rangos de los registros disponibles; no acreditan mejora ni condiciones comparables.'));
+              li.append(details);
+            }
+            if(sport.rangeBoundary)li.append(el('small','Los registros de distinto origen o autorización no se combinan en rangos.'));
             list.append(li);
           }
           if(list.childNodes.length)children.push(el('h5',label),list);
         }
-      }else children.push(...renderProductionWorkoutDays(document,mode==='compact'?connected360TodayRows(view.rows,{now:at}):view.rows));
+      }else if(mode==='full')children.push(renderActivityJournalPage(document,view.rows));
+      else children.push(...renderProductionWorkoutDays(document,mode==='compact'?connected360TodayRows(view.rows,{now:at}):view.rows));
       if(mode==='full'&&view.continuity){
         const notice=el('p');notice.className='m26-notice';
         notice.textContent='Continuidad de actividad: '+view.continuity.days+' días registrados. Comenta con tu entrenador cómo te encuentras antes de la próxima sesión.';
@@ -1479,6 +1558,7 @@ export function createWearableController({
     async function load(target,history,source=null){
       if(!active()||abort)return;
       const request=++epoch,controller=new AbortController();abort=controller;retry.disabled=true;
+      failedRead=null;retry.textContent='Actualizar actividad';
       content.replaceChildren();navigation.replaceChildren();status.textContent='Consultando actividades…';
       const live=()=>active()&&request===epoch&&!controller.signal.aborted;
       try{
@@ -1504,7 +1584,11 @@ export function createWearableController({
           const which=source||'apple_health',page=await read(which,target);
           if(live())render(page,new Date(),target,history,which);
         }
-      }catch{if(live()){panel.hidden=false;host.hidden=false;status.textContent='No se pudo consultar el historial autorizado. Puedes reintentar.';}}
+      }catch{if(live()){
+        failedRead={target,history:[...history],source};retry.textContent='Reintentar consulta';
+        panel.hidden=false;host.hidden=false;status.textContent='No se pudo consultar el historial autorizado. Puedes reintentar.';
+        if(mode==='full'&&(target!==null||source!==null))navigation.append(button('Volver al resumen',()=>load(null,[],null)));
+      }}
       finally{if(request===epoch){abort=null;retry.disabled=false;if(!active())retire();else if(refreshPending){refreshPending=false;void load(null,[],null);}}}
     }
     const refresh=()=>{if(!active())return;if(abort){refreshPending=true;return;}void load(null,[],null);};
@@ -1522,9 +1606,21 @@ export function createWearableController({
     const refresh=wrap.querySelector?.('[data-wearable-action="prod-connected360-history"]');
     if(refresh?.disabled&&!supersede)return;
     const requestEpoch=++productionSummaryEpoch;
-    wrap.querySelector?.('[data-prod-connected360-coach-sharing]')?.remove();
     const identityEpoch=nativeIdentityEpoch;
     const feed=wrap.closest?.('[data-prod-connected360-feed]')||null;
+    const sharingHost=wrap.closest?.('[data-m26-device-hub]')?.querySelector?.('[data-m26-coach-sharing-host]')
+      ||(feed?.dataset.prodConnected360Feed==='full'?root.querySelector?.('[data-m26-coach-sharing-host]'):null);
+    // The full activity feed used to exclude the only production consent UI.
+    // Mount in the visible device hub, with the same owner-scoped response and
+    // lifetime. Never mount a sharing action on Today or Evolution feeds.
+    const sharingTarget=sharingHost||(!feed?wrap:null);
+    if(sharingTarget){
+      for(const item of coachSharingPanels){
+        if(item.provider==='health_connect'&&item.panel?.dataset?.prodConnected360CoachSharing==='true'){
+          item.retire();coachSharingPanels.delete(item);
+        }
+      }
+    }
     const expected=qaClientIdentity();
     if(expected.role!=='client'||!expected.ownerId||!expected.clientId)return;
     const stillOwner=()=>{
@@ -1553,10 +1649,10 @@ export function createWearableController({
         target.textContent=formatConnected360ProductionSummary(response,{nativeAvailable:Boolean(productionSync)});
         // No owner consent surface or request until the server explicitly
         // advertises the certified recipient/read/write capability.
-        if(!feed&&response.coachConsentAvailable===true
+        if(sharingTarget?.isConnected&&response.coachConsentAvailable===true
           &&typeof transport.connected360ProductionCoachRecipients==='function'
           &&typeof transport.setConnected360ProductionCoachConsent==='function'){
-          appendCoachSharing(wrap,{clientId:expected.clientId,stillCurrent});
+          appendCoachSharing(sharingTarget,{clientId:expected.clientId,stillCurrent});
         }
         const history=wrap.querySelector?.('[data-prod-connected360-workouts]');
         if(history){
@@ -1605,7 +1701,7 @@ export function createWearableController({
             heading.textContent=today?'Actividad de hoy':evolution?'Actividad deportiva complementaria':combined?'Tu actividad por días':'Últimos entrenamientos importados';
             const note=document.createElement('p');
             note.textContent=feed?.dataset.prodConnected360Feed==='compact'
-              ?'Actividades registradas hoy e importadas desde Health Connect.'
+              ?'Actividades de hoy disponibles en el resumen reciente de Health Connect (hasta 10 registros).'
               :'Hasta 10 actividades de los últimos 7 días. Fuente: Health Connect. No equivalen a sesiones confirmadas por tu Coach.';
             if(combined)note.textContent='Últimos registros disponibles de 7 días: hasta 20 entrenamientos IBERFIT confirmados y 10 actividades importadas. Los registros de dos fuentes pueden corresponder a una misma sesión; no se suman ni modifican la adherencia. Los entrenamientos IBERFIT se muestran por fecha de finalización.';
             const list=document.createElement('ul');
@@ -1622,6 +1718,11 @@ export function createWearableController({
                   labelDays.textContent='Días con registros de este deporte';
                   coverage.append(document.createTextNode(' · '),labelDays,document.createTextNode(': '+row.observedDays));
                   item.append(coverage);
+                }
+                if(row.rangeBoundary){
+                  const boundary=document.createElement('small');
+                  boundary.textContent='Los registros de distinto origen o autorización no se combinan en rangos.';
+                  item.append(boundary);
                 }
                 if(row.ranges?.length){
                   const ranges=document.createElement('details');
@@ -1743,7 +1844,8 @@ export function createWearableController({
   async function autoSyncNativeProviders({signal=null,markRetry=()=>{}}={}){
     const session=context(store);
     if(signal?.aborted||session.role!=='client'||!session.ownerId||
-      String(session.ownerId)!==String(ownerId)||!isOnline())return [];
+      String(session.ownerId)!==String(ownerId)||!isOnline()||
+      productionHistoryRetired||productionHistoryMutationDepth>0)return [];
     const rows=store.getState().collections?.wearableConnections||[];
     const providers=[...new Set(rows.filter(isCertifiedNativeAutoSyncSource).map((item)=>normalizeWearableProvider(item.provider||item.source)).filter((provider)=>provider&&bridge.nativeProviders.includes(provider)&&wearableZeroCostPolicy(provider)?.productionAllowed&&bridge.isAvailable(provider)))];
     const results=[];
@@ -1794,12 +1896,16 @@ export function createWearableController({
           if((savedPage||productionReceiptEpoch!==receiptEpoch)&&wrap?.isConnected)
             void refreshProductionSummary(wrap,{supersede:true});
         }
+        // Keep the production result in slot zero even when the native read
+        // fails, so another provider's success cannot confirm Android sync.
+        results.push(Object.freeze({skipped:'sync-interrupted',
+          partial:savedPage||productionReceiptEpoch!==receiptEpoch}));
         markRetry();
         emitDiagnostic('connected360-prod-foreground',error);
       }
     }
     for(const provider of providers){
-      if(signal?.aborted)break;
+      if(signal?.aborted||productionHistoryRetired||productionHistoryMutationDepth>0)break;
       try{
         assertWearableClientContinuity(session,context(store));
         const result=await connectNativeProvider(provider,{interactive:false,silent:true,signal});
@@ -1825,7 +1931,8 @@ export function createWearableController({
       const {role,clientId}=context(store);
       const doc=root.ownerDocument||globalThis.document;
       return mounted&&role==='client'&&Boolean(clientId)&&Boolean(isOnline())
-        &&doc?.visibilityState!=='hidden';
+        &&!productionHistoryRetired&&productionHistoryMutationDepth===0
+        &&String(context(store).ownerId||'')===String(ownerId)&&doc?.visibilityState!=='hidden';
     },
   });
 
@@ -1843,6 +1950,7 @@ export function createWearableController({
       const actor=context(store),doc=root.ownerDocument||globalThis.document;
       return mounted&&Boolean(productionSync)&&actor.role==='client'
         &&Boolean(actor.clientId)&&String(actor.ownerId||'')===String(ownerId)
+        &&!productionHistoryRetired&&productionHistoryMutationDepth===0
         &&Boolean(isOnline())&&doc?.visibilityState!=='hidden';
     },
     onTick:()=>requestForegroundSync(),
@@ -1863,7 +1971,7 @@ export function createWearableController({
       nativeForegroundHeartbeat.start();
       requestForegroundSync();
       enhanceControls();
-      const wrap=root.querySelector?.('[data-prod-connected360-feed] [data-prod-connected360]');
+      const wrap=visibleWearableHistoryWrap(root);
       if(wrap)void refreshProductionSummary(wrap);
     }
   }
@@ -1885,7 +1993,7 @@ export function createWearableController({
       nativeForegroundHeartbeat.start();
       requestForegroundSync();
       enhanceControls();
-      const wrap=root.querySelector?.('[data-prod-connected360-feed] [data-prod-connected360]');
+      const wrap=visibleWearableHistoryWrap(root);
       if(wrap)void refreshProductionSummary(wrap);
     }
   }
@@ -2780,11 +2888,7 @@ export function createWearableController({
           const result=await foregroundSync.trigger({force:true});
           if(!current())return;
           const receipt=Array.isArray(result)?result[0]:null;
-          if(note)note.textContent=receipt?.ok===true?'Sincronización automática completada.':
-            receipt?.skipped==='android-permission-required'?'Faltan permisos de lectura en Android. Pulsa Revisar permisos de Android.':
-            receipt?.skipped==='consent-required'?'Revisa tu autorización y vuelve a realizar la lectura si es necesario.':
-            receipt?.skipped==='no-recent-observations'?'No hay mediciones recientes disponibles. Comprueba que tu actividad aparece en Samsung Health y que se comparte con Health Connect.':
-            'No se pudo confirmar la sincronización. Puedes reintentar.';
+          if(note)note.textContent=wearableManualSyncMessage(receipt);
         }catch{
           if(button.isConnected&&epoch===nativeIdentityEpoch&&note)note.textContent='No se pudo confirmar la sincronización. Puedes reintentar.';
         }finally{if(button.isConnected&&epoch===nativeIdentityEpoch)button.disabled=false;}
@@ -3117,7 +3221,7 @@ export function createWearableController({
     enhanceControls();
     nativeForegroundHeartbeat.start();
     requestForegroundSync({force:true});
-    const wrap=root.querySelector?.('[data-prod-connected360-feed] [data-prod-connected360]');
+    const wrap=visibleWearableHistoryWrap(root);
     if(wrap)void refreshProductionSummary(wrap);
   }
 

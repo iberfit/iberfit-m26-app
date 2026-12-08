@@ -12,6 +12,7 @@ import {createSessionDraft,addCatalogExercise,addTrainingGroup,closeTrainingGrou
 import {createExecution,startExecution,recordSet,advanceExecution,pauseExecution} from '../src/m26/workflows/session-execution.js';
 import {renderSessionBuilder,renderGuidedExecution} from '../src/m26/workflows/session-ui.js';
 import {auditInteractiveMarkup} from '../src/m26/ui/interactive-audit.js';
+import {normalizeFirstSessionDraft,buildIriCommandDraftFromFirstSession,confirmedFirstSessionDraft,validateFirstSessionDraft} from '../src/m26/workflows/iri-first-session.js';
 
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
 const root=path.resolve(__dirname,'..');
@@ -26,6 +27,37 @@ const now=new Date('2026-07-19T16:00:00Z');
 const clientId='57339e70-7a99-48d6-820f-7d4a51f89d9d';
 const otherClientId='91d73166-2fc5-4a96-a27a-b6f71e24d93c';
 
+// The historical visual case predates canonical IRI validation. For Progress,
+// build genuine synthetic evidence with the same production workflow as the
+// confirmed baseline regression, rather than inventing a confirmation flag.
+function confirmedProgressIri(){
+  const id='iri-1',assessmentDate='2026-06-01';
+  const draft=normalizeFirstSessionDraft({
+    assessmentDate,birthDate:'1990-02-03',sexForNorms:'female',
+    email:'cliente.qa@example.com',phone:'+56 9 5555 0101',modality:'hibrido',
+    trainingAddress:'Dirección sintética QA',primaryObjective:'Fuerza, salud y autonomía',
+    trainingExperience:'Intermedia',availability:'Dos tardes',screeningAccepted:'on',
+    weightKg:'68.4',heightCm:'165',waistCm:'76',
+    ankleLeft1:'8',ankleRight1:'8',posteriorLeft1:'24',posteriorRight1:'24',
+    hipRotationResult:'Simétrica',squatDepth:'Paralela',chairStand30s:'15',
+    chairStandValid:'on',pushVariant:'standard',pushUps:'10',pushValid:'on',
+    trxRowRepetitions:'12',trxValid:'on',frontPlankSeconds:'45',
+    cardioSkipped:'on',cardioSkipReason:'No se realizó en esta sesión.',
+    diagnosisStrengths:'Buena adherencia y control técnico',
+    diagnosisPriorities:'Aumentar fuerza funcional',
+    coachInterpretation:'Perfil apto para iniciar una progresión individualizada.',
+    trainingImplications:'Progresar fuerza con seguimiento separado del diagnóstico.',
+    initialPlan:'Plan inicial de ocho semanas con seguimiento estructurado.',
+    recommendedFrequency:'2 sesiones por semana',reviewAccepted:'on',
+  },{id},clientId);
+  const body={...buildIriCommandDraftFromFirstSession(draft,{id,clientId}),
+    assessmentType:'inicial',status:'confirmado',firstSessionCompletedAt:'2026-06-01T10:45:00Z'};
+  const record={...body,id,clientId,assessmentDate,assessmentType:'inicial'};
+  const validation=validateFirstSessionDraft(confirmedFirstSessionDraft(record,clientId));
+  if(!validation.ok)throw Error('RC13_PROGRESS_IRI_INVALID:'+validation.errors.join(','));
+  return record;
+}
+
 function stateFor(role,activeArea,scenario='normal'){
   const isClient=role==='client';
   const pending=scenario==='conflict'?[{operationId:'op-pending',type:'EJECUCION_GUARDAR_PROGRESO',entityType:'session_execution',entityId:'exec-1',clientId,status:'pending',retryable:true}]:[];
@@ -39,7 +71,7 @@ function stateFor(role,activeArea,scenario='normal'){
     collections:{...createProductionState().collections,
       clients:isClient?[{id:clientId,name:'Cliente Prueba IBERFIT',modality:'Híbrido',status:'activo'}]:[{id:clientId,name:'Cliente Prueba IBERFIT',modality:'Híbrido',status:'activo'},{id:otherClientId,name:'Cliente Online Seguimiento',modality:'Online',status:'activo'}],
       clientProfiles:[{id:'profile-1',clientId,objective:'Fuerza, salud y autonomía',status:'activo'}],clientAccess:[{id:'access-1',clientId,status:'activo'}],
-      iriAssessments:[
+      iriAssessments:activeArea==='progreso'?[confirmedProgressIri()]:[
         {
           id:'iri-1',clientId,assessmentType:'inicial',assessmentDate:'2026-06-01',firstSessionCompletedAt:'2026-06-01T10:45:00Z',status:'confirmado',
           birthDate:'1990-02-03',sexForNorms:'female',stepFinalHr:154,stepOneMinuteHr:120,
@@ -74,6 +106,9 @@ function sessionMarkup(kind){
 
 for(const item of cases){
   const sessionKinds=new Set(['builder','execution','paused','feedback']);const activeArea=sessionKinds.has(item.route)?'sesion':item.route;const state=stateFor(item.role,activeArea,item.scenario);const shell=createShellViewModel(state);const routeMarkup=sessionKinds.has(item.route)?sessionMarkup(item.route):renderRouteView(createRouteViewModel(shell,state,now));let markup=renderM26Shell(shell,routeMarkup);
+  if(item.role==='client'&&item.route==='progreso'){
+    if(!routeMarkup.includes('data-iri-baseline')||!routeMarkup.includes('data-progress-decision-layer="true"'))throw Error('RC13_PROGRESS_BASELINE_OR_DECISION_MISSING');
+  }
   const audit=auditInteractiveMarkup(markup);if(!audit.ok)throw new Error(`${item.name}:${audit.errors.join(',')}`);
   markup=markup.replaceAll('/public/isotipo-iberfit.png',logoUri);
   const html=`<!doctype html><html lang="es-CL"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><title>${item.name}</title><style>html,body{margin:0;min-width:320px;min-height:100%;background:#07150f}${css}</style></head><body data-qa-status="pass" data-qa-role="${item.role}" data-qa-route="${item.route}" data-qa-scenario="${item.scenario}">${markup}</body></html>`;

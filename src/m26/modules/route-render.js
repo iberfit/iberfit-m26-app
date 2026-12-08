@@ -6,7 +6,7 @@ import {renderAdminRoute} from '../admin/route-render.js';
 import {renderRc39Route} from '../rc39/route-render.js';
 import {sessionHasExecutableBlocks,sessionReadyToStart,actorCanExecuteSession,sessionIdOf,clientIdOf} from '../rc39/session-policy.js';
 import {IBERFIT_UI_LOCALE,castilianEntityLabel,castilianOperationDetail,castilianPlatformLabel,castilianSourceLabel,castilianStatusLabel} from '../ui/castellano.js';
-import {formatIberfitDate} from '../domain/civil-date.js';
+import {formatIberfitDate,reportCivilDate} from '../domain/civil-date.js';
 import {finiteOptionalNumber} from '../domain/optional-number.js';
 import {formatSleepDuration} from '../wearables/duration-format.js';
 import {renderClientDeviceHub,deviceConfirmedStats} from '../wearables/device-hub.js';
@@ -19,7 +19,7 @@ import {GOAL_UNITS,goalMeasurementFormFields} from '../planning/goal-measurement
 import {renderExerciseLibraryGroups,renderExerciseMediaCredit} from '../library/exercise-media-ui.js';
 import {iriProtocolsForStep} from '../workflows/iri-protocol-catalog.js';
 import {renderProfessionalFollowupHost} from '../workflows/professional-followup-ui.js';
-import {renderLongitudinalDataExperience,renderDataTrustStrip,wearableSummaryTrust,wearableRecordTrust} from '../data-experience/index.js';
+import {renderLongitudinalDataExperience,renderProgressDecisionLayer,clientHasLongitudinalObservations,renderDataTrustStrip,wearableSummaryTrust,wearableRecordTrust} from '../data-experience/index.js';
 import {renderGuidanceTrigger} from '../guidance/contextual-guidance.js';
 import {progressSummaryHasEvolutionEvidence} from '../engagement/progress-engine.js';
 import {confirmedScheduledCompletion,scheduledCompletionCopy} from '../engagement/progress-continuity.js';
@@ -268,6 +268,21 @@ function renderCoachProgressiveRecords(items,renderItem,{visible=4,batch=18,kind
     <div class="m26-coach-records-batches">${groups.join("")}</div>
   </details>`;
 }
+// A count can be available while the underlying decision cards are absent.
+ // Never interpret incomplete or inconsistent evidence as an all-clear.
+export function coachHomePortfolioEvidence(cockpit){
+  const total=cockpit?.totalClients;
+  const count=cockpit?.attentionCount;
+  const validTotal=Number.isSafeInteger(total)&&total>=0;
+  const validCount=validTotal&&Number.isSafeInteger(count)&&count>=0&&count<=total;
+  const items=Array.isArray(cockpit?.items)?cockpit.items:null;
+  const urgent=Boolean(cockpit?.riskFocus)||Boolean(items?.some(item=>['critical','warning','process'].includes(item?.kind)));
+  const attentionCount=validCount&&!(count===0&&urgent)?count:null;
+  const state=attentionCount===null?'unknown':attentionCount>0?'attention':total===0?'empty':'clear';
+  return Object.freeze({state,attentionCount,portfolioCount:validTotal?total:null,
+    hasDetails:Array.isArray(items)&&items.some(item=>['critical','warning','process'].includes(item?.kind))});
+}
+
 function renderCoachHoyRoute(vm) {
   const cockpit=vm.coachCockpit||null;
   const proposalCount=vm.proposals?.length||0;
@@ -292,17 +307,20 @@ function renderCoachHoyRoute(vm) {
     return clients.find((item)=>String(item?.id||'').trim()===clientId)||null;
   };
 
-  const attentionVerified=Number.isSafeInteger(cockpit?.attentionCount)&&cockpit.attentionCount>=0;
+  const portfolio=coachHomePortfolioEvidence(cockpit);
+  const portfolioClear=portfolio.state==='clear';
   let primary={
-    tone:attentionVerified?'success':'neutral',
-    eyebrow:attentionVerified?'Todo al día':'Seguimiento',
-    title:attentionVerified?'Tu cartera está al día':'Revisar seguimiento',
-    copy:clients.length
-      ?attentionVerified?'Continúa con la próxima sesión o prepara trabajo futuro.':'El estado de atención de la cartera aún no está disponible.'
-      :'Cuando tengas clientes asignados, su siguiente acción aparecerá aquí.',
-    area:clients.length&&attentionVerified?'agenda':'clientes',
+    tone:portfolioClear?'success':portfolio.state==='attention'?'pending':'neutral',
+    eyebrow:portfolioClear?'Todo al día':'Seguimiento',
+    title:portfolioClear?'Tu cartera está al día':portfolio.state==='empty'?'Empieza por tu cartera':'Revisar seguimiento',
+    copy:portfolio.state==='attention'
+      ?'Hay clientes que requieren atención. Revisa tu cartera antes de continuar.'
+      :portfolioClear?'Continúa con la próxima sesión o prepara trabajo futuro.'
+      :portfolio.state==='empty'?'Cuando tengas clientes asignados, su siguiente acción aparecerá aquí.'
+      :'El estado de atención de la cartera aún no está disponible.',
+    area:portfolioClear?'agenda':'clientes',
     clientId:null,
-    label:clients.length&&attentionVerified?'Abrir agenda':'Abrir clientes',
+    label:portfolioClear?'Abrir agenda':'Abrir clientes',
   };
 
   if(vm.operations?.conflicts){
@@ -407,13 +425,12 @@ function renderCoachHoyRoute(vm) {
       <div class="m26-stack">${coachPriorityCard(heroAttentionItem)}</div>
     </details>`:'';
 
-  const attentionCount=attentionVerified?cockpit.attentionCount:null;
+  const {attentionCount,portfolioCount}=portfolio;
   const attentionStatus=attentionCount===null?'Sin datos':attentionCount
     ?countLabel(attentionCount,'requiere atención','requieren atención')
-    :'Cartera al día';
-  const portfolioCount=Number(cockpit?.totalClients??clients.length);
-  const attentionMeter=attentionVerified&&Number.isFinite(portfolioCount)&&portfolioCount>0
-    ?`<progress max="${escapeHtml(portfolioCount)}" value="${escapeHtml(Math.min(attentionCount,portfolioCount))}" aria-label="${escapeHtml(attentionStatus)}">${escapeHtml(attentionStatus)}</progress>`
+    :portfolio.state==='empty'?'Sin clientes':'Cartera al día';
+  const attentionMeter=attentionCount!==null&&portfolioCount>0
+    ?`<progress max="${escapeHtml(portfolioCount)}" value="${escapeHtml(attentionCount)}" aria-label="${escapeHtml(attentionStatus)}">${escapeHtml(attentionStatus)}</progress>`
     :'';
   const operationStatus=vm.operations?.pending
     ?'Sincronizando cambios'
@@ -446,10 +463,11 @@ function renderCoachHoyRoute(vm) {
       ?`<div class="m26-stack">${heroAttentionDetails}${supportingAttentionItems.length
         ?renderCoachProgressiveRecords(supportingAttentionItems,coachPriorityCard,{visible:4,batch:18,kind:'prioridades',label:'Prioridades'})
         :''}</div>`
-      :`<div class="m26-coach-home-clear">
+      :portfolioClear?`<div class="m26-coach-home-clear">
           <span aria-hidden="true">✓</span>
           <div><strong>Cartera al día</strong><small>Sin revisiones prioritarias.</small></div>
-        </div>`;
+        </div>`
+      :`<div class="m26-notice" role="status"><strong>Revisar seguimiento</strong><p>El detalle de atención no está disponible. Consulta tu cartera.</p><button type="button" data-m26-area="clientes">Abrir clientes</button></div>`;
 
   // Put clients with upcoming appointments first, retaining the original order for everyone else.
   const clientById=new Map(clients.filter(item=>item?.id).map(item=>[String(item.id),item]));
@@ -475,7 +493,7 @@ function renderCoachHoyRoute(vm) {
         </div>
       </div>
       <div class="m26-coach-home-glance" aria-label="Resumen de hoy">
-        <span><strong>${escapeHtml((cockpit?.totalClients||clients.length)||'Sin clientes')}</strong>${(cockpit?.totalClients||clients.length)?' clientes en cartera':''}</span>
+        <span><strong>${escapeHtml((portfolioCount??clients.length)||'Sin clientes')}</strong>${(portfolioCount??clients.length)?' clientes en cartera':''}</span>
         <span><strong>${escapeHtml(appointments.length||'Agenda libre')}</strong>${appointments.length?' sesiones hoy':''}</span>
         <span class="m26-coach-home-attention-meter"><strong>${escapeHtml(attentionStatus)}</strong>${attentionMeter}</span>
         ${operationStatus?`<span class="m26-coach-home-sync"><strong>${escapeHtml(operationStatus)}</strong></span>`:''}
@@ -512,13 +530,13 @@ function renderCoachHoyRoute(vm) {
 
     </div>
 
-    ${allAttentionItems.length?`      <section class="m26-panel m26-panel-soft m26-coach-home-section m26-coach-home-attention">
+    ${allAttentionItems.length||portfolio.state==='attention'||(portfolio.state==='unknown'&&clients.length)?`      <section class="m26-panel m26-panel-soft m26-coach-home-section m26-coach-home-attention">
         <div class="m26-panel-heading">
           <div>
             <p class="m26-eyebrow">Atención de cartera</p>
             <h2>Atención</h2>
           </div>
-          ${badge(attentionCount?attentionStatus:countLabel(cockpit?.infoCount||0,'seguimiento','seguimientos'),attentionCount?'warning':'neutral')}
+          ${badge(attentionCount===null?'Sin datos':attentionCount?attentionStatus:countLabel(cockpit?.infoCount||0,'seguimiento','seguimientos'),attentionCount?'warning':'neutral')}
         </div>
         ${attentionBody}
         ${(cockpit?.items?.length||0)>4?'<button type="button" class="m26-text-action" data-m26-area="clientes">Gestionar cartera completa</button>':''}
@@ -785,7 +803,7 @@ function renderClientHoyRoute(vm) {
           </div>
           ${challengeProgress===null?'':`<progress max="100" value="${escapeHtml(challengeProgress)}" aria-label="${escapeHtml(challenge.title||'Reto')} ${escapeHtml(challengeProgress)}%">${escapeHtml(challengeProgress)}%</progress>`}
           <div class="m26-inline-actions">
-            <button type="button" class="m26-primary-action" data-m26-area="retos">Ver reto</button>
+            <button type="button" data-m26-area="retos">Ver reto</button>
           </div>
         </section>`
     :'';
@@ -969,11 +987,10 @@ function renderClientHoyRoute(vm) {
       </section>
     </section>
 
+    ${renderClientTodayActivity()}
     ${trainingSurface?renderClientWeekRail(upcoming,vm.rc39?.generatedAt||new Date()):''}
     ${clientCompass}
     </section>
-
-    ${renderClientTodayActivity()}
     ${trainingSurface?renderAthleticClientEvidence(vm.clientProgressSummary):''}
     ${renderClientDayContext(vm.clientDayContext,{heroArea:primary.area})}
 
@@ -2060,7 +2077,38 @@ function exerciseProgressSparkline(points,key){
   </svg>`;
 }
 
-function exerciseProgressChartModel(exercise){
+// Use the existing owner-scoped performance engine, not a second comparison
+// algorithm. Legacy recorded points remain visible as descriptive history.
+export function exerciseComparableChartModel(exercise,performance){
+  const facts=performance?.facts||performance;
+  if(!exercise?.exerciseId||String(facts?.exerciseId||'')!==String(exercise.exerciseId))return null;
+  const metrics=facts?.trend?.metrics||{};
+  const definitions=[
+    ['load','Carga registrada'],
+    ['repsPerSet','Repeticiones por serie'],
+    ['secondsPerSet','Tiempo por serie'],
+    ['volumeKg','Volumen registrado'],
+  ];
+  for(const [key,label] of definitions){
+    const metric=metrics[key];
+    if(metric?.comparable!==true||!Array.isArray(metric.points)||metric.points.length<2||metric.points.length>50||
+      typeof metric.unit!=='string'||!metric.unit.trim())continue;
+    const readings=metric.points.map(point=>({
+      date:reportCivilDate(point?.completedAt),value:point?.value,
+    }));
+    if(readings.some(point=>!point.date||typeof point.value!=='number'||!Number.isFinite(point.value)||point.value<0))continue;
+    if(readings.some((point,i)=>i>0&&point.date<readings[i-1].date))continue;
+    const peak=readings.reduce((best,point)=>point.value>=best.value?point:best);
+    return Object.freeze({key,label,unit:metric.unit,points:Object.freeze(readings),
+      pointCount:readings.length,referenceValue:peak.value,referenceDate:peak.date,
+      referenceLabel:'Máximo del periodo mostrado',comparable:true});
+  }
+  return null;
+}
+
+function exerciseProgressChartModel(exercise,performance){
+  const comparable=exerciseComparableChartModel(exercise,performance);
+  if(comparable)return comparable;
   const history=Array.isArray(exercise?.history)
     ?exercise.history
     :[];
@@ -2103,8 +2151,8 @@ function exerciseProgressChartModel(exercise){
             raw===''
               ?null
               :Number(raw);
-          const date=String(point?.at||'').slice(0,10);
-          return Number.isFinite(value)&&/^\d{4}-\d{2}-\d{2}$/u.test(date)
+          const date=reportCivilDate(point?.at);
+          return Number.isFinite(value)&&value>=0&&date
             ?Object.freeze({date,value})
             :null;
         })
@@ -2137,11 +2185,12 @@ function exerciseProgressChartModel(exercise){
     pointCount:selected.points.length,
     referenceValue,
     referenceLabel:'Máximo registrado',
+    comparable:false,
   });
 }
 
-function exerciseProgressChart(exercise,{compact=false}={}){
-  const model=exerciseProgressChartModel(exercise);
+function exerciseProgressChart(exercise,{compact=false,performance=null}={}){
+  const model=exerciseProgressChartModel(exercise,performance);
 
   if(!model){
     return `<div
@@ -2165,11 +2214,12 @@ function exerciseProgressChart(exercise,{compact=false}={}){
   >
     <div class="m26-exercise-progress-chart-heading">
       <div>
-        <small>Métrica con mayor cobertura comparable</small>
+        <small>${model.comparable?'Comparación en condiciones equivalentes':'Historial de mediciones registradas'}</small>
         <strong>${escapeHtml(model.label)}</strong>
       </div>
       ${badge(`${model.pointCount} registros`,'neutral')}
     </div>
+    ${model.comparable?`<div class="m26-exercise-record-reading"><span>Máximo del periodo mostrado</span><strong>${escapeHtml(model.referenceValue)} ${escapeHtml(model.unit)}</strong><small>${escapeHtml(safeDateLabel(model.referenceDate))}</small></div>`:''}
 
     <m26-echart role="group"
       class="m26-echart m26-exercise-progress-echart"
@@ -2181,11 +2231,11 @@ function exerciseProgressChart(exercise,{compact=false}={}){
       data-reference-value="${escapeHtml(model.referenceValue)}"
       data-reference-label="${escapeHtml(model.referenceLabel)}"
       aria-label="${escapeHtml(
-        `${exercise?.exerciseName||'Ejercicio'}: ${model.label}, ${model.pointCount} registros comparables. Máximo registrado ${model.referenceValue} ${model.unit}. La gráfica no interpreta progreso automáticamente.`
+        `${exercise?.exerciseName||'Ejercicio'}: ${model.label}, ${model.pointCount} registros${model.comparable?' comparables':' históricos'}. Máximo registrado ${model.referenceValue} ${model.unit}. La gráfica no interpreta progreso automáticamente.`
       )}"
     ></m26-echart>
 
-    <p class="m26-data-footnote">Se prioriza la métrica comparable con mayor cobertura. El cambio numérico no se interpreta automáticamente como mejora o retroceso.</p>
+    <p class="m26-data-footnote">${model.comparable?'Comparación del historial reciente con condiciones equivalentes según los registros.':'Las condiciones de las mediciones históricas pueden ser distintas; no constituyen una comparación de rendimiento.'} El cambio numérico no se interpreta automáticamente como mejora o retroceso.</p>
   </section>`;
 }
 
@@ -2264,7 +2314,7 @@ function exerciseStudyChart(metricKey,metric,label,assessment,{compact=false}={}
 
   const payload=escapeHtml(JSON.stringify(points));
   const unit=metric?.unit||'';
-  const tone=exerciseStudyTone(assessment,metricKey);
+  const tone=metric?.comparable===true?exerciseStudyTone(assessment,metricKey):'neutral';
   const delta=exerciseStudyMetricDelta(metric);
 
   return `<section
@@ -2541,7 +2591,7 @@ function renderExerciseProgressSection(
     return `<section class="m26-panel m26-exercise-progress-panel">
       <div class="m26-panel-heading">
         <div>
-          <p class="m26-eyebrow">IBERFIT · Evolución 360</p>
+          <p class="m26-eyebrow">IBERFIT · Historial de entrenamiento</p>
           <h2>Evolución por ejercicio</h2>
         </div>
       </div>
@@ -2591,17 +2641,8 @@ function renderExerciseProgressSection(
       ? history.slice(0,5)
       : history.slice(0,16);
 
-    const progressChart=exerciseProgressChart(
-      exercise,
-      {compact}
-    );
-
-    const performanceItem=
-      coachMode
-        ?performanceMap.get(
-            String(exercise.exerciseId),
-          )||null
-        :null;
+    const performanceItem=performanceMap.get(String(exercise.exerciseId))||null;
+    const progressChart=exerciseProgressChart(exercise,{compact,performance:performanceItem});
 
     const decisionState=
       coachMode
@@ -2647,7 +2688,7 @@ function renderExerciseProgressSection(
 
       <div class="m26-exercise-progress-body">
         <div class="m26-exercise-progress-stats">
-          <div><span>Mejor carga conocida</span><strong>${escapeHtml(
+          <div><span>Mayor carga registrada</span><strong>${escapeHtml(
             Number.isFinite(exercise.bestLoadKg)
               ? `${exercise.bestLoadKg} kg`
               : 'Sin kg confirmados'
@@ -2673,7 +2714,8 @@ function renderExerciseProgressSection(
           )}</strong></div>
         </div>
 
-        <div class="m26-exercise-progress-trends">
+        <div class="m26-exercise-progress-trends" aria-label="Cambios numéricos registrados">
+          <p class="m26-data-footnote">Cambios entre registros; las condiciones pueden ser distintas.</p>
           ${exerciseProgressTrend(exercise.loadTrend,'Carga')}
           ${exerciseProgressTrend(exercise.repsTrend,'Reps')}
           ${exerciseProgressTrend(exercise.volumeTrend,'Volumen')}
@@ -2708,7 +2750,7 @@ function renderExerciseProgressSection(
   return `<section class="m26-panel m26-exercise-progress-panel">
     <div class="m26-panel-heading">
       <div>
-        <p class="m26-eyebrow">IBERFIT · Evolución 360</p>
+        <p class="m26-eyebrow">IBERFIT · Historial de entrenamiento</p>
         <h2>Evolución por ejercicio</h2>
         <p>Carga, repeticiones, tiempo y esfuerzo de ejecuciones completadas. La carga solo se trata como kg cuando la unidad es explícita.</p>
       </div>
@@ -3828,13 +3870,27 @@ export function clientProgressPresentationStage(summary,{timelineLength=0,exerci
   });
 }
 
+// Client editorial copy follows the visible plan, never the permission to execute.
+export function clientPlanningIntro({serviceActive=true,hasCycle=false,sessionCount=0}={}){
+  if(serviceActive===false)return 'Tu entrenamiento está en pausa. Puedes consultar tu plan y tus sesiones disponibles.';
+  if(sessionCount>0)return 'Consulta tu planificación y las sesiones publicadas para ti. Podrás iniciar las que estén habilitadas.';
+  if(hasCycle)return 'Tu plan está disponible. Las sesiones aparecerán aquí cuando tu Coach las publique.';
+  return 'Tu Coach todavía está preparando tu planificación. Mientras tanto, puedes registrar cómo te encuentras.';
+}
+// A genuine zero is useful; absent or malformed counts are not observations.
+export function clientProgressMilestoneCount(value){
+  if(typeof value!=='number'&&!(typeof value==='string'&&/^\d+$/u.test(value)))return 'Sin datos';
+  const count=Number(value);
+  return Number.isSafeInteger(count)&&count>=0?count:'Sin datos';
+}
+
 function renderClientProgressStage(vm,stage){
   const summary=vm.summary||{};
   const scheduled=confirmedScheduledCompletion(summary);
   const adherence=scheduled?formatPercent(scheduled.adherence):null;
   const milestones=[
-    ['Sesiones confirmadas',Number(summary.completedSessions||0)],
-    ['Registros de bienestar',Number(summary.checkins||0)],
+    ['Sesiones confirmadas',clientProgressMilestoneCount(summary.completedSessions)],
+    ['Registros de bienestar',clientProgressMilestoneCount(summary.checkins)],
     // A provisional IRI row is not a confirmed initial diagnostic baseline.
     ['Punto de partida IRI',summary.iriBaseline?.baselineAssessmentId?'Confirmado':'Sin diagnóstico confirmado'],
   ];
@@ -3911,7 +3967,7 @@ export function renderProgressRoute(vm){
   const wearablePanel=wearableHasData(wearable)?`<section class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Actividad de dispositivo</p><h2>Tendencia objetiva complementaria</h2></div>${badge(wearable.freshness==='reciente'?'Actualizada':'Revisar fecha','neutral')}</div><div class="m26-field-grid">${wearableMetric('Pasos medios',wearable.metrics?.steps)}${wearableMetric('Minutos activos',wearable.metrics?.activeMinutes,' min')}${wearableMetric('Sueño de dispositivo',sleepHoursPerDay(wearable.metrics?.sleepMinutes))}${wearableMetric('FC en reposo',wearable.metrics?.restingHeartRate,' lpm')}</div>${renderDataTrustStrip(wearableSummaryTrust(wearable),{role:vm.role,compact:true})}<p class="m26-notice">Se presenta junto al registro de bienestar, no en sustitución de cómo se siente la persona ni como criterio clínico.</p></section>`:`<details class="m26-panel m26-optional-section"><summary>Actividad de dispositivo · sin datos confirmados</summary><p>No hay información de dispositivos para este periodo. El progreso se calcula únicamente con sesiones y registros de seguimiento confirmados.</p></details>`;
   const exerciseCount=Number(vm.exerciseProgress?.totalExercises||vm.exerciseProgress?.exercises?.length||0);
   const stage=clientProgressPresentationStage(summary,{
-    timelineLength:vm.timeline.length,
+    timelineLength:vm.timeline.filter(item=>item?.kind!=='iri').length,
     exerciseCount,
   });
   const exerciseProgress=renderExerciseProgressSection(vm.exerciseProgress,{
@@ -3919,10 +3975,16 @@ export function renderProgressRoute(vm){
     role:vm.role,
     performance:vm.exercisePerformance,
   });
+  // Render the client decision summary directly; it must not depend on a
+  // custom element relocating it out of collapsed details after hydration.
+  const clientRole=vm.role==='client';
+  const clientDecision=clientRole?renderProgressDecisionLayer(vm.longitudinal?.progressHub,{role:'client',includeDiagnostic:false}):'';
+  const longitudinalContent=renderLongitudinalDataExperience(vm.longitudinal,{role:vm.role,decisionPlacement:clientRole?'none':undefined});
+  const promoteLongitudinal=clientRole&&clientHasLongitudinalObservations(vm.longitudinal);
   const secondaryContent=`
     ${renderPlanExecutionPanel(vm.planExecution)}
     ${renderIriBaselinePanel(summary.iriBaseline)}
-    ${renderLongitudinalDataExperience(vm.longitudinal,{role:vm.role})}
+    ${promoteLongitudinal?'':longitudinalContent}
     <section class="m26-content-grid">
       <div class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Cronología</p><h2>Evolución registrada</h2></div>${badge(`${vm.timeline.length} eventos`,'neutral')}</div><div class="m26-timeline">${timeline}</div></div>
       <aside class="m26-panel m26-panel-soft"><p class="m26-eyebrow">Recuperación</p><h2>Promedio de bienestar</h2><div class="m26-wellbeing-grid">${wellbeingMeter('Energía',hasCheckins?summary.checkinAverage.energy:null,'0 muy baja · 10 muy alta')}${wellbeingMeter('Sueño',hasCheckins?summary.checkinAverage.sleep:null,'0 muy malo · 10 excelente')}${wellbeingMeter('Estrés',hasCheckins?summary.checkinAverage.stress:null,'0 ninguno · 10 máximo')}${wellbeingMeter('Dolor',hasCheckins?summary.checkinAverage.pain:null,'0 ninguno · 10 máximo')}${wellbeingMeter('Fatiga',hasCheckins?summary.checkinAverage.fatigue:null,'0 ninguna · 10 máxima')}${wellbeingMeter('Motivación',hasCheckins?summary.checkinAverage.motivation:null,'0 ninguna · 10 máxima')}</div><p class="m26-notice">La aplicación no diagnostica ni atribuye causas. El entrenador interpreta el contexto.</p></aside>
@@ -3954,6 +4016,9 @@ export function renderProgressRoute(vm){
       ${stageMarkup}
       ${renderClientCycleGoal(vm.periodization)}
       ${primaryEvidence}
+      ${clientDecision}
+      ${promoteLongitudinal?longitudinalContent:''}
+      <section class="m26-panel m26-report-evolution-link"><div><h3>Mis informes</h3><p>Consulta las conclusiones y los próximos pasos que ha compartido tu entrenador.</p></div><button type="button" data-m26-area="informes">Ver mis informes</button></section>
       <section class="m26-panel" data-prod-connected360-feed="evolution" hidden></section>
       ${detailed}
     </div>`;
@@ -4158,6 +4223,7 @@ function publicationActionControl(action,entity,item){
 }
 function clientContentBody(view,{preview=false}={}){
   if(!view)return '';
+  const reportFacts=view.entity==='report'&&view.reportFacts?.length?`<dl class="m26-report-facts" aria-label="Registros del periodo">${view.reportFacts.map(item=>`<div><dt>${escapeHtml(item.label)}</dt><dd>${escapeHtml(item.value)}</dd></div>`).join('')}</dl>`:'';
   const facts=view.facts?.length?`<div class="m26-client-content-facts">${view.facts.map((item)=>`<span>${escapeHtml(item)}</span>`).join('')}</div>`:'';
   const sections=view.sections?.length?`<div class="m26-client-content-sections">${view.sections.map((section)=>section.items?.length?`<section><h4>${escapeHtml(section.title)}</h4><ol>${section.items.map((entry)=>`<li><strong>${escapeHtml(entry.title)}</strong>${entry.detail?`<span>${escapeHtml(entry.detail)}</span>`:''}</li>`).join('')}</ol></section>`:`<section><h4>${escapeHtml(section.title)}</h4><p>${escapeHtml(section.text)}</p></section>`).join('')}</div>`:'';
   const details=(sections||facts)
@@ -4165,7 +4231,9 @@ function clientContentBody(view,{preview=false}={}){
       ?`<div class="m26-client-content-preview-detail">${facts}${sections}</div>`
       :`<details class="m26-client-content-details"><summary>${escapeHtml(view.actionLabel||'Consultar detalles')}</summary>${facts}${sections}</details>`
     :'';
-  return `<p class="m26-client-content-summary">${escapeHtml(view.summary||'Contenido preparado por tu entrenador.')}</p>${view.dateRange?`<p class="m26-client-content-date">${escapeHtml(view.dateRange)}</p>`:''}${details}`;
+  const date=view.dateRange?`<p class="m26-client-content-date">${escapeHtml(view.dateRange)}</p>`:'';
+  const summary=`<p class="m26-client-content-summary">${escapeHtml(view.summary||'Contenido preparado por tu entrenador.')}</p>`;
+  return view.entity==='report'?`${date}${reportFacts}${summary}${details}`:`${summary}${date}${details}`;
 }
 function clientContentCard(item,entity,{canStartSession=true}={}){
   const view=item.clientContent||{};
@@ -4182,7 +4250,7 @@ function clientContentCard(item,entity,{canStartSession=true}={}){
             ?'<p class="m26-client-session-guidance" role="status">Sesión publicada, pendiente de habilitación. Podrás iniciarla cuando tu Coach confirme que está disponible.</p>'
             :'<p class="m26-client-session-guidance">Sesión en preparación. Tu Coach revisará los ejercicios antes de habilitarla.</p>';
   const reportAction=entity==='report'&&view.reportDocument
-    ?`<div class="m26-inline-actions"><button type="button" class="m26-primary-action m26-report-document-open" data-workflow-action="open-published-evolution-report" data-entity-id="${escapeHtml(item.id)}">Leer informe A4</button><button type="button" data-workflow-action="open-issued-evolution-pdf" data-entity-id="${escapeHtml(item.id)}">Abrir último PDF oficial</button><button type="button" data-workflow-action="show-issued-evolution-history" data-entity-id="${escapeHtml(item.id)}">Ver versiones</button><div data-m44-pdf-history aria-live="polite" class="m26-wide"></div></div>`
+    ?`<div class="m26-inline-actions"><button type="button" class="m26-primary-action m26-report-document-open" data-workflow-action="open-published-evolution-report" data-entity-id="${escapeHtml(item.id)}">Leer informe A4</button><p class="m26-report-document-note">Consulta el informe publicado. El PDF oficial, si ha sido emitido, está disponible por separado.</p><button type="button" data-workflow-action="open-issued-evolution-pdf" data-entity-id="${escapeHtml(item.id)}">Abrir último PDF oficial</button><button type="button" data-workflow-action="show-issued-evolution-history" data-entity-id="${escapeHtml(item.id)}">Ver versiones</button><div data-m44-pdf-history aria-live="polite" class="m26-wide"></div></div>`
     :'';
   return `<article class="m26-client-content-card" ${entity==='report'?'data-m44-pdf-card':''} data-client-content="${escapeHtml(entity)}" data-client-session-executable="${executable?'true':'false'}"><div><p class="m26-eyebrow">${escapeHtml(view.eyebrow||'IBERFIT')}</p><h3>${escapeHtml(view.title||item.title||'Contenido IBERFIT')}</h3>${clientContentBody(view)}</div>${sessionAction}${reportAction}</article>`;
 }
@@ -4610,7 +4678,7 @@ export function renderPlanningRoute(vm){
           ?'<button type="button" class="m26-primary-action" data-m26-area="sesion">Ver entrenamiento disponible</button>'
           :'<button type="button" class="m26-primary-action" data-m26-area="agenda">Abrir agenda</button>';
   const title=isClient?'Tu planificación':'Planificación';
-  const copy=isClient?'Aquí tienes tu plan actual y las sesiones que ya están listas para ti.':'Del ciclo a la sesión: primero decide el marco, después construye y publica solo cuando esté revisado.';
+  const copy=isClient?clientPlanningIntro({serviceActive:vm.serviceActive,hasCycle,sessionCount:totalSessions}):'Del ciclo a la sesión: primero decide el marco, después construye y publica solo cuando esté revisado.';
   const nextAction=!isClient
     ?`<section class="m26-planning-next" aria-label="Siguiente decisión de planificación">
         <div>
@@ -4784,7 +4852,7 @@ export function renderCoachSinceLastReview(review){
     +'<p class="m26-data-footnote">Solo ejecuciones confirmadas con fecha real dentro de este expediente. El IRI inicial permanece separado. No se atribuye causalidad ni se ajusta el plan automáticamente.</p>'
     +'</section>';
 }
-function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',publishedSessions=[]}={}){
+function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',publishedSessions=[],contextOnly=false}={}){
   if(!prep)return '';
   const appointment=prep.appointment;
   const session=prep.session||{};
@@ -4858,12 +4926,12 @@ function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',pu
     ${premiumReviewMarkup}
     <div class="m26-next-session-grid">
       <article class="m26-next-session-card">
-        <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Bienestar</p><h3>Último check-in</h3></div><small>${escapeHtml(nextSessionPrepDate(prep.progress.latestCheckinAt))}</small></div>
+        <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Bienestar</p><h3>Último registro de bienestar</h3></div><small>${escapeHtml(nextSessionPrepDate(prep.progress.latestCheckinAt))}</small></div>
         ${nextSessionPrepCheckin(prep)}
         ${nextSessionPrepDeviceContext(prep)}
       </article>
       <article class="m26-next-session-card">
-        <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Última sesión</p><h3>Feedback y esfuerzo</h3></div><small>${escapeHtml(nextSessionPrepDate(prep.progress.lastExecutionAt))}</small></div>
+        <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Última sesión</p><h3>Comentarios y esfuerzo</h3></div><small>${escapeHtml(nextSessionPrepDate(prep.progress.lastExecutionAt))}</small></div>
         <p>${escapeHtml(feedbackParts.join(' · ')||'Sin feedback final confirmado.')}</p>
         ${prep?.lastExecution?.seriesEvidence?((facts)=>{
           const parts=[
@@ -4881,7 +4949,7 @@ function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',pu
         })(prep.lastExecution.seriesEvidence):''}
       </article>
       <article class="m26-next-session-card">
-        <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Diagnóstico / evolución</p><h3>Contexto IRI</h3></div><small>${escapeHtml(iri?nextSessionPrepDate(iri.assessmentDate):'Sin IRI confirmado')}</small></div>
+        <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Punto de partida</p><h3>Diagnóstico IRI inicial</h3></div><small>${escapeHtml(iri?nextSessionPrepDate(iri.assessmentDate):'Sin IRI confirmado')}</small></div>
         <p>${escapeHtml(iri?.label||iri?.detail||'Sin contexto IRI disponible.')}</p>
         ${iri?.detail&&iri.detail!==iri.label?`<small>${escapeHtml(iri.detail)}</small>`:''}
       </article>
@@ -4896,9 +4964,9 @@ function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',pu
     </article>
     <div class="m26-next-session-actions">
       ${reviewAction}
-      ${builderAction}
+      ${contextOnly?'<a class="m26-text-action" href="#m26-coach-session-cards">Consultar sesiones preparadas</a>':builderAction}
       ${prep.reviewRequired?'':'<button type="button" data-m26-area="expediente">Abrir expediente completo</button>'}
-      ${canStartSession&&canReusePrepared?`<button type="button" data-workflow-action="start-published-session" data-entity-id="${escapeHtml(session.id)}">Comenzar entrenamiento preparado</button>`:''}
+      ${!contextOnly&&canStartSession&&canReusePrepared?`<button type="button" data-workflow-action="start-published-session" data-entity-id="${escapeHtml(session.id)}">Comenzar entrenamiento preparado</button>`:''}
     </div>
     <p class="m26-data-footnote">${escapeHtml(prep.safety.note)} La revisión del Coach es obligatoria antes de convertir este contexto en una decisión.</p>
   </section>`;
@@ -4955,8 +5023,15 @@ export function renderSessionsRoute(vm){
     :'';
   return `<div class="m26-route">${clientContextBar}<section class="m26-route-intro"${clientSessionGuideAttribute}><div><p class="m26-eyebrow">Motor de sesiones</p><h2>${isClient?'Tus sesiones guiadas':'Construcción y publicación de sesiones'}</h2><p>${isClient?'Elige la sesión preparada para ti y sigue las indicaciones paso a paso.':'Construye desde el catálogo, revisa la vista previa y controla de forma expresa qué recibe el cliente.'}</p></div>${primary}</section>${pausedNotice}${coachStartReadiness}${deviceSessionContext}${prep}${vm.role==='coach'&&vm.clientId&&serviceActive?'<section class="m26-panel" data-connected360-coach-activity hidden></section>':''}<section class="m26-content-grid"><section class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">${isClient?'Disponibles':'Ciclo de publicación'}</p><h2>${isClient?'Sesiones para realizar':'Sesiones del expediente'}</h2></div>${!isClient?badge(`${vm.sessionCounts?.published||0} publicadas`,'success'):''}</div>${publicationList(vm.sessions,'session',isClient?'No hay sesiones disponibles':'Sin sesiones preparadas',{clientView:isClient,canStartSession:serviceActive})}</section><section class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Historial</p><h2>${isClient?'Tus sesiones realizadas':'Ejecuciones confirmadas'}</h2></div></div>${recordList(vm.executions,'Sin ejecuciones confirmadas')}</section></section>${!isClient?'<p class="m26-notice">Los borradores locales no aparecen como publicados: se recuperan con “Continuar o crear sesión”.</p>':''}${workflowStatus('session')}${qaDatedPanel}</div>`;
 }
+// Sort the already authorized publication projection by report period, not
+// creation time or title. Undated legacy reports remain accessible.
+export function orderClientReports(items=[]){
+  return [...(Array.isArray(items)?items:[])].sort((a,b)=>
+    String(b?.clientContent?.reportPeriodEnd||'').localeCompare(String(a?.clientContent?.reportPeriodEnd||'')));
+}
 export function renderReportsRoute(vm){
   const isClient=vm.role==='client';
+  const reports=isClient?orderClientReports(vm.reports):vm.reports;
   const iriId=vm.latestIri?.id||'';
   const confirmedIriId=vm.iriDiagnosis?.confirmed===true?String(vm.iriDiagnosis.assessmentId||iriId||''):'';
   const diagnosis=confirmedIriId?vm.iriDiagnosis:null;
@@ -4970,7 +5045,7 @@ export function renderReportsRoute(vm){
     return `<div class="m26-route" data-iri-baseline-only="true"><section class="m26-route-intro"><div><p class="m26-eyebrow">Diagnóstico IRI</p><h2>Documentos del diagnóstico inicial</h2><p>El diagnóstico confirmado está disponible. Los informes de evolución requieren verificar primero el historial del cliente.</p></div></section>${iriDocuments||pending}</div>`;
   }
   const editor=vm.canManage&&hasTrainingSurface(vm.serviceKind)?`<form class="m26-panel m26-panel-soft m26-report-editor" data-workflow-form="report-approval" data-guided-required-form><div class="m26-panel-heading"><div><p class="m26-eyebrow">Edición profesional</p><h2>Preparar informe IBERFIT</h2><p>Los informes de entrenamiento se preparan desde sesiones confirmadas, sin depender del IRI inicial. Vista previa y borrador privado antes de publicar.</p></div>${badge('Formato A4 premium','neutral')}</div><input type="hidden" name="assessmentId" value="${escapeHtml(confirmedIriId)}"><input type="hidden" name="reportType" value=""><input type="hidden" name="premiumEvidenceSignature" value=""><input type="hidden" name="entityId" value="">${!confirmedIriId?'<div class="m26-notice" role="status"><strong>Evolución sin IRI inicial</strong><p>Puedes preparar, guardar y previsualizar un informe de entrenamiento. La aprobación se habilita al seleccionar un formato compatible con evidencia confirmada. La entrega al cliente siempre requiere una publicación posterior y expresa.</p></div>':''}<label class="m26-report-draft-picker">Borradores guardados<select data-report-draft-choice aria-label="Elegir borrador de informe"><option value="">Preparar un informe nuevo</option></select></label><div class="m26-field-grid"><label class="m26-wide">Título<input name="title" maxlength="140" value="Informe de evolución IBERFIT" required></label><label>Inicio del periodo<input type="date" name="periodStart" required></label><label>Fin del periodo<input type="date" name="periodEnd" required></label><label class="m26-wide">Resumen del periodo<textarea name="summary" maxlength="2500" required></textarea></label><label class="m26-wide">Conclusiones<textarea name="conclusions" maxlength="2500" required></textarea></label><label class="m26-wide">Recomendaciones y próximos pasos<textarea name="recommendations" maxlength="2500" required></textarea></label></div><section class="m26-report-preview" aria-label="Criterios de revisión del informe"><p class="m26-eyebrow">Revisión previa</p><h3>Comprobación editorial</h3><p>Confirma que el texto distingue datos objetivos, interpretación profesional y próximos pasos; evita diagnósticos y afirmaciones no respaldadas.</p><label><input type="checkbox" name="reviewAccepted" required> He revisado íntegramente el contenido y confirmo que está listo para aprobación interna.</label></section><p class="m26-field-help" data-guided-required-progress aria-live="polite"></p><div class="m26-inline-actions"><button type="button" data-workflow-action="save-report-draft">Guardar borrador</button><label class="m26-premium-coach-comment"><span>Comentario del coach</span><textarea name="coachComment" maxlength="2500" placeholder="Interpretación profesional, contexto o próximos pasos que quieras dejar registrados."></textarea></label><button type="submit" class="m26-primary-action" data-workflow-action="approve-report" ${confirmedIriId?'':'disabled aria-disabled="true" title="Selecciona primero un informe de entrenamiento con evidencia confirmada"'}>Aprobar informe interno</button></div>${workflowStatus('report')}</form>`:'';
-  return `<div class="m26-route"><section class="m26-route-intro"><div><p class="m26-eyebrow">Documentación</p><h2>${isClient?'Tus informes IBERFIT':'Informes y publicación'}</h2><p>${isClient?'Abre tu Diagnóstico IRI y consulta dentro de él su documento complementario de bioimpedancia.':'Los documentos del IRI se generan desde la evaluación confirmada. Los informes de evolución mantienen un ciclo separado de aprobación y publicación.'}</p></div>${badge(countLabel(vm.reports.length,'informe','informes'),'neutral')}</section>${clientDiagnosis}${iriDocuments}<section class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Seguimiento</p><h2>${isClient?'Informes disponibles':'Informes de evolución'}</h2></div></div>${publicationList(vm.reports,'report',isClient?'Aún no hay informes disponibles':'Sin informes de evolución preparados',{clientView:isClient})}</section>${editor}${!editor?workflowStatus('report'):''}</div>`;
+  return `<div class="m26-route"><section class="m26-route-intro"><div><p class="m26-eyebrow">Documentación</p><h2>${isClient?'Tus informes IBERFIT':'Informes y publicación'}</h2><p>${isClient?'Consulta tus informes de entrenamiento y, por separado, tu diagnóstico inicial y su documento de bioimpedancia.':'Los documentos del IRI se generan desde la evaluación confirmada. Los informes de evolución mantienen un ciclo separado de aprobación y publicación.'}</p></div>${badge(countLabel(vm.reports.length,'informe','informes'),'neutral')}</section>${clientDiagnosis}${iriDocuments}<section class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Seguimiento</p><h2>Informes de evolución</h2>${isClient?'<p>Los informes con periodo confirmado aparecen del más reciente al más antiguo.</p>':''}</div></div>${publicationList(reports,'report',isClient?'Aún no hay informes disponibles':'Sin informes de evolución preparados',{clientView:isClient})}</section>${editor}${!editor?workflowStatus('report'):''}</div>`;
 }
 export function renderIntelligenceRoute(vm){
   if(lacksTrainingSurface(vm.serviceKind)){
@@ -5369,12 +5444,22 @@ function injectIntelligenceDecisionBrief(markup,brief){
     (root)=>`${root}${panel}`
   );
 }
+// The canonical RC39 route owns start/appointment/recurrence controls.
+ // Pass the existing evidence-only preparation surface rather than creating
+ // another start path or a second computation of the client's context.
+export function renderCoachSessionPreparationContext(vm){
+  const prep=vm?.nextSessionPreparation;
+  const owner=String(vm?.clientId||'').trim();
+  if(vm?.kind!=='sesion'||vm.role!=='coach'||vm.rc39?.role!=='coach'||!owner||
+    String(prep?.clientId||'').trim()!==owner||prep?.kind!=='next-session-preparation')return '';
+  return renderNextSessionPreparation(prep,{role:'coach',canStartSession:false,contextOnly:true});
+}
 function renderRouteContent(vm) {
   const admin=renderAdminRoute(vm);
   if(admin!==null)return admin;
   const communication=renderCommunicationRoute(vm);
   if(communication!==null)return communication;
-  const rc39=renderRc39Route(vm);
+  const rc39=renderRc39Route(vm,{renderCoachPreparation:renderCoachSessionPreparationContext});
   if(rc39!==null)return rc39;
   if (vm.kind === 'hoy') return renderHoyRoute(vm);
   if (vm.kind === 'clientes') return renderClientsRoute(vm);
@@ -5407,6 +5492,8 @@ function clientBottomNavIcon(name){
     planificacion:`<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="m5.2 6.2 20.9 20.9M26.8 5.8 5.9 26.7"/><circle cx="5.2" cy="6.2" r="2.1"/><circle cx="26.8" cy="5.8" r="2.1"/><circle cx="5.9" cy="26.7" r="2.1"/><circle cx="26.1" cy="27.1" r="2.1"/><path d="m13.6 11.9 2.6-2.6 2.5 2.5-2.6 2.6M13.5 20.2l2.6-2.6 2.5 2.5-2.6 2.6"/></svg>`,
     sesiones:`<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="20.8" cy="5.7" r="2.8"/><path d="m18.7 10.1-4.8 5.1-6.2-1.4M18.2 11.1l4 5.4 4.9-3.2M16.1 15.2l-2 6.3-5.6 5.1M19 16.4l-1.1 6.1 5.5 4.1M4.2 27.1h23.6M5.8 8.6h6.5"/><path d="M7.2 8.6v4.7M10.8 8.6v5.5"/></svg>`,
     progreso:`<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M4.5 25.8 12 18.2l5.1 4.3L27.4 9.2"/><path d="M21.7 9.2h5.7v5.7"/><path d="M4.5 28.1h23"/></svg>`,
+    informes:`<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M8 3.5h11l6 6V28H8zM19 3.5V10h6M12 16h9M12 21h9"/></svg>`,
+    mensajes:`<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M6 5.5h20v17H14l-6 5v-5H6zM11 12h10M11 17h7"/></svg>`,
     mas:`<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="7" cy="16" r="2.3" fill="currentColor" stroke="none"/><circle cx="16" cy="9" r="2.3" fill="currentColor" stroke="none"/><circle cx="16" cy="23" r="2.3" fill="currentColor" stroke="none"/><circle cx="25" cy="16" r="2.3" fill="currentColor" stroke="none"/><path d="M29 7.2v4M27 9.2h4"/></svg>`,
   };
   return icons[name]||icons.mas;
@@ -5424,9 +5511,17 @@ function clientBottomNavItem(item,currentKind,{adherenceReview=false,progressRea
   return `<button type="button" class="m26-client-bottom-nav-item${active?' is-active':''}" data-m26-area="${escapeHtml(item.area)}"${guideAttribute} aria-label="${escapeHtml(item.label)}"${active?' aria-current="page"':''}><span class="m26-client-bottom-nav-icon" aria-hidden="true">${clientBottomNavIcon(item.key)}</span><span class="m26-client-bottom-nav-label m26-client-bottom-nav-label-full" aria-hidden="true">${escapeHtml(item.label)}</span><span class="m26-client-bottom-nav-label m26-client-bottom-nav-label-compact" aria-hidden="true">${escapeHtml(item.shortLabel||item.label)}</span></button>`;
 }
 
-function clientBottomNavMore(currentKind){
-  const active=CLIENT_BOTTOM_NAV_MORE_KINDS.includes(currentKind);
-  return `<details class="m26-client-bottom-nav-more${active?' is-active':''}"><summary class="m26-client-bottom-nav-item${active?' is-active':''}" aria-haspopup="menu" aria-controls="m26-client-bottom-nav-menu" aria-expanded="false"${active?' aria-current="page"':''}><span class="m26-client-bottom-nav-icon" aria-hidden="true">${clientBottomNavIcon('mas')}</span><span class="m26-client-bottom-nav-label">Más</span></summary><div id="m26-client-bottom-nav-menu" class="m26-client-bottom-nav-menu" role="menu" aria-label="Más opciones"><button type="button" role="menuitem" data-m26-client-context-guide-open><span>Guía IBERFIT</span><small>Explica esta pantalla cuando lo necesites</small></button><button type="button" role="menuitem" data-m26-area="informes"${currentKind==='informes'?' aria-current="page"':''}><span>Informes</span><small>Evaluaciones y evolución compartida</small></button><button type="button" role="menuitem" data-m26-area="actividad"${currentKind==='actividad'?' aria-current="page"':''}><span>Bienestar y hábitos</span><small>Registros y dispositivos</small></button><button type="button" role="menuitem" data-m26-area="mensajes"${currentKind==='mensajes'?' aria-current="page"':''}><span>Mensajes</span><small>Habla con tu entrenador</small></button><button type="button" role="menuitem" data-m26-area="retos"${currentKind==='retos'?' aria-current="page"':''}><span>Retos y comunidad</span><small>Constancia, objetivos e hitos</small></button><button type="button" role="menuitem" data-m26-area="ajustes"${currentKind==='ajustes'?' aria-current="page"':''}><span>Ajustes</span><small>Preferencias y privacidad</small></button></div></details>`;
+function clientBottomNavMore(currentKind,allowed,primaryAreas){
+  const active=CLIENT_BOTTOM_NAV_MORE_KINDS.includes(currentKind)&&allowed.has(currentKind)&&!primaryAreas.has(currentKind);
+  const destinations=[
+    ['informes','Informes','Evaluaciones y evolución compartida'],
+    ['actividad','Mi actividad','Bienestar, deportes y dispositivos'],
+    ['mensajes','Mensajes','Habla con tu entrenador'],
+    ['retos','Retos y comunidad','Constancia, objetivos e hitos'],
+    ['ajustes','Ajustes','Preferencias y privacidad'],
+  ].filter(([area])=>allowed.has(area)&&!primaryAreas.has(area)).map(([area,label,detail])=>
+    `<button type="button" role="menuitem" data-m26-area="${escapeHtml(area)}"${currentKind===area?' aria-current="page"':''}><span>${escapeHtml(label)}</span><small>${escapeHtml(detail)}</small></button>`).join('');
+  return `<details class="m26-client-bottom-nav-more${active?' is-active':''}"><summary class="m26-client-bottom-nav-item${active?' is-active':''}" aria-haspopup="menu" aria-controls="m26-client-bottom-nav-menu" aria-expanded="false"><span class="m26-client-bottom-nav-icon" aria-hidden="true">${clientBottomNavIcon('mas')}</span><span class="m26-client-bottom-nav-label">Más</span></summary><div id="m26-client-bottom-nav-menu" class="m26-client-bottom-nav-menu" role="menu" aria-label="Más opciones">${destinations}<button type="button" role="menuitem" data-m26-client-context-guide-open><span>Guía IBERFIT</span><small>Explica esta pantalla cuando lo necesites</small></button></div></details>`;
 }
 
 
@@ -5445,7 +5540,18 @@ export function renderClientBottomNav(vm){
       currentKind==='hoy'&&
       vm?.clientGuide?.progressReady===true,
   };
-  return `<div class="m26-client-bottom-nav-layer"><nav class="m26-client-bottom-nav" aria-label="Navegación principal de la aplicación cliente">${CLIENT_BOTTOM_NAV_ITEMS.map((item)=>clientBottomNavItem(item,currentKind,guidance)).join('')}${clientBottomNavMore(currentKind)}</nav></div>`;
+  const allowed=new Set(Array.isArray(vm?.clientNavigationAreas)?vm.clientNavigationAreas:
+    [...CLIENT_BOTTOM_NAV_ITEMS.map(item=>item.area),...CLIENT_BOTTOM_NAV_MORE_KINDS]);
+  const items=CLIENT_BOTTOM_NAV_ITEMS.filter(item=>allowed.has(item.area));
+  // An IRI-only client needs reports, contact and account, not training
+  // shortcuts that send them back to the reports page.
+  if(allowed.has('informes')&&!allowed.has('planificacion')){
+    for(const [area,label,key] of [['informes','Informes','informes'],['mensajes','Mensajes','mensajes']]){
+      if(allowed.has(area))items.push({area,label,key,activeKinds:[area]});
+    }
+  }
+  const primaryAreas=new Set(items.map(item=>item.area));
+  return `<div class="m26-client-bottom-nav-layer"><nav class="m26-client-bottom-nav"${items.length===3?' data-client-nav-size="four"':items.length===1?' data-client-nav-size="two"':items.length===2?' data-client-nav-size="three"':''} aria-label="Navegación principal de la aplicación cliente">${items.map((item)=>clientBottomNavItem(item,currentKind,guidance)).join('')}${clientBottomNavMore(currentKind,allowed,primaryAreas)}</nav></div>`;
 }
 
 function renderClientRouteShell(vm,content){

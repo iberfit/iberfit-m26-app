@@ -1,6 +1,7 @@
 import {trainingServiceStatusFrom} from '../domain/training-service.js';
 import {deriveAdminOperationsTriage} from './operation-triage.js';
 import {evidenceNumber} from '../domain/evidence-signal.js';
+import {buildCoachWeeklyCapacity} from './coach-capacity.js';
 const KIND_RANK=Object.freeze({critical:0,warning:1,process:2,info:3,clear:4});
 
 function arr(value){return Array.isArray(value)?value:[];}
@@ -13,10 +14,26 @@ export function coachCapacityEvidence(coach={}){
   const loadRatio=raw!==null&&Number.isFinite(raw)&&Number.isFinite(raw*100)?raw:null;
   return Object.freeze({capacityHours,assignedHours,loadRatio,loadPercent:loadRatio===null?null:Math.round(loadRatio*100)});
 }
+// Weekly visible agenda and legacy assigned hours have different time bases.
+// Never silently replace an invalid schedule with a previous capacity figure.
+export function coachLoadDisplayEvidence(coach={}){
+  const weekly=coach.weeklyCapacity;
+  if(weekly&&weekly.validSlots!==true)return Object.freeze({basis:'invalid-weekly',ratio:null,percent:null,status:'unknown'});
+  if(weekly?.capacityMinutes>0){
+    const raw=Number.isFinite(weekly.capacityMinutes)&&Number.isFinite(weekly.occupiedMinutes)&&weekly.occupiedMinutes>=0
+      ?weekly.occupiedMinutes/weekly.capacityMinutes:null;
+    const ratio=raw!==null&&Number.isFinite(raw)&&Number.isFinite(raw*100)?raw:null;
+    return Object.freeze({basis:'weekly',ratio,percent:ratio===null?null:Math.round(ratio*100),
+      status:ratio===null?'unknown':ratio>=1?'full':ratio>=.85?'near':'unknown'});
+  }
+  const {loadRatio:ratio,loadPercent:percent}=coachCapacityEvidence(coach);
+  return Object.freeze({basis:ratio===null?'unknown':'legacy',ratio,percent,
+    status:ratio===null?'unknown':ratio>=1?'full':ratio>=.85?'near':'available'});
+}
 function stageKind(stage){if(stage==='onboarding'||stage==='evaluation')return 'warning';if(stage==='planning'||stage==='scheduling')return 'process';return 'clear';}
 function stageLabel(stage){if(stage==='onboarding')return 'Alta incompleta';if(stage==='evaluation')return 'IRI pendiente';if(stage==='planning')return 'Planificación pendiente';if(stage==='scheduling')return 'Próxima cita pendiente';return 'Seguimiento activo';}
 
-export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operationTriage=null}={}){
+export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operationTriage=null,availability=null,appointments=null,now=new Date(),timeZone='America/Santiago'}={}){
   const sourceClients=arr(clients);
   const serviceStatus=(client)=>trainingServiceStatusFrom(client);
   const peopleWithoutTraining=sourceClients.filter((client)=>serviceStatus(client)==='none'||serviceStatus(client)==='ended');
@@ -58,7 +75,8 @@ export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operati
 
   const coachLoad=arr(coaches).map((coach)=>{
     const {capacityHours:capacity,assignedHours,loadRatio:ratio,loadPercent}=coachCapacityEvidence(coach);
-    const status=ratio==null?'unknown':ratio>=1?'full':ratio>=.85?'near':'available';
+    const weeklyCapacity=buildCoachWeeklyCapacity({coachId:text(coach?.userId||coach?.id),availability,appointments,now,timeZone});
+    const display=coachLoadDisplayEvidence({capacityHours:capacity,assignedHours,weeklyCapacity});
     return Object.freeze({
       coachUserId:text(coach?.userId||coach?.id),
       coachName:text(coach?.name||coach?.email,'Coach'),
@@ -67,12 +85,14 @@ export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operati
       assignedHours,
       loadRatio:ratio,
       loadPercent,
-      status,
+      weeklyCapacity,
+      display,
+      status:display.status,
     });
   }).sort((a,b)=>{
-    const ar=a.loadRatio==null?-1:a.loadRatio;
-    const br=b.loadRatio==null?-1:b.loadRatio;
-    return br-ar||a.coachName.localeCompare(b.coachName,'es',{sensitivity:'base'});
+    const rank={weekly:0,legacy:1,'invalid-weekly':2,unknown:2};
+    return rank[a.display.basis]-rank[b.display.basis]||
+      (b.display.ratio??-1)-(a.display.ratio??-1)||a.coachName.localeCompare(b.coachName,'es',{sensitivity:'base'});
   });
 
   const operations=operationTriage||deriveAdminOperationsTriage({tasks});
@@ -111,4 +131,26 @@ export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operati
     criticalTasks:Object.freeze(criticalTasks),
     nextDecision,
   });
+}
+
+
+// The home action uses only existing global administrative routes and the
+// same triaged evidence shown below it. Weekly occupancy is a lower bound.
+export function adminPrimaryDecision(commandCenter={},triage={}){
+  const open=arr(triage?.open);
+  if(open.some(item=>item.priorityRank<=1||item.overdue||item.dueToday))
+    return {area:'admin-operaciones',kind:'urgent',title:'Resolver incidencias prioritarias',detail:'Incidencias verificadas pendientes de decisión',label:'Ver incidencias'};
+  if(triage?.unverifiedCount>0)
+    return {area:'admin-operaciones',kind:'verification',title:'Verificar incidencias pendientes',detail:'Hay registros que necesitan revisión antes de actuar',label:'Ver incidencias'};
+  if(commandCenter?.summary?.unassignedClients>0)
+    return {area:'admin-equipo',kind:'unassigned',title:'Asignar entrenador a clientes',detail:'Hay clientes activos sin entrenador asignado',label:'Ver equipo'};
+  const priorities=arr(commandCenter?.priorities);
+  if(priorities.length)
+    return {area:'admin-clientes',kind:'client',title:'Revisar seguimiento de clientes',detail:'Hay recorridos de clientes que requieren una decisión',label:'Ver clientes'};
+  if(arr(commandCenter?.coachLoad).some(item=>{
+    const evidence=coachLoadDisplayEvidence(item);
+    return evidence.basis==='weekly'&&['near','full'].includes(evidence.status);
+  }))
+    return {area:'admin-equipo',kind:'capacity',title:'Revisar ocupación del equipo',detail:'La ocupación semanal identificada se acerca o supera la capacidad nominal',label:'Ver equipo'};
+  return {area:'admin-operaciones',kind:'routine',title:'Revisar la operación',detail:'Consultar tareas abiertas y trazabilidad',label:'Ver operaciones'};
 }

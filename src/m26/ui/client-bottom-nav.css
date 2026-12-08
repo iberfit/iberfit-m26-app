@@ -147,16 +147,17 @@
   position: absolute;
   right: 0;
   bottom: calc(100% + 14px);
-  width: min(310px, calc(100vw - 32px));
+  box-sizing:border-box;
+  width: min(21rem, calc(100vw - 32px));
   max-height: min(24rem, 62dvh, calc(100dvh - 9rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
   overflow-x:hidden;
   overflow-y:auto;
   overscroll-behavior:contain;
   scroll-padding-block: .5rem;
   -webkit-overflow-scrolling:touch;
-  padding: 9px;
-  border: 1px solid var(--iberfit-color-border-strong);
-  border-radius: 22px;
+  padding:.5rem .65rem;
+  border:1px solid var(--iberfit-color-border-strong);
+  border-radius:1rem;
   background:var(--iberfit-color-surface-base);
   box-shadow:0 12px 32px rgba(0,0,0,.23);
   transform-origin:bottom right;
@@ -182,18 +183,33 @@
   position: relative;
   z-index: 1;
   display: grid;
-  gap: 4px;
-  width: 100%;
-  padding: 12px 13px;
-  border: 0;
-  border-radius: 15px;
-  background: transparent;
-  color: #ecddb8;
+  gap:.2rem;
+  width:100%;
+  min-height:52px;
+  box-sizing:border-box;
+  padding:.8rem 2rem .8rem .8rem;
+  border:0;
+  border-radius:.55rem;
+  background:transparent;
+  color:var(--iberfit-color-text-primary);
+  overflow-wrap:anywhere;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
+.m26-client-bottom-nav-menu button + button{
+  border-block-start:1px solid var(--iberfit-color-border);
+}
+.m26-client-bottom-nav-menu button::after{
+  position:absolute;inset-inline-end:.9rem;inset-block-start:50%;
+  width:.4rem;height:.4rem;border:solid currentColor;
+  border-width:1.5px 1.5px 0 0;transform:translateY(-50%) rotate(45deg);
+  content:"";pointer-events:none;opacity:.72;
+}
+.m26-client-bottom-nav-menu button[data-m26-client-context-guide-open]{
+  margin-block-start:.35rem;border-block-start:1px solid var(--iberfit-color-border-strong);
+}
 .m26-client-bottom-nav-menu button[aria-current="page"] {
   background:rgba(197,160,89,.14);
   color:var(--iberfit-color-cream-100);
@@ -207,17 +223,20 @@
 
 .m26-client-bottom-nav-menu button:focus-visible {
   outline: 3px solid var(--iberfit-color-focus, #f2dca8);
-  outline-offset: 3px;
+  outline-offset:-3px;
 }
 
 .m26-client-bottom-nav-menu button span {
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  font-weight:650;
+  font-size:.94rem;
+  line-height:1.35;
+  letter-spacing:-.012em;
 }
 
 .m26-client-bottom-nav-menu button small {
-  color: rgba(226, 211, 172, 0.68);
-  font-size: 0.8125rem;
+  color:var(--iberfit-color-text-secondary);
+  font-size:.8125rem;
+  line-height:1.45;
 }
 
 @keyframes m26-client-more-in {
@@ -430,6 +449,7 @@
     outline-offset: 3px;
     box-shadow: none;
   }
+  .m26-client-bottom-nav-menu button:focus-visible {outline-offset:-3px;}
 }
 
 @media print {
@@ -592,3 +612,8 @@
     max-width:100%;
   }
 }
+
+/* Client dock uses the authorized service-specific destinations. */
+.m26-client-bottom-nav[data-client-nav-size="four"]{grid-template-columns:repeat(4,minmax(0,1fr))}
+.m26-client-bottom-nav[data-client-nav-size="three"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+.m26-client-bottom-nav[data-client-nav-size="two"]{grid-template-columns:repeat(2,minmax(0,1fr))}

@@ -38,3 +38,31 @@ export function setMobileMoreOpen(details,open){
   syncMobileMoreBackground(details,next);
   return next;
 }
+
+
+// A breakpoint or orientation change can remove a dock while its disclosure
+// remains open. Release only the lock owned by that disclosure; never unlock
+// another modal or move focus away from an unrelated control.
+export function closeUnavailableMobileMore(root){
+  let closed=0;
+  for(const details of root?.querySelectorAll?.('details.m26-mobile-more[open],details.m26-client-bottom-nav-more[open]')||[]){
+    const summary=details.querySelector?.(':scope > summary');
+    if(!summary||typeof summary.getClientRects!=='function')continue;
+    const view=summary.ownerDocument?.defaultView;
+    const visibility=view?.getComputedStyle?.(summary)?.visibility;
+    if(summary.getClientRects().length>0&&visibility!=='hidden'&&visibility!=='collapse')continue;
+    const focused=details.contains?.(summary.ownerDocument?.activeElement);
+    if(details.matches?.('details.m26-mobile-more'))setMobileMoreOpen(details,false);
+    else{
+      details.open=false;
+      details.removeAttribute?.('open');
+      summary.setAttribute?.('aria-expanded','false');
+    }
+    if(focused){
+      const main=root.querySelector?.('#m26-main');
+      if(main&&!main.closest?.('[inert],[hidden],[aria-hidden="true"]'))main.focus?.({preventScroll:true});
+    }
+    closed++;
+  }
+  return closed;
+}

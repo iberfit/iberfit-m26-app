@@ -589,3 +589,61 @@ test('Android reopens 30-day recovery after a long pause or clock rollback, with
  assert.deepEqual(reads,[[30,null],[7,null],[30,null],[30,null],[7,null],[30,null]]);
  api.destroy();
 });
+
+
+function masteryHistoryFixture({revocationCursor=0,pulse=false,daily=false,completeReceipt=true}={}){
+  const settings={revocationCursor,pulse,daily,completeReceipt};
+  const reads=[],writes=[];
+  const cursor='44444444-4444-4444-8444-444444444444';
+  const scopes=['generalHeartRate','exerciseSessions','steps'];
+  const api=createConnected360ProductionSync({
+    transport:{connected360ProductionCapabilities:async()=>({serverEnabled:true}),
+      connected360ProductionAuthorizationStatus:async()=>({authorized:true,grantId:GRANT,
+        revocationCursor:settings.revocationCursor,scopes}),
+      importConnected360DailyProduction:async(_token,_grant,rows)=>{
+        writes.push(rows.length);
+        return {ok:true,persisted:true,inserted:settings.completeReceipt?rows.length:0,updated:0,unchanged:0};
+      }},
+    native:{readLocal:async options=>{
+      reads.push([options.workoutHistoryDays,options.workoutCursor??null]);
+      return {ownerId:OWNER,clientId:CLIENT,provider:'health_connect',persisted:false,
+        metrics:['exerciseSessions',...(settings.pulse?['generalHeartRate']:[]),...(settings.daily?['steps']:[])],
+        envelope:{heartRateDaily:[],exerciseEvidence:[],dailyHealth:settings.daily?[{date:'2026-10-12',steps:100}]:[]},
+        workoutPage:{days:options.workoutHistoryDays,nextCursor:settings.daily?cursor:null}};
+    }},
+    getIdentity:()=>({role:'client',ownerId:OWNER,clientId:CLIENT}),
+    getToken:async()=> 'synthetic-token-for-test',now:()=>clock,isOnline:()=>true,
+  });
+  return {api,settings,reads,writes};
+}
+test('PM07B refuses an unknown revocation cursor before any native read',async()=>{
+  for(const invalid of [undefined,null,-1,0.5,'0',Number.MAX_SAFE_INTEGER+1]){
+    const x=masteryHistoryFixture();
+    x.settings.revocationCursor=invalid;
+    await assert.rejects(x.api.sync(),/M26_V46_PROD_AUTHORIZATION_UNKNOWN/u);
+    assert.deepEqual(x.reads,[]);
+    assert.deepEqual(x.writes,[]);
+    x.api.destroy();
+  }
+});
+test('PM07B a changed effective workout pulse permission restarts bounded recovery',async()=>{
+  for(const pulse of [false,true]){
+    const x=masteryHistoryFixture({pulse});
+    await x.api.sync();
+    x.settings.pulse=!pulse;
+    await assert.rejects(x.api.sync(),/M26_HEALTH_V46_CURSOR_INVALID/u);
+    await x.api.sync();
+    await x.api.sync();
+    assert.deepEqual(x.reads,[[30,null],[7,null],[30,null],[7,null]]);
+    x.api.destroy();
+  }
+});
+test('PM07B an incomplete daily receipt cannot advance a workout continuation',async()=>{
+  const x=masteryHistoryFixture({daily:true,completeReceipt:false});
+  await assert.rejects(x.api.sync(),/M26_V46_PROD_HISTORY_ACK_INVALID/u);
+  x.settings.completeReceipt=true;
+  assert.equal((await x.api.sync()).workoutHistoryPending,true);
+  assert.deepEqual(x.reads,[[30,null],[30,null]]);
+  assert.deepEqual(x.writes,[1,1]);
+  x.api.destroy();
+});

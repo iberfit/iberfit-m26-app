@@ -1,22 +1,19 @@
 /* Confirmed executions are already scoped to the authenticated client by
  * the canonical data model. Only display completed results, not raw events,
  * private Coach notes, tokens, or unconfirmed work-in-progress. */
+import {formatIberfitDate} from '../domain/civil-date.js';
 const escape=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;')
   .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');
 const completed=new Set(['completada','completado','completed']);
 function safeDate(value){
-  if(!value)return 'Fecha pendiente';
-  const parsed=new Date(value);
-  if(!Number.isFinite(parsed.getTime()))return 'Fecha pendiente';
-  return new Intl.DateTimeFormat('es-CL',{day:'numeric',month:'long',year:'numeric',
-    timeZone:'America/Santiago'}).format(parsed);
+  return formatIberfitDate(value,{locale:'es-CL',dateStyle:'long',includeTime:false})||'Fecha pendiente';
 }
 export function renderCompletedSessionHistory(vm,{hideEmpty=false}={}){
-  const entries=(Array.isArray(vm?.executions)?vm.executions:[])
+  const confirmedEntries=(Array.isArray(vm?.executions)?vm.executions:[])
     .filter(item=>completed.has(String(item?.statusRaw||item?.body?.status||'').toLowerCase()))
     .sort((a,b)=>String(b?.body?.completedAt||b?.date||'')
-      .localeCompare(String(a?.body?.completedAt||a?.date||'')))
-    .slice(0,12);
+      .localeCompare(String(a?.body?.completedAt||a?.date||'')));
+  const entries=confirmedEntries.slice(0,12);
   // When the current Client has neither published sessions nor any confirmed
   // execution, the introductory empty state already explains what happens next.
   if(hideEmpty&&entries.length===0)return '';
@@ -48,7 +45,7 @@ export function renderCompletedSessionHistory(vm,{hideEmpty=false}={}){
     aria-label="Historial de entrenamientos">
     <div class="m26-panel-heading"><div><p class="m26-eyebrow">Tu progreso real</p>
     <h3>Sesiones realizadas</h3>
-    <p>Entrenamientos finalizados y confirmados en tu expediente.</p></div></div>
+    <p>Entrenamientos finalizados y confirmados en tu expediente.</p>${confirmedEntries.length>12?'<p>Se muestran los 12 entrenamientos confirmados más recientes.</p>':''}</div></div>
     ${content?`<div class="m26-rc39-history-list">${content}</div>`:
       '<p class="m26-rc39-history-empty">Cuando completes una sesión, aparecerá aquí después de confirmarse.</p>'}
   </section>`;

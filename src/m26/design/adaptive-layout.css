@@ -57,7 +57,7 @@
   font-size: clamp(1.25rem,6vw,1.55rem);
 }
 
-[data-m26-layout="compact-touch"] .m26-operation-status {
+[data-m26-layout="compact-touch"] .m26-topbar-actions .m26-operation-status {
   display: none;
 }
 
@@ -3539,8 +3539,8 @@ button[aria-selected="true"]::after {
   }
 }
 
-/* U97 · Mobile IBERFIT identity, verified official 173×192 raster master.
- * At 34 CSS px even 3× Retina samples use fewer than the 173 source pixels.
+/* U97 · Mobile IBERFIT identity: current 2027 square SVG, contained
+ * within the existing 34 × 38 CSS px slot; vector remains Retina-safe.
  * Desktop/tablet keep the already-visible sidebar logo; no duplicated brand.
  * All roles share this harmless visual element without changing permissions. */
 .m26-shell .m26-topbar-heading > .m26-topbar-brand-mark{display:none;}

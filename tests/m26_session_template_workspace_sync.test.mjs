@@ -6,6 +6,8 @@ import {
   createSessionTemplateRepository,
   mergeSessionTemplateWorkspaces,
   normalizeSessionTemplateWorkspace,
+  resolveSessionTemplateSelection,
+  createDraftFromSessionTemplate,
 } from '../src/m26/productivity/session-reuse.js';
 
 function memoryStorage(initial={}){
@@ -138,4 +140,32 @@ test('normalization bounds workspace and version history',()=>{
   assert.equal(normalized.templates.length,20);
   assert.ok(normalized.templates.every((item)=>item.versions.length<=5));
   assert.equal(normalized.remoteRevision,2);
+});
+
+test('MASTERY retained template versions are selectable and instantiate independent drafts',()=>{
+ const storage=memoryStorage();let tick=0;
+ const repo=createSessionTemplateRepository({ownerId:'coach-history',storage,now:()=>new Date(Date.UTC(2026,10,1,0,0,tick++)),idFactory:()=> 'template-history'});
+ repo.save('Base',snapshot('Primera'));
+ repo.save('Base',snapshot('Segunda'));
+ const listing=repo.list()[0];
+ assert.deepEqual(listing.versions.map(v=>v.version),[2,1]);
+ assert.ok(Object.isFrozen(listing.versions));
+ assert.equal(Object.hasOwn(listing.versions[1],'snapshot'),false);
+ const selected=resolveSessionTemplateSelection(repo,{id:listing.id,...listing.versions[1]});
+ assert.equal(selected.snapshot.title,'Primera');
+ const draft=createDraftFromSessionTemplate(selected,{clientId:'different-client'});
+ assert.equal(draft.clientId,'different-client');
+ assert.equal(draft.title,'Primera');assert.equal(draft.previewAccepted,false);
+ assert.equal(repo.get(listing.id).snapshot.title,'Segunda');
+});
+test('MASTERY stale template choice refuses replacement rather than selecting a different version',()=>{
+ const repo=createSessionTemplateRepository({ownerId:'coach-stale',storage:memoryStorage(),now:()=>new Date('2026-11-01T00:00:00Z'),idFactory:()=> 'template-stale'});
+ repo.save('Base',snapshot());
+ const listing=repo.list()[0];
+ const selected={id:listing.id,...listing.versions[0]};
+ assert.equal(resolveSessionTemplateSelection(repo,selected).version,1);
+ assert.throws(()=>resolveSessionTemplateSelection(repo,{...selected,createdAt:'2026-11-02T00:00:00Z'}),/M26_SESSION_TEMPLATE_SELECTION_STALE/);
+ assert.throws(()=>resolveSessionTemplateSelection(repo,{...selected,version:2}),/M26_SESSION_TEMPLATE_SELECTION_STALE/);
+ assert.throws(()=>resolveSessionTemplateSelection(repo,{...selected,version:0}),/M26_SESSION_TEMPLATE_SELECTION_STALE/);
+ assert.throws(()=>resolveSessionTemplateSelection(repo,{...selected,id:'foreign'}),/M26_SESSION_TEMPLATE_SELECTION_STALE/);
 });

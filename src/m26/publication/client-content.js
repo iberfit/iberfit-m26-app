@@ -41,6 +41,35 @@ function safeBlocks(record){
 function dateRange(record){const start=dateLabel(field(record,'startDate','start_date','periodStart','period_start'));const end=dateLabel(field(record,'endDate','end_date','periodEnd','period_end'));return start&&end?`${start} – ${end}`:start||end||null;}
 function immutableSections(sections){return Object.freeze(sections.map((section)=>Object.freeze({...section,items:section.items?Object.freeze(section.items):undefined})));}
 
+const REPORT_TYPE_LABELS=Object.freeze({
+  'post-session':'Informe de sesión',weekly:'Informe semanal',monthly:'Informe mensual',
+  quarterly:'Informe trimestral','year-in-iberfit':'Tu año en IBERFIT',
+});
+
+// Read only the already validated public document. Mirror the PDF count
+// evidence rules; conflicting counts are not measurements and are omitted.
+export function publishedReportSummaryFacts(document){
+  if(document?.ready!==true||!Array.isArray(document.evidence))return Object.freeze([]);
+  const rows=document.evidence;
+  const counts=(labels,source)=>{
+    const candidates=rows.filter(row=>labels.includes(row.label)&&row.source===source);
+    if(!candidates.length||candidates.some(row=>typeof row.text!=='string'||!/^\d+$/u.test(row.text)||!Number.isSafeInteger(Number(row.text))))return null;
+    return candidates.every(row=>Number(row.text)===Number(candidates[0].text))?Number(candidates[0].text):null;
+  };
+  const sessions=counts(['Sesiones confirmadas','Sesiones IBERFIT confirmadas','Sesiones ejecutadas','Sesiones del último año'],'sessionExecutions');
+  const days=counts(['Días con entrenamiento confirmado'],'sessionExecutions');
+  const facts=[];
+  const fmt=new Intl.NumberFormat('es-CL',{maximumFractionDigits:1});
+  if(sessions!==null)facts.push(Object.freeze({label:'Sesiones confirmadas',value:fmt.format(sessions)}));
+  const booked=rows.filter(row=>row.label==='Constancia'&&row.source==='appointments+sessionExecutions');
+  const matches=booked.map(row=>typeof row.text==='string'?row.text.match(/^(\d+) de (\d+) citas programadas cumplidas/u):null);
+  if(matches.length&&matches.every(match=>match&&Number.isSafeInteger(Number(match[1]))&&Number.isSafeInteger(Number(match[2]))&&Number(match[2])>0&&Number(match[1])<=Number(match[2])&&match[1]===matches[0][1]&&match[2]===matches[0][2])){
+    const [,done,total]=matches[0];
+    facts.push(Object.freeze({label:'Citas cumplidas',value:fmt.format(Number(done))+' / '+fmt.format(Number(total))}));
+  }else if(days!==null)facts.push(Object.freeze({label:'Días con entrenamiento',value:fmt.format(days)}));
+  return Object.freeze(facts);
+}
+
 /**
  * Proyección explícita de contenido visible. Solo admite campos enumerados aquí;
  * cualquier nota interna, auditoría, autor, coste o metadato desconocido queda fuera.
@@ -119,9 +148,12 @@ export function clientContentView(entity,record={},{previewForPublication=false}
     sourceType:reportType==='post-session'?'session_execution':'session_execution_period',
   }):null;
   return Object.freeze({
-    entity:kind,id,title,eyebrow:'Tu informe',summary,dateRange:dateRange(record),facts:Object.freeze([]),
-    reportDocument,
-    sections:immutableSections(sections),actionLabel:'Leer el informe',
+    entity:kind,id,title,eyebrow:reportDocument?REPORT_TYPE_LABELS[reportType]:'Tu informe',summary,
+    dateRange:periodStart&&periodEnd&&periodStart<=periodEnd?dateLabel(periodStart)+' – '+dateLabel(periodEnd):dateRange(record),
+    reportPeriodEnd:periodStart&&periodEnd&&periodStart<=periodEnd?periodEnd:null,
+    reportFacts:publishedReportSummaryFacts(reportDocument),
+    facts:Object.freeze([]),reportDocument,
+    sections:immutableSections(sections),actionLabel:'Leer conclusiones y próximos pasos',
   });
 }
 

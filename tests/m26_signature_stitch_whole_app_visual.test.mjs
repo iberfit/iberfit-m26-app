@@ -5,10 +5,31 @@ import {renderHoyRoute} from '../src/m26/modules/route-render.js';
 
 const read=()=>fs.readFileSync(new URL('../src/m26/design/role-surfaces.css',import.meta.url),'utf8');
 const visualPart=()=>read().split('SIGNATURE MASTER VISUAL U59 ·')[1]||'';
+// Only these exact semantic [hidden] rules are exempt from the visual-only
+// prohibition. No visible action, prescribed value or generic selector may be
+// suppressed. A duplicate or changed rule remains in the audited CSS and fails.
+const ACTIVITY_FILTER_HIDDEN=".m26-activity-filter[hidden]{display:none}";
+const TODAY_ACTIVITY_HIDDEN=".m26-shell[data-m26-role=\"client\"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-stage > .m26-today-activity[hidden]{\n  display:none;\n}";
+const withoutActivityFilterHidden=css=>css.replace(ACTIVITY_FILTER_HIDDEN,'');
+const withoutTodayActivityHidden=css=>css.replace(TODAY_ACTIVITY_HIDDEN,'');
+
+test('Product Mastery hidden-state CSS is limited to the two explicit semantic selectors',()=>{
+ const role=read();
+ const premium=fs.readFileSync(new URL('../src/m26/design/iberfit-premium-v3.css',import.meta.url),'utf8');
+ assert.equal(role.split(ACTIVITY_FILTER_HIDDEN).length,2);
+ assert.equal(premium.split(TODAY_ACTIVITY_HIDDEN).length,2);
+ for(const [strip,rule] of [[withoutActivityFilterHidden,ACTIVITY_FILTER_HIDDEN],[withoutTodayActivityHidden,TODAY_ACTIVITY_HIDDEN]]){
+  assert.equal(strip(rule),'');
+  assert.match(strip(rule+'\n.unrelated{display:none}'),/display:none/);
+  assert.match(strip(rule+'\n'+rule),/display:none/);
+  assert.match(strip(rule.replace('[hidden]','')),/display:none/);
+ }
+});
+
 test('U59 one canonical role sheet for the full authenticated product, without new plugins',()=>{
  const s=visualPart();assert.ok(s.length>2500);
  for(const name of ['data-m26-role="client"','data-m26-role="coach"','data-m26-role="admin"','.m26-route-intro','.m26-panel-heading','.m26-panel','.m26-primary-action','.m26-admin-table'])assert.ok(s.includes(name),name);
- assert.doesNotMatch(s,/!important|position:fixed|z-index:\s*\d+|backdrop-filter|url\(|@import|display:none|pointer-events:none|linear-gradient|radial-gradient/);
+ assert.doesNotMatch(withoutActivityFilterHidden(s),/!important|position:fixed|z-index:\s*\d+|backdrop-filter|url\(|@import|display:none|pointer-events:none|linear-gradient|radial-gradient/);
 });
 test('U59 role densities and privacy stay separate by scope',()=>{
  const s=visualPart();
@@ -39,7 +60,7 @@ test('U59 explicitly covers native Admin routes, hero, tables, capacity and form
  const stylesheet=read(),native=stylesheet.split('U59 Admin real route completion ·')[1]||'';
  assert.ok(native.length>1800);
  for(const name of ['.m26-admin-route','.m26-admin-hero','.m26-admin-panel','.m26-admin-stats','.m26-admin-table','.m26-admin-form','forced-colors:active','max-width:680px','focus-visible'])assert.ok(native.includes(name),name);
- assert.doesNotMatch(native,/!important|position:fixed|z-index:\s*\d+|@import|display:none|pointer-events:none|url\(/);
+ assert.doesNotMatch(withoutActivityFilterHidden(native),/!important|position:fixed|z-index:\s*\d+|@import|display:none|pointer-events:none|url\(/);
 });
 
 test('U60 empty, error, pending and recovery affordances have distinct role-safe visual contracts',()=>{
@@ -51,7 +72,7 @@ test('U60 empty, error, pending and recovery affordances have distinct role-safe
   'data-m26-role="client"','data-m26-role="coach"','data-m26-role="admin"',
   'min-block-size:44px','focus-visible','forced-colors:active','max-width:370px',
  ])assert.ok(block.includes(needle),needle);
- assert.doesNotMatch(block,/!important|position:fixed|pointer-events:none|display:none|visibility:hidden|@import/);
+ assert.doesNotMatch(withoutActivityFilterHidden(block),/!important|position:fixed|pointer-events:none|display:none|visibility:hidden|@import/);
 });
 
 test('U61 Stitch Client next action remains editorial and truthful with no published session',()=>{
@@ -88,7 +109,7 @@ test('U62 original Stitch hierarchy improves client/coach/admin legibility witho
   const focus=s.split('Stitch V2.3 composition, adapted')[1]||'';
   for(const marker of ['border-top-color:rgba(214,178,94,.42)','overflow-wrap:anywhere','text-transform:uppercase','@media(hover:hover) and (pointer:fine)'])assert.ok(focus.includes(marker),marker);
   for(const marker of ['data-m26-role="coach"','data-m26-role="admin"',':focus-within','text-wrap:balance','overflow-wrap:break-word'])assert.ok(role.includes(marker),marker);
-  assert.doesNotMatch(role,/pointer-events:none|visibility:hidden|display:none/);
+  assert.doesNotMatch(withoutActivityFilterHidden(role),/pointer-events:none|visibility:hidden|display:none/);
 });
 
 test('U63 Stitch shows authorized published structure only, never a DEMO metric',()=>{
@@ -350,7 +371,7 @@ test('U78 single-surface Client prescription keeps full data and readable missin
   assert.match(section,/background:#152c20/);
   assert.match(section,/color:#f5f0e6/);
   assert.match(section,/forced-colors:active/);
-  assert.doesNotMatch(section,/display:none|pointer-events:none|!important|content:url\(/);
+  assert.doesNotMatch(withoutTodayActivityHidden(section),/display:none|pointer-events:none|!important|content:url\(/);
   assert.match(test,/Exercise media fallback needs WCAG AA contrast/);
   assert.match(test,/The exercise list should not nest another decorative panel/);
 });
@@ -367,7 +388,7 @@ test('U81 Client prescription facts use a single accessible data band without lo
   assert.match(u81,/m26-session-preview-facts dd\{/);
   assert.match(u81,/font-variant-numeric:tabular-nums/);
   assert.match(u81,/forced-colors:active/);
-  assert.doesNotMatch(u81,/display:none|visibility:hidden|pointer-events:none|!important/);
+  assert.doesNotMatch(withoutTodayActivityHidden(u81),/display:none|visibility:hidden|pointer-events:none|!important/);
   assert.match(browser,/const factStrip=await guided.locator/);
   assert.match(browser,/No prescribed fields can disappear/);
   assert.match(browser,/completeEntries:/);

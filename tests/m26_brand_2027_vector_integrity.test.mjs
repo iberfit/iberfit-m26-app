@@ -61,3 +61,22 @@ test('2027 variants use the same nine emblem contours without reinterpretation',
     assert.deepEqual(contours.slice(0, 9), canonical, path);
   }
 });
+
+
+test('PM09F device gallery tests current 2027 consumers, not only historical Norte assets',()=>{
+  const gallery=read('qa/visual/signature-norte-identity.fixture.html').toString('utf8');
+  const shell=read('src/m26/shell/shell-render.js').toString('utf8');
+  const preauth=read('public/m26/index.html').toString('utf8');
+  const styles=read('src/m26/design/brand-vision.css').toString('utf8');
+  const spec=read('qa/device-experience/signature-norte-identity.spec.mjs').toString('utf8');
+  const current='/m26/assets/brand/2027/';
+  assert.equal((gallery.match(/src="\/m26\/assets\/brand\/2027\//gu)||[]).length,12);
+  for(const file of ['iberfit-firma-oscuro.svg','iberfit-isotipo-dorado.svg']){
+    assert.ok(gallery.includes(current+file));assert.ok(shell.includes(current+file));assert.ok(preauth.includes(current+'iberfit-firma-oscuro.svg'));
+  }
+  assert.ok(gallery.includes('/public/isotipo-iberfit.png'));
+  assert.match(styles,/img\.m26-norte-signature\{[^}]*aspect-ratio:33\/7;[^}]*object-fit:contain/u);
+  assert.match(styles,/\.m26-brand span\{[^}]*overflow-wrap:anywhere/u);
+  assert.ok(spec.includes("'/src/m26/design/brand-vision.css'"));
+  assert.ok(spec.includes("'/src/m26/design/adaptive-layout.css'"));
+});

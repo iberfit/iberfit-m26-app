@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import {
   renderExpedienteRoute,
   renderProgressRoute,
+  exerciseComparableChartModel,
 } from '../src/m26/modules/route-render.js';
 
 const read=(path)=>fs.readFileSync(path,'utf8').replace(/\r\n/g,'\n');
@@ -156,7 +157,7 @@ test('Exercise Analytics V2 selects the most covered comparable metric per exerc
   assert.match(html,/data-m26-exercise-chart-state="insufficient"/u);
   assert.match(html,/data-reference-label="Máximo registrado"/u);
   assert.match(html,/data-tone="neutral"/u);
-  assert.match(html,/Métrica con mayor cobertura comparable/u);
+  assert.match(html,/Historial de mediciones registradas/u);
   assert.doesNotMatch(html,/data-reference-value="0"/u);
   assert.doesNotMatch(html,/sesiónes/u);
 });
@@ -271,4 +272,23 @@ test('Exercise Analytics V2 responsive CSS keeps charts readable on mobile and f
   assert.match(block,/@media \(max-width: 560px\)/u);
   assert.match(block,/@media \(forced-colors: active\)/u);
   assert.match(block,/@media print/u);
+});
+
+test('UX05B only the canonical comparable performance projection can establish a bounded record',()=>{
+ const exercise={exerciseId:'squat'};
+ const metric={comparable:true,unit:'kg',points:[
+  {completedAt:'2026-12-02T01:00:00Z',value:40},
+  {completedAt:'2026-12-04T15:00:00Z',value:50},
+  {completedAt:'2026-12-05T15:00:00Z',value:45}
+ ]};
+ const performance={facts:{exerciseId:'squat',trend:{metrics:{load:metric}}}};
+ const model=exerciseComparableChartModel(exercise,performance);
+ assert.equal(model.referenceValue,50);
+ assert.equal(model.referenceDate,'2026-12-04');
+ assert.equal(model.points[0].date,'2026-12-01');
+ assert.equal(model.comparable,true);
+ assert.equal(exerciseComparableChartModel(exercise,{facts:{...performance.facts,exerciseId:'other'}}),null);
+ for(const invalid of [{...metric,comparable:false},{...metric,points:[{completedAt:'2026-12-01T10:00:00Z',value:null},metric.points[1]]}]){
+  assert.equal(exerciseComparableChartModel(exercise,{exerciseId:'squat',trend:{metrics:{load:invalid}}}),null);
+ }
 });
