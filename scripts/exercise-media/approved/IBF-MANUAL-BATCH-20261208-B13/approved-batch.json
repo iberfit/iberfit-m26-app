@@ -1,0 +1,639 @@
+{
+  "schema": "iberfit.exercise.media.approved-batch.v1",
+  "target": "prod",
+  "items": [
+    {
+      "exercise_id": "IBF-TURKISH-GET-UP-PARCIAL",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261208-B13/movement-a8e38ef41309.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-08",
+        "note": "Versión aprobada explícitamente por el propietario en conversación B13, consolidada 2026-12-08. Original SHA256: 40fdce40ee0d3c7472b79ff99acbf40b8526386980532870d6281494d098c797"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-TURKISH-GET-UP-PARCIAL/movement-a8e38ef41309.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "a8e38ef41309e567a71293fb7a147c178cb326cf14965e963d6f2800849d21f5"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "deltoides",
+            "tríceps"
+          ],
+          "secondary": [
+            "core",
+            "serrato"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-APRETON-ISOMETRICO-DE-AGARRE",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261208-B13/movement-cd81882e3808.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-08",
+        "note": "Versión aprobada explícitamente por el propietario en conversación B13, consolidada 2026-12-08. Original SHA256: 41501826df7a5650b004a948257d86d3e19e9fdd6df59cef38ba20e8e10ad020"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-APRETON-ISOMETRICO-DE-AGARRE/movement-cd81882e3808.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "cd81882e3808156b60fc650462f5c0c3030e9497ddcaba83082127e52fb5942b"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "músculo objetivo"
+          ],
+          "secondary": [],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-ARRASTRE-DE-TRINEO-CON-CUERDA",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261208-B13/movement-997a12d4626a.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-08",
+        "note": "Versión aprobada explícitamente por el propietario en conversación B13, consolidada 2026-12-08. Original SHA256: f38be248efaa29f59e90ecc9f12aa3b308368736e311453e8d57c70954466642"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-ARRASTRE-DE-TRINEO-CON-CUERDA/movement-997a12d4626a.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "997a12d4626af80e9ec7ac23c3b376231a8b9dfa47f3094d37388dbcc3d15832"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "global"
+          ],
+          "secondary": [
+            "core"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-BATTLE-ROPES-ALTERNAS",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261208-B13/movement-7c02db431a52.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-08",
+        "note": "Versión aprobada explícitamente por el propietario en conversación B13, consolidada 2026-12-08. Original SHA256: 9711a2b36c1cc8a69dbb374b6e18b75a6178835ad0f95ab9783af27a58af3ea8"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-BATTLE-ROPES-ALTERNAS/movement-7c02db431a52.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "7c02db431a52fe3dfde36c696f6ed5733af518768c82f14b78af65b0a0ce6898"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "global"
+          ],
+          "secondary": [
+            "core"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-BATTLE-ROPES-DOBLES",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261208-B13/movement-a544d634ab80.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-08",
+        "note": "Versión aprobada explícitamente por el propietario en conversación B13, consolidada 2026-12-08. Original SHA256: e51ae161a3346edc747207d2230b55aab09907d84a85135d382fbf49b401fac9"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-BATTLE-ROPES-DOBLES/movement-a544d634ab80.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "a544d634ab80dcb0f950e0520a44142387d2a5aedf737d022ddcfe2d2d330872"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "global"
+          ],
+          "secondary": [
+            "core"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-BICICLETA-ESTATICA",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261208-B13/movement-0509b51f55ac.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-08",
+        "note": "Versión aprobada explícitamente por el propietario en conversación B13, consolidada 2026-12-08. Original SHA256: 57bd11563a92635062c1bf847d9bdf0325563d0751f75312c1e3c4fd264205fc"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-BICICLETA-ESTATICA/movement-0509b51f55ac.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "0509b51f55acf759bd7d95fa03f2e3560c94e67f354dc1e29c80bcffcf001d6a"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "global"
+          ],
+          "secondary": [
+            "core"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-BOUND-LATERAL-CONTROLADO",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261208-B13/movement-129cf4d02176.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-08",
+        "note": "Versión aprobada explícitamente por el propietario en conversación B13, consolidada 2026-12-08. Original SHA256: 398276340e73a4285651f3af9cd5328791c45d977cca51f5e4580cda2afa637f"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-BOUND-LATERAL-CONTROLADO/movement-129cf4d02176.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "129cf4d02176c16ba052d9a266237c12782edfd08dc5aaa47b2a98d2c01ddd7a"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "cuádriceps",
+            "glúteos"
+          ],
+          "secondary": [
+            "isquiotibiales",
+            "aductores",
+            "core"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-SALTO-LATERAL-SOBRE-LINEA",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261208-B13/movement-24258e7677ff.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-08",
+        "note": "Versión aprobada explícitamente por el propietario en conversación B13, consolidada 2026-12-08. Original SHA256: 95d10f1ae4d5450f6c52143027151cb6d31b0058e6aa2cac0f036b40224cd1e3 El marcador amarillo representa la referencia lateral; no se dibuja una línea."
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-SALTO-LATERAL-SOBRE-LINEA/movement-24258e7677ff.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "24258e7677ffe9666ec5ee42ae227a33c4fe43275a24fb858ad023958ca252f7"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "global"
+          ],
+          "secondary": [
+            "core"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-BOX-JUMP",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261208-B13/movement-692f50b10ecc.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-08",
+        "note": "Versión aprobada explícitamente por el propietario en conversación B13, consolidada 2026-12-08. Original SHA256: c2637aea00af740ea67ed7aa9e96e4caaf06e87b65ed11e4e3d4355a139251a8"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-BOX-JUMP/movement-692f50b10ecc.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "692f50b10eccce89db757d99decfd88064a4062b3d47dcdf16adb3217ac7fd24"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "global"
+          ],
+          "secondary": [
+            "core"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-BOX-JUMP-BAJO",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261208-B13/movement-94166f550a6d.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-08",
+        "note": "Versión aprobada explícitamente por el propietario en conversación B13, consolidada 2026-12-08. Original SHA256: 4c809753d34d8b20b9bb80477ac3bbd0a8628f46df66ec42fee7304f1d085c58"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-BOX-JUMP-BAJO/movement-94166f550a6d.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "94166f550a6d787cbc28b8f2fb8d00a0171241f089079f91aac788d4d9adfb34"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "global"
+          ],
+          "secondary": [
+            "core"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-CABLE-PULL-THROUGH-UNILATERAL",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261208-B13/movement-06646f652741.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-08",
+        "note": "Versión aprobada explícitamente por el propietario en conversación B13, consolidada 2026-12-08. Original SHA256: d62ba6834b1a6579a192fa11f54c741e78f8da120814a90baff8727313fc8935"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-CABLE-PULL-THROUGH-UNILATERAL/movement-06646f652741.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "06646f652741607cfd5462dde067e29594749a90d9d2f2b4aa7de192568a0b2e"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "isquiotibiales",
+            "glúteos"
+          ],
+          "secondary": [
+            "erectores espinales",
+            "core"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-CAMINATA-RAPIDA",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261208-B13/movement-8b4d5aa43acc.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-08",
+        "note": "Versión aprobada explícitamente por el propietario en conversación B13, consolidada 2026-12-08. Original SHA256: 7cf96999ec70cd5121ae631a9327e645356ebde5e7ff684e0ccb4cf6ddda2303"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-CAMINATA-RAPIDA/movement-8b4d5aa43acc.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "8b4d5aa43acc80f879271028dfbc9f3afdf523b4c2f7a5246eed938391255493"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "global"
+          ],
+          "secondary": [
+            "core"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-CARRERA-SUAVE",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261208-B13/movement-9ee0314fcaf6.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-08",
+        "note": "Versión aprobada explícitamente por el propietario en conversación B13, consolidada 2026-12-08. Original SHA256: b45006e7c77f1eb70338012b6289b339fd56c03cf83c8d9006ee9d6b8d59775d"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-CARRERA-SUAVE/movement-9ee0314fcaf6.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "9ee0314fcaf60b3c9113bb9892ca300cfc6660fa91017e9f2c1e19b396d86399"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "global"
+          ],
+          "secondary": [
+            "core"
+          ],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    },
+    {
+      "exercise_id": "IBF-CAT-COW",
+      "local_path": "scripts/exercise-media/approved/IBF-MANUAL-BATCH-20261208-B13/movement-dfabdd2771fa.webp",
+      "human_approved": true,
+      "publishable": true,
+      "approval": {
+        "method": "human_owner_approval",
+        "scopes": [
+          "visual",
+          "biomechanics"
+        ],
+        "automatic_qa": "not_run",
+        "approved_at": "2026-12-08",
+        "note": "Versión aprobada explícitamente por el propietario en conversación B13, consolidada 2026-12-08. Original SHA256: 9b5d7221b07a627873e82758baaca5cbe331326957ad974983795946f6c8f7a8"
+      },
+      "media": {
+        "schema": "iberfit.exercise.visual.v1",
+        "style": "iberfit-premium-movement-pair-v1",
+        "bucket": "iberfit-exercise-media",
+        "movement": {
+          "kind": "movement",
+          "path": "IBF-CAT-COW/movement-dfabdd2771fa.webp",
+          "mime": "image/webp",
+          "width": 640,
+          "height": 800,
+          "sha256": "dfabdd2771fa65e9ca96e75316f3acf5c460d8a9e80a868af49b4e6cb4a0cb85"
+        },
+        "published": true,
+        "clientVisible": true,
+        "coachVisible": true,
+        "qa": {
+          "biomechanics": "approved",
+          "visual": "approved"
+        },
+        "muscleZones": {
+          "primary": [
+            "movilidad"
+          ],
+          "secondary": [],
+          "display": "unisex-mannequin-simple-v1"
+        }
+      }
+    }
+  ]
+}
