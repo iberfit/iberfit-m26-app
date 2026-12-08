@@ -1,3 +1,5 @@
+# PM08C Pages-only release: renew protected exact-SHA evidence after dormant SQL separation.
+# Trigger-only; no change to workflow logic, permissions, credentials, QA write scope or rollback.
 # SIGNATURE exact preauth wordmark verification: renew existing exact-source gates; no job logic or permissions change.
 # SIGNATURE QA Coach archive lossless bounded reconstruction: refresh exact-source evidence; unchanged job logic and permissions.
 # SIGNATURE exact live predecessor correction: renew existing exact-source evidence; no job logic, permissions or deployment policy changes.
