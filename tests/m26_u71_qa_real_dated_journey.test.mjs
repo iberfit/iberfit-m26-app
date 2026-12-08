@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {derivedUuid,chileanClock,dayOffset,sameClientCalendar,firstAvailableDatedCandidate,selectCertifiedDatedCandidate,denied,isFutureIssuedJwtClockSkew,boundedReadOnlyJwtClockSkewRecovery,boundedHostedAuth522Recovery,boundedQaIdentityReadRecovery,validatedDatedCandidates,chooseUnoccupiedDatedSlot,u71PlanningDays,authorizedAutonomousQaBranch,boundedQaCalendarPage} from '../scripts/remote-gates/qa_u60_real_dated_journey.mjs';
+import {derivedUuid,chileanClock,dayOffset,sameClientCalendar,firstAvailableDatedCandidate,selectCertifiedDatedCandidate,denied,isFutureIssuedJwtClockSkew,boundedReadOnlyJwtClockSkewRecovery,boundedHostedAuth522Recovery,boundedQaIdentityReadRecovery,validatedDatedCandidates,chooseUnoccupiedDatedSlot,u71PlanningDays,authorizedAutonomousQaBranch,boundedQaCalendarPage,authorizedU71Renewal,validateU71RenewalProof,u71RenewableFailure} from '../scripts/remote-gates/qa_u60_real_dated_journey.mjs';
 test('U71 deterministic per-run QA operation IDs avoid duplicate writes',()=>{
  const a=derivedUuid('41900000','appointment-create-0');
  assert.match(a,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
@@ -443,4 +443,50 @@ test('QA identity recovery is bounded to one extra read for 522 or exact JWT clo
  const identity=source.slice(source.indexOf('async function authenticatedStage'),source.indexOf('async function save',source.indexOf('async function authenticatedStage'))<0?source.indexOf('async function verifyBrowserWorkout'):source.indexOf('async function save',source.indexOf('async function authenticatedStage')));
  assert.doesNotMatch(identity,/Promise\.all/u);
  assert.equal(source.split('boundedQaIdentityReadRecovery(').length-1,2,'only the allowlisted value helper may invoke recovery');
+});
+
+
+test('U71 renewal is one protected push pair; U74 and other lanes never gain attempts',()=>{
+ const env={GITHUB_EVENT_NAME:'push',GITHUB_WORKFLOW:'IBERFIT U71 Real QA Coach Client Coach Dated E2E',M26_QA_U74_AUTONOMOUS_NO_APPOINTMENT:'false',GITHUB_RUN_ATTEMPT:'3'};
+ assert.equal(authorizedU71Renewal(env,'canary/rc74-4','preflight'),true);
+ assert.equal(authorizedU71Renewal(env,'canary/rc74-4','apply'),false);
+ assert.equal(authorizedU71Renewal({...env,GITHUB_RUN_ATTEMPT:'4'},'canary/rc74-4','apply'),true);
+ for(const patch of [{GITHUB_RUN_ATTEMPT:'5'},{GITHUB_EVENT_NAME:'workflow_dispatch'},{M26_QA_U74_AUTONOMOUS_NO_APPOINTMENT:'true'},{GITHUB_WORKFLOW:'IBERFIT U74 Real QA Dated Browser Write E2E'}])
+  assert.equal(authorizedU71Renewal({...env,...patch},'canary/rc74-4','preflight'),false);
+ assert.equal(authorizedU71Renewal(env,'feat/iberfit-real-training-360-20261114','preflight'),false);
+});
+test('U71 renewal requires exact run/SHA and a proven no-mutation failure with clean Auth',()=>{
+ const identity={sha:'a'.repeat(40),runId:'12345'};
+ const proof={schema:'iberfit.u71.qa-preflight-renewal.v1',project:'QA',...identity,attempt:2,stage:'apply',status:'NO_MUTATION_RENEWAL_REQUIRED',reason:'U71_QA_NO_CONFLICT_FREE_SLOT',mutationAttempted:false,writesApplied:false,authCleanupVerified:true,prodTouched:false,appointmentless:false};
+ assert.equal(validateU71RenewalProof(proof,identity),true);
+ assert.equal(validateU71RenewalProof({...proof,reason:'U71_CERTIFIED_SOURCE_DATES_OCCUPIED'},identity),true);
+ for(const patch of [{attempt:1},{sha:'b'.repeat(40)},{runId:'12346'},{project:'PRODUCTION'},{status:'QA_SYNTHETIC_WRITE_STARTED'},{mutationAttempted:true},{writesApplied:true},{authCleanupVerified:false},{prodTouched:true},{appointmentless:true},{reason:'U71_CLIENT_CANNOT_START_522'},{reason:'U71_CROSS_CLIENT_SCOPE_BROKEN'},{reason:'U71_PREFLIGHT_MISSING_STALE_OR_CHANGED'}])
+  assert.equal(validateU71RenewalProof({...proof,...patch},identity),false);
+ assert.equal(validateU71RenewalProof(null,identity),false);
+ assert.equal(u71RenewableFailure('U71_APPOINTMENT_CREATE_ACK_0_522'),false);
+});
+test('U71 maximizes the preflight window without broadening bounds or changing certified times',()=>{
+ const today='2026-11-12',future='2026-11-19';
+ const base=Date.parse('2026-11-12T23:00:00Z');
+ const args={today,future,duration:20,clockMinute:1200,calendar:[],nowMs:base};
+ const late=chooseUnoccupiedDatedSlot({...args,preferLatest:true});
+ assert.equal(late.time,'20:55');
+ assert.equal(Date.parse(late.start1)-base,55*60_000);
+ const fixed=chooseUnoccupiedDatedSlot({...args,preferLatest:true,fixedTime:'20:25'});
+ assert.equal(fixed.time,'20:25');
+ assert.throws(()=>chooseUnoccupiedDatedSlot({...args,preferLatest:true,fixedTime:'20:25',nowMs:base+26*60_000}),/U71_QA_NO_CONFLICT_FREE_SLOT/);
+ const blocked=[{status:'confirmada',startsAt:'2026-11-12T23:55:00Z',endsAt:'2026-11-13T00:15:00Z'}];
+ assert.equal(chooseUnoccupiedDatedSlot({...args,calendar:blocked,preferLatest:true}).time,'20:35');
+});
+test('U71 renewed write requires distinct preceding immutable artifact and no attempt 5',()=>{
+ const wf=readFileSync(new URL('../.github/workflows/u71-qa-real-dated-e2e.yml',import.meta.url),'utf8');
+ const runner=readFileSync(new URL('../scripts/remote-gates/qa_u60_real_dated_journey.mjs',import.meta.url),'utf8');
+ assert.match(wf,/github\.run_attempt == 3/u);
+ assert.match(wf,/github\.run_attempt == 4/u);
+ assert.ok(wf.includes('iberfit-u71-dated-result-')&&wf.includes('iberfit-u71-renewed-'));
+ assert.ok(runner.includes('original.attempt===ctx.attempt-1'));
+ assert.ok(runner.includes('original.renewedAfterAttempt===2'));
+ assert.ok(runner.indexOf('ctx.renewalFailure=error.message')<runner.indexOf("proof.status='QA_SYNTHETIC_WRITE_STARTED'"));
+ assert.match(runner,/ctx\.renewalFailure&&authCleanupVerified/u);
+ assert.doesNotMatch(wf,/workflow_dispatch|SUPABASE_SERVICE_ROLE_KEY|pjhmrhejsoofmouedavw/u);
 });
