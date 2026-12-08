@@ -41,6 +41,28 @@ export function authorizedAutonomousQaBranch(e,branch){
 const REPO='iberfit/iberfit-m26-app';
 const FILE='recovery/u71-qa-authenticated-workout/evidence.json';
 const PREVIOUS='.tmp/u71-first/evidence.json';
+const RENEWAL_PREVIOUS='.tmp/u71-renewal/evidence.json';
+const RENEWAL_REASONS=new Set(['U71_CERTIFIED_SOURCE_DATES_OCCUPIED','U71_QA_NO_CONFLICT_FREE_SLOT']);
+const U71_WORKFLOW='IBERFIT U71 Real QA Coach Client Coach Dated E2E';
+// Exactly one additional read-only/write pair, on protected U71 pushes only.
+export function authorizedU71Renewal(e,branch,mode){
+ return branch==='canary/rc74-4'&&e?.GITHUB_EVENT_NAME==='push'&&
+  e?.GITHUB_WORKFLOW===U71_WORKFLOW&&e?.M26_QA_U74_AUTONOMOUS_NO_APPOINTMENT==='false'&&
+  ((e.GITHUB_RUN_ATTEMPT==='3'&&mode==='preflight')||
+   (e.GITHUB_RUN_ATTEMPT==='4'&&mode==='apply'));
+}
+export function u71RenewableFailure(reason){
+ return RENEWAL_REASONS.has(reason);
+}
+export function validateU71RenewalProof(proof,{sha,runId}={}){
+ return Boolean(proof?.schema==='iberfit.u71.qa-preflight-renewal.v1'&&
+  proof.project==='QA'&&proof.sha===sha&&proof.runId===runId&&
+  proof.attempt===2&&proof.stage==='apply'&&
+  proof.status==='NO_MUTATION_RENEWAL_REQUIRED'&&proof.writesApplied===false&&
+  proof.mutationAttempted===false&&proof.authCleanupVerified===true&&
+  proof.prodTouched===false&&proof.appointmentless===false&&
+  u71RenewableFailure(proof.reason));
+}
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const hash=value=>createHash('sha256').update(String(value)).digest('hex');
 function assert(v,code){if(!v)throw Error('U71_'+code);}
@@ -153,7 +175,7 @@ export function validatedDatedCandidates(raw,owner,day){
  * Missing schedule coverage/fully occupied window aborts BEFORE any write.
  */
 export function chooseUnoccupiedDatedSlot({
- today,future,duration,clockMinute,calendar,fixedTime=null,clockDay=today,nowMs=Date.now()
+ today,future,duration,clockMinute,calendar,fixedTime=null,clockDay=today,nowMs=Date.now(),preferLatest=false
 }={}){
  assert(/^\d{4}-\d{2}-\d{2}$/.test(String(today))&&
   /^\d{4}-\d{2}-\d{2}$/.test(String(future))&&
@@ -177,7 +199,10 @@ export function chooseUnoccupiedDatedSlot({
    'QA_CALENDAR_INCOMPLETE_FOR_SLOT');
   return [a,b];
  });
- for(let n=from;n<=deadline&&n<1440;n+=5){
+ // Maximize the operator/queue window without changing the existing bounds.
+ const step=preferLatest&&!fixedTime?-5:5;
+ const begin=step<0?from+5*Math.floor((deadline-from)/5):from;
+ for(let n=begin;n>=from&&n<=deadline&&n<1440;n+=step){
   const time=String(Math.floor(n/60)).padStart(2,'0')+':'+
    String(n%60).padStart(2,'0');
   let start1,start2;
@@ -245,11 +270,12 @@ function context(mode){
   &&UUID.test(derivedUuid(e.GITHUB_RUN_ID,'check')),'INVALID_RUN_CONTEXT');
  assert(/^[a-f0-9]{40}$/.test(e.GITHUB_SHA),'INVALID_SHA');
  assert((['preflight','preflight-browser'].includes(mode)&&e.GITHUB_RUN_ATTEMPT==='1')
-  ||(['apply','prepare-browser','verify-browser'].includes(mode)&&e.GITHUB_RUN_ATTEMPT==='2'),
+  ||(['apply','prepare-browser','verify-browser'].includes(mode)&&e.GITHUB_RUN_ATTEMPT==='2')
+  ||authorizedU71Renewal(e,branch,mode),
   'NON_EXPLICIT_ATTEMPT');
  const key=e.M26_SUPABASE_PUBLISHABLE_KEY;
  assert(key.length>20&&!/service.?role|sb_secret/i.test(key),'PRIVILEGED_KEY_DENIED');
- return {e,key,branch,autonomous,sessions:[]};
+ return {e,key,branch,autonomous,sessions:[],attempt:Number(e.GITHUB_RUN_ATTEMPT),renewalFailure:null,authCleanupVerified:false};
 }
 async function currentSha(ctx){
  const res=await fetch('https://api.github.com/repos/'+REPO+'/git/ref/heads/'+
@@ -447,7 +473,8 @@ async function authenticatedStage(ctx,certified=null){
     clockDay:clock.day,fixedTime:certified?.localTime||null})
   :chooseUnoccupiedDatedSlot({today,future,duration:chosen.duration,
     clockMinute:clock.minute,clockDay:clock.day,
-    calendar:ctx.autonomous?[]:old,fixedTime:certified?.localTime||null});
+    calendar:ctx.autonomous?[]:old,fixedTime:certified?.localTime||null,
+    preferLatest:!certified});
  const foreign=await u60(ctx,b.jwt,'CALENDARIO',{clientId:clientA,startDate:today,endDate:future,limit:2});
  assert(denied(foreign),'CROSS_CLIENT_SCOPE_BROKEN');
  const appointments=[{date:today,startAt:start1,endAt:end1},{date:future,startAt:start2,endAt:end2}];
@@ -600,15 +627,33 @@ async function main(){
  const mode=process.argv[2];
  assert(['preflight','apply','preflight-browser','prepare-browser','verify-browser'].includes(mode),'STAGE_INVALID');
  const ctx=context(mode);
- await runQaStageWithCleanup(
-   ()=>runStage(ctx,mode),
-   ()=>releaseCurrentRun(ctx),
-   ()=>process.stderr.write('U71_QA_AUTH_CLEANUP_INCOMPLETE_AFTER_STAGE_FAILURE\n'),
- );
+ try{
+  await runQaStageWithCleanup(
+    ()=>runStage(ctx,mode),
+    ()=>releaseCurrentRun(ctx),
+    ()=>process.stderr.write('U71_QA_AUTH_CLEANUP_INCOMPLETE_AFTER_STAGE_FAILURE\n'),
+  );
+ }catch(error){
+  // Only the read-only planning boundary can set renewalFailure.
+  // A command/transport failure or incomplete cleanup never qualifies.
+  if(ctx.renewalFailure&&ctx.authCleanupVerified){
+   await save({schema:'iberfit.u71.qa-preflight-renewal.v1',project:'QA',
+    sha:ctx.e.GITHUB_SHA,runId:ctx.e.GITHUB_RUN_ID,attempt:2,stage:'apply',
+    status:'NO_MUTATION_RENEWAL_REQUIRED',reason:ctx.renewalFailure,
+    mutationAttempted:false,writesApplied:false,authCleanupVerified:true,
+    prodTouched:false,appointmentless:false});
+  }
+  throw error;
+ }
 }
 async function runStage(ctx,mode){
  await currentSha(ctx);
  if(mode==='verify-browser')return await verifyBrowserWorkout(ctx);
+ if(ctx.attempt===3){
+  const prior=JSON.parse(await readFile(RENEWAL_PREVIOUS,'utf8'));
+  assert(validateU71RenewalProof(prior,{sha:ctx.e.GITHUB_SHA,runId:ctx.e.GITHUB_RUN_ID}),
+   'RENEWAL_PREVIOUS_MUTATION_OR_PROOF_INVALID');
+ }
  // Read prior clock/date BEFORE any authenticated fetch; never pick a new slot
  // for attempt 2. If the certified slot is no longer future, fail without writes.
  const original=['apply','prepare-browser'].includes(mode)
@@ -620,6 +665,8 @@ async function runStage(ctx,mode){
     &&original.status==='READY_FOR_EXPLICIT_RERUN'
     &&original.project==='QA'&&original.sha===ctx.e.GITHUB_SHA
     &&original.runId===ctx.e.GITHUB_RUN_ID
+    &&original.attempt===ctx.attempt-1
+    &&(ctx.attempt!==4||original.renewedAfterAttempt===2)
     &&UUID.test(original.candidateId)
     &&Number.isSafeInteger(original.candidateRevision)
     &&original.candidateRevision>=1
@@ -628,12 +675,22 @@ async function runStage(ctx,mode){
     &&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(original.localTime)
     &&Number.isFinite(age)&&age>=0&&age<7200000,'PREFLIGHT_MISSING_STALE_OR_CHANGED');
  }
- const plan=await authenticatedStage(ctx,original);
+ let plan;
+ try{
+  plan=await authenticatedStage(ctx,original);
+ }catch(error){
+  if(ctx.attempt===2&&mode==='apply'&&!ctx.autonomous&&
+     ctx.branch==='canary/rc74-4'&&ctx.e.GITHUB_EVENT_NAME==='push'&&
+     ctx.e.GITHUB_WORKFLOW===U71_WORKFLOW&&u71RenewableFailure(error?.message))
+   ctx.renewalFailure=error.message;
+  throw error;
+ }
  if(original)assert(original.localDate===plan.today
    &&original.futureDate===plan.future&&original.localTime===plan.time,
    'CERTIFIED_DATE_OR_TIME_CHANGED');
  const proof={schema:'iberfit.u71.qa-authenticated-dated-e2e.v1',stage:mode,
    project:'QA',sha:ctx.e.GITHUB_SHA,runId:ctx.e.GITHUB_RUN_ID,
+   attempt:ctx.attempt,...(ctx.attempt===3?{renewedAfterAttempt:2}:{}),
    createdAt:new Date().toISOString(),fingerprint:plan.fingerprint,
    candidateId:plan.chosen.id,candidateRevision:plan.chosen.revision,
    localDate:plan.today,futureDate:plan.future,localTime:plan.time,
@@ -895,6 +952,8 @@ async function releaseCurrentRun(ctx){
      if(result.failed!==0||result.skipped!==0||result.released!==issued)
        throw Error('U71_QA_AUTH_CLEANUP_INCOMPLETE');
    }
+   // Mark cleanup only after all current-run leases were released successfully.
+   ctx.authCleanupVerified=true;
 }
 if(process.argv[1]?.endsWith('/qa_u60_real_dated_journey.mjs')){
  main().catch(error=>{
