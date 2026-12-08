@@ -4518,7 +4518,9 @@
 @media(max-width:900px){.m26-shell[data-m26-role="coach"] .m26-main .m26-builder-workbench-grid{grid-template-columns:minmax(0,1fr)}}
 .m26-shell[data-m26-role="admin"] .m26-workspace .m26-admin-route :is(.m26-admin-priority,.m26-admin-empty){background:var(--s360-emerald-raised)}
 .m26-shell[data-m26-role="admin"] .m26-workspace .m26-admin-route .m26-admin-priority{background:var(--s360-emerald-raised)}
-.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick:has(>button:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(min-width:641px){
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick:has(>button:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 /* SIGNATURE 360 structural components. Native controls retain their commands. */
 .m26-shell[data-m26-role] .m26-main .m26-crm-workspace{display:grid;grid-template-columns:minmax(12rem,.65fr) minmax(0,1.8fr);gap:1rem;align-items:start}
 .m26-crm-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(12rem,1fr);gap:1rem;padding:1rem;border:1px solid var(--iberfit-color-border);border-radius:.8rem;background:var(--iberfit-color-surface-base)}
@@ -5070,9 +5072,6 @@
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-compass-actions button{
     min-block-size:48px;white-space:normal;
   }
-  .m26-shell[data-m26-role="coach"] .m26-main .m26-coach-home-quick{
-    grid-template-columns:minmax(0,1fr);
-  }
   .m26-shell[data-m26-role="admin"] .m26-main .m26-signature-admin-next{
     display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;
   }
@@ -5082,6 +5081,22 @@
   .m26-shell[data-m26-role="admin"] .m26-main .m26-signature-admin-next>button:focus-visible,
   .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick button:focus-visible,
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-home-compass-actions button:focus-visible{outline:2px solid Highlight;outline-offset:2px}
+}
+/* Coach Hoy · compact command strip. The canonical mobile selector must
+ * match the specificity of the desktop grid and the first-button override. */
+@media(max-width:640px){
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick{
+    grid-template-columns:minmax(0,1fr);
+  }
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick>button,
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick>button:first-child{
+    box-sizing:border-box;inline-size:100%;grid-column:1/-1;order:0;
+    min-block-size:52px;min-height:52px;padding:.45rem .75rem;
+    flex-direction:row;justify-content:flex-start;gap:.65rem;
+  }
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick>button>strong{
+    flex:1 1 auto;min-inline-size:0;overflow-wrap:break-word;
+  }
 }
 /* END SIGNATURE FINAL EXPRESSION */
 
