@@ -3,12 +3,13 @@ import {confirmedScheduledCompletion,reusableConfirmedSummary} from '../engageme
 import {normalizeAppointmentRecord} from '../domain/appointment.js';
 import {reportCivilDate,isWithinCivilPeriod} from '../domain/civil-date.js';
 import {listExercisePerformanceMemories} from '../engagement/exercise-performance-engine.js';
-import {confirmedSessionExecutionsForClient,sessionExecutionCompletionDate,sessionExecutionId,sessionExecutionIsCompleted,sessionExecutionIsConfirmed} from '../domain/session-execution-truth.js';
-import {summarizeActionOutcomes} from './action-outcome.js';
+import {confirmedSessionExecutionsForClient,sessionExecutionCompletionDate,sessionExecutionId,sessionExecutionIsCompleted,sessionExecutionIsConfirmed,sessionCompletionPlanEvidence} from '../domain/session-execution-truth.js';
+import {summarizeActionOutcomes,actionOutcomeReviewQuality} from './action-outcome.js';
 import {selectInitialIriBaseline,initialIriMeasurementDate} from '../workflows/iri-2-longitudinal.js';
 import {evidenceNumber,currentWearableEvidence,observedSet} from '../domain/evidence-signal.js';
 import {executionResultForStep,skippedSetForStep} from '../workflows/session-execution.js';
 import {connected360RecentTrainingRows,connected360ActivityContinuity} from '../wearables/v46-production-summary.js';
+import {coachPreparationProgression,coachPreparationStrengthHistory} from '../workflows/coach-progression-review.js';
 import {connected360CoachContinuity} from '../wearables/v49-coach-activity-contract.js';
 
 function arr(value){return Array.isArray(value)?value:[];}
@@ -143,9 +144,28 @@ function loadLabel(load){
   }
   return null;
 }
-function recentExerciseMemory(state,clientId,exerciseNames=null,now=new Date()){
+function preparationExerciseTargets(session,clientId){
+  const targets=new Map();
+  const blocks=field(session,'blocks');
+  if(!session||clientIdOf(session)!==clientId||!Array.isArray(blocks)||blocks.length>200)return targets;
+  const add=(id,prescription)=>{
+    if(typeof id!=='string'||!id||id.trim()!==id||id.length>200)return;
+    // Repeated exercise IDs (including grouped appearances) cannot support
+    // a unique next prescription. Still useful for prioritizing history.
+    targets.set(id,targets.has(id)?null:prescription);
+  };
+  for(const block of blocks){
+    if(block?.type==='exercise')add(block.exerciseId,block);
+    else if(['biserie','triserie','circuito','amrap','tabata'].includes(block?.type)&&Array.isArray(block.exerciseIds)&&block.exerciseIds.length<=50){
+      for(const id of block.exerciseIds)add(id,null);
+    }
+  }
+  return targets.size<=200?targets:new Map();
+}
+function recentExerciseMemory(state,clientId,exerciseNames=null,now=new Date(),session=null){
+  const targets=state?.identity?.role==='coach'?preparationExerciseTargets(session,clientId):new Map();
   return Object.freeze(
-    listExercisePerformanceMemories(state,clientId,{limit:6,historyLimit:12,now})
+    listExercisePerformanceMemories(state,clientId,{limit:6,historyLimit:12,now,preferredExerciseIds:[...targets.keys()]})
       .map((memory)=>{
         const latest=memory.latest||null;
         const name=typeof exerciseNames==='function'
@@ -161,6 +181,11 @@ function recentExerciseMemory(state,clientId,exerciseNames=null,now=new Date()){
           averageRpe:finite(latest?.averageRpe),
           averageRir:finite(latest?.averageRir),
           setCount:Number(latest?.setCount||0),
+          ...(targets.has(memory.exerciseId)?{
+            inPreparedSession:true,
+            progressionReview:coachPreparationProgression(memory,targets.get(memory.exerciseId)),
+            strengthHistory:coachPreparationStrengthHistory(memory,targets.get(memory.exerciseId)),
+          }:{}),
         });
       })
   );
@@ -388,6 +413,55 @@ export function confirmedCoachTrainingRows(state,clientId,{now=new Date()}={}){
   .filter(record=>sessionExecutionIsCompleted(record,{allowDatedFallback:false}))
   .map(record=>({completedAt:sessionExecutionCompletionDate(record)})),{now});
 }
+// Reuse the canonical appointment evidence; do not invent a denominator or
+// call unresolved/coach-absence appointments failures of the client.
+export function preparationAdherenceDetail(progress){
+  const evidence=progress?.adherenceEvidence,scheduled=confirmedScheduledCompletion(progress);
+  if(!evidence||!scheduled||evidence.denominatorSource!=='scheduled-appointments-only'||
+    evidence.plannedSessions!==scheduled.planned||evidence.scheduledCompleted!==scheduled.completed)return null;
+  const keys=['missedAppointments','unresolvedAppointments','coachAbsenceAppointments','standaloneExecutions',
+    'conflictingAppointments','unverifiedAppointments','conflictingExecutions','unverifiedExecutions','unconfirmedExecutions','contradictoryAppointmentLinks'];
+  if(!keys.every(key=>Number.isSafeInteger(evidence[key])&&evidence[key]>=0))return null;
+  if(scheduled.completed+evidence.missedAppointments+evidence.unresolvedAppointments+evidence.coachAbsenceAppointments!==scheduled.planned)return null;
+  return Object.freeze({fulfilled:scheduled.completed,missed:evidence.missedAppointments,
+    unresolved:evidence.unresolvedAppointments,coachAbsence:evidence.coachAbsenceAppointments,
+    standalone:evidence.standaloneExecutions,
+    needsVerification:keys.slice(4).some(key=>evidence[key]>0)||Number(progress.unconfirmedExecutions||0)>0});
+}
+// Only use the reconciled, loaded Coach records. Dates are civil dates in
+// Santiago; due dates never imply a specific review time or causal effect.
+function preparationDecisionContinuity(outcomes,clientId,appointment,now){
+  const today=reportCivilDate(now);
+  if(!today)return null;
+  const appointmentDay=reportCivilDate(field(appointment,'startAt','start_at'));
+  const horizon=appointmentDay&&appointmentDay>=today?appointmentDay:today;
+  const start=new Date(today+'T12:00:00Z');
+  start.setUTCDate(start.getUTCDate()-27);
+  const firstDay=start.toISOString().slice(0,10);
+  const own=item=>item?.clientId===clientId&&item.visibleToClient===false;
+  const priority=item=>!item.reviewAt?'undated':item.reviewAt<today?'overdue':item.reviewAt===today?'today':item.reviewAt<=horizon?'by-appointment':'later';
+  const open=outcomes.open.filter(own);
+  const pendingByAppointment=open.filter(item=>['overdue','today','by-appointment'].includes(priority(item))).length;
+  // Keep just the two most recent documented reviews, ordered by actual
+  // review date. Equal dates retain canonical order, no sort of the history.
+  const recent=[];
+  let recentCount=0,excludedClosedCount=0;
+  for(const item of outcomes.closed){
+    if(!own(item))continue;
+    if(!actionOutcomeReviewQuality(item,{asOf:today}).documented){excludedClosedCount++;continue;}
+    if(item.reviewedAt<firstDay)continue;
+    recentCount++;
+    const index=recent.findIndex(row=>row.reviewedAt<item.reviewedAt);
+    if(index>=0)recent.splice(index,0,item);
+    else if(recent.length<2)recent.push(item);
+    if(recent.length>2)recent.pop();
+  }
+  return Object.freeze({clientId,today,appointmentDay:appointmentDay&&appointmentDay>=today?appointmentDay:null,
+    pendingByAppointment,openCount:open.length,
+    open:Object.freeze(open.slice(0,4).map(item=>Object.freeze({...item,reviewPriority:priority(item)}))),
+    recentCount,recent:Object.freeze(recent),excludedClosedCount,
+    unverifiedCount:outcomes.conflictCount+outcomes.unconfirmedCount});
+}
 export function buildNextSessionPreparation(state,clientId,{now=new Date(),exerciseName=null,summary=null,authorizedCoachDays=null}={}){
   const safeClientId=String(clientId||'').trim();
   if(!safeClientId)return null;
@@ -401,7 +475,7 @@ export function buildNextSessionPreparation(state,clientId,{now=new Date(),exerc
   const feedback=feedbackOf(execution);
   const outcomes=summarizeActionOutcomes(state?.collections?.m26Entities||[],safeClientId,{now});
   const sinceLastReview=buildTrainingSinceLastCoachReview(state,safeClientId,{now,outcomes});
-  const memories=recentExerciseMemory(state,safeClientId,exerciseName,now);
+  const memories=recentExerciseMemory(state,safeClientId,exerciseName,now,session);
   const iri=iriContext(state,safeClientId,progress,now);
   const wellbeingTrend=wellbeingShift(state,safeClientId,{now});
   const deviceContext=wearableContextForPreparation(progress?.wearable,{now});
@@ -442,6 +516,13 @@ export function buildNextSessionPreparation(state,clientId,{now=new Date(),exerc
       :sessionId
         ?'draft-fallback'
         :'none';
+  const planEvidence=execution?sessionCompletionPlanEvidence(execution,{includeStrengthDetail:state?.identity?.role==='coach'}):null;
+  const planDetail=planEvidence?.coverage?.strengthDetail;
+  // Resolve names for the bounded selection, not just the six exercise-memory cards.
+  const namedPlanEvidence=planDetail?.length?Object.freeze({...planEvidence,coverage:Object.freeze({...planEvidence.coverage,strengthDetail:Object.freeze(planDetail.map(row=>{
+    const resolved=typeof exerciseName==='function'?text(exerciseName(row.exerciseId),120):null;
+    return Object.freeze({...row,exerciseName:row.exerciseName||(resolved&&resolved!==row.exerciseId?resolved:null)});
+  }))})}):planEvidence;
   const scheduled=confirmedScheduledCompletion(progress);
   const adherencePercent=percent(scheduled?.adherence);
 
@@ -474,6 +555,7 @@ export function buildNextSessionPreparation(state,clientId,{now=new Date(),exerc
       scheduledCompletedSessions:progress?.scheduledCompletedSessions??null,
       adherence:scheduled?.adherence??null,
       adherencePercent,
+      adherenceDetail:state?.identity?.role==='coach'?preparationAdherenceDetail(progress):null,
       averageRpe:finite(progress?.averageRpe),
       lastExecutionRpe:finite(progress?.lastExecutionRpe),
       lastExecutionAt:progress?.lastExecutionAt||null,
@@ -489,8 +571,10 @@ export function buildNextSessionPreparation(state,clientId,{now=new Date(),exerc
       completedAt:sessionExecutionCompletionDate(execution)||null,
       feedback,
       seriesEvidence:summarizeConfirmedSessionSets(execution),
+      planEvidence:namedPlanEvidence,
     }):null,
     exerciseMemory:memories,
+    decisionContinuity:state?.identity?.role==='coach'?preparationDecisionContinuity(outcomes,safeClientId,appointment,now):null,
     decisions:Object.freeze({
       total:outcomes.total,
       openCount:outcomes.openCount,

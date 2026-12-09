@@ -172,6 +172,30 @@ export function connected360FilterActivityRows(rows,filter='',source=''){
   return Object.freeze(rows.filter(row=>connected360ActivitySource(row)!==null&&(filter===''||row?.label===filter)&&
     (source===''||connected360ActivitySource(row)===source)));
 }
+// Page-local time overlap is an observation, not identity reconciliation.
+// No stable provider identifiers are exposed by this view. Preserve every row,
+// never infer an imported interval from a canonical workout completion date.
+export function connected360ActivityOverlapRows(rows){
+  if(!Array.isArray(rows)||rows.length>30)return Object.freeze([]);
+  const intervals=[];
+  for(const row of rows){
+    const start=row?.orderAt,seconds=row?.measurements?.elapsedSeconds;
+    if(row?.source!=='imported'||!connected360ActivitySource(row)
+      ||!Object.values(WORKOUT_SPORTS).includes(row.label)
+      ||!Number.isSafeInteger(start)||Math.abs(start)>8640000000000000-86400000
+      ||typeof seconds!=='number'||!Number.isFinite(seconds)||seconds<=0||seconds>86400
+      ||row.dayKey!==localWorkoutDay(start))continue;
+    const end=start+Math.round(seconds*1000);
+    if(end>start)intervals.push({row,start,end});
+  }
+  const marked=new Set();
+  for(let i=0;i<intervals.length;i++)for(let j=i+1;j<intervals.length;j++){
+    const a=intervals[i],b=intervals[j];
+    if(a.row!==b.row&&a.start<b.end&&b.start<a.end){marked.add(a.row);marked.add(b.row);}
+  }
+  return Object.freeze(rows.filter(row=>marked.has(row)));
+}
+
 // Group by the same Chilean civil date used for visible training timestamps.
 // A session spanning midnight belongs to its start day; never combine sessions.
 export function connected360WorkoutDays(rows,{beforeStartedAt=null}={}){
@@ -293,7 +317,9 @@ function strictlyEarlier(a,b){
 // and error contracts stay in their separate validators.
 function collectObservedActivityPage(p,cursor,{fail,formatRow,validateRow,validateNext}){
   let previous=cursor===null?null:activityCursor(cursor);
-  const rows=[],seen=new Set();
+  // The previous anchor may have been edited since the last page. Reject
+  // its replay even if the new timestamp satisfies the keyset ordering.
+  const rows=[],seen=new Set(previous?[previous.id]:[]);
   for(const row of p.exerciseEvidence){
     validateRow?.(row);
     const key=activityCursor(row);

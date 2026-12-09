@@ -5,6 +5,7 @@ import {
   createExecution,startExecution,currentStep,advanceExecution,
   executionResultForStep,skippedSetForStep,
 } from './session-execution.js';
+import {assertPreparationTransportReady} from './strength-preparation.js';
 import {buildOccurrenceScopedCommand} from '../domain/occurrence-commands.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -174,6 +175,7 @@ const writes=Object.freeze({
  */
 export function buildOccurrenceWorkoutCommand(draft,{action,operationId}={}){
   assertDraft(draft);
+  assertPreparationTransportReady(draft.execution);
   const type=writes[action];
   if(!type)fail('ACTION_FORBIDDEN');
   const payload={
@@ -296,6 +298,7 @@ export function rehydrateOccurrenceWorkoutDraft({
     ||!Number.isSafeInteger(occurrence.revision)||occurrence.revision<2
     ||!['en_curso','pausada'].includes(executionBody.status))
     fail('REHYDRATION_NOT_ACTIVE');
+  assertPreparationTransportReady(executionBody);
   const executionId=uuid(occurrence.executionId);
   if(uuid(executionBody.id)!==executionId
     ||uuid(executionBody.clientId)!==uuid(occurrence.clientId)

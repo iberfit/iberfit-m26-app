@@ -1,4 +1,5 @@
-import { addCatalogExercise, addTrainingGroup, closeTrainingGroup,duplicateSessionBlock,removeSessionBlock,sessionBlockRemovalSnapshot,restoreSessionBlock,moveSessionBlock,updateSessionDraft,updateSessionBlock,acceptSessionPreview,invalidateSessionPreview,applyExerciseMemorySuggestion, buildPublishSessionCommand } from './session-builder.js';
+import {buildSessionPdfModel,downloadSessionPdf,sessionPdfErrorMessage} from './session-pdf.js';
+import { addCatalogExercise, addTrainingGroup, closeTrainingGroup,duplicateSessionBlock,removeSessionBlock,sessionBlockRemovalSnapshot,restoreSessionBlock,moveSessionBlock,updateSessionDraft,updateSessionBlock,acceptSessionPreview,invalidateSessionPreview,applyExerciseMemorySuggestion, buildPublishSessionCommand,previewStrengthBulkEdit,applyStrengthBulkEdit } from './session-builder.js';
 import {parseCoachCaptureNotes,renderCoachCapturePreview,buildCoachCaptureDraft,captureFeedbackText} from './coach-capture.js';
 import {
   startExecution,pauseExecution,resumeExecution,cancelExecution,recordSet,correctSet,advanceExecution,retreatExecution,
@@ -13,13 +14,18 @@ import { createLiveTelemetryController } from '../wearables/live-telemetry.js';
 import {setPendingSessionEntry,peekPendingSessionEntry,consumePendingSessionEntry,clearPendingSessionEntry,revalidatePendingSessionEntry} from '../intelligence/session-entry-intent.js';
 import {buildAdaptiveSessionContext} from '../intelligence/adaptive-context.js';
 import {buildSessionEntryDecision} from '../intelligence/session-entry-policy.js';
+import {exerciseDisplayName} from '../exercises/names.js';
 import {createM26Id} from '../platform/id.js';
 import {executionElapsedMs,formatDuration,restRemainingSeconds,restCountdownProgress,coachRestTransitionEligible} from './session-timer.js';
 import {enhanceSessionSyncRecoveryBanner,openSessionRecoveryReview,sessionExitTarget,sessionCommandFailureOutcome,sessionRejectedSyncOutcome} from './session-sync-recovery-ui.js';
 import {fillEmptyControls} from '../ui/guided-input.js';
 import {renderSessionLibraryResults} from './session-ui.js';
+import {calculatePlateTool,clearPlateToolResult,resetPlateToolWeights,capturePlateToolState,restorePlateToolState,prepareStrengthNote,readPreparationRows,showPreparationStatus,refreshPreparationAuthoring,capturePreparationAuthoring,restorePreparationAuthoring} from './strength-load-ui.js';
 import {liveAlternativeOptions} from './session-ui.js';
-import {applyIberfitSurfaceTranslations} from '../ui/i18n-surface.js';
+import {coachStrengthDraftDecision} from './coach-progression-review.js';
+import {createExercisePerformanceMemoryReader} from '../engagement/exercise-performance-engine.js';
+import {applyIberfitSurfaceTranslations,iberfitSurfaceTranslate} from '../ui/i18n-surface.js';
+import {getIberfitLanguage} from '../ui/i18n.js';
 import {liveHeartRatePresentation} from './session-ui.js';
 import {deriveLiveSessionIntelligence,LIVE_SESSION_CURRENT_READING_MAX_AGE_MS} from '../intelligence/live-session-intelligence.js';
 import {sessionDeliveryModality,sessionDeliveryOwnership,sessionRequiresConfirmedAppointment,actorCanExecuteSession,sessionReadyToStart} from '../rc39/session-policy.js';
@@ -147,6 +153,20 @@ function sameSessionExitWorkspace(expected,latest){
     &&String(expected.actor?.userId||'')===String(latest.actor?.userId||'')
     &&String(expected.actor?.role||'').trim().toLowerCase()===String(latest.actor?.role||'').trim().toLowerCase()
     &&String(expected.actor?.clientId||'')===String(latest.actor?.clientId||'');
+}
+// A template always replaces the draft, including metadata of an empty draft.
+// Capture the explicit consent and exact in-memory draft before asynchronous
+// persistence; do not put the fingerprint in DOM, storage or diagnostics.
+export function captureTemplateReplacementIntent(draft,confirmed){
+  if(!draft?.id||!draft.clientId||confirmed!==true)return null;
+  return Object.freeze({draft,content:JSON.stringify(draft)});
+}
+export function templateReplacementIntentMatches(intent,draft){
+  return Boolean(intent&&intent.draft===draft&&intent.content===JSON.stringify(draft));
+}
+function clearTemplateReplacementConsent(root){
+  const consent=root.querySelector?.('[data-session-template-replace-confirm]');
+  if(consent)consent.checked=false;
 }
 // A tap to return from a just-finished workout may land after the server
 // has acknowledged completion but before local persistence and UI refresh
@@ -860,8 +880,17 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
       const label=root.querySelector?.('[data-session-rest-timer-label]');
       const notice=root.querySelector?.('[data-session-rest-expired]');
       const expired=rest===0;
-      if(phase&&phase.textContent!==(expired?'Serie registrada':'Descanso activo'))phase.textContent=expired?'Serie registrada':'Descanso activo';
-      if(label&&label.textContent!==(expired?'Listo':'Descanso'))label.textContent=expired?'Listo':'Descanso';
+      const language=getIberfitLanguage();
+      const phaseText=iberfitSurfaceTranslate(expired?'Serie registrada':'Descanso activo',{language});
+      const labelText=iberfitSurfaceTranslate(expired?'Listo':'Descanso',{language});
+      if(phase&&phase.textContent!==phaseText)phase.textContent=phaseText;
+      if(label&&label.textContent!==labelText)label.textContent=labelText;
+      const panel=root.querySelector?.('[data-session-rest-focus]');
+      const activeMarker=expired?'false':'true';
+      if(panel&&panel.getAttribute?.('data-session-rest-active')!==activeMarker){
+        panel.setAttribute?.('data-session-rest-active',activeMarker);
+        panel.classList?.toggle('is-active',!expired);
+      }
       if(notice&&notice.hidden===expired)notice.hidden=!expired;
     }
     const ring=root.querySelector?.('[data-session-rest-ring]');
@@ -1273,14 +1302,20 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     const draftBefore=before?.draft?.id||null;
     const disclosure=captureSessionBuilderDisclosureState(root,draftBefore);
     const focused=captureSessionBuilderFocus(root,draftBefore);
+    const preparationState=isCoachContext(before)&&before.actor?.userId?capturePreparationAuthoring(root,before.draft):null;
     const liveDisclosure=captureLiveDisclosure(before);
+    // Reuse the exact active-set identity fence used for contextual alternatives.
+    const plateScope=alternativeScope(before);
+    const plateState=plateScope?capturePlateToolState(root.querySelector?.('.m26-session-live')):null;
     preserveCaptureReview();
     baseRender?.();
     const after=getContext();
     const draftAfter=after?.draft?.id||null;
     restoreSessionBuilderDisclosureState(root,disclosure,draftAfter);
     restoreSessionBuilderFocus(root,focused,draftAfter);
+    if(preparationState&&sameSessionExitWorkspace(before,after)&&isCoachContext(after))restorePreparationAuthoring(root,after.draft,preparationState);
     restoreLiveDisclosure(liveDisclosure,after);
+    if(plateState&&plateScope===alternativeScope(after))restorePlateToolState(root.querySelector?.('.m26-session-live'),plateState);
     restoreAlternativeDraft(after);
     hydrateCapture(after);
     hydrateActiveSetDraft(after);
@@ -1590,7 +1625,165 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   try{focusTarget.focus?.({preventScroll:true});}catch{focusTarget.focus?.();}
   return true;
 }
+  const bulkReviews=new WeakMap();
+  function clearBulkReview(panel){
+    if(!panel)return;
+    bulkReviews.delete(panel);
+    const list=panel.querySelector('[data-strength-bulk-review]');
+    if(list){list.replaceChildren();list.hidden=true;}
+    const apply=panel.querySelector('[data-strength-bulk-action="apply"]');
+    if(apply)apply.disabled=true;
+  }
+  function bulkInput(panel){
+    const field=panel.querySelector('[data-strength-bulk-field]')?.value;
+    return {ids:Array.from(panel.querySelectorAll('[data-strength-bulk-target]:checked'),node=>node.value),
+      field,value:panel.querySelector(field==='effort'?'[data-strength-bulk-effort]':'[data-strength-bulk-value]')?.value};
+  }
 async function click(event){
+  const pdfButton=event.target.closest?.('[data-session-pdf-draft]');
+  if(pdfButton){
+    event.preventDefault?.();
+    const context=getContext(),builder=pdfButton.closest?.('[data-session-builder-workbench-v2]'),state=getSessionEntryState?.();
+    const status=builder?.querySelector?.('[data-session-pdf-status]');
+    if(!mounted||pdfButton.disabled||!builder||!root.contains?.(builder)||!isCoachContext(context)||
+      sessionActionPending||startPending||exitPending||context.execution||context.draft?.previewAccepted!==true||
+      builder.getAttribute('data-preparation-draft-id')!==context.draft?.id||builder.getAttribute('data-preparation-client-id')!==context.draft?.clientId||
+      state?.identity?.role!=='coach'||state.identity.id!==context.actor?.userId||!context.actor?.userId||
+      state.selectedClientId!==context.draft.clientId){
+      if(status&&root.contains?.(builder)){status.textContent=sessionPdfErrorMessage();applyIberfitSurfaceTranslations(status.parentElement||status);}
+      return;
+    }
+    const client=(state.collections?.clients||[]).find(row=>row.id===context.draft.clientId);
+    const inform=message=>{if(status){status.textContent=message;applyIberfitSurfaceTranslations(status.parentElement||status);}};
+    if(!client){inform(sessionPdfErrorMessage());return;}
+    try{
+      const model=buildSessionPdfModel(context.draft,context.catalog,{clientName:client.name||client.body?.name||''});
+      if(!sameSessionExitWorkspace(context,getContext()))return;
+      downloadSessionPdf(model);inform('PDF preparado. Comprueba la descarga en tu dispositivo.');
+    }catch(error){inform(sessionPdfErrorMessage(error));}
+    return;
+  }
+  const bulkButton=event.target.closest?.('[data-strength-bulk-action]');
+  if(bulkButton){
+    event.preventDefault?.();
+    const panel=bulkButton.closest('[data-strength-bulk]'),builder=panel?.closest('[data-session-builder-workbench-v2]'),context=getContext();
+    if(!mounted||bulkButton.disabled||!panel||!builder||!root.contains?.(panel)||!isCoachContext(context)||
+      !context.actor?.userId||context.execution||sessionActionPending||startPending||exitPending||context.draft?.status!=='draft'||context.draft.previewAccepted||
+      builder.getAttribute('data-preparation-draft-id')!==context.draft.id||builder.getAttribute('data-preparation-client-id')!==context.draft.clientId)return;
+    const state=getSessionEntryState?.();
+    if(state?.identity?.role!=='coach'||state.identity.id!==context.actor.userId||
+      !(state.collections?.clients||[]).some(item=>item.id===context.draft.clientId)||
+      (state.selectedClientId&&state.selectedClientId!==context.draft.clientId)){clearBulkReview(panel);return;}
+    const status=panel.querySelector('[data-strength-bulk-status]');
+    const inform=message=>{if(status){status.textContent=message;applyIberfitSurfaceTranslations(status.parentElement||status);}};
+    const stale=()=>{clearBulkReview(panel);inform('Los cambios ya no coinciden con el borrador. Revisa de nuevo.');};
+    let applied=false;
+    try{
+      const input=bulkInput(panel),current=previewStrengthBulkEdit(context.draft,context.catalog,input);
+      if(bulkButton.getAttribute('data-strength-bulk-action')==='preview'){
+        clearBulkReview(panel);
+        if(!current){inform('Selecciona entre 2 y 25 ejercicios que cambiarán y un valor válido.');return;}
+        const list=panel.querySelector('[data-strength-bulk-review]'),apply=panel.querySelector('[data-strength-bulk-action="apply"]');
+        if(!list||!apply)return;
+        for(const row of current.changes){const item=list.ownerDocument.createElement('li');item.textContent=`${context.draft.blocks.findIndex(b=>b.id===row.blockId)+1}. ${exerciseDisplayName(context.catalog.get(row.exerciseId))}: ${row.before} → ${row.after}${current.field==='restSeconds'?' s':current.field==='effort'?' (RPE / RIR)':''}`;list.append(item);}
+        bulkReviews.set(panel,{preview:current,actor:context.actor.userId,draft:context.draft});list.hidden=false;apply.disabled=false;
+        inform('Comprueba los cambios. Todavía no se ha modificado el borrador.');return;
+      }
+      if(bulkButton.getAttribute('data-strength-bulk-action')!=='apply')return;
+      const review=bulkReviews.get(panel);
+      if(!review||review.actor!==context.actor.userId||review.draft!==context.draft||!current||
+        JSON.stringify(review.preview)!==JSON.stringify(current)||!sameSessionExitWorkspace(context,getContext())||
+        !applyStrengthBulkEdit(context.draft,context.catalog,review.preview))return stale();
+      applied=true;clearBulkReview(panel);queueAutosave(context);context.clearTemplateUndo?.();renderSession();
+      const replacement=root.querySelector?.('[data-strength-bulk]');
+      if(replacement){replacement.open=true;const message=replacement.querySelector('[data-strength-bulk-status]');if(message){message.textContent='Cambios aplicados al borrador. Revisa la sesión antes de publicar.';applyIberfitSurfaceTranslations(replacement);message.focus?.();}}
+    }catch(error){onError(error);if(applied)inform('Cambios aplicados al borrador. Revisa la sesión antes de publicar.');else stale();}
+    return;
+  }
+
+  const progressionButton=event.target.closest?.('[data-progression-choice]');
+  if(progressionButton){
+    event.preventDefault?.();
+    if(progressionButton.disabled||progressionButton.getAttribute('aria-disabled')==='true')return;
+    const panel=progressionButton.closest?.('[data-coach-strength-range-proposal]');
+    const builder=panel?.closest?.('[data-session-builder-workbench-v2]');
+    const blockElement=panel?.closest?.('[data-block-id]');
+    const context=getContext();
+    const status=panel?.querySelector?.('[data-progression-status]');
+    const inform=message=>{if(status){status.textContent=message;applyIberfitSurfaceTranslations(status.parentElement||status);}};
+    if(!mounted||!panel||!builder||!blockElement||!root.contains?.(panel)||!isCoachContext(context)||
+      !String(context.actor?.userId||'').trim()||sessionActionPending||startPending||exitPending||context.execution||
+      context.draft?.status!=='draft'||context.draft?.previewAccepted===true||
+      builder.getAttribute('data-preparation-draft-id')!==context.draft.id||
+      builder.getAttribute('data-preparation-client-id')!==context.draft.clientId)return;
+    const choice=progressionButton.getAttribute('data-progression-choice');
+    const finish=message=>{
+      for(const control of panel.querySelectorAll?.('[data-progression-choice],[data-progression-context-confirm]')||[])control.disabled=true;
+      inform(message);
+      try{status?.focus?.({preventScroll:true});}catch{status?.focus?.();}
+    };
+    if(choice==='keep'){finish('Se mantiene la prescripción actual.');return;}
+    if(choice!=='apply')return;
+    if(!panel.querySelector?.('[data-progression-context-confirm]')?.checked){inform('Confirma el contexto antes de aplicar la propuesta.');return;}
+    const blockId=blockElement.getAttribute('data-block-id'),exerciseId=panel.getAttribute('data-progression-exercise');
+    const block=context.draft.blocks?.find(item=>item.id===blockId&&item.type==='exercise'&&item.exerciseId===exerciseId);
+    const field=blockElement.querySelector?.('[data-session-block-field="reps"]');
+    const stale=()=>inform('La propuesta ya no coincide con los datos actuales. Revisa de nuevo el ejercicio.');
+    try{
+      const state=getSessionEntryState?.();
+      if(!block||!field||field.getAttribute('data-block-id')!==blockId||field.value!==block.reps||
+        state?.identity?.role!=='coach'||state.identity.id!==context.actor.userId||
+        !(state.collections?.clients||[]).some(item=>item.id===context.draft.clientId)||
+        (state.selectedClientId&&state.selectedClientId!==context.draft.clientId))return stale();
+      const exercise=context.catalog?.get(exerciseId);
+      const memory=createExercisePerformanceMemoryReader(state,context.draft.clientId,{limit:20})(exerciseId);
+      const decision=exercise&&coachStrengthDraftDecision(memory,{...exercise,measurementProfile:block.measurementProfile},block);
+      if(!decision||decision.key!==panel.getAttribute('data-progression-evidence')||!sameSessionExitWorkspace(context,getContext()))return stale();
+      const value=String(decision.proposal.reps);
+      dispatchSessionAction({...context,action:'update-block',payload:{blockId,exerciseId,field:'reps',value}});
+      field.value=value;
+      context.clearTemplateUndo?.();
+      queueAutosave(context);
+      finish('Objetivo aplicado al borrador. Revísalo antes de publicar.');
+    }catch(error){onError(error);stale();}
+    return;
+  }
+  const preparationButton=event.target.closest?.('[data-preparation-append]');
+  if(preparationButton){
+    event.preventDefault?.();
+    const context=getContext(),panel=preparationButton.closest?.('[data-preparation-author]');
+    const builder=panel?.closest?.('[data-session-builder-workbench-v2]');
+    if(!mounted||!panel||!builder||!root.contains?.(panel)||!isCoachContext(context)||!String(context.actor?.userId||'').trim()||
+      sessionActionPending||startPending||exitPending||context.execution||context.draft?.previewAccepted===true||
+      builder.getAttribute('data-preparation-draft-id')!==context.draft?.id||builder.getAttribute('data-preparation-client-id')!==context.draft?.clientId)return;
+    const blockId=panel.getAttribute('data-preparation-block-id'),exerciseId=panel.getAttribute('data-preparation-exercise-id');
+    const notes=panel.parentElement?.querySelector?.('[data-session-block-field="prescriptionNotes"]');
+    const matchingBlock=context.draft.blocks?.find(block=>block.id===blockId);
+    if(!notes||notes.getAttribute('data-block-id')!==blockId||
+       (matchingBlock?.type==='exercise'?Boolean(notes.getAttribute('data-exercise-id')):notes.getAttribute('data-exercise-id')!==exerciseId)){
+      showPreparationStatus(panel,'scope');return;
+    }
+    const replaceLine=preparationButton.getAttribute?.('data-preparation-replace-line')??null;
+    const result=prepareStrengthNote({draft:context.draft,catalog:context.catalog,blockId,exerciseId,rows:readPreparationRows(panel),existingNotes:notes.value,replaceLine});
+    if(!result.ok){showPreparationStatus(panel,result.reason);return;}
+    try{
+      dispatchSessionAction({...context,action:'update-block',payload:{blockId,exerciseId,field:'prescriptionNotes',value:result.value}});
+      context.clearTemplateUndo?.();
+      notes.value=result.value;
+      refreshPreparationAuthoring(panel,result.value);
+      showPreparationStatus(panel,replaceLine===null?'success':'updated');
+      queueAutosave(context);
+    }catch(error){onError(error);showPreparationStatus(panel,'scope');}
+    return;
+  }
+  const plateButton=event.target.closest?.('[data-plate-calculate]');
+  if(plateButton){
+    if(plateButton.closest?.('[data-u60-workout]'))return; // dated controller owns its own tool
+    event.preventDefault?.();
+    const panel=plateButton.closest?.('[data-strength-plate-tool]');
+    if(panel)calculatePlateTool(panel);
+    return;
+  }
   const reasonPreset=event.target.closest?.('[data-session-reason-preset-target]');
   if(reasonPreset){
     event.preventDefault?.();
@@ -1659,6 +1852,72 @@ async function click(event){
     return;
   }
   const button=event.target.closest?.('[data-session-action]');if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')return;event.preventDefault?.();const action=button.getAttribute('data-session-action');const context=getContext();
+  if(action==='resume-local-workout'){
+    const panel=button.closest?.('[data-resume-local-workout]'),status=panel?.querySelector?.('[data-resume-local-workout-status]');
+    if(!status||!mounted||!root.contains?.(panel)||context?.execution||context?.draft||
+      !['coach','client'].includes(context.actor?.role)||typeof context.resumeInterruptedExecution!=='function')return;
+    const workspace=context.detachedReviewWorkspace?.();
+    const current=()=>{
+      const latest=getContext(),next=latest?.detachedReviewWorkspace?.();
+      return mounted&&root.contains?.(panel)&&!latest?.execution&&!latest?.draft&&
+        workspace?.activeArea===next?.activeArea&&workspace?.selectedClientId===next?.selectedClientId&&
+        context.recoveryCoordinator===latest?.recoveryCoordinator&&context.actor?.userId===latest?.actor?.userId&&
+        context.actor?.role===latest?.actor?.role&&context.actor?.clientId===latest?.actor?.clientId;
+    };
+    const abort=new AbortController(),t=text=>iberfitSurfaceTranslate(text);
+    button.disabled=true;button.setAttribute('aria-busy','true');status.textContent=t('Buscando un entrenamiento guardado…');
+    try{
+      const restored=await settleWithin(context.resumeInterruptedExecution({signal:abort.signal}),safeFinishTimeout,()=>abort.abort());
+      if(!restored&&current())status.textContent=t('No se encontró un entrenamiento que pueda recuperarse aquí.');
+    }catch(error){if(current())status.textContent=t(error?.message==='EX38_RECOVERY_MULTIPLE'?
+      'Hay varias sesiones guardadas. No se ha abierto ninguna para evitar confundir sus resultados.':'No se pudo recuperar el entrenamiento. Vuelve a intentarlo.');}
+    finally{abort.abort();button.disabled=false;button.removeAttribute('aria-busy');}
+    return;
+  }
+  if(action==='review-detached-copies'){
+    const panel=button.closest?.('[data-session-conflict-review]'),status=panel?.querySelector?.('[data-session-conflict-review-status]');
+    if(!status||!mounted||!root.contains?.(panel)||context?.execution||context?.draft||!context?.recoveryCoordinator?.reviewDetachedConflicts)return;
+    const workspace=context.detachedReviewWorkspace?.();
+    const current=()=>{
+      const latest=getContext(),nextWorkspace=latest?.detachedReviewWorkspace?.();
+      return mounted&&root.contains?.(panel)&&!latest?.execution&&!latest?.draft&&
+        workspace?.activeArea===nextWorkspace?.activeArea&&workspace?.selectedClientId===nextWorkspace?.selectedClientId&&
+        context.recoveryCoordinator===latest?.recoveryCoordinator&&
+        context.actor?.userId===latest?.actor?.userId&&context.actor?.role===latest?.actor?.role&&context.actor?.clientId===latest?.actor?.clientId;
+    };
+    const t=text=>iberfitSurfaceTranslate(text);
+    button.disabled=true;button.setAttribute('aria-busy','true');status.textContent=t('Comprobando copias locales…');
+    try{
+      const review=await settleWithin(context.recoveryCoordinator.reviewDetachedConflicts(),safeFinishTimeout);
+      if(!current())return;
+      status.textContent=review.copies?[t('Copias divergentes encontradas:'),review.copies,t('Sesiones con copias encontradas:'),review.sessions,t('No se ha modificado ni sincronizado ninguna copia.')].join(' '):t('No se encontraron copias de sesiones disponibles en la lectura local.');
+    }catch{if(current())status.textContent=t('No se pudo comprobar las copias locales. Vuelve a intentarlo.');}
+    finally{button.disabled=false;button.removeAttribute('aria-busy');}
+    return;
+  }
+  if(action==='review-local-copies'){
+    const panel=button.closest?.('[data-session-conflict-review]'),status=panel?.querySelector?.('[data-session-conflict-review-status]');
+    if(!status||!mounted||!root.contains?.(panel)||!context?.execution||!context.recoveryCoordinator?.reviewConflicts)return;
+    const current=()=>mounted&&root.contains?.(panel)&&sameLiveExecutionOwner(context,getContext());
+    const t=text=>iberfitSurfaceTranslate(text);
+    button.disabled=true;button.setAttribute('aria-busy','true');status.textContent=t('Comprobando copias locales…');
+    try{
+      const review=await settleWithin(context.recoveryCoordinator.reviewConflicts(),safeFinishTimeout);
+      if(!current())return;
+      if(!review.copies.length){status.textContent=t('No se encontraron copias divergentes en la lectura local.');return;}
+      const total=review.copies.length, different=review.copies.filter(copy=>copy.differs===true).length;
+      status.textContent=[t('Copias divergentes encontradas:'),total,
+        review.canonicalAvailable?t('Copias con diferencias respecto al registro principal:'):'',
+        review.canonicalAvailable?different:t('No se encontró el registro principal.'),
+        review.canonicalAvailable?t('Registros de resultados en la copia principal:'):'',
+        review.canonicalAvailable?review.canonicalResults:'',
+        t('Registros de resultados por copia:'),review.copies.slice(0,10).map(copy=>copy.recordedResults).join(' · '),
+        total>10?'…':'',
+        t('No se ha modificado ni sincronizado ninguna copia.')].filter(value=>value!=='').join(' ');
+    }catch{if(current())status.textContent=t('No se pudo comprobar las copias locales. Mantén abierta la sesión y vuelve a intentarlo.');}
+    finally{button.disabled=false;button.removeAttribute('aria-busy');}
+    return;
+  }
   if(action==='capture-parse'||action==='capture-confirm'){
     const panel=captureSurface(),scope=captureScope(context);
     if(!panel||!scope||context?.draft?.previewAccepted===true)return;
@@ -1877,6 +2136,14 @@ async function click(event){
       version:templateOption?.getAttribute?.('data-template-version')==null?null:Number(templateOption.getAttribute('data-template-version')),
       createdAt:templateOption?.getAttribute?.('data-template-created-at')||null,
     }:null;
+    const templateReplacement=action==='load-template'?captureTemplateReplacementIntent(context.draft,
+      root.querySelector?.('[data-session-template-replace-confirm]')?.checked===true):null;
+    const appendPicker=action==='append-template-blocks'?button.closest?.('[data-session-template-block-picker]'):null;
+    const appendInputs=appendPicker?[...appendPicker.querySelectorAll('[data-session-template-block-index]:checked:not(:disabled)')]:[];
+    const appendSelection=appendPicker?{id:appendPicker.getAttribute('data-template-id'),version:Number(appendPicker.getAttribute('data-template-version')),createdAt:appendPicker.getAttribute('data-template-created-at'),indices:appendInputs.map(input=>Number(input.getAttribute('data-session-template-block-index')))}:null;
+    const appendIntent=action==='append-template-blocks'?captureTemplateReplacementIntent(context.draft,Boolean(appendInputs.length)):null;
+    if(action==='load-template')clearTemplateReplacementConsent(root);
+    for(const input of appendInputs)input.checked=false;
     const wasDisabled=button.disabled;
     sessionActionPending=true;
     pendingSessionAction=action;
@@ -1893,7 +2160,7 @@ async function click(event){
     if(action==='add-live-exercise')liveAddPending=true;
     if(action==='finish')finishPending=true;
     const actionState=context.actionState;let failureFocusSelector=null,builderFocusBlockId=null,builderFocusAction=null,builderFocusScroll=false,builderFocusAlways=false;const builderInsertContext=['add-exercise','add-group','duplicate-block'].includes(action)&&context?.draft?{activeGroupId:String(context.draft.activeGroupId||'').trim()||null,blockIds:new Set((context.draft.blocks||[]).map((item)=>item?.id).filter(Boolean))}:null;button.setAttribute('aria-busy','true');button.disabled=true;
-    const task=async()=>{if(action==='publish'){try{await flushAutosave(context);}catch{/* El servidor puede confirmar aunque falle el guardado auxiliar; no crear un segundo envío. */}}else if(action==='start'){try{await flushAutosave(context);}catch{startRecoveryStorageWarning=true;}}else if(!['preview','edit-preview'].includes(action))await flushAutosave(context);if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(action==='start'){try{await flushExecutionDraft(context);}catch{startRecoveryStorageWarning=true;}}else await flushExecutionDraft(context);if(action==='finish'&&context?.commandBus&&context?.execution){await settlePriorExecutionWrites(context.commandBus,context.execution);if(!sameLiveExecutionOwner(context,getContext()))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');}if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(context.execution&&(!mounted||!sameLiveExecutionOwner(context,getContext())))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');if(action==='discard-draft'){if(!context.discardDraft)throw new Error('M26_SESSION_DRAFT_DISCARD_UNAVAILABLE');return await context.discardDraft();}if(action==='save-template'){if(!mounted||!sameSessionExitWorkspace(context,getContext()))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');const name=String(root.querySelector?.('[data-session-template-name]')?.value||'').trim();if(!context.saveTemplate)throw new Error('M26_SESSION_TEMPLATE_SAVE_UNAVAILABLE');return await context.saveTemplate(name);}if(['load-template','restore-template-load'].includes(action)&&(!mounted||!sameSessionExitWorkspace(context,getContext())))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');if(action==='load-template'){if(!selectedTemplate?.id)throw new Error('M26_SESSION_TEMPLATE_SELECTION_REQUIRED');if(!context.loadTemplate)throw new Error('M26_SESSION_TEMPLATE_LOAD_UNAVAILABLE');return await context.loadTemplate(selectedTemplate.id,{version:selectedTemplate.version,createdAt:selectedTemplate.createdAt});}if(action==='restore-template-load'){if(!context.restoreTemplateLoad)throw new Error('M26_SESSION_TEMPLATE_UNDO_UNAVAILABLE');return await context.restoreTemplateLoad();}const payload={exerciseId:button.getAttribute('data-exercise-id'),blockId:button.getAttribute('data-block-id'),groupType:button.getAttribute('data-group-type'),restSeconds:button.getAttribute('data-rest-seconds')||undefined,durationMinutes:button.getAttribute('data-duration-minutes')||undefined,...fieldValues(root)};if(action==='reuse-exercise-memory'){const rawSets=button.getAttribute('data-reference-sets');payload.suggestion={sets:rawSets?Number(rawSets):null,reps:button.getAttribute('data-reference-reps')||'',plannedLoad:button.getAttribute('data-reference-load')||''};}if(action==='start'){payload.appointmentId=context.appointmentId;payload.sessionRevision=context.sessionRevision;}if(action==='substitute'){payload.fromExerciseId=button.getAttribute('data-from-exercise-id');payload.toExerciseId=root.querySelector?.('[data-session-substitute]')?.value;payload.reason=root.querySelector?.('[data-session-substitute-reason]')?.value;}
+    const task=async()=>{if(action==='append-template-blocks'&&(!appendIntent||!appendSelection?.id||!Number.isSafeInteger(appendSelection.version)||appendSelection.version<1||!appendSelection.createdAt||!['coach','admin'].includes(context.actor?.role)))throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');if(action==='load-template'){if(!selectedTemplate?.id)throw new Error('M26_SESSION_TEMPLATE_SELECTION_REQUIRED');if(!templateReplacement)throw new Error('M26_SESSION_TEMPLATE_REPLACE_CONFIRM_REQUIRED');}if(action==='publish'){try{await flushAutosave(context);}catch{/* El servidor puede confirmar aunque falle el guardado auxiliar; no crear un segundo envío. */}}else if(action==='start'){try{await flushAutosave(context);}catch{startRecoveryStorageWarning=true;}}else if(!['preview','edit-preview'].includes(action))await flushAutosave(context);if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(action==='start'){try{await flushExecutionDraft(context);}catch{startRecoveryStorageWarning=true;}}else await flushExecutionDraft(context);if(action==='finish'&&context?.commandBus&&context?.execution){await settlePriorExecutionWrites(context.commandBus,context.execution);if(!sameLiveExecutionOwner(context,getContext()))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');}if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(context.execution&&(!mounted||!sameLiveExecutionOwner(context,getContext())))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');if(action==='discard-draft'){if(!context.discardDraft)throw new Error('M26_SESSION_DRAFT_DISCARD_UNAVAILABLE');return await context.discardDraft();}if(action==='save-template'){if(!mounted||!sameSessionExitWorkspace(context,getContext()))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');const name=String(root.querySelector?.('[data-session-template-name]')?.value||'').trim();if(!context.saveTemplate)throw new Error('M26_SESSION_TEMPLATE_SAVE_UNAVAILABLE');return await context.saveTemplate(name);}if(['load-template','append-template-blocks','restore-template-load'].includes(action)&&(!mounted||!sameSessionExitWorkspace(context,getContext())))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');if(action==='load-template'){if(!selectedTemplate?.id)throw new Error('M26_SESSION_TEMPLATE_SELECTION_REQUIRED');if(!templateReplacementIntentMatches(templateReplacement,getContext()?.draft))throw new Error('M26_SESSION_TEMPLATE_REPLACE_STALE');if(!context.loadTemplate)throw new Error('M26_SESSION_TEMPLATE_LOAD_UNAVAILABLE');return await context.loadTemplate(selectedTemplate.id,{version:selectedTemplate.version,createdAt:selectedTemplate.createdAt});}if(action==='append-template-blocks'){if(!templateReplacementIntentMatches(appendIntent,getContext()?.draft)||!context.appendTemplateBlocks)throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');return await context.appendTemplateBlocks(appendSelection.id,{version:appendSelection.version,createdAt:appendSelection.createdAt},appendSelection.indices);}if(action==='restore-template-load'){if(!context.restoreTemplateLoad)throw new Error('M26_SESSION_TEMPLATE_UNDO_UNAVAILABLE');return await context.restoreTemplateLoad();}const payload={exerciseId:button.getAttribute('data-exercise-id'),blockId:button.getAttribute('data-block-id'),groupType:button.getAttribute('data-group-type'),restSeconds:button.getAttribute('data-rest-seconds')||undefined,durationMinutes:button.getAttribute('data-duration-minutes')||undefined,...fieldValues(root)};if(action==='reuse-exercise-memory'){const rawSets=button.getAttribute('data-reference-sets');payload.suggestion={sets:rawSets?Number(rawSets):null,reps:button.getAttribute('data-reference-reps')||'',plannedLoad:button.getAttribute('data-reference-load')||''};}if(action==='start'){payload.appointmentId=context.appointmentId;payload.sessionRevision=context.sessionRevision;}if(action==='substitute'){payload.fromExerciseId=button.getAttribute('data-from-exercise-id');payload.toExerciseId=root.querySelector?.('[data-session-substitute]')?.value;payload.reason=root.querySelector?.('[data-session-substitute-reason]')?.value;}
     if(action==='repeat-previous-set'){
       if(!quickRepeatDraftCompatible(previousSetDraftValues(context?.execution),payload))
         throw new Error('M26_EXECUTION_REPEAT_DRAFT_MISMATCH');
@@ -1999,6 +2266,13 @@ async function click(event){
           :'Inicio pendiente de confirmación del servidor. Conservamos el progreso local sin presentarlo como confirmado.';
       }
     }
+    else if(outcome.ok&&(action==='append-template-blocks'||action==='restore-template-load'&&context.templateUndo?.append)){
+      // Do not fall back to persisting the pre-append draft if persistence of
+      // the new draft fails. Keep the editor open with its current contents.
+      try{await persistContext(getContext());
+        if(actionState){const confirmation=sessionDraftSaveOutcome(getContext()?.draftPersistence);actionState.status=confirmation.status;actionState.message=confirmation.status==='success'&&action==='append-template-blocks'?'Bloques añadidos al borrador. Revisa la prescripción antes de publicar.':confirmation.message;}
+      }catch(error){onError(error);if(actionState){actionState.status='retry';actionState.message='No se ha confirmado el guardado del borrador. Mantén esta pantalla abierta y vuelve a intentarlo.';}}
+    }
     else if(outcome.ok&&action!=='discard-draft')await persistContext(getContext());
     // An online action can be queued behind an in-flight, already-ACKed
     // mutation while its durable receipt/refresh is still being settled.
@@ -2065,7 +2339,38 @@ async function click(event){
       }
       if(mounted)scheduleCoachRestAutoAdvance(getContext());
     }}
-  function input(event){const context=getContext();
+  function input(event){
+    if(event.target.closest?.('[data-session-template-select],[data-session-draft-field],[data-session-block-field]'))clearTemplateReplacementConsent(root);
+    const bulk=event.target.closest?.('[data-strength-bulk-target],[data-strength-bulk-field],[data-strength-bulk-value],[data-strength-bulk-effort]');
+    if(bulk){
+      const panel=bulk.closest('[data-strength-bulk]');clearBulkReview(panel);
+      const status=panel?.querySelector('[data-strength-bulk-status]');if(status)status.textContent='';
+      const field=panel?.querySelector('[data-strength-bulk-field]'),value=panel?.querySelector('[data-strength-bulk-value]');
+      if(field===bulk&&value){
+        const reps=field.value==='reps',effort=field.value==='effort';
+        value.value='';value.type=reps?'text':'number';value.inputMode=reps?'text':'numeric';value.min=field.value==='sets'?'1':'0';value.max=field.value==='sets'?'100':'3600';value.disabled=effort;value.placeholder=reps?'8-12':'';
+        const pair=panel.querySelector('[data-strength-bulk-effort]');if(pair){pair.value='';pair.disabled=!effort;}
+        for(const [selector,hidden] of [['[data-strength-bulk-number-label]',effort],['[data-strength-bulk-effort-label]',!effort],['[data-strength-bulk-reps-help]',!reps],['[data-strength-bulk-effort-help]',!effort]]){
+          const node=panel.querySelector(selector);if(node)node.hidden=hidden;
+        }
+      }return;
+    }
+
+    const preparationField=event.target.closest?.('[data-preparation-reps],[data-preparation-load]');
+    if(preparationField){
+      const status=preparationField.closest?.('[data-preparation-author]')?.querySelector?.('[data-preparation-status]');
+      if(status)status.textContent='';
+      return;
+    }
+    const plateField=event.target.closest?.('[data-plate-field]');
+    if(plateField){
+      if(plateField.closest?.('[data-u60-workout]'))return;
+      const panel=plateField.closest?.('[data-strength-plate-tool]');
+      if(plateField.getAttribute('data-plate-field')==='unit')resetPlateToolWeights(panel);
+      else clearPlateToolResult(panel);
+      return;
+    }
+    const context=getContext();
     if(event.target.closest?.('[data-session-substitute-reason],[data-session-substitute]'))rememberAlternativeDraft(context);
     const notes=event.target.closest?.('[data-session-capture-input]');
     if(notes){
@@ -2133,6 +2438,7 @@ async function click(event){
     button.click?.();
   }
   function change(event){
+    if(event.target.closest?.('[data-session-template-select],[data-session-draft-field],[data-session-block-field]'))clearTemplateReplacementConsent(root);
     if(event.target.closest?.('[data-session-substitute]'))rememberAlternativeDraft(getContext());
     const filter=event.target.closest?.('[data-session-filter]');
     if(filter){

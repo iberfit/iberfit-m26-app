@@ -9,6 +9,7 @@ function deepFreeze(value,seen=new WeakSet()){if(!value||typeof value!=='object'
 function safeCreatedAt(value){if(!value)return undefined;const time=new Date(value).getTime();return Number.isFinite(time)?new Date(time).toISOString():undefined;}
 function safeErrorCode(value){return String(value||'M26_COMMAND_ERROR').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,240)||'M26_COMMAND_ERROR';}
 function canonicalValue(value){if(Array.isArray(value))return value.map(canonicalValue);if(value&&typeof value==='object'){return Object.fromEntries(Object.keys(value).sort().map((key)=>[key,canonicalValue(value[key])]));}return value;}
+function canonicalValueJson(value){return JSON.stringify(canonicalValue(value));}
 function commandFingerprint(command){return JSON.stringify(canonicalValue({type:String(command?.type||''),entityType:String(command?.entityType||''),entityId:String(command?.entityId||''),clientId:command?.clientId==null?null:String(command.clientId),baseRevision:Number(command?.baseRevision||0),conflictSensitive:command?.conflictSensitive!==false,reason:command?.reason==null?null:String(command.reason),previewAccepted:command?.previewAccepted===true,payload:command?.payload&&typeof command.payload==='object'&&!Array.isArray(command.payload)?command.payload:{}}));}
 function safeAttempts(value){const n=Number(value);return Number.isInteger(n)&&n>=0?Math.min(n,1000):0;}
 function safeQueueOrder(value){const n=Number(value);return Number.isSafeInteger(n)&&n>=0?n:null;}
@@ -45,6 +46,9 @@ function blockingPredecessor(record,records){
   return [...records].filter((candidate)=>candidate?.operationId!==record?.operationId&&executionLineage(candidate)===lineage&&compareQueueOrder(candidate,record)<0).sort(compareQueueOrder)[0]||null;
 }
 function isExecutionCompletionCommand(command){return command?.type==='EJECUCION_COMPLETAR'&&command?.entityType==='session_execution'&&Boolean(command?.entityId);}
+function isActionOperation(command){return command?.entityType==='action_outcome'&&['ACCION_SEGUIMIENTO_REGISTRAR','ACCION_RESULTADO_REGISTRAR'].includes(command.type);}
+function actionScopesOverlap(a,b){return isActionOperation(a)&&isActionOperation(b)&&a.clientId===b.clientId&&(a.entityId===b.entityId||a.type==='ACCION_SEGUIMIENTO_REGISTRAR'&&b.type===a.type);}
+function actionPendingError(command){return command.type==='ACCION_SEGUIMIENTO_REGISTRAR'?'M26_ACTION_TRACKING_PENDING':'M26_ACTION_OUTCOME_PENDING';}
 function durableCompletionPatch(record,executionId){
   const id=String(executionId||'').trim(),patch=record?.payload?.patch;
   const completedAt=patch?.completedAt?new Date(patch.completedAt).getTime():NaN;
@@ -392,8 +396,24 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
 
   async function executeOnce(command, {createdAt,attempts=0,queuedOffline=false,queueOrder=null,onAck=null}={}) {
     requireActive();
+    const actionOwner=isActionOperation(command)?getRefreshOwner():null,actionRole=isActionOperation(command)?getRole():null;
+    const assertActionContext=()=>{requireActive();if(isActionOperation(command)&&(getRole()!==actionRole||getRefreshOwner()!==actionOwner))throw new Error('M26_ACTION_RECOVERY_CLIENT_CONTEXT_CHANGED');};
+    if(isActionOperation(command)){
+      const records=await repository.list();
+      assertActionContext();
+      const stored=records.find(item=>item.operationId===command.operationId);
+      if(stored&&commandFingerprint(stored)!==commandFingerprint(command))throw new Error('M26_OPERATION_ID_COLLISION');
+      if(stored?.status==='ack'){
+        validateActionStoredAck(stored,stored.response);
+        return {ok:true,kind:'ack',command:sanitizeOperation(stored),response:stored.response,refreshOk:null,refreshPending:true,localReceiptOk:true,recoveredAck:true};
+      }
+      // An acknowledged professional operation is not a new write. Hold
+      // its scope until the caller verifies the canonical saved fields.
+      const blocked=records.some(item=>actionScopesOverlap(command,item)&&item.operationId!==command.operationId&&(item.status==='ack'||item.status==='pending'||confirmedRemoteOperations.has(item.operationId)));
+      if(blocked)throw new Error(actionPendingError(command));
+    }
     const token = await getToken();
-    requireActive();
+    assertActionContext();
     if (!token) throw new Error('M26_AUTH_REQUIRED');
     // An execution may have completed while a stale callback awaited token
     // refresh. On a fresh page this also restores exact persisted terminal ACKs
@@ -402,9 +422,9 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
     const previousAttempts=safeAttempts(attempts);
     const queueMeta={createdAt,attempts:previousAttempts,nextRetryAt:null,retryable:true,queuedOffline:queuedOffline===true};
     if(safeQueueOrder(queueOrder)!==null)queueMeta.queueOrder=safeQueueOrder(queueOrder);
-    requireActive();
+    assertActionContext();
     const queued = await persist(command, 'pending', queueMeta);
-    requireActive();
+    assertActionContext();
     // The completion ACK may land *during* IndexedDB persistence. Recheck at
     // the last synchronous dispatch boundary, before any transport request.
     // Preserve the local operation as rejected, never as a retryable write.
@@ -447,7 +467,7 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
         // fails, so subsequent app loads cannot resend the pending operation.
         const ackMeta={createdAt:queued.createdAt,response,retryable:false,attempts:previousAttempts,nextRetryAt:null,queuedOffline:queuedOffline===true,queueOrder:queued.queueOrder};
         try {
-          if(isExecutionCompletionCommand(command)){
+          if(isExecutionCompletionCommand(command)||isActionOperation(command)){
             acknowledged=await persist(command,'ack',ackMeta);
           }else{
             try{await repository.remove(command.operationId);}
@@ -493,7 +513,7 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
           response,refreshOk:deferredCompletionRefresh||deferredProgressRefresh?null:refreshOk,
           refreshDeferred:deferredCompletionRefresh||deferredProgressRefresh,lineageOk,localReceiptOk,
           refreshPending:deferredCompletionRefresh||deferredProgressRefresh||!refreshOk||!localReceiptOk };
-        if(!localReceiptOk)confirmedRemoteOperations.set(command.operationId,{fingerprint:commandFingerprint(command),result:ackResult});
+        if(!localReceiptOk)confirmedRemoteOperations.set(command.operationId,{fingerprint:commandFingerprint(command),result:ackResult,owner:actionOwner,role:actionRole});
         else confirmedRemoteOperations.delete(command.operationId);
         return ackResult;
       }
@@ -535,16 +555,85 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
     const existing=inFlight.get(command.operationId);
     if(existing){if(existing.fingerprint!==fingerprint)return Promise.reject(new Error('M26_OPERATION_ID_COLLISION'));return existing.promise;}
     const confirmed=confirmedRemoteOperations.get(command.operationId);
-    if(confirmed){if(confirmed.fingerprint!==fingerprint)return Promise.reject(new Error('M26_OPERATION_ID_COLLISION'));return Promise.resolve(confirmed.result);}
+    if(confirmed){if(confirmed.fingerprint!==fingerprint)return Promise.reject(new Error('M26_OPERATION_ID_COLLISION'));if(isActionOperation(command)&&(confirmed.owner!==getRefreshOwner()||confirmed.role!==getRole()))return Promise.reject(new Error('M26_ACTION_RECOVERY_CLIENT_CONTEXT_CHANGED'));return Promise.resolve(confirmed.result);}
+    if(isActionOperation(command)&&[...inFlight.values()].some(item=>actionScopesOverlap(command,item.actionCommand)))return Promise.reject(new Error(actionPendingError(command)));
     const promise=executeOnce(command,{createdAt:commandInput?.createdAt||undefined,attempts:commandInput?.attempts||0,queuedOffline:commandInput?.queuedOffline===true,queueOrder:commandInput?.queueOrder,onAck}).finally(()=>{
       if(inFlight.get(command.operationId)?.promise===promise)inFlight.delete(command.operationId);
     });
-    inFlight.set(command.operationId,{promise,fingerprint});
+    inFlight.set(command.operationId,{promise,fingerprint,actionCommand:isActionOperation(command)?command:null});
     return promise;
   }
 
   async function pending() {
     return (await repository.list()).filter((record)=>record?.status!=='ack'&&!confirmedRemoteOperations.has(record.operationId)).map(sanitizeOperation);
+  }
+
+  // Recover only the identity of an exact, unresolved professional command.
+  // The owner-scoped repository is the source; no private payload is returned.
+  async function recoverActionOperation(command) {
+    requireActive();
+    const role=getRole(),owner=getRefreshOwner();
+    if(!['coach','admin'].includes(role))throw new Error('M26_ACTION_RECOVERY_ROLE_FORBIDDEN');
+    validateCommand(command,{registry,role});
+    const create=command.type==='ACCION_SEGUIMIENTO_REGISTRAR';
+    if(command.entityType!=='action_outcome'||(!create&&command.type!=='ACCION_RESULTADO_REGISTRAR'))throw new Error('M26_ACTION_RECOVERY_INVALID');
+    const records=await repository.list();
+    requireActive();
+    if(getRole()!==role||getRefreshOwner()!==owner)throw new Error('M26_ACTION_RECOVERY_CLIENT_CONTEXT_CHANGED');
+    const relevant=records.filter(record=>record.entityType==='action_outcome'&&record.clientId===command.clientId&&['pending','ack'].includes(record.status)&&(create?record.type===command.type:record.entityId===command.entityId&&['ACCION_SEGUIMIENTO_REGISTRAR','ACCION_RESULTADO_REGISTRAR'].includes(record.type)));
+    if(!relevant.length)return null;
+    const pendingError=create?'M26_ACTION_TRACKING_PENDING':'M26_ACTION_OUTCOME_PENDING';
+    if(relevant.length!==1)throw new Error(pendingError);
+    const record=relevant[0];
+    if(record.type!==command.type||(record.status!=='ack'&&record.retryable===false)||!SAFE_ID_PATTERN.test(String(record.operationId||''))||!SAFE_ID_PATTERN.test(String(record.entityId||'')))throw new Error(pendingError);
+    const expected={...command,entityId:record.entityId,operationId:record.operationId};
+    if(create)expected.payload={...command.payload,patch:{...command.payload.patch,id:record.entityId}};
+    if(commandFingerprint(expected)!==commandFingerprint(record))throw new Error(pendingError);
+    if(record.status==='ack')validateActionStoredAck(record,record.response);
+    return Object.freeze({entityId:record.entityId,operationId:record.operationId});
+  }
+
+  function validateActionStoredAck(record,response){
+    validateAckIdentity(record,response);
+    const revision=response?.remoteRevision;
+    if(!['ack','duplicate'].includes(String(response?.kind||response?.status||'').toLowerCase())||String(response?.operationId||response?.receipt?.operation_id||'')!==record.operationId||revision==null||!Number.isSafeInteger(Number(revision))||Number(revision)<=record.baseRevision)throw new Error('M26_ACTION_RECEIPT_NOT_CONFIRMED');
+  }
+
+  // Only retire a receipt after an explicit, current canonical read. The
+  // matcher belongs to the engagement domain, not the generic command bus.
+  async function reconcileActionReceipts({clientId,operationId=null,matches,matchesSuperseded=null}={}){
+    requireActive();const role=getRole(),owner=getRefreshOwner();
+    if(!['coach','admin'].includes(role)||!SAFE_ID_PATTERN.test(String(clientId||''))||typeof matches!=='function')throw new Error('M26_ACTION_RECOVERY_ROLE_FORBIDDEN');
+    const assertContext=()=>{requireActive();if(getRole()!==role||getRefreshOwner()!==owner)throw new Error('M26_ACTION_RECOVERY_CLIENT_CONTEXT_CHANGED');};
+    const records=await repository.list();assertContext();
+    let verified=0,unverified=0,superseded=0;const verifiedOperations=[];const reasons={awaitingAck:0,inFlight:0,invalidReceipt:0,discordant:0,storageChanged:0};
+    const unresolved=(reason)=>{unverified++;reasons[reason]++;};
+    for(const record of records){
+      if(!isActionOperation(record)||record.clientId!==clientId||(operationId&&record.operationId!==operationId))continue;
+      const live=confirmedRemoteOperations.get(record.operationId);
+      const response=record.status==='ack'?record.response:live?.fingerprint===commandFingerprint(record)&&live.owner===owner&&live.role===role?live.result.response:null;
+      if(!response){if(record.status==='pending')unresolved('awaitingAck');else if(record.status==='ack')unresolved('invalidReceipt');continue;}
+      if(inFlight.has(record.operationId)){unresolved('inFlight');continue;}
+      try{validateActionStoredAck(record,response);}catch{unresolved('invalidReceipt');continue;}
+      const revision=Number(response.remoteRevision);
+      const exact=matches(record,revision);
+      const later=!exact&&typeof matchesSuperseded==='function'&&matchesSuperseded(record,revision);
+      if(!exact&&!later){unresolved('discordant');continue;}
+      assertContext();
+      // Never retire a record replaced during a concurrent local operation.
+      const latest=(await repository.list()).find(item=>item.operationId===record.operationId);
+      assertContext();
+      if(!latest||inFlight.has(record.operationId)||canonicalValueJson(latest)!==canonicalValueJson(record)){unresolved('storageChanged');continue;}
+      // The storage-level comparison is atomic in IndexedDB. A second read
+      // alone cannot prevent deleting a receipt changed by another tab.
+      let removed=false;
+      try{removed=typeof repository.removeIfEqual==='function'&&await repository.removeIfEqual(latest);}catch{}
+      assertContext();
+      if(!removed){unresolved('storageChanged');continue;}
+      confirmedRemoteOperations.delete(record.operationId);verified++;if(later)superseded++;
+      verifiedOperations.push({operationId:record.operationId,entityId:record.entityId,type:record.type,...(later?{superseded:true}:{})});
+    }
+    return {verified,unverified,superseded,reasons,verifiedOperations};
   }
 
   async function recoverExecutionCompletion(executionId) {
@@ -621,7 +710,7 @@ export function createCommandBus({ transport, repository, getToken, rehydrate, o
   }
 
   function dispose(){disposed=true;cancelProgressRefresh();}
-  return Object.freeze({ preflight, execute, enqueue, pending, confirmedExecutionRevision, recoverExecutionCompletion, settleExecutionCompletion, retry, flushPending, dispose });
+  return Object.freeze({ preflight, execute, enqueue, pending, recoverActionOperation, reconcileActionReceipts, confirmedExecutionRevision, recoverExecutionCompletion, settleExecutionCompletion, retry, flushPending, dispose });
 }
 
 export function createMemoryOperationRepository() {

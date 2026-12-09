@@ -139,7 +139,7 @@ test('shell usa un único scroll documental y conserva navegación móvil visibl
 
 test('Agenda limpia errores al editar y la Inteligencia acepta una pregunta deliberada',()=>{
   const workflow=read('src/m26/app/workflow-controller.js');
-  assert.match(workflow,/syncAppointmentFormState\(form,root=form\?\.ownerDocument\|\|null\)\{[\s\S]*clearStatus\(root,'appointment'\)/);
+  assert.match(workflow,/syncAppointmentFormState\(form,root=form\?\.ownerDocument\|\|null,appointments=\[\]\)\{[^}]*\}[^\n]*\n\s*clearStatus\(root,\x27appointment\x27\)/);
   assert.match(workflow,/coachQuestion=String\(raw\.coachQuestion/);assert.match(workflow,/Criterio del entrenador/);
   const html=renderIntelligenceRoute({canGenerate:true,ageYears:null,alerts:[],runs:[]});
   assert.match(html,/Pregunta o criterio del entrenador/);assert.match(html,/No hay fecha de nacimiento confirmada/);

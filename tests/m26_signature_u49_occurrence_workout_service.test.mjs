@@ -409,3 +409,16 @@ test('GX closure: a skipped execution revision never discards the encrypted chec
  assert.equal(service.view().unsavedWork,true);assert.equal(service.view().phase,'needs-refresh');
  assert.deepEqual(await cp.readCheckpoint(target),before);
 });
+
+test('EX40 unnegotiated preparation evidence prevents retirement of encrypted dated checkpoint',async()=>{
+ const {service,checkpoint:cp,sent}=setup();const target={clientId:CLIENT,occurrenceId:OCC};
+ await service.open(target);await service.start();await service.record({reps:8,rpe:7,rir:3,load:20});
+ const saved=await cp.readCheckpoint(target);assert.ok(saved);await service.save();
+ assert.equal(await cp.readCheckpoint(target),null);
+ // Simulate a future-version local checkpoint containing independent evidence.
+ // The current transport must not clear or project it, even if effective sets match.
+ saved.snapshot.execution.preparationResults=[{blockId:'base',exerciseId:'squat',number:1,reps:5,load:'10 kg'}];
+ await cp.writeCheckpoint(target,saved.snapshot,null);const before=await cp.readCheckpoint(target);
+ await assert.rejects(service.open(target),/CHECKPOINT_PREPARATION_NOT_CERTIFIED/);
+ assert.deepEqual(await cp.readCheckpoint(target),before);assert.equal(sent.length,2);
+});

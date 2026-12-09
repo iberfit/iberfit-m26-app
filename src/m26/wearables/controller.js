@@ -16,7 +16,7 @@ import {
   createWearableRemoteSync,
 } from './remote-sync.js';
 import {formatSleepDuration} from './duration-format.js';
-import {assertWearableClientContinuity,createWearableForegroundSync,createNativeForegroundHeartbeat,isCertifiedNativeAutoSyncSource,runConnected360ForegroundPages,visibleWearableHistoryWrap,wearableManualSyncMessage} from './foreground-sync.js';
+import {assertWearableClientContinuity,createWearableForegroundSync,createNativeForegroundHeartbeat,isCertifiedNativeAutoSyncSource,runConnected360ForegroundPages,visibleWearableHistoryWrap,wearableManualSyncMessage,summarizeWearableForegroundReceipt} from './foreground-sync.js';
 import {
   createConnected360QaNativeChannel,
   isConnected360QaNativeAvailable,
@@ -27,7 +27,7 @@ import {createConnected360V46QaNativeChannel} from './v46-qa-native-channel.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable} from './v46-prod-native-channel.js';
 import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360RecentOwnerRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360FilterActivityRows,connected360ActivitySource,connected360ActivityMetricPresentation,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360RecentOwnerRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360FilterActivityRows,connected360ActivitySource,connected360ActivityMetricPresentation,connected360ActivityOverlapRows,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
@@ -724,6 +724,11 @@ export function mountConnected360AppleExerciseQaPanel(wrap,{transport,native,get
 // Presentation-only view of the existing authorized activity rows.
 // No cross-source totals, inferred workout completion or new data reads.
 export function renderProductionWorkoutDays(document,rows,beforeStartedAt=null){
+  return renderWorkoutDaysWithOverlap(document,rows,beforeStartedAt,new Set(connected360ActivityOverlapRows(rows)));
+}
+
+// The overlap context belongs to the authorized page, not its filtered subset.
+function renderWorkoutDaysWithOverlap(document,rows,beforeStartedAt,overlaps){
   return connected360WorkoutDays(rows,{beforeStartedAt}).map(day=>{
     const group=document.createElement('section');
     group.dataset.prodConnected360Day=day.dayKey;
@@ -777,6 +782,13 @@ export function renderProductionWorkoutDays(document,rows,beforeStartedAt=null){
         historical.textContent='Registro conservado de una autorización anterior';
         item.append(historical);
       }
+      if(overlaps.has(row)){
+        const overlap=document.createElement('small');
+        overlap.className='m26-activity-entry-retained';
+        overlap.dataset.activityOverlap='true';
+        overlap.textContent='Coincide en el tiempo con otra actividad importada. No implica que sean la misma sesión.';
+        item.append(overlap);
+      }
       list.append(item);
     }
     group.append(heading,list);
@@ -795,6 +807,7 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
   const controls=document.createElement('div');
   controls.className='m26-activity-filters';
   let source='',filter='';
+  const overlaps=new Set(connected360ActivityOverlapRows(rows));
   const reset=document.createElement('button');
   reset.type='button';reset.className='m26-activity-reset';reset.textContent='Quitar filtros';
   let originField=null;
@@ -822,7 +835,7 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
   };
   const render=()=>{
     const visible=connected360FilterActivityRows(rows,filter,source);
-    const groups=renderProductionWorkoutDays(document,visible,beforeStartedAt);
+    const groups=renderWorkoutDaysWithOverlap(document,visible,beforeStartedAt,overlaps);
     list.replaceChildren(...groups);
     const total=connected360FilterActivityRows(rows).length;
     status.textContent=groups.length
@@ -860,6 +873,12 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
       refreshActivityOptions();render();
     });
     controls.append(reset);content.append(controls);
+  }
+  if(overlaps.size){
+    const notice=document.createElement('p');
+    notice.className='m26-notice';notice.dataset.activityOverlapNotice='true';
+    notice.textContent='Hay actividades importadas que coinciden en el tiempo en esta página. Se mantienen separadas, incluso al filtrar; no se suman.';
+    content.append(notice);
   }
   content.append(status,list);render();
   return content;
@@ -1868,7 +1887,7 @@ export function createWearableController({
         });
         if(signal?.aborted||!canContinue())return results;
         {
-          results.push(result);
+          results.push(summarizeWearableForegroundReceipt(result,savedPage));
           if(result?.ok===true||(savedPage&&result?.skipped==='no-recent-observations')){
             const wrap=root.querySelector?.('[data-prod-connected360]');
             if(wrap?.isConnected){

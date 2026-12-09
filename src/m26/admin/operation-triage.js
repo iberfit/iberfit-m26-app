@@ -27,7 +27,8 @@ function dueDate(raw,timeZone){
   if(dayOnly)return Object.freeze({day:dayOnly,label:dayOnly.split('-').reverse().join('/'),dateOnly:true});
   if(/^\d{4}-\d{2}-\d{2}$/u.test(value))return null;
   // Reject a timestamp with an impossible calendar date before JS can roll it forward.
-  if(!/^\d{4}-\d{2}-\d{2}T/u.test(value)||!validDateOnly(value.slice(0,10)))return null;
+  // An instant must identify its offset; otherwise Date.parse uses the device timezone.
+  if(!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u.test(value)||!validDateOnly(value.slice(0,10)))return null;
   const time=Date.parse(value);
   if(!Number.isFinite(time))return null;
   const day=dayAt(time,timeZone);

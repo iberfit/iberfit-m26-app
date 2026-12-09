@@ -10,6 +10,8 @@ import {
   recordSet,skipExecutionSet,advanceExecution,finishExecution,currentStep,executionResultForStep,skippedSetForStep,
 } from './session-execution.js';
 
+import {hasPreparationObservations} from './strength-preparation.js';
+
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const fail=code=>{throw new Error('U49_'+code);};
 function uid(value){
@@ -180,6 +182,9 @@ export function createOccurrenceWorkoutService({
       const saved=await checkpoint.readCheckpoint(target);
       if(saved){
         const local=saved.snapshot,remote=next;
+        // A staged local result cannot be acknowledged by today's dated reader.
+        // Preserve the encrypted checkpoint rather than discard unprojected evidence.
+        if(hasPreparationObservations(local?.execution))fail('CHECKPOINT_PREPARATION_NOT_CERTIFIED');
         const completed=remote.phase==='completed';
         if(!local||!['active','completed'].includes(remote.phase)||
           local.phase!=='active'||

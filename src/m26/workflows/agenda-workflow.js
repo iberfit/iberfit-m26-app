@@ -3,6 +3,7 @@ import {normalizeAppointmentModality} from '../domain/modality.js';
 import {
   isClientVisibleAppointment,
   normalizeAppointmentStatus,
+  normalizeAppointmentRecord,
 } from '../domain/appointment.js';
 
 function validDate(value){const time=new Date(value).getTime();return Number.isFinite(time)?time:null;}
@@ -103,6 +104,46 @@ export function appointmentCancellationDecision({
 }
 
 
+// Read only explicit instants. Never interpret a zone-less persisted date
+// in the device timezone or treat a partial agenda as an availability check.
+function explicitAppointmentInstant(value){
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/u.test(value))return null;
+  return validDate(value);
+}
+
+// Advisory only: a client can have multiple legitimate activities. Count
+// known overlapping active appointments once; do not expose foreign clients
+// or infer availability from absent/cancelled/invalid records.
+export function appointmentOverlapCount({clientId,startAt,endAt,appointments=[],excludeId=null}={}){
+  const start=explicitAppointmentInstant(startAt),end=explicitAppointmentInstant(endAt);
+  if(!clientId||start===null||end===null||end<=start)return 0;
+  const matches=new Set();
+  for(const record of Array.isArray(appointments)?appointments:[]){
+    if(!record||typeof record!=='object')continue;
+    const row=normalizeAppointmentRecord(record);
+    if(!row.id||row.id===excludeId||row.clientId!==clientId||
+      !['propuesta','pendiente','confirmada','reprogramada'].includes(row.status))continue;
+    const a=explicitAppointmentInstant(row.startAt),b=explicitAppointmentInstant(row.endAt);
+    if(a!==null&&b!==null&&b>a&&a<end&&start<b)matches.add(row.id);
+  }
+  return matches.size;
+}
+
+// An ACK alone is not evidence that Agenda reflects this exact proposal.
+// Both free and linked appointments need an authoritative matching readback.
+export function appointmentProposalReadback(record,command){
+  if(!record||command?.type!=='CITA_CREAR')return false;
+  const expected=command.payload?.appointment;
+  if(!expected)return false;
+  const row=normalizeAppointmentRecord(record);
+  const start=explicitAppointmentInstant(expected.startAt),end=explicitAppointmentInstant(expected.endAt);
+  return start!==null&&end!==null&&end>start&&row.id===command.entityId&&
+    row.clientId===command.clientId&&row.sessionId===(expected.sessionId||null)&&
+    explicitAppointmentInstant(row.startAt)===start&&explicitAppointmentInstant(row.endAt)===end&&
+    row.modality===normalizeAppointmentModality(expected.modality)&&Boolean(row.modality)&&
+    ['propuesta','pendiente'].includes(row.status)&&row.visibleToClient!==true;
+}
+
 export function buildConfirmAppointmentCommand({clientId,appointmentId},revision=0){
   if(!clientId||!appointmentId)throw new Error('M26_APPOINTMENT_CONFIRM_CONTEXT_REQUIRED');
   return {type:'CITA_CONFIRMAR',entityType:'appointment',entityId:appointmentId,clientId,baseRevision:revision,payload:{patch:{status:'confirmada',visibleToClient:true,confirmedAt:new Date().toISOString()}}};
@@ -195,4 +236,34 @@ export function santiagoAppointmentInstant(value){
     throw new Error(matches.length
       ?'M26_APPOINTMENT_DST_AMBIGUOUS':'M26_APPOINTMENT_DST_GAP');
   return new Date(matches[0]).toISOString();
+}
+
+// EX51: a local, read-only review of a change to one specific appointment.
+// Never produces a command, implies availability, or retires the original.
+export function appointmentReplanSource(record){
+  if(!record||typeof record!=='object')return null;
+  const row=normalizeAppointmentRecord(record);
+  const revision=record.revision??record.body?.revision;
+  const start=explicitAppointmentInstant(row.startAt),end=explicitAppointmentInstant(row.endAt);
+  const minutes=(end-start)/60000;
+  if(!row.id||!row.clientId||!row.modality||!Number.isSafeInteger(revision)||revision<0||
+    !['propuesta','pendiente','confirmada','reprogramada'].includes(row.status)||
+    start===null||end===null||!Number.isInteger(minutes)||minutes<10||minutes>240)return null;
+  // Include the schedule and linkage, not just the revision. A projection can
+  // be stale or malformed even if its revision appears unchanged.
+  const signature=JSON.stringify([row.id,row.clientId,row.sessionId,revision,row.status,row.modality,start,end]);
+  return Object.freeze({id:row.id,clientId:row.clientId,sessionId:row.sessionId,
+    startAt:new Date(start).toISOString(),endAt:new Date(end).toISOString(),minutes,signature});
+}
+export function previewAppointmentReplan({record,expectedSignature,localStart,appointments=[]}={}){
+  const source=appointmentReplanSource(record);
+  if(!source||source.signature!==expectedSignature)return Object.freeze({kind:'stale'});
+  if(!localStart)return Object.freeze({kind:'empty'});
+  let startAt;
+  try{startAt=santiagoAppointmentInstant(localStart);}catch{return Object.freeze({kind:'invalid'});}
+  if(startAt===source.startAt)return Object.freeze({kind:'unchanged'});
+  // Preserve elapsed minutes even across midnight / a clock transition.
+  const endAt=new Date(Date.parse(startAt)+source.minutes*60000).toISOString();
+  return Object.freeze({kind:'preview',startAt,endAt,minutes:source.minutes,
+    overlaps:appointmentOverlapCount({clientId:source.clientId,startAt,endAt,appointments,excludeId:source.id})});
 }

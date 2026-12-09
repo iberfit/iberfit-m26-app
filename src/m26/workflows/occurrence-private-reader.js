@@ -1,5 +1,6 @@
 // IBERFIT U60 · fail-closed, opt-in, identity-verified private dated read.
 // Never substitute the U33 calendar: it intentionally omits prescriptions.
+import {validatePreparationObservations} from './strength-preparation.js';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const DATE=/^\d{4}-\d{2}-\d{2}$/u;
 const ROLE=new Set(['client','cliente','coach']);
@@ -7,6 +8,9 @@ const OCCURRENCE_KEYS=new Set(['id','clientId','sessionId','appointmentId','loca
 const SNAPSHOT_KEYS=new Set(['clientId','sessionId','cycleId','title','queue','blocks']);
 const EXECUTION_KEYS=new Set(['id','clientId','sessionId','occurrenceId','status','revision','startedAt','completedAt','sourceSnapshot','queue','results','skippedSets','events','feedback','activeSince','pausedAt','accumulatedActiveMs']);
 const TOP_KEYS=new Set(['kind','occurrence','prescriptionSnapshot','executionBody']);
+const PREPARATION_VERSION=1;
+const PREPARATION_TOP_KEYS=new Set([...TOP_KEYS,'preparationContractVersion']);
+const PREPARATION_EXECUTION_KEYS=new Set([...EXECUTION_KEYS,'preparationResults']);
 const fail=reason=>{throw new Error('U60_PRIVATE_'+reason);};
 const uuid=value=>{
   const id=String(value||'').trim().toLowerCase();
@@ -44,8 +48,10 @@ const clockFieldsValid=body=>{
 const sameActor=(before,after)=>
   before.userId===after.userId&&before.role===after.role&&
   before.clientId===after.clientId;
-function verifyResponse(raw,clientId,occurrenceId){
-  if(!obj(raw)||!only(raw,TOP_KEYS)||raw.kind!=='private-occurrence'
+function verifyResponse(raw,clientId,occurrenceId,preparationVersion=0){
+  const extended=preparationVersion===PREPARATION_VERSION;
+  if(!obj(raw)||!only(raw,extended?PREPARATION_TOP_KEYS:TOP_KEYS)
+    ||(extended&&raw.preparationContractVersion!==PREPARATION_VERSION)||raw.kind!=='private-occurrence'
     ||!obj(raw.occurrence)||!only(raw.occurrence,OCCURRENCE_KEYS)
     ||!obj(raw.prescriptionSnapshot)
     ||!only(raw.prescriptionSnapshot,SNAPSHOT_KEYS))
@@ -67,7 +73,7 @@ function verifyResponse(raw,clientId,occurrenceId){
       fail('EXECUTION_DRIFT');
   }else{
     const b=raw.executionBody;
-    if(!obj(b)||!only(b,EXECUTION_KEYS)||!obj(b.sourceSnapshot)
+    if(!obj(b)||!only(b,extended?PREPARATION_EXECUTION_KEYS:EXECUTION_KEYS)||!obj(b.sourceSnapshot)
       ||!only(b.sourceSnapshot,SNAPSHOT_KEYS)
       ||JSON.stringify(b.queue)!==JSON.stringify(p.queue)
       ||uuid(b.id)!==uuid(o.executionId)
@@ -85,21 +91,32 @@ function verifyResponse(raw,clientId,occurrenceId){
       ||JSON.stringify(b.sourceSnapshot.queue)!==JSON.stringify(p.queue)
       ||JSON.stringify(b.sourceSnapshot.blocks)!==JSON.stringify(p.blocks))
       fail('EXECUTION_DRIFT');
+    if(extended){
+      // A missing field means an incomplete negotiated response, not zero sets.
+      // The existing server-authenticated frozen queue is the only read source.
+      if(!Object.hasOwn(b,'preparationResults')||!Array.isArray(b.preparationResults)
+        ||!validatePreparationObservations({sessionId:b.sessionId,planSnapshot:p,preparationResults:b.preparationResults})
+        ||b.preparationResults.some(row=>!p.queue.some(item=>item.blockId===row.blockId&&item.exerciseId===row.exerciseId&&!item.substitutedFromExerciseId)))
+        fail('PREPARATION_CONTENT_INVALID');
+    }
   }
   return Object.freeze({
+    ...(extended?{preparationContractVersion:PREPARATION_VERSION}:{}),
     occurrence:structuredClone(o),prescriptionSnapshot:structuredClone(p),
     executionBody:raw.executionBody==null?null:structuredClone(raw.executionBody),
   });
 }
 export function createOccurrencePrivateReader({
-  enabled=false,transport,getAuthContext,
+  enabled=false,transport,getAuthContext,preparationReadVersion=0,
 }={}){
   if(enabled!==true){
     return Object.freeze({
       enabled:false,read:async()=>fail('NOT_ENABLED'),
     });
   }
-  if(typeof transport?.occurrencePrivateRead!=='function'
+  if(![0,PREPARATION_VERSION].includes(preparationReadVersion))fail('PREPARATION_VERSION_UNSUPPORTED');
+  const method=preparationReadVersion===PREPARATION_VERSION?'occurrencePreparationPrivateRead':'occurrencePrivateRead';
+  if(typeof transport?.[method]!=='function'
     ||typeof getAuthContext!=='function')
     fail('DEPENDENCIES_REQUIRED');
   async function read({clientId,occurrenceId}={}){
@@ -107,12 +124,12 @@ export function createOccurrencePrivateReader({
     const before=actorFrom(await getAuthContext());
     if(before.role!=='coach'&&before.clientId!==owner)
       fail('CLIENT_SCOPE_FORBIDDEN');
-    const result=await transport.occurrencePrivateRead(before.accessToken,{
+    const result=await transport[method](before.accessToken,{
       clientId:owner,occurrenceId:id,
     });
     const after=actorFrom(await getAuthContext());
     if(!sameActor(before,after))fail('AUTH_CONTEXT_CHANGED');
-    const verified=verifyResponse(result,owner,id);
+    const verified=verifyResponse(result,owner,id,preparationReadVersion);
     // SQL U60 guarantees a linked appointment OR a confirmed published
     // autonomous source. Never reintroduce an appointment requirement here.
     if(before.role!=='coach'&&(

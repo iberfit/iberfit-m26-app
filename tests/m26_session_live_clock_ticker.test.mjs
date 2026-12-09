@@ -208,3 +208,43 @@ test('SIGNATURE expiry changes the rest heading and status without rebuilding th
     context.execution.restUntil=new Date(now+1000).toISOString();[...clock.intervals.values()][0].fn();assert.equal(notice.hidden,true);assert.equal(phase.textContent,'Descanso activo');
   }finally{controller.destroy();Date.now=originalNow;}
 });
+
+test('EX25 live expiry clears the active rest panel marker and restores it on extension without rerender',()=>{
+  const attrs=new Map([['data-session-rest-active','true']]);
+  const classes=new Set(['is-active']);
+  const panel={getAttribute:key=>attrs.get(key),setAttribute:(key,value)=>attrs.set(key,value),classList:{toggle(key,on){if(on)classes.add(key);else classes.delete(key);}}};
+  const root=makeRoot({'[data-session-rest-countdown-value]':makeNode(),'[data-session-rest-focus]':panel});
+  const visibility=new FakeTarget(),lifecycle=new FakeTarget(),clock=makeClock();
+  const originalNow=Date.now;let now=Date.parse('2026-12-04T10:00:00Z');Date.now=()=>now;
+  const context={actor:{role:'client',userId:'clock'},execution:{id:'e',status:'active',syncStatus:'clean',activeSince:new Date(now).toISOString(),restUntil:new Date(now+2000).toISOString()}};
+  let renders=0;const controller=createSessionController({root,getContext:()=>context,render:()=>{renders++;},liveTelemetryController:telemetryStub,lifecycleTarget:lifecycle,visibilityTarget:visibility,clockTarget:clock});
+  try{controller.mount();now+=2000;[...clock.intervals.values()][0].fn();
+    assert.equal(attrs.get('data-session-rest-active'),'false');assert.equal(classes.has('is-active'),false);
+    context.execution.restUntil=new Date(now+15000).toISOString();[...clock.intervals.values()][0].fn();
+    assert.equal(attrs.get('data-session-rest-active'),'true');assert.equal(classes.has('is-active'),true);assert.equal(renders,0);
+  }finally{controller.destroy();Date.now=originalNow;}
+});
+
+test('EX25 live rest labels stay in selected language during countdown and expiry',()=>{
+  const descriptor=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  const originalNow=Date.now;let now=Date.parse('2026-12-04T10:00:00Z');Date.now=()=>now;
+  try{
+    for(const [lang,active,rest,recorded,ready] of [
+      ['en','Rest active','Rest','Set recorded','Ready'],
+      ['fr','Repos actif','Repos','Série enregistrée','Prêt'],
+      ['pt','Descanso ativo','Descanso','Série registada','Pronto'],
+      ['es','Descanso activo','Descanso','Serie registrada','Listo'],
+    ]){
+      Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:key=>key==='iberfit:m26:ui-language'?lang:null}});
+      const phase=makeNode(),label=makeNode();
+      const root=makeRoot({'[data-session-rest-countdown-value]':makeNode(),'[data-session-rest-phase-label]':phase,'[data-session-rest-timer-label]':label});
+      const visibility=new FakeTarget(),lifecycle=new FakeTarget(),clock=makeClock();
+      const context={actor:{role:'client',userId:'clock'},execution:{id:'e',status:'active',syncStatus:'clean',activeSince:new Date(now).toISOString(),restUntil:new Date(now+2000).toISOString()}};
+      const controller=createSessionController({root,getContext:()=>context,render:()=>assert.fail('must not rerender'),liveTelemetryController:telemetryStub,lifecycleTarget:lifecycle,visibilityTarget:visibility,clockTarget:clock});
+      try{controller.mount();assert.equal(phase.textContent,active,lang);assert.equal(label.textContent,rest,lang);
+        now+=2000;[...clock.intervals.values()][0].fn();assert.equal(phase.textContent,recorded,lang);assert.equal(label.textContent,ready,lang);
+        [...clock.intervals.values()][0].fn();assert.equal(phase.textContent,recorded,lang);
+      }finally{controller.destroy();}
+    }
+  }finally{Date.now=originalNow;if(descriptor)Object.defineProperty(globalThis,'localStorage',descriptor);else delete globalThis.localStorage;}
+});

@@ -38,6 +38,7 @@ export async function inspectOwnerDeviceData({
   telemetry,
   wearables,
   sessionTemplates,
+  encryptedRecovery,
 }={}){
   const failures=[];
 
@@ -55,10 +56,23 @@ export async function inspectOwnerDeviceData({
   );
   const recoveryRows=await inspect(
     'recovery',
-    ()=>recovery?.list?.({includeSettled:true})??Promise.reject(new Error('M26_DEVICE_RECOVERY_INSPECT_UNAVAILABLE')),
+    async()=>{
+      const rows=await (recovery?.list?.({includeSettled:true})??Promise.reject(new Error('M26_DEVICE_RECOVERY_INSPECT_UNAVAILABLE')));
+      const conflicts=typeof recovery?.listConflicts==='function'?await recovery.listConflicts():[];
+      if(!Array.isArray(rows)||!Array.isArray(conflicts))throw new Error('M26_DEVICE_INSPECTION_INVALID_RESULT');
+      return [...rows,...conflicts];
+    },
     [],
     failures
   );
+  // Optional until the encrypted archive is mounted. A locked ciphertext
+  // cannot yield a trustworthy count; warn instead of claiming zero drafts.
+  if(encryptedRecovery!==undefined){
+    const pending=await inspect('encryptedRecovery',
+      ()=>encryptedRecovery?.inspectPending?.()??Promise.reject(new Error('M26_DEVICE_ENCRYPTED_RECOVERY_INSPECT_UNAVAILABLE')),
+      null,failures,value=>typeof value?.present==='boolean'&&value.countKnown===!value.present);
+    if(pending?.present)failures.push(Object.freeze({source:'encryptedRecovery',code:'M26_DEVICE_ENCRYPTED_RECOVERY_COUNT_UNKNOWN'}));
+  }
   const telemetrySummary=await inspect(
     'telemetry',
     ()=>telemetry?.summary?.()??Promise.reject(new Error('M26_DEVICE_TELEMETRY_INSPECT_UNAVAILABLE')),
@@ -169,6 +183,7 @@ export async function clearOwnerDeviceData({
   sessionTemplates,
   productivity,
   clearPreferences,
+  encryptedRecovery,
 }={}){
   const cleared=[];
   const failures=[];
@@ -183,6 +198,8 @@ export async function clearOwnerDeviceData({
     ['productivity',availableMethod(productivity,'clearOwner')],
     ['preferences',clearPreferences],
   ];
+
+  if(encryptedRecovery!==undefined)targets.push(['encryptedRecovery',availableMethod(encryptedRecovery,'clearOwner')]);
 
   for(const [name,fn] of targets){
     await clearTarget(name,fn,cleared,failures);

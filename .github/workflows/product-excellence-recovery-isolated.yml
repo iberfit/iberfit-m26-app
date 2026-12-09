@@ -1,0 +1,76 @@
+name: IBERFIT Product Excellence Recovery Isolated
+
+on:
+  pull_request:
+    branches: [canary/rc74-4]
+    paths:
+      - '.github/workflows/product-excellence-recovery-isolated.yml'
+      - 'qa/ex64/**'
+      - 'qa/ex65/**'
+      - 'src/m26/command-bus.js'
+      - 'src/m26/platform/**'
+      - 'src/m26/engagement/**'
+      - 'src/m26/intelligence/action-outcome.js'
+      - 'src/m26/ui/i18n*.js'
+      - 'scripts/ex59_stage_action_outcome.mjs'
+      - 'scripts/ex60_stage_action_receipts.mjs'
+      - 'supabase/migrations/**'
+      - 'tests/m26_2027_*recovery*.test.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: product-excellence-recovery-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-indexeddb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated test browser
+        run: |
+          python -m pip install --only-binary :all: playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Native IndexedDB, reload and two tabs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex65-evidence
+          python qa/ex64/verify_receipts_browser.py 2>&1 | tee /tmp/ex65-evidence/indexeddb.txt
+      - name: Retain browser evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ex65-indexeddb-${{ github.sha }}
+          path: /tmp/ex65-evidence/indexeddb.txt
+  isolated-postgres-wrappers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: PostgreSQL candidate wrapper proof on disposable synthetic schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex65-evidence
+          node qa/ex65/verify_sql_isolated.mjs 2>&1 | tee /tmp/ex65-evidence/postgres.txt
+      - name: Retain PostgreSQL evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ex65-postgres-${{ github.sha }}
+          path: /tmp/ex65-evidence/postgres.txt

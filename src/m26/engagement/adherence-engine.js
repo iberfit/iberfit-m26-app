@@ -131,7 +131,8 @@ export function deriveAdherenceTrajectoryFromSummaries({d7=null,d28=null,d90=nul
     status='sustained-low';
   }else if(windows.d28.evidence&&windows.d28.adherence<0.6){
     status='below-plan';
-  }else if(windows.d28.evidence){
+  }else if(comparableShortMid){
+    // A strong four-week result alone does not establish recent stability.
     status='stable';
   }
   const copy=trajectoryCopy(status);

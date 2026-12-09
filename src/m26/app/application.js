@@ -1,3 +1,4 @@
+import {invalidateSessionPdfExport} from '../workflows/session-pdf.js';
 import {createPublishedSessionEntryReplay} from '../rc39/published-session-entry-intent.js';
 import {normalizeAuthorizedRoles,resolveActiveRole,canSwitchApplication,readPreferredApplicationRole,writePreferredApplicationRole,clearPreferredApplicationRole} from '../rc39/multi-role.js';
 import {createCommunicationTransport} from '../communication/transport.js';
@@ -43,7 +44,7 @@ import {createIberfitPosthogObserver} from '../analytics/posthog-manual.js';
 import {createCoachProductivityController} from '../productivity/coach-productivity.js';
 import {createClientAvatarController} from '../profile/client-avatar.js';
 import {createWorkspaceEntryGate} from './workspace-entry-gate.js';
-import {resolveCurrentSessionForEntry,resolveRecoveredSessionForEntry,recoverAuthenticatedRemoteExecution} from '../workflows/session-entry-freshness.js';
+import {resolveCurrentSessionForEntry,resolveRecoveredSessionForEntry,sessionConflictClientAuthorization,sessionConflictReviewAuthorization,recoverAuthenticatedRemoteExecution,selectLocalRecoverySnapshot,runLocalRecoveryRead} from '../workflows/session-entry-freshness.js';
 import {createM26MotionController} from '../motion/motion-controller.js';
 import {createContextualGuidanceController} from '../guidance/contextual-guidance.js';
 import {createProgressiveOnboardingController} from '../onboarding/progressive-onboarding.js';
@@ -52,7 +53,7 @@ import {renderRouteView,hydrateCoachPlanningBatchOnToggle} from '../modules/rout
 import {createWorkflowController} from './workflow-controller.js';
 import {createInvitationAttemptTracker} from '../workflows/coach-invitation-outcome.js';
 import {createProfessionalFollowupController} from '../workflows/professional-followup-controller.js';
-import {hasTrainingService} from '../domain/training-service.js';
+import {hasTrainingService,trainingServiceActive} from '../domain/training-service.js';
 import {selectCurrentTrainingCycle} from '../workflows/planning-workflow.js';
 import {buildProfessionalGoalMeasurementReview,goalReviewText} from '../planning/goal-review.js';
 import {createSessionVault,sessionExpiresSoon} from './session-vault.js';
@@ -69,7 +70,7 @@ import {withAuthOperationTimeout} from './auth-operation-timeout.js';
 import {inspectPasswordRecoveryHash,recoveryUrlWithoutFragment} from './password-recovery.js';
 import {loadExerciseCatalog} from '../exercises/catalog.js';
 import {createSessionDraft,sessionDraftDefaultsFromState} from '../workflows/session-builder.js';
-import {createReusableSessionDraft,createSessionTemplateRepository,createDraftFromSessionTemplate,resolveSessionTemplateSelection} from '../productivity/session-reuse.js';
+import {createReusableSessionDraft,createSessionTemplateRepository,createDraftFromSessionTemplate,resolveSessionTemplateSelection,appendSessionTemplateBlocks} from '../productivity/session-reuse.js';
 import {createExecution} from '../workflows/session-execution.js';
 import {renderSessionBuilder,renderGuidedExecution} from '../workflows/session-ui.js';
 import {createExercisePerformanceMemoryReader} from '../engagement/exercise-performance-engine.js';
@@ -78,6 +79,7 @@ import {createDatedOccurrenceQaUi} from '../workflows/occurrence-qa-ui.js';
 import {sessionCommandFailureOutcome} from '../workflows/session-sync-recovery-ui.js';
 import {createActionState} from '../ui/action-state.js';
 import {createExecutionRecoveryStore,createExecutionRecoveryCoordinator} from '../workflows/session-recovery.js';
+import {createProtectedRecoveryReviewUi,protectedRecoveryReviewQaEnabled} from '../workflows/protected-recovery-review-ui.js';
 import {registerM26ServiceWorker,createConnectivitySync,observeConnectivity} from '../platform/pwa.js';
 import {loadExerciseMediaMap} from '../library/exercise-media.js';
 import {createExerciseVideoExperienceController} from '../library/exercise-video-player.js';
@@ -128,6 +130,7 @@ const PUBLISHED_SESSION_STATES=new Set(['disponible','published','publicado','ac
 function publishedSessionForClient(records=[],clientId){return records.map(normalizePublishedSession).filter((item)=>item.id&&item.clientId===clientId&&item.blocks.length&&PUBLISHED_SESSION_STATES.has(String(item.status||'').trim().toLowerCase())).sort((a,b)=>Number(b.revision||0)-Number(a.revision||0)||(safeTime(b.createdAt)||0)-(safeTime(a.createdAt)||0))[0]||null;}
 function friendlyError(error){
   const code=String(error?.message||error||'');
+  if(/M26_RECOVERY_WRITE_CONFLICT/.test(code))return 'No se pudo confirmar el guardado: hay otra copia del entrenamiento o el almacenamiento no está disponible. No cierres esta sesión; los cambios actuales podrían no estar guardados.';
   if(/M26_SESSION_DRAFT_DELETE_REQUIRES_CONNECTION/.test(code))return 'Para descartar un borrador sincronizado necesitas conexión. No se ha eliminado ningún dato.';
   if(/M26_SESSION_DRAFT_DELETE_FAILED|M26_SESSION_DRAFT_LOCAL_DELETE_FAILED/.test(code))return 'No se pudo eliminar el borrador de forma completa. Se mantiene abierto para que puedas reintentarlo sin perder información.';
   if(/M35_SESSION_CONFIRM_NOT_VISIBLE/.test(code))return 'El servidor aceptó la publicación, pero no pudimos confirmar que aparezca en el expediente. El borrador se conserva; no crees otra sesión.';
@@ -507,7 +510,7 @@ export async function createM26Application({root=document.querySelector('#app'),
   const communicationTransport=runtime.enabled?createCommunicationTransport({runtime}):null;
   const adminTransport=runtime.enabled?createAdminTransport({runtime}):null;
   let activeApplicationRole=null;
-  let transport=null,session=null,store=createCanonicalStore(),catalog=null,mediaMap=null,shell=null,clientHistoryDemand=null,productivity=null,motion=null,guidance=null,onboarding=null,mediaExperience=null,avatarController=null,workflow=null,engagement=null,wearables=null,verification=null,sessionController=null,iriExternalReports=null,iriPhotogrammetry=null,iriReportGovernance=null,evolutionReportGovernance=null,rc39=null,communication=null,communicationService=null,admin=null,adminService=null,operationRepository=null,draftRepository=null,sessionTemplateRepository=null,telemetryOutbox=null,telemetryRemoteSync=null,telemetrySyncStop=null,commandBus=null,recoveryStore=null,recoveryCoordinator=null,connectivityStop=null,templateConnectivityStop=null,sessionForegroundRefresh=null,sessionUi=null,datedUi=null,authMode='login',recoverySession=null,loginBusy=false,refreshInFlight=null,refreshInFlightOwnerSession=null,deviceClearBusy=false,mfaState=null,sessionRetryAvailable=false,accountSecurityBusy=false,emailOtpSession=null;
+  let transport=null,session=null,store=createCanonicalStore(),catalog=null,mediaMap=null,shell=null,clientHistoryDemand=null,productivity=null,motion=null,guidance=null,onboarding=null,mediaExperience=null,avatarController=null,workflow=null,engagement=null,wearables=null,verification=null,sessionController=null,iriExternalReports=null,iriPhotogrammetry=null,iriReportGovernance=null,evolutionReportGovernance=null,rc39=null,communication=null,communicationService=null,admin=null,adminService=null,operationRepository=null,draftRepository=null,sessionTemplateRepository=null,telemetryOutbox=null,telemetryRemoteSync=null,telemetrySyncStop=null,commandBus=null,recoveryStore=null,recoveryCoordinator=null,protectedRecoveryReviewUi=null,connectivityStop=null,templateConnectivityStop=null,sessionForegroundRefresh=null,sessionUi=null,datedUi=null,authMode='login',recoverySession=null,loginBusy=false,refreshInFlight=null,refreshInFlightOwnerSession=null,deviceClearBusy=false,mfaState=null,sessionRetryAvailable=false,accountSecurityBusy=false,emailOtpSession=null;
   let progressiveControllerMountGeneration=0;
   let progressiveControllerMountPromise=null;
   let roleSwitchBusy=false;
@@ -1163,6 +1166,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       actionState:sessionUi.actionState,
       mediaMap,
       role,
+      conflictReviewAvailable:typeof recoveryCoordinator?.reviewConflicts==='function',
       clientContext:sessionClientContext,
       wearableContext:role==='client'&&memoryClientId&&
         String(state?.identity?.clientId||state?.identity?.client_id||'')===memoryClientId
@@ -1195,9 +1199,11 @@ export async function createM26Application({root=document.querySelector('#app'),
       (datedArea==='sesion'||(role==='coach'&&datedArea==='planificacion'))&&
       datedUi?.enabled
       ?datedUi.renderPanel():'';
-    const markup=renderRouteView(role==='client'&&datedPanel
-      ?{...routeVm,qaDatedPanel:datedPanel}
-      :routeVm);
+    const detachedReviewAvailable=datedArea==='sesion'&&['client','coach'].includes(role)&&
+      !sessionUi&&!datedUi?.hasBlockingWorkout()&&typeof recoveryCoordinator?.reviewDetachedConflicts==='function';
+    const markup=renderRouteView({...routeVm,detachedReviewAvailable,
+      protectedRecoveryReviewAvailable:detachedReviewAvailable&&protectedRecoveryReviewUi?.available()===true,
+      ...(role==='client'&&datedPanel?{qaDatedPanel:datedPanel}:{})});
     qaStage('rc64-route-html-ready');
     if(isQaCoach&&!historyReady&&['clientes','ajustes'].includes(String(shellVm?.activeArea||''))){
       const status=qaCoachHistory.clientId===selected
@@ -1397,14 +1403,28 @@ export async function createM26Application({root=document.querySelector('#app'),
     sessionUi.actionState.message=`Plantilla “${template.name}” v${template.version} cargada como borrador independiente.`;
     return sessionUi.draft;
   }
+  function appendCurrentTemplateBlocks(templateId,selection,indices){
+    if(!sessionUi?.draft||!sessionTemplateRepository)throw new Error('M26_SESSION_TEMPLATE_REPOSITORY_REQUIRED');
+    captureTemplateScope().assertCurrent();
+    const template=resolveSessionTemplateSelection(sessionTemplateRepository,{id:templateId,...selection});
+    const previousDraft=structuredClone(sessionUi.draft);
+    const nextDraft=appendSessionTemplateBlocks(sessionUi.draft,template,indices,catalog);
+    sessionUi.templateUndo=Object.freeze({draft:previousDraft,append:true,adaptation:sessionUi.templateAdaptation||null});
+    sessionUi.draft=nextDraft;
+    sessionUi.undoRemoval=null;
+    sessionUi.templates=sessionTemplateRepository.list();
+    sessionUi.actionState.status='success';
+    sessionUi.actionState.message='Bloques añadidos al borrador. Revisa la prescripción antes de publicar.';
+    return nextDraft;
+  }
   function restoreCurrentTemplateLoad(){
     const previous=sessionUi?.templateUndo?.draft;
     if(!sessionUi?.draft||!previous?.id)throw new Error('M26_SESSION_TEMPLATE_UNDO_UNAVAILABLE');
     captureTemplateScope().assertCurrent();
     if(String(previous.clientId||'')!==String(sessionUi.draft.clientId||''))throw new Error('M26_SESSION_TEMPLATE_UNDO_SCOPE_MISMATCH');
     sessionUi.draft=structuredClone(previous);
+    sessionUi.templateAdaptation=sessionUi.templateUndo.append?sessionUi.templateUndo.adaptation:null;
     sessionUi.templateUndo=null;
-    sessionUi.templateAdaptation=null;
     sessionUi.undoRemoval=null;
     sessionUi.actionState.status='success';
     sessionUi.actionState.message='Borrador anterior restaurado.';
@@ -1614,25 +1634,35 @@ export async function createM26Application({root=document.querySelector('#app'),
     store.navigate('sesion');
     return Object.freeze({ok:true,local:true,remote:true});
   }
-  async function restoreExecution({signal}={}){
+  async function restoreExecution({signal,manual=false,entryCurrent=()=>true}={}){
     const ownerCoordinator=recoveryCoordinator;
     const ownerUserId=String(session?.user?.id||'');
-    if(signal?.aborted||!ownerCoordinator||!ownerUserId)return false;
-    // Listing validates and expires snapshots; a separate full purge doubles local I/O.
-    const state=store.getState();const visible=new Set((state.collections.clients||[]).map((item)=>item.id));const own=state.identity?.clientId||null;
-    const snapshots=await ownerCoordinator.list?.()||[];
-    if(signal?.aborted||recoveryCoordinator!==ownerCoordinator||String(session?.user?.id||'')!==ownerUserId)return false;
-    const fresh=store.getState();
-    if(['id','role','clientId'].some((key)=>String(fresh.identity?.[key]||'')!==String(state.identity?.[key]||''))||String(fresh.selectedClientId||'')!==String(state.selectedClientId||''))return false;
-    const snapshot=snapshots.find((item)=>{
-      if(!visible.has(item.execution?.clientId)||(state.identity?.role==='client'&&item.execution?.clientId!==own))return false;
-      try{return Boolean(resolveRecoveredSessionForEntry({
-        state,snapshot:item,clientId:item.execution.clientId,role:String(state.identity?.role||'client'),
-      }));}catch{return false;}
-    });if(!snapshot?.execution||!snapshot?.session)return false;
-    sessionUi={draft:null,query:'',actionState:createActionState(),session:snapshot.session,execution:snapshot.execution,
-      sessionRevision:snapshot.sessionRevision??snapshot.session.revision??0,appointmentId:snapshot.appointmentId||null};
-    sessionUi.actionState.status='success';sessionUi.actionState.message='Sesión recuperada desde este dispositivo.';store.navigate('sesion');return true;
+    const ownerLease=hydrationLeaseFor(session);
+    const getScope=()=>{
+      if(!entryCurrent()||!ownerCoordinator||recoveryCoordinator!==ownerCoordinator||!ownerUserId||
+        String(session?.user?.id||'')!==ownerUserId||hydrationLeaseFor(session)!==ownerLease||sessionUi||datedUi?.hasBlockingWorkout())return null;
+      const scope=store.getWorkspaceScopeSnapshot();
+      if(!['client','coach'].includes(scope.identity?.role)||scope.identity.id!==ownerUserId||
+        (manual&&scope.activeArea!=='sesion'))return null;
+      return JSON.stringify(scope);
+    };
+    const scope=store.getWorkspaceScopeSnapshot();
+    const clientId=scope.identity?.role==='client'?scope.identity.clientId:scope.selectedClientId;
+    if(!clientId)return false;
+    // Restrict the read to the selected authorized client; do not scan every
+    // Coach client on login or implicitly enter another client's workspace.
+    return runLocalRecoveryRead({getScope,subscribe:store.subscribeInvalidation,signal,
+      read:()=>ownerCoordinator.list({clientId}),commit:snapshots=>{
+        const snapshot=selectLocalRecoverySnapshot({state:store.getState(),snapshots,ownerId:ownerUserId,requireUnique:manual,
+          resolve:args=>resolveRecoveredSessionForEntry({...args})});
+        if(!snapshot?.execution||!snapshot?.session)return false;
+        sessionUi={draft:null,query:'',actionState:createActionState(),session:snapshot.session,execution:snapshot.execution,
+          sessionRevision:snapshot.sessionRevision??snapshot.session.revision??0,appointmentId:snapshot.appointmentId||null};
+        sessionUi.actionState.status='success';sessionUi.actionState.message='Sesión recuperada desde este dispositivo.';store.navigate('sesion');if(manual)render();return true;
+      }});
+  }
+  async function resumeInterruptedExecution({signal}={}){
+    return workspaceEntryGate.run('resume-local-workout',({isCurrent})=>restoreExecution({signal,manual:true,entryCurrent:isCurrent}));
   }
   async function restoreExecutionAfterAuthentication(){
     return recoverExecutionAfterAuthentication({restoreExecution,pendingIriExternalReportIntent,reportDiagnostic});
@@ -1799,8 +1829,50 @@ export async function createM26Application({root=document.querySelector('#app'),
     recoveryCoordinator=createExecutionRecoveryCoordinator({
       store:scopedRecoveryStore,commandBus,isOnline:()=>navigator.onLine!==false,
       getActiveContext:()=>scopedRecoveryCurrent()?sessionUi:null,
+      isCurrentOwner:scopedRecoveryCurrent,
+      canReviewConflict:(context)=>{
+        if(!scopedRecoveryCurrent()||sessionUi!==context)return false;
+        return sessionConflictReviewAuthorization({ownerId,context,
+          state:store.getSessionReviewScopeSnapshot(context.execution?.clientId,context.execution?.sessionId)});
+      },
+      getDetachedReviewScope:()=>{
+        if(!scopedRecoveryCurrent()||sessionUi||datedUi?.hasBlockingWorkout())return null;
+        const scope=store.getRouteAuthorizationSnapshot();
+        if(scope.activeArea!=='sesion'||scope.hydration?.status!=='ready')return null;
+        const clientId=scope.identity?.role==='client'?scope.identity.clientId:scope.selectedClientId;
+        const client=scope.collections.clients.find(row=>row.id===clientId);
+        if(!client||!trainingServiceActive(client))return null;
+        const role=sessionConflictClientAuthorization({ownerId,clientId,
+          state:store.getSessionReviewScopeSnapshot(clientId,'')});
+        return role?{role,clientId}:null;
+      },
+      canReviewDetachedConflict:(snapshot)=>scopedRecoveryCurrent()&&sessionConflictReviewAuthorization({ownerId,context:snapshot,
+        state:store.getSessionReviewScopeSnapshot(snapshot.execution.clientId,snapshot.execution.sessionId)}),
       onReconcileError:(error)=>{if(scopedRecoveryCurrent())reportDiagnostic('session-recovery-reconcile',error);},
     });
+    // EX37 · Synthetic Canary opt-in only; never active for real clients or PROD.
+    // No storage opening, phrase derivation or network request until an explicit review.
+    if(protectedRecoveryReviewQaEnabled({runtime,config:runtimeConfig,email:session?.user?.email})){
+      protectedRecoveryReviewUi=createProtectedRecoveryReviewUi({root,ownerId,projectRef:runtime.projectRef,
+        subscribe:store.subscribeInvalidation,
+        getScope:()=>{
+          if(!scopedRecoveryCurrent()||hydrationLeaseFor(session)!==operationOwnerLease||!currentToken()||
+            !Number.isSafeInteger(session?.expiresAt)||session.expiresAt<=Math.floor(Date.now()/1000)||
+            sessionUi||datedUi?.hasBlockingWorkout())return null;
+          const scope=store.getRouteAuthorizationSnapshot();
+          if(scope.activeArea!=='sesion'||scope.hydration?.status!=='ready')return null;
+          const clientId=scope.identity?.role==='client'?scope.identity.clientId:scope.selectedClientId;
+          const client=scope.collections.clients.find(row=>row.id===clientId);
+          if(!client||!trainingServiceActive(client))return null;
+          const role=sessionConflictClientAuthorization({ownerId,clientId,state:store.getSessionReviewScopeSnapshot(clientId,'')});
+          return role?{ownerId,projectRef:runtime.projectRef,role,clientId}:null;
+        },
+        canReviewSnapshot:(snapshot,scope)=>snapshot.execution?.clientId===scope.clientId&&
+          sessionConflictReviewAuthorization({ownerId,context:snapshot,
+            state:store.getSessionReviewScopeSnapshot(snapshot.execution.clientId,snapshot.execution.sessionId)})===scope.role,
+      });
+      protectedRecoveryReviewUi.mount();
+    }
     iriExternalReports=createIriExternalReportController({root,store,runtime,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},isOnline:()=>navigator.onLine!==false});
     iriPhotogrammetry=createIriPhotogrammetryController({root,store,runtime,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},isOnline:()=>navigator.onLine!==false,onDiagnostic:(code,error)=>reportDiagnostic(code,error)});
     iriReportGovernance=createIriReportGovernanceService({runtime});
@@ -1984,7 +2056,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     communication=createCommunicationController({root,store,service:communicationService,render});
     admin=createAdminController({root,store,service:adminService,render,getSessionLease:()=>hydrationLeaseFor(session)});
     const sessionDraftScope=captureSessionDraftScope();
-    sessionController=createSessionController({root,telemetryOutbox,telemetryRemoteSync,getContext:()=>({...(sessionUi||{}),catalog,mediaMap,role:String(store.getSessionActorSnapshot().identity?.role||'coach'),commandBus,online:navigator.onLine!==false,recoveryCoordinator,setQuery:(query)=>{if(sessionUi)sessionUi.query=query;},libraryVisibleLimit:sessionUi?.libraryVisibleLimit||24,setLibraryVisibleLimit:(n)=>{if(sessionUi)sessionUi.libraryVisibleLimit=Math.min(10000,Math.max(24,Math.ceil(Number(n||24)/24)*24));},setFilter:(key,value)=>{if(!sessionUi)return;const safeKey=String(key||'').trim();if(!['pattern','equipment','difficulty','intent'].includes(safeKey))return;const next={...(sessionUi.filters||{})};const normalized=String(value||'').trim();if(normalized)next[safeKey]=normalized;else delete next[safeKey];sessionUi.filters=next;},builderUndo:sessionUi?.undoRemoval||null,setBuilderUndo:(value)=>{if(sessionUi)sessionUi.undoRemoval=value||null;},templateUndo:sessionUi?.templateUndo||null,restoreTemplateLoad:restoreCurrentTemplateLoad,clearTemplateUndo:clearCurrentTemplateUndo,autosaveDraft:(draft)=>saveSessionDraft(draft,sessionDraftScope),discardDraft:discardCurrentSessionDraft,saveTemplate:saveCurrentSessionTemplate,loadTemplate:loadCurrentSessionTemplate,onPublished:captureSessionPublication(sessionUi,sessionDraftScope),onExit:exitSessionWorkspace,actor:{userId:String(store.getSessionActorSnapshot().identity?.id||session?.user?.id||'')||null,role:String(store.getSessionActorSnapshot().identity?.role||'').trim().toLowerCase()||null,clientId:String(store.getSessionActorSnapshot().identity?.clientId||'')||null},appointmentId:sessionUi?.appointmentId||null,sessionRevision:sessionUi?.session?.revision||0}),
+    sessionController=createSessionController({root,telemetryOutbox,telemetryRemoteSync,getContext:()=>({...(sessionUi||{}),catalog,mediaMap,role:String(store.getSessionActorSnapshot().identity?.role||'coach'),commandBus,online:navigator.onLine!==false,recoveryCoordinator,resumeInterruptedExecution,detachedReviewWorkspace:()=>store.getWorkspaceScopeSnapshot(),setQuery:(query)=>{if(sessionUi)sessionUi.query=query;},libraryVisibleLimit:sessionUi?.libraryVisibleLimit||24,setLibraryVisibleLimit:(n)=>{if(sessionUi)sessionUi.libraryVisibleLimit=Math.min(10000,Math.max(24,Math.ceil(Number(n||24)/24)*24));},setFilter:(key,value)=>{if(!sessionUi)return;const safeKey=String(key||'').trim();if(!['pattern','equipment','difficulty','intent'].includes(safeKey))return;const next={...(sessionUi.filters||{})};const normalized=String(value||'').trim();if(normalized)next[safeKey]=normalized;else delete next[safeKey];sessionUi.filters=next;},builderUndo:sessionUi?.undoRemoval||null,setBuilderUndo:(value)=>{if(sessionUi)sessionUi.undoRemoval=value||null;},templateUndo:sessionUi?.templateUndo||null,restoreTemplateLoad:restoreCurrentTemplateLoad,clearTemplateUndo:clearCurrentTemplateUndo,autosaveDraft:(draft)=>saveSessionDraft(draft,sessionDraftScope),discardDraft:discardCurrentSessionDraft,saveTemplate:saveCurrentSessionTemplate,loadTemplate:loadCurrentSessionTemplate,appendTemplateBlocks:appendCurrentTemplateBlocks,onPublished:captureSessionPublication(sessionUi,sessionDraftScope),onExit:exitSessionWorkspace,actor:{userId:String(store.getSessionActorSnapshot().identity?.id||session?.user?.id||'')||null,role:String(store.getSessionActorSnapshot().identity?.role||'').trim().toLowerCase()||null,clientId:String(store.getSessionActorSnapshot().identity?.clientId||'')||null},appointmentId:sessionUi?.appointmentId||null,sessionRevision:sessionUi?.sessionRevision??sessionUi?.session?.revision??0}),
       getSessionEntryState:()=>store.getState(),
       onOperationResult:(operation,result)=>posthogObserver.recordOperation(operation,result),
       render,onError:(error)=>{reportSoftDiagnostic('session-action',error);if(sessionUi){const recovery=sessionCommandFailureOutcome(error,{role:store.getSessionActorSnapshot().identity?.role,draft:sessionUi.draft,catalog});sessionUi.actionState.status=recovery?.status||'error';sessionUi.actionState.message=recovery?.message||friendlyError(error);}render();}});
@@ -2432,7 +2504,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       deviceClearBusy=false;
     }
   }
-  function destroyControllers({preserveWorkflowDrafts=true}={}){commandBus?.dispose?.();firstSessionEntryReplay.cancel();datedUi?.destroy?.();datedUi=null;clientHistoryDemand?.destroy?.();clientHistoryDemand=null;workspaceEntryGate.cancel();cancelProgressiveControllerMounts();if(preserveWorkflowDrafts)void workflow?.flushLocalDrafts?.();if(root?.dataset){delete root.dataset.m26Interactive;delete root.dataset.m26SessionEntryReady;}telemetrySyncStop?.();telemetrySyncStop=null;templateConnectivityStop?.();templateConnectivityStop=null;connectivityStop?.();connectivityStop=null;iriExternalReports?.destroy?.();iriPhotogrammetry?.destroy?.();sessionController?.destroy?.();admin?.destroy?.();communication?.destroy?.();rc39?.destroy?.();verification?.destroy?.();engagement?.destroy?.();wearables?.destroy?.();mediaExperience?.destroy?.();avatarController?.destroy?.();onboarding?.destroy?.();guidance?.destroy?.();motion?.destroy?.();productivity?.destroy?.();workflow?.destroy?.();shell?.destroy?.();iriExternalReports=null;iriPhotogrammetry=null;iriReportGovernance=null;admin=null;adminService=null;communication=null;communicationService=null;rc39=null;sessionController=verification=wearables=engagement=workflow=mediaExperience=avatarController=onboarding=guidance=motion=productivity=shell=null;sessionUi=null;operationRepository=draftRepository=sessionTemplateRepository=commandBus=recoveryStore=recoveryCoordinator=null;telemetryRemoteSync=telemetryOutbox=null;root.removeEventListener('click',guardSessionNavigation,true);root.removeEventListener('m26:logout',onLogout);root.removeEventListener('m26:logout-all-sessions',onLogoutAllSessions);root.removeEventListener('m26:logout-and-clear-device',onLogoutAndClearDevice);root.removeEventListener('m26:account-password-recovery',onAccountPasswordRecoveryEvent);root.removeEventListener('m26:switch-role',onSwitchRole);root.removeEventListener('m26:open-session-builder',onOpenBuilderEvent);root.removeEventListener('m26:start-session',onStartSessionEvent);root.removeEventListener('m26:inspect-operation',onInspectOperation);}
+  function destroyControllers({preserveWorkflowDrafts=true}={}){invalidateSessionPdfExport();protectedRecoveryReviewUi?.destroy();protectedRecoveryReviewUi=null;commandBus?.dispose?.();firstSessionEntryReplay.cancel();datedUi?.destroy?.();datedUi=null;clientHistoryDemand?.destroy?.();clientHistoryDemand=null;workspaceEntryGate.cancel();cancelProgressiveControllerMounts();if(preserveWorkflowDrafts)void workflow?.flushLocalDrafts?.();if(root?.dataset){delete root.dataset.m26Interactive;delete root.dataset.m26SessionEntryReady;}telemetrySyncStop?.();telemetrySyncStop=null;templateConnectivityStop?.();templateConnectivityStop=null;connectivityStop?.();connectivityStop=null;iriExternalReports?.destroy?.();iriPhotogrammetry?.destroy?.();sessionController?.destroy?.();admin?.destroy?.();communication?.destroy?.();rc39?.destroy?.();verification?.destroy?.();engagement?.destroy?.();wearables?.destroy?.();mediaExperience?.destroy?.();avatarController?.destroy?.();onboarding?.destroy?.();guidance?.destroy?.();motion?.destroy?.();productivity?.destroy?.();workflow?.destroy?.();shell?.destroy?.();iriExternalReports=null;iriPhotogrammetry=null;iriReportGovernance=null;admin=null;adminService=null;communication=null;communicationService=null;rc39=null;sessionController=verification=wearables=engagement=workflow=mediaExperience=avatarController=onboarding=guidance=motion=productivity=shell=null;sessionUi=null;operationRepository=draftRepository=sessionTemplateRepository=commandBus=recoveryStore=recoveryCoordinator=null;telemetryRemoteSync=telemetryOutbox=null;root.removeEventListener('click',guardSessionNavigation,true);root.removeEventListener('m26:logout',onLogout);root.removeEventListener('m26:logout-all-sessions',onLogoutAllSessions);root.removeEventListener('m26:logout-and-clear-device',onLogoutAndClearDevice);root.removeEventListener('m26:account-password-recovery',onAccountPasswordRecoveryEvent);root.removeEventListener('m26:switch-role',onSwitchRole);root.removeEventListener('m26:open-session-builder',onOpenBuilderEvent);root.removeEventListener('m26:start-session',onStartSessionEvent);root.removeEventListener('m26:inspect-operation',onInspectOperation);}
 async function onAccountPasswordRecovery(){
   if(accountSecurityBusy||!session?.user?.email||!runtime.enabled)return false;
   accountSecurityBusy=true;

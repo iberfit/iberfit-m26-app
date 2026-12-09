@@ -1,7 +1,11 @@
 const REVIEWABLE_SYNC_STATES=new Set(['conflict','rejected']);
 export const TRAINING_SERVICE_NOT_ACTIVE='TRAINING_SERVICE_NOT_ACTIVE';
 const ACTIONABLE_FAILURE_MESSAGES=Object.freeze({
+  M26_SESSION_TEMPLATE_APPEND_INVALID:{message:'No se pudieron añadir los bloques. Revisa la selección, cierra el grupo activo y vuelve a intentarlo; el borrador se conserva.',focusSelector:'[data-session-template-blocks] > summary'},
+  M26_SESSION_TEMPLATE_APPEND_DUPLICATE:{message:'El borrador ya contiene un bloque idéntico. Si necesitas repetirlo, usa la opción de duplicar bloque.',focusSelector:'[data-session-template-blocks] > summary'},
   M26_SESSION_TEMPLATE_SELECTION_STALE:{message:'La versión de la plantilla seleccionada ha cambiado. Vuelve a seleccionarla; el borrador se conserva.',focusSelector:'[data-session-template-select]'},
+  M26_SESSION_TEMPLATE_REPLACE_CONFIRM_REQUIRED:{message:'Confirma la sustitución del borrador antes de usar la plantilla.',focusSelector:'[data-session-template-replace-confirm]'},
+  M26_SESSION_TEMPLATE_REPLACE_STALE:{message:'El borrador ha cambiado durante la carga. Revísalo y vuelve a confirmar; el borrador se conserva.',focusSelector:'[data-session-template-replace-confirm]'},
   M26_SESSION_TEMPLATE_SELECTION_REQUIRED:{message:'Selecciona una plantilla antes de cargarla.',focusSelector:'[data-session-template-select]'},
   ENTITY_NOT_FOUND:{message:'La sesión aún no existe en el servidor. El borrador está conservado: vuelve a revisar la sesión antes de publicar; no crees copias.',focusSelector:'[data-session-action="preview"]'},
   PREVIEW_REQUIRED:{message:'Revisa la vista previa de la sesión y confirma los datos antes de publicarla.',focusSelector:'[data-session-action="preview"]'},

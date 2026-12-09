@@ -1,0 +1,88 @@
+// No database URLs, secrets, remote project connections or published ports.
+// Actual staged PL/pgSQL runs inside a fresh networkless disposable container;
+// the surrounding dependencies are deliberately synthetic.
+import {execFileSync,spawn} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {randomUUID,createHash} from 'node:crypto';
+import {stageActionReceiptBundle} from '../../scripts/ex60_stage_action_receipts.mjs';
+const fixture=readFileSync(new URL('./sql-fixture.sql',import.meta.url),'utf8');
+const bundle=stageActionReceiptBundle();
+const image='supabase/postgres:17.6.1.147';
+const name=`iberfit-ex65-${randomUUID()}`;
+const db='iberfit_ex65_fixture';
+const password=randomUUID();
+const specs=[['validator','iberfit_validate_action_outcome_v26'],['preflight','iberfit_command_preflight_v26_pre_training_service_guard_v1'],['execute','iberfit_execute_command_v26_pre_training_service_guard_v1']];
+const sha256=s=>createHash('sha256').update(s).digest('hex');
+const sqlLiteral=s=>"'"+s.replaceAll("'","''")+"'";
+const setupSession=`SET ex65.actor='20000000-0000-4000-8000-000000000001'; SET ex65.role='coach'; SET ex65.access='true'; SET ex65.canary='true'; SET ex65.assurance='true';`;
+const op=n=>`'30000000-0000-4000-8000-${String(n).padStart(12,'0')}'`;
+const entity=n=>`'40000000-0000-4000-8000-${String(n).padStart(12,'0')}'`;
+const call=(o,e,...rest)=>`public.ex65_command(${op(o)},${entity(e)}${rest.length?','+rest.join(','):''})`;
+const run=(args,opts={})=>execFileSync('/usr/bin/docker',args,{env:{PATH:'/usr/bin:/bin'},encoding:'utf8',timeout:120000,maxBuffer:4*1024*1024,...opts});
+const psqlArgs=(database=db)=>['exec','-i','-e',`PGPASSWORD=${password}`,name,'psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-U','supabase_admin','-d',database];
+const sql=(input,database=db)=>run(psqlArgs(database),{input,stdio:['pipe','pipe','inherit']}).trim();
+const exec='public.iberfit_execute_command_v26_pre_training_service_guard_v1';
+const pre='public.iberfit_command_preflight_v26_pre_training_service_guard_v1';
+const val='public.iberfit_validate_action_outcome_v26';
+const check=(condition,label)=>`SELECT public.ex65_assert((${condition}),${sqlLiteral(label)});`;
+const condition=(fn,c,field,value)=>`${fn}(${c})->>${sqlLiteral(field)}=${sqlLiteral(value)}`;
+function definitions(key){return specs.map(([part])=>bundle[part][key]+';').join('\n');}
+function acl(){return specs.map(([,fn])=>`REVOKE ALL ON FUNCTION public.${fn}(jsonb) FROM PUBLIC; GRANT EXECUTE ON FUNCTION public.${fn}(jsonb) TO ex65_service;`).join('\n');}
+function verifyDefinitions(key){return specs.map(([part,fn])=>{
+ const expected=key==='rollback'?bundle[part].sourceBodySha256:sha256(bundle[part].definition.split('$function$')[1]);
+ return check(`(SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex')=${sqlLiteral(expected)} AND prosecdef AND proconfig=ARRAY['search_path=""'] AND provolatile=${sqlLiteral(part==='validator'?'s':'v')} FROM pg_proc WHERE oid='public.${fn}(jsonb)'::regprocedure) AND has_function_privilege('ex65_service','public.${fn}(jsonb)','EXECUTE') AND NOT has_function_privilege('ex65_unprivileged','public.${fn}(jsonb)','EXECUTE')`,`${key} ${part} body/security/ACL`);
+}).join('\n');}
+function parallel(query){return new Promise((resolve,reject)=>{
+ const child=spawn('/usr/bin/docker',psqlArgs(),{env:{PATH:'/usr/bin:/bin'},stdio:['pipe','pipe','pipe']});let out='',err='';
+ const timer=setTimeout(()=>child.kill('SIGKILL'),30000);
+ child.stdout.on('data',x=>out+=x);child.stderr.on('data',x=>err+=x);
+ child.on('error',e=>{clearTimeout(timer);reject(e)});child.on('close',code=>{clearTimeout(timer);code===0?resolve(out.trim()):reject(new Error(`parallel SQL failed: ${err}`))});
+ child.stdin.end(setupSession+query);
+ });}
+let started=false;
+try{
+ // Docker must be available; do not substitute a simulated success.
+ run(['version','--format','{{.Server.Version}}']);
+ run(['run','--detach','--name',name,'--network','none','-e','POSTGRES_USER=supabase_admin','-e',`POSTGRES_PASSWORD=${password}`,'-e','POSTGRES_DB=postgres',image]);started=true;
+ if(run(['inspect','--format','{{.HostConfig.NetworkMode}}',name]).trim()!=='none'||run(['port',name]).trim())throw Error('EX65_NETWORK_ISOLATION_FAILED');
+ let ready=false;for(let i=0;i<60;i++){try{if(sql('SELECT 1;','postgres')==='1'){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,1000))}if(!ready)throw Error('EX65_POSTGRES_NOT_READY');
+ sql(`CREATE ROLE ex65_service NOLOGIN; CREATE ROLE ex65_unprivileged NOLOGIN; CREATE DATABASE ${db};`,'postgres');
+ sql(fixture+definitions('rollback')+acl()+verifyDefinitions('rollback'));
+ sql('BEGIN;'+definitions('definition')+verifyDefinitions('definition')+'COMMIT;');
+ const valid=call(1,1);const closure=call(2,1,1);const client="'10000000-0000-4000-8000-000000000001'";
+ sql(setupSession+[
+ check(condition(pre,valid,'decision','apply'),'fresh preflight'),
+ check(condition(exec,valid,'kind','ack'),'fresh tracking'),
+ check(condition(exec,valid,'duplicate','true'),'same receipt replay'),
+ check(condition(pre,valid,'duplicate','true'),'preflight historical receipt'),
+ check(condition(exec,call(1,2),'reason','ACTION_OUTCOME_OPERATION_COLLISION'),'different entity collision'),
+ check(`NOT EXISTS(SELECT 1 FROM public.domain_entities_v26 WHERE entity_id=${entity(2)})`,'collision leaves no residual draft'),
+ check(`${val}(${call(2,1,1,client,"''")})='INVALID_ACTION_OUTCOME_EVIDENCE'`,'empty evidence rejected'),
+ check(`${val}(${call(2,1,1,client,"E' \\t\\n '")})='INVALID_ACTION_OUTCOME_EVIDENCE'`,'whitespace evidence rejected'),
+ check(`${val}(${call(2,1,1,client,'NULL',"'not_assessable'")}) IS NULL`,'not assessable without evidence'),
+ check(`${val}(${call(2,1,1,client,"'RPE 7'","'stable'","(now() at time zone 'America/Santiago')::date+1")})='INVALID_ACTION_REVIEWED_DATE'`,'future date rejected'),
+ check(`${val}(${call(2,1,1,client,"'RPE 7'","'stable'","(now() at time zone 'America/Santiago')::date-1")})='INVALID_ACTION_REVIEWED_DATE'`,'date before creation rejected'),
+ check(condition(exec,closure,'kind','ack'),'valid closure'),
+ check(condition(exec,call(2,1,1,client,'NULL'),'duplicate','true'),'historical identity survives new evidence requirement'),
+ check(`(SELECT revision=2 FROM public.domain_entities_v26 WHERE entity_id=${entity(1)})`,'replay does not increment revision'),
+ "SET ex65.actor='20000000-0000-4000-8000-000000000002';",
+ check(condition(exec,valid,'reason','ACTION_OUTCOME_OPERATION_COLLISION'),'different actor collision'),
+ "SET ex65.actor='20000000-0000-4000-8000-000000000001'; SET ex65.role='client';",
+ check(condition(pre,valid,'reason','ACTION_OUTCOME_ACCESS_DENIED'),'client role rejected'),
+ "SET ex65.role='coach'; SET ex65.access='false';",
+ check(condition(exec,valid,'reason','ACTION_OUTCOME_ACCESS_DENIED'),'revoked access rejected'),
+ "SET ex65.access='true'; SET ex65.canary='false';",
+ check(condition(exec,valid,'reason','ACTION_OUTCOME_ACCESS_DENIED'),'disabled canary rejected'),
+ "SET ex65.canary='true'; SET ex65.assurance='false';",
+ `DO $$BEGIN PERFORM ${exec}(${valid}); RAISE EXCEPTION 'EX65_ASSURANCE_NOT_ENFORCED'; EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'EX65_PASS: assurance required'; END$$;`
+ ].join('\n'));
+ // Two independent database connections race for one operation ID. The operation advisory lock in the staged wrapper must serialize them.
+ const result=await Promise.all([parallel(`SELECT ${exec}(${call(3,3)})->>'kind';`),parallel(`SELECT ${exec}(${call(3,4)})->>'kind';`)]);
+ if(result.sort().join(',')!=='ack,rejected')throw Error(`EX65_CONCURRENT_COLLISION_FAILED:${result}`);
+ sql(check(`(SELECT count(*)=1 FROM public.command_receipts_v26 WHERE operation_id=${op(3)}) AND (SELECT count(*)=1 FROM public.domain_entities_v26 WHERE entity_id IN (${entity(3)},${entity(4)}))`,'two connections one receipt one entity'));
+ const same=await Promise.all([parallel(`SELECT ${exec}(${call(4,5)})->>'kind';`),parallel(`SELECT ${exec}(${call(4,5)})->>'kind';`)]);
+ if(same.some(x=>x!=='ack'))throw Error('EX65_CONCURRENT_REPLAY_FAILED');
+ sql(check(`(SELECT revision=1 FROM public.domain_entities_v26 WHERE entity_id=${entity(5)}) AND (SELECT count(*)=1 FROM public.command_receipts_v26 WHERE operation_id=${op(4)})`,'two connections same operation one mutation'));
+ sql('BEGIN;'+definitions('rollback')+verifyDefinitions('rollback')+'COMMIT;');
+ console.log('EX65_POSTGRES_SYNTHETIC_WRAPPERS_PASS; full deployed chain, RLS, auth and production activation remain uncertified.');
+}finally{if(started)run(['rm','-f',name]);}

@@ -151,3 +151,19 @@ test('GX37 impossible timestamp cannot create a deadline',()=>{
  const result=deriveAdminOperationsTriage({tasks:[{id:'bad',status:'open',priority:'critical',dueAt:'2026-02-30T12:00:00Z'}],now});
  assert.equal(result.open[0].dueLabel,null);assert.equal(result.open[0].overdue,false);
 });
+
+test('EX23 rejects ambiguous deadline instants but preserves explicit offsets and civil dates',()=>{
+ const result=deriveAdminOperationsTriage({now,timeZone:'America/Santiago',tasks:[
+  {id:'ambiguous',status:'open',dueAt:'2026-10-17T12:00:00'},
+  {id:'offset',status:'open',dueAt:'2026-10-18T23:00:00-03:00'},
+  {id:'civil',status:'open',dueAt:'2026-10-17'},
+ ]});
+ const rows=Object.fromEntries(result.open.map(item=>[item.task.id,item]));
+ assert.equal(rows.ambiguous.dueLabel,null);assert.equal(rows.ambiguous.overdue,false);
+ assert.equal(rows.offset.dueToday,true);assert.equal(rows.civil.overdue,true);
+});
+
+test('EX23 command center fallback forwards the same reference instant and organization timezone',()=>{
+ const source=readFileSync(new URL('../src/m26/admin/command-center.js',import.meta.url),'utf8');
+ assert.match(source,/operationTriage\|\|deriveAdminOperationsTriage\(\{tasks,now,timeZone\}\)/u);
+});

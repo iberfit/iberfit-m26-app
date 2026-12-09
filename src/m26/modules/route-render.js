@@ -1,3 +1,4 @@
+import {renderProtectedRecoveryReview} from '../workflows/protected-recovery-review-ui.js';
 import {renderCommunicationRoute} from '../communication/route-render.js';
 import {coachPriorityTaskKey} from '../experience/coach-cockpit.js';
 import {areaAllowedForRole} from '../shell/navigation.js';
@@ -556,13 +557,14 @@ function renderCoachHoyRoute(vm) {
 // The IRI assessment is an initial diagnosis, not a longitudinal KPI.
  // Training states below use only publication and execution evidence already
  // authorized for this Client. This strip is orientation, never a permission gate.
-function renderClientTrainingJourney({planReady=false,projections=[],serviceActive=false,runnable=null,standaloneGuided=null,first28=null}={}){
+function renderClientTrainingJourney({planReady=false,projections=[],serviceActive=false,runnable=null,standaloneGuided=null,choiceRequired=false,first28=null}={}){
   const published=Array.isArray(projections)&&projections.length>0;
-  const executable=serviceActive&&Boolean(runnable||standaloneGuided);
+  const executable=serviceActive&&Boolean(runnable||standaloneGuided||choiceRequired);
   const planState=planReady?'available':'pending';
   const planDetail=planReady?'Plan o sesiones disponibles':'El equipo está preparando tu plan';
   const sessionState=!serviceActive?'paused':executable?'available':published?'published':'pending';
   const sessionDetail=!serviceActive?'Servicio en pausa · historial conservado'
+    :choiceRequired?'Entrenamientos disponibles'
     :executable?'Hay una sesión lista para empezar'
     :published?'Tienes sesiones para consultar'
     :'Aparecerán aquí cuando estén publicadas';
@@ -724,15 +726,27 @@ function renderClientHoyRoute(vm) {
   };
   const linkedAppointmentSessionIds=new Set([...appointments,...upcoming].map(item=>String(item?.sessionId||'').trim()).filter(Boolean));
   // Historical confirmed appointments never become an immediate workout.
-  const runnable=appointments.find((item)=>{
+  const runnableAppointments=appointments.filter((item)=>{
     return consistentUpcomingAppointment(item)&&Boolean(startProjectionForAppointment(item));
-  })||null;
-
-  const standaloneGuided=serviceActive?projections.find((item)=>{
-    const id=String(item?.id||'').trim();
+  });
+  const projectionCounts=new Map();
+  if(serviceActive&&!runnableAppointments.length){
+    for(const projection of projections){
+      const id=projectionId(projection);
+      projectionCounts.set(id,(projectionCounts.get(id)||0)+1);
+    }
+  }
+  const standaloneCandidates=serviceActive&&!runnableAppointments.length?projections.filter((item)=>{
+    const id=projectionId(item);
     return canStartProjection(item)&&!item.appointmentId&&!linkedAppointmentSessionIds.has(id)&&
-      projections.filter(row=>projectionId(row)===id).length===1;
-  }):null;
+      projectionCounts.get(id)===1;
+  }):[];
+  // A single confirmed appointment takes priority. Never choose between equally
+  // eligible workouts by incidental projection order, or bypass competing appointments.
+  const runnable=runnableAppointments.length===1?runnableAppointments[0]:null;
+  const standaloneGuided=runnableAppointments.length===0&&standaloneCandidates.length===1?standaloneCandidates[0]:null;
+  const choiceRequired=runnableAppointments.length>1||
+    (runnableAppointments.length===0&&standaloneCandidates.length>1);
   const firstProjection=projections[0]||null;
   // A past appointment from today's historical list is not an upcoming booking.
   const nextAppointment=upcoming.find(confirmedAppointment)||null;
@@ -854,6 +868,14 @@ function renderClientHoyRoute(vm) {
       detail:'Puedes realizar esta sesión a tu ritmo.',
       markup:`<button type="button" class="m26-today-action is-primary" data-workflow-action="start-published-session" data-entity-id="${escapeHtml(standaloneGuided.id)}"><span aria-hidden="true">▶</span><strong>Entrenar ahora</strong><small>${escapeHtml(standaloneGuided.title||standaloneGuided.session?.body?.title||standaloneGuided.session?.title||'Sesión guiada preparada para ti')}</small></button>`,
     };
+  }else if(choiceRequired){
+    primary={
+      area:'sesion',
+      eyebrow:'Tu entrenamiento',
+      title:'Entrenamientos disponibles',
+      detail:'Elige qué entrenamiento quieres realizar.',
+      markup:'<button type="button" class="m26-today-action is-primary" data-m26-area="sesion"><span aria-hidden="true">▶</span><strong>Abrir mis sesiones</strong><small>Consulta tus sesiones</small></button>',
+    };
   }else if(projections.length){
     primary={
       area:'sesion',
@@ -944,7 +966,7 @@ function renderClientHoyRoute(vm) {
     <div class="m26-client-home-compass-actions">
       <button type="button" data-m26-area="sesion">
         <span class="m26-atlas-client-icon" aria-hidden="true">${renderIberfitIcon('dumbbell',{className:'m26-client-home-compass-icon'})}</span>
-        <span><strong>Entreno</strong><small>${runnable||standaloneGuided?'Sesión lista para empezar':projections.length?'Ver sesiones publicadas':serviceActive?'Consulta tus sesiones':'Historial disponible'}</small></span>
+        <span><strong>Entreno</strong><small>${runnable||standaloneGuided?'Sesión lista para empezar':choiceRequired?'Entrenamientos disponibles':projections.length?'Ver sesiones publicadas':serviceActive?'Consulta tus sesiones':'Historial disponible'}</small></span>
       </button>
       <button type="button" data-m26-area="progreso">
         <span class="m26-atlas-client-icon" aria-hidden="true">${renderIberfitIcon('chart',{className:'m26-client-home-compass-icon'})}</span>
@@ -964,7 +986,7 @@ function renderClientHoyRoute(vm) {
       </button>`
     :'';
 
-  return `<div class="m26-route m26-hoy-route m26-client-home-v1 m26-client-home-editorial-v3 m26-client-home-stitch-v23" data-client-home-training-state="${!trainingSurface?'without-training':!serviceActive?'paused':runnable||standaloneGuided?'start-ready':projections.length?'published':'preparing'}">
+  return `<div class="m26-route m26-hoy-route m26-client-home-v1 m26-client-home-editorial-v3 m26-client-home-stitch-v23" data-client-home-training-state="${!trainingSurface?'without-training':!serviceActive?'paused':runnable||standaloneGuided||choiceRequired?'start-ready':projections.length?'published':'preparing'}">
     <section class="m26-client-home-stage" aria-label="Inicio y actividad de hoy">
     <section class="m26-client-home-feature" aria-label="Tu día en IBERFIT">
       <div class="m26-client-home-hero" aria-labelledby="m26-client-home-title" data-m26-client-guide="today">
@@ -1014,7 +1036,7 @@ function renderClientHoyRoute(vm) {
 
     ${renderClientTodayHealth(vm.wearables)}
     ${healthActivationMarkup}
-    ${trainingSurface?`<details class="m26-client-home-method-disclosure"><summary>Tu proceso de entrenamiento</summary>${renderClientTrainingJourney({planReady,projections,serviceActive,runnable,standaloneGuided,first28:vm.clientFirst28})}</details>`:''}
+    ${trainingSurface?`<details class="m26-client-home-method-disclosure"><summary>Tu proceso de entrenamiento</summary>${renderClientTrainingJourney({planReady,projections,serviceActive,runnable,standaloneGuided,choiceRequired,first28:vm.clientFirst28})}</details>`:''}
 
     <details class="m26-client-home-secondary-disclosure">
       <summary data-m26-client-guide="secondary-actions">
@@ -4282,7 +4304,7 @@ function publicationCard(item,entity){
   const pdfHistory=entity==='report'
     ?`<section class="m26-pdf-history" aria-label="Versiones de informes emitidos"><button type="button" data-workflow-action="show-issued-evolution-history" data-entity-id="${escapeHtml(item.id||'')}">Consultar versiones PDF</button><div data-m44-pdf-history aria-live="polite"></div></section>`
     :'';
-  const reuse=entity==='session'?`<div class="m26-inline-actions"><button type="button" data-workflow-action="reuse-session" data-entity-id="${escapeHtml(item.id||'')}">Reutilizar como borrador</button><small>Crea una copia independiente; la sesión original permanece intacta.</small></div>`:'';
+  const reuse=entity==='session'?`<div class="m26-inline-actions"><button type="button" data-workflow-action="reuse-session" data-entity-id="${escapeHtml(item.id||'')}">Reutilizar como borrador</button><small>Crea una copia independiente; la sesión original permanece intacta.</small>${item.publication?.status==='published'&&item.publication.visibleToClient!==false&&Array.isArray(item.body?.blocks)&&item.body.blocks.length&&['published','publicado','publicada'].includes(String(item.statusRaw||'').toLowerCase())?`<button type="button" data-workflow-action="download-session-pdf" data-entity-id="${escapeHtml(item.id||'')}">Descargar sesión en PDF</button><small>Incluye las indicaciones previstas. Revisa el PDF antes de compartirlo.</small>`:''}</div>`:'';
   return `<article class="m26-publication-card" ${entity==='report'?'data-m44-pdf-card':''} data-publication-card><div class="m26-publication-card-main"><div><p class="m26-eyebrow">${escapeHtml(item.plannedDateLabel||item.dateLabel||'IBERFIT')}</p><h3>${escapeHtml(item.title||'Contenido IBERFIT')}</h3><p>${escapeHtml(publicationVisibilityCopy(item))}</p></div>${badge(item.publication?.statusLabel||item.status||'Sin estado',publicationTone(item.publication?.status))}</div>${preview}${reuse}${issued}${pdfHistory}${controls}${withdrawal}</article>`;
 }
 
@@ -4721,7 +4743,7 @@ export function renderPlanningRoute(vm){
     </section>
     ${nextAction}
     ${cycleSummary}
-    ${renderPeriodizationBoard(vm.periodization,{role:vm.role,compact:isClient})}
+    ${renderPeriodizationBoard(vm.periodization,{role:vm.role,compact:isClient,datedDecision:vm.rc39?.training360})}
     ${!isClient?iriPlanningContextPanel(seed):''}
     ${editor}
     ${!isClient?'<p class="m26-planning-publication-note">Aprobar no lo hace visible para el cliente.</p>':''}
@@ -4809,7 +4831,24 @@ function nextSessionPrepDeviceContext(prep){
     <small>Datos diarios incorporados con permiso. No son mediciones en directo ni acreditan una conexión automática. No modifican el plan.</small>
   </div>`;
 }
-function nextSessionPrepExerciseRows(prep){
+function renderPreparationStrengthHistory(rows){
+  if(!Array.isArray(rows)||rows.length<3)return '';
+  return `<details class="m26-next-session-strength-detail m26-preparation-progression" data-coach-strength-history><summary>Historial comparable de fuerza</summary>
+    <p class="m26-data-footnote">Series registradas, no necesariamente todas las prescritas. Volumen: repeticiones × carga externa total. No mide fatiga.</p>
+    <ol>${rows.slice(0,6).map(row=>`<li><strong>${escapeHtml(nextSessionPrepDate(row.completedAt))}</strong><dl class="m26-next-session-plan-counts">
+      <div><dt>Series / repeticiones</dt><dd>${escapeHtml(row.sets)} / ${escapeHtml(row.reps)}</dd></div>
+      <div><dt>Carga registrada (kg)</dt><dd>${escapeHtml(row.minKg===row.maxKg?row.minKg:`${row.minKg}–${row.maxKg}`)}</dd></div>
+      <div><dt>Volumen registrado (kg·rep)</dt><dd>${escapeHtml(row.volumeKg)}</dd></div>
+      <div><dt>RPE medio</dt><dd>${escapeHtml(row.averageRpe)}</dd></div></dl></li>`).join('')}</ol>
+    <p class="m26-data-footnote">Mismo contexto registrado; las cargas y las series pueden variar. No implica una mejora ni una recomendación de carga.</p></details>`;
+}
+function renderPreparationAdherenceDetail(detail){
+  if(!detail)return '';
+  const labels=[['Citas cumplidas',detail.fulfilled],['Ausencias del cliente',detail.missed],['Citas sin resolver',detail.unresolved],['Ausencias del Coach',detail.coachAbsence],['Ejecuciones sin cita cumplida vinculada',detail.standalone]];
+  return `<details class="m26-next-session-strength-detail" data-coach-adherence-detail><summary>Desglose de adherencia</summary><dl class="m26-next-session-plan-counts">${labels.map(([label,value])=>`<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>
+    ${detail.needsVerification?'<p class="m26-data-footnote">Hay datos pendientes de verificación.</p>':''}<p class="m26-data-footnote">Solo historial cargado. Una cita sin resolver no equivale a una ausencia; la actividad autónoma no aumenta las citas cumplidas.</p></details>`;
+}
+function nextSessionPrepExerciseRows(prep,{isCoach=false}={}){
   const rows=Array.isArray(prep?.exerciseMemory)?prep.exerciseMemory:[];
   if(!rows.length)return '<p class="m26-next-session-empty">Todavía no hay cargas confirmadas de sesiones anteriores.</p>';
   return `<div class="m26-next-session-loads">${rows.slice(0,6).map((item)=>{
@@ -4818,13 +4857,47 @@ function nextSessionPrepExerciseRows(prep){
       Number.isFinite(item.averageRpe)?`RPE ${item.averageRpe}`:null,
       Number.isFinite(item.averageRir)?`RIR ${item.averageRir}`:null,
     ].filter(Boolean).join(' · ');
-    return `<article><div><strong>${escapeHtml(item.exerciseName||item.exerciseId)}</strong><small>${escapeHtml(nextSessionPrepDate(item.completedAt))}</small></div><span>${escapeHtml(metrics||'Exposición confirmada')}</span></article>`;
+    const relevant=isCoach&&item.inPreparedSession===true;
+    const review=relevant?item.progressionReview:null;
+    const title=review&&({
+      'progress-review':'Valorar progresión',
+      'recovery-review':'Revisar recuperación y exigencia',
+      'maintain-review':'Valorar mantener la prescripción',
+    })[review.kind];
+    const detail=title?`<details class="m26-next-session-strength-detail m26-preparation-progression" data-coach-preparation-progression><summary>${escapeHtml(title)}</summary>
+      <p>${escapeHtml(review.sets)} <span>series registradas</span> · ${escapeHtml(review.load)} ${escapeHtml(review.unit)}</p>
+      <dl class="m26-next-session-plan-counts">
+      <div><dt>Repeticiones totales anteriores</dt><dd>${escapeHtml(review.previous.totalReps)}</dd></div>
+      <div><dt>Repeticiones totales recientes</dt><dd>${escapeHtml(review.latest.totalReps)}</dd></div>
+      <div><dt>RPE medio anterior</dt><dd>${escapeHtml(review.previous.averageRpe)}</dd></div>
+      <div><dt>RPE medio reciente</dt><dd>${escapeHtml(review.latest.averageRpe)}</dd></div></dl>
+      <small>${escapeHtml(review.pointsUsed)} <span>exposiciones comparables revisadas</span></small>
+      <p class="m26-data-footnote">Misma carga y contexto registrados en el historial. Confirma técnica, material y recuperación actuales antes de ajustar la prescripción.</p>
+      </details>`:'';
+    return `<article${relevant?' data-coach-prepared-exercise':''}><div><strong>${escapeHtml(item.exerciseName||item.exerciseId)}</strong><small>${escapeHtml(nextSessionPrepDate(item.completedAt))}</small>${relevant?'<small class="m26-prepared-exercise-label">En la sesión preparada</small>':''}</div><span>${escapeHtml(metrics||'Exposición confirmada')}</span>${detail}${relevant?renderPreparationStrengthHistory(item.strengthHistory):''}</article>`;
   }).join('')}</div>`;
 }
-function nextSessionPrepDecisionRows(prep){
-  const rows=Array.isArray(prep?.decisions?.open)?prep.decisions.open:[];
-  if(!rows.length)return '<p class="m26-next-session-empty">Sin decisiones Action Outcome abiertas.</p>';
-  return `<div class="m26-next-session-decisions">${rows.map((item)=>`<article><div><strong>${escapeHtml(item.signalSummary||'Señal registrada')}</strong>${badge(item.reviewAt?`Revisar ${item.reviewAt}`:'Pendiente','neutral')}</div><p><b>Decisión</b> · ${escapeHtml(item.decisionSummary||'Sin detalle')}</p><p><b>Intervención</b> · ${escapeHtml(item.interventionSummary||'Sin detalle')}</p><p><b>Esperado</b> · ${escapeHtml(item.expectedOutcome||'Sin detalle')}</p></article>`).join('')}</div>`;
+function nextSessionPrepDecisionRows(prep,{isCoach=false}={}){
+  const continuity=isCoach&&prep?.decisionContinuity?.clientId===prep.clientId?prep.decisionContinuity:null;
+  const rows=continuity?.open??(Array.isArray(prep?.decisions?.open)?prep.decisions.open:[]);
+  const priorityLabels={overdue:'Revisión vencida',today:'Revisión hoy','by-appointment':'Hasta el día de la cita',later:'Revisión posterior',undated:'Sin fecha de revisión'};
+  const outcomeLabels={improved:'Mejoró',stable:'Estable',worse:'Empeoró',mixed:'Mixto',not_assessable:'No evaluable'};
+  const openMarkup=rows.length?`<div class="m26-next-session-decisions">${rows.map(item=>`<article><div><strong>${item.signalSummary?`<span data-m26-user-content>${escapeHtml(item.signalSummary)}</span>`:'Señal registrada'}</strong>${badge(priorityLabels[item.reviewPriority]||(item.reviewAt?`Revisar ${item.reviewAt}`:'Pendiente'),['overdue','today'].includes(item.reviewPriority)?'warning':'neutral')}</div>${continuity&&item.reviewAt?`<small>${escapeHtml(nextSessionPrepDate(item.reviewAt))}</small>`:''}<p><b>Decisión</b> · ${item.decisionSummary?`<span data-m26-user-content>${escapeHtml(item.decisionSummary)}</span>`:'Sin detalle'}</p><p><b>Intervención</b> · ${item.interventionSummary?`<span data-m26-user-content>${escapeHtml(item.interventionSummary)}</span>`:'Sin detalle'}</p><p><b>Esperado</b> · ${item.expectedOutcome?`<span data-m26-user-content>${escapeHtml(item.expectedOutcome)}</span>`:'Sin detalle'}</p></article>`).join('')}</div>`:'<p class="m26-next-session-empty">Sin decisiones Action Outcome abiertas.</p>';
+  if(!continuity)return openMarkup;
+  const recent=continuity.recent;
+  const extra=continuity.openCount-rows.length;
+  return `<div class="m26-prep-decision-continuity" data-prep-decision-continuity>
+    ${continuity.pendingByAppointment?`<p><strong>${escapeHtml(continuity.pendingByAppointment)}</strong> · <span>${continuity.appointmentDay?'Revisiones previstas hasta el día de la cita':'Revisiones previstas hasta hoy'}</span></p>`:''}
+    ${openMarkup}
+    ${extra>0?`<small><span>Más decisiones en el expediente</span> · ${escapeHtml(extra)}</small>`:''}
+    <details class="m26-prep-decision-history"><summary><span>Resultados documentados · 28 días</span><strong>${escapeHtml(continuity.recentCount)}</strong></summary>
+      ${recent.length?`<div class="m26-next-session-decisions">${recent.map(item=>`<article><div><strong>${escapeHtml(outcomeLabels[item.outcomeStatus])}</strong><small>${escapeHtml(nextSessionPrepDate(item.reviewedAt))}</small></div><p><b>Decisión</b> · ${item.decisionSummary?`<span data-m26-user-content>${escapeHtml(item.decisionSummary)}</span>`:'Sin detalle'}</p><p><b>Intervención</b> · ${item.interventionSummary?`<span data-m26-user-content>${escapeHtml(item.interventionSummary)}</span>`:'Sin detalle'}</p><p><b>Resultado observado</b> · <span data-m26-user-content>${escapeHtml(item.outcomeSummary)}</span></p><p><b>Evidencia registrada</b> · <span data-m26-user-content>${escapeHtml(item.outcomeEvidence)}</span></p></article>`).join('')}</div>${continuity.recentCount>recent.length?`<small><span>Más resultados en el expediente</span> · ${escapeHtml(continuity.recentCount-recent.length)}</small>`:''}`:'<p class="m26-next-session-empty">Sin resultados documentados en este periodo.</p>'}
+      <small>Historial cargado. La evidencia registrada no demuestra causalidad.</small>
+    </details>
+    ${continuity.excludedClosedCount?`<p class="m26-data-footnote"><span>Cierres fuera de los indicadores por documentación insuficiente</span> · ${escapeHtml(continuity.excludedClosedCount)}</p>`:''}
+    ${continuity.unverifiedCount?`<p class="m26-data-footnote"><span>Seguimientos pendientes de verificación</span> · ${escapeHtml(continuity.unverifiedCount)}</p>`:''}
+    <button type="button" class="m26-text-action" data-m26-coach-action="true" data-m26-client-id="${escapeHtml(prep.clientId)}" data-m26-target-area="expediente" data-m26-target-focus="action-outcome">Consultar seguimiento completo</button>
+  </div>`;
 }
 function exactVisiblePublishedSession(sessions,sessionId){
   if(!sessionId||!Array.isArray(sessions))return false;
@@ -4851,6 +4924,50 @@ export function renderCoachSinceLastReview(review){
     +'</small></div>'
     +'<p class="m26-data-footnote">Solo ejecuciones confirmadas con fecha real dentro de este expediente. El IRI inicial permanece separado. No se atribuye causalidad ni se ajusta el plan automáticamente.</p>'
     +'</section>';
+}
+// Reuse the canonical completion model; a count of performed sets alone is
+// not proof that the original prescription was followed.
+function renderNextSessionPlanEvidence(last){
+  const model=last?.planEvidence;
+  if(model?.kind==='verified'){
+    const c=model.coverage;
+    const cell=(label,value)=>`<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`;
+    const rows=Array.isArray(c.strengthDetail)?c.strengthDetail:[];
+    const showValue=v=>v==null?'Sin dato':escapeHtml(v);
+    const detail=rows.length?`<details class="m26-next-session-strength-detail"><summary>Repeticiones y cargas por serie</summary>
+      <p class="m26-data-footnote">Valores originales y registrados. Cargas realizadas solo si están verificadas en kg; no se convierten unidades ni se presupone la misma técnica o base de carga.</p>
+      <ol>${rows.map(r=>`<li><strong>${escapeHtml(r.exerciseName||'Ejercicio sin nombre en catálogo')} · <span>Serie</span> ${escapeHtml(r.setNumber)}</strong>
+      <dl class="m26-next-session-plan-counts">
+      <div><dt>Repeticiones previstas</dt><dd>${showValue(r.plannedReps)}</dd></div>
+      <div><dt>Repeticiones registradas</dt><dd>${showValue(r.actualReps)}</dd></div>
+      <div><dt>Carga prevista</dt><dd>${showValue(r.plannedLoad)}</dd></div>
+      <div><dt>Carga registrada (kg)</dt><dd>${r.actualLoadKg==null?'Sin dato':escapeHtml(r.actualLoadKg)+' kg'}${r.actualLoadBasis?`<small>${escapeHtml(r.actualLoadBasis)}</small>`:''}</dd></div></dl></li>`).join('')}</ol>
+      ${c.strengthDetailTotal>rows.length?'<small>Vista parcial de las series vinculadas al plan.</small>':''}</details>`:'';
+    return `<section class="m26-next-session-series-evidence" data-m26-coach-plan-executed data-m26-coach-plan-coverage="verified" aria-label="Correspondencia con la prescripción original">
+      <strong>Correspondencia con la prescripción original</strong>
+      <dl class="m26-next-session-plan-counts">
+      ${cell('Series previstas',c.plannedSets)}
+      ${cell('Series previstas registradas',c.matchedRecordedSets)}
+      ${cell('Series previstas omitidas',c.matchedSkippedSets)}
+      ${cell('Series previstas sin correspondencia',c.unresolvedPlannedSets)}
+      ${c.unlinkedRecordedSets?cell('Otros registros de series',c.unlinkedRecordedSets):''}
+      ${c.unlinkedSkippedSets?cell('Otras omisiones registradas',c.unlinkedSkippedSets):''}
+      </dl>
+      ${detail}
+      <small>La correspondencia describe registros y omisiones, no el cumplimiento de intensidad, técnica ni objetivos. Las sustituciones y los cambios del plan se revisan por separado.</small>
+    </section>`;
+  }
+  if(model?.kind==='invalid')return '<p class="m26-data-footnote" data-m26-coach-plan-coverage="invalid">La prescripción original contiene datos incompatibles; no se certifica la comparación.</p>';
+  if(model?.kind==='pending')return '<p class="m26-data-footnote" data-m26-coach-plan-coverage="pending">Registro local: la comparación todavía no está confirmada.</p>';
+  const notice=model?.kind==='unverified'?'<p class="m26-data-footnote" data-m26-coach-plan-coverage="unverified">No se puede verificar la correspondencia de todas las series con el plan original.</p>':'';
+  const facts=last?.seriesEvidence;
+  if(!facts)return notice;
+  const parts=[facts.recordedSets+' registradas',facts.skippedSets?facts.skippedSets+' omitidas expresamente':null,facts.unrecordedSets?facts.unrecordedSets+' sin registro':null].filter(Boolean).join(' · ');
+  return notice+'<div class="m26-next-session-series-evidence" data-m26-coach-plan-executed>'+
+    '<strong>Recuento descriptivo de la ejecución; no acredita correspondencia con el plan.</strong>'+
+    '<p>'+escapeHtml(parts)+'</p><small>Plan original: '+escapeHtml(facts.plannedSets)+
+    ' series · Ejecución: '+escapeHtml(facts.executionSets)+
+    ' series. Solo resultados confirmados; los datos ausentes no cuentan como realizados.</small></div>';
 }
 function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',publishedSessions=[],contextOnly=false}={}){
   if(!prep)return '';
@@ -4921,6 +5038,7 @@ function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',pu
         <small>${escapeHtml(nextSessionPrepDate(prep.progress.lastExecutionAt))}</small>
       </article>
     </div>
+    ${isCoach?renderPreparationAdherenceDetail(prep.progress?.adherenceDetail):''}
     ${renderCoachSinceLastReview(prep.sinceLastReview)}
     ${reasons.length?`<div class="m26-next-session-review"><strong>Antes de iniciar, revisa</strong><ul>${reasons.map((item)=>`<li>${escapeHtml(item.label)}</li>`).join('')}</ul></div>`:''}
     ${premiumReviewMarkup}
@@ -4933,20 +5051,7 @@ function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',pu
       <article class="m26-next-session-card">
         <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Última sesión</p><h3>Comentarios y esfuerzo</h3></div><small>${escapeHtml(nextSessionPrepDate(prep.progress.lastExecutionAt))}</small></div>
         <p>${escapeHtml(feedbackParts.join(' · ')||'Sin feedback final confirmado.')}</p>
-        ${prep?.lastExecution?.seriesEvidence?((facts)=>{
-          const parts=[
-            facts.recordedSets+' registradas',
-            facts.skippedSets?facts.skippedSets+' omitidas expresamente':null,
-            facts.unrecordedSets?facts.unrecordedSets+' sin registro':null,
-          ].filter(Boolean).join(' · ');
-          return '<div class="m26-next-session-series-evidence" data-m26-coach-plan-executed>'+
-            '<strong>Planificado frente a realizado</strong>'+
-            '<p>'+escapeHtml(parts)+'</p>'+
-            '<small>Plan original: '+escapeHtml(facts.plannedSets)+
-            ' series · Ejecución: '+escapeHtml(facts.executionSets)+
-            ' series. Solo resultados confirmados; los datos ausentes no cuentan como realizados.</small>'+
-            '</div>';
-        })(prep.lastExecution.seriesEvidence):''}
+        ${isCoach?renderNextSessionPlanEvidence(prep.lastExecution):renderNextSessionPlanEvidence(prep.lastExecution?{...prep.lastExecution,planEvidence:null}:null)}
       </article>
       <article class="m26-next-session-card">
         <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Punto de partida</p><h3>Diagnóstico IRI inicial</h3></div><small>${escapeHtml(iri?nextSessionPrepDate(iri.assessmentDate):'Sin IRI confirmado')}</small></div>
@@ -4954,13 +5059,13 @@ function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',pu
         ${iri?.detail&&iri.detail!==iri.label?`<small>${escapeHtml(iri.detail)}</small>`:''}
       </article>
       <article class="m26-next-session-card">
-        <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Criterio pendiente</p><h3>Decisiones abiertas</h3></div>${badge(countLabel(prep.decisions.openCount,'abierta','abiertas'),prep.decisions.overdueCount?'warning':'neutral')}</div>
-        ${nextSessionPrepDecisionRows(prep)}
+        <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Criterio pendiente</p><h3>${isCoach&&prep.decisionContinuity?'Decisiones y resultados':'Decisiones abiertas'}</h3></div>${badge(countLabel(isCoach&&prep.decisionContinuity?prep.decisionContinuity.openCount:prep.decisions.openCount,'abierta','abiertas'),prep.decisions.overdueCount?'warning':'neutral')}</div>
+        ${nextSessionPrepDecisionRows(prep,{isCoach})}
       </article>
     </div>
     <article class="m26-next-session-card m26-next-session-load-card">
       <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Memoria de ejecución</p><h3>Cargas y esfuerzo recientes por ejercicio</h3></div><small>Datos confirmados</small></div>
-      ${nextSessionPrepExerciseRows(prep)}
+      ${nextSessionPrepExerciseRows(prep,{isCoach})}
     </article>
     <div class="m26-next-session-actions">
       ${reviewAction}
@@ -4979,6 +5084,10 @@ export function renderSessionsRoute(vm){
   const qaDatedPanel=isClient&&typeof vm.qaDatedPanel==='string'?vm.qaDatedPanel:'';
   const serviceActive=vm.serviceActive!==false;
   const clientContextBar=!isClient?professionalClientContextBar(vm.clientContext,{activeArea:'sesion'}):'';
+  const resumeLocal=vm.detachedReviewAvailable===true&&serviceActive&&vm.clientId&&['client','coach'].includes(vm.role)
+    ?'<section class="m26-panel m26-panel-soft" data-resume-local-workout><h3>¿Se interrumpió tu entrenamiento?</h3><p>Continúa una sesión guardada en este dispositivo, sin iniciar otra.</p><button type="button" class="m26-text-action" data-session-action="resume-local-workout">Recuperar entrenamiento</button><p role="status" aria-live="polite" data-resume-local-workout-status></p></section>':'';
+  const detachedReview=vm.detachedReviewAvailable===true&&serviceActive&&vm.clientId&&['client','coach'].includes(vm.role)
+    ?'<details class="m26-panel m26-panel-soft" data-session-conflict-review><summary>Revisar copias locales</summary><p>Consulta las copias de sesiones disponibles en este dispositivo, sin iniciar un entrenamiento.</p><button type="button" class="m26-text-action" data-session-action="review-detached-copies">Comprobar copias</button><p role="status" aria-live="polite" data-session-conflict-review-status></p></details>':'';
   if(lacksTrainingSurface(vm.serviceKind)){
     return `<div class="m26-route" data-service-kind="none">${clientContextBar}
       <section class="m26-route-intro"><div><p class="m26-eyebrow">Sin entrenamiento activo</p><h2>Sin sesiones de entrenamiento</h2><p>El IRI puede completarse y generar sus informes sin crear, programar ni ejecutar sesiones de entrenamiento.</p></div>${badge('Sin entrenamiento activo','neutral')}</section>
@@ -5021,7 +5130,7 @@ export function renderSessionsRoute(vm){
       <button type="button" data-m26-area="actividad">Ver mis dispositivos</button>
       </section>`
     :'';
-  return `<div class="m26-route">${clientContextBar}<section class="m26-route-intro"${clientSessionGuideAttribute}><div><p class="m26-eyebrow">Motor de sesiones</p><h2>${isClient?'Tus sesiones guiadas':'Construcción y publicación de sesiones'}</h2><p>${isClient?'Elige la sesión preparada para ti y sigue las indicaciones paso a paso.':'Construye desde el catálogo, revisa la vista previa y controla de forma expresa qué recibe el cliente.'}</p></div>${primary}</section>${pausedNotice}${coachStartReadiness}${deviceSessionContext}${prep}${vm.role==='coach'&&vm.clientId&&serviceActive?'<section class="m26-panel" data-connected360-coach-activity hidden></section>':''}<section class="m26-content-grid"><section class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">${isClient?'Disponibles':'Ciclo de publicación'}</p><h2>${isClient?'Sesiones para realizar':'Sesiones del expediente'}</h2></div>${!isClient?badge(`${vm.sessionCounts?.published||0} publicadas`,'success'):''}</div>${publicationList(vm.sessions,'session',isClient?'No hay sesiones disponibles':'Sin sesiones preparadas',{clientView:isClient,canStartSession:serviceActive})}</section><section class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Historial</p><h2>${isClient?'Tus sesiones realizadas':'Ejecuciones confirmadas'}</h2></div></div>${recordList(vm.executions,'Sin ejecuciones confirmadas')}</section></section>${!isClient?'<p class="m26-notice">Los borradores locales no aparecen como publicados: se recuperan con “Continuar o crear sesión”.</p>':''}${workflowStatus('session')}${qaDatedPanel}</div>`;
+  return `<div class="m26-route">${clientContextBar}<section class="m26-route-intro"${clientSessionGuideAttribute}><div><p class="m26-eyebrow">Motor de sesiones</p><h2>${isClient?'Tus sesiones guiadas':'Construcción y publicación de sesiones'}</h2><p>${isClient?'Elige la sesión preparada para ti y sigue las indicaciones paso a paso.':'Construye desde el catálogo, revisa la vista previa y controla de forma expresa qué recibe el cliente.'}</p></div>${primary}</section>${pausedNotice}${resumeLocal}${coachStartReadiness}${deviceSessionContext}${prep}${vm.role==='coach'&&vm.clientId&&serviceActive?'<section class="m26-panel" data-connected360-coach-activity hidden></section>':''}<section class="m26-content-grid"><section class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">${isClient?'Disponibles':'Ciclo de publicación'}</p><h2>${isClient?'Sesiones para realizar':'Sesiones del expediente'}</h2></div>${!isClient?badge(`${vm.sessionCounts?.published||0} publicadas`,'success'):''}</div>${publicationList(vm.sessions,'session',isClient?'No hay sesiones disponibles':'Sin sesiones preparadas',{clientView:isClient,canStartSession:serviceActive})}</section><section class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Historial</p><h2>${isClient?'Tus sesiones realizadas':'Ejecuciones confirmadas'}</h2></div></div>${recordList(vm.executions,'Sin ejecuciones confirmadas')}</section></section>${!isClient?'<p class="m26-notice">Los borradores locales no aparecen como publicados: se recuperan con “Continuar o crear sesión”.</p>':''}${detachedReview}${detachedReview&&vm.protectedRecoveryReviewAvailable===true?renderProtectedRecoveryReview():''}${workflowStatus('session')}${qaDatedPanel}</div>`;
 }
 // Sort the already authorized publication projection by report period, not
 // creation time or title. Undated legacy reports remain accessible.
