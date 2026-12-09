@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {transformReviewedU31,stageDatedPreparation,REVIEWED_U31_MD5} from '../scripts/ex43_stage_dated_preparation.mjs';
+import {transformReviewedU31,stageDatedPreparation,REVIEWED_U31_SHA256} from '../scripts/ex43_stage_dated_preparation.mjs';
 const historical=readFileSync(new URL('../supabase/migrations/20261025194000_signature_u31_private_occurrence_executor_v1.sql',import.meta.url),'utf8');
 const definition=historical.slice(historical.indexOf('CREATE FUNCTION private.iberfit_u31'),historical.indexOf('\n$u31$;',historical.indexOf('CREATE FUNCTION private.iberfit_u31'))+7);
 const staged=transformReviewedU31(definition);
 const count=(s,a)=>s.split(a).length-1;
-test('rejects historical or edited definitions in real staging entry point',()=>{assert.equal(REVIEWED_U31_MD5,'6e63f97899c94d94192c23e669cfd347');assert.throws(()=>stageDatedPreparation(definition),/UNREVIEWED/);assert.throws(()=>stageDatedPreparation(staged),/UNREVIEWED/);});
+test('rejects historical or edited definitions in real staging entry point',()=>{assert.equal(REVIEWED_U31_SHA256,'d1cbf1da5f941a9b0a41185cdd8551aed11cd7e5b64299d12317dc6dfc22a24a');assert.throws(()=>stageDatedPreparation(definition),/UNREVIEWED/);assert.throws(()=>stageDatedPreparation(staged),/UNREVIEWED/);});
 test('rejects missing or duplicate anchors and unexpected definitions',()=>{assert.throws(()=>transformReviewedU31(definition.replace('  v_results jsonb;','  v_other jsonb;')),/ANCHOR_DRIFT/);assert.throws(()=>transformReviewedU31(definition+'\n  v_results jsonb;'),/ANCHOR_DRIFT/);assert.throws(()=>transformReviewedU31(staged),/DEFINITION_INVALID/);assert.throws(()=>transformReviewedU31('SELECT 1'),/DEFINITION_INVALID/);});
 test('admission happens twice, after execution revision and identity checks',()=>{assert.equal(count(staged,'EX43_FROZEN_SOURCE_DRIFT'),2);for(const phase of ["ELSIF v_type='OCURRENCIA_GUARDAR_PROGRESO' THEN","ELSE -- OCURRENCIA_COMPLETAR:"]){const part=staged.slice(staged.indexOf(phase));assert.ok(part.indexOf('EXECUTION_REVISION_MISMATCH')<part.indexOf('EX43_FROZEN_SOURCE_DRIFT'));assert.ok(part.indexOf('U31_EXECUTION_OWNER_MISMATCH')<part.indexOf('EX43_FROZEN_SOURCE_DRIFT'));assert.ok(part.indexOf('PREPARATION_CONTENT_INVALID')<part.indexOf('UPDATE public.domain_entities_v26'));}});
 test('uses canonical stored queue rather than payload plan',()=>{assert.equal(count(staged,"v_occ.prescription_snapshot->'queue'"),5);assert.equal(count(staged,"v_execution_state.body->'sourceSnapshot' IS DISTINCT FROM v_occ.prescription_snapshot"),2);assert.doesNotMatch(staged,/payload,planSnapshot/);});
@@ -28,7 +28,7 @@ test('exact live QA/PROD definition stages successfully, preserves autonomous da
  const live=readFileSync(new URL('../docs/product/ex43/u31-reviewed-definition.sql.txt',import.meta.url),'utf8');
  const candidate=stageDatedPreparation(live);
  assert.equal(candidate.activation,'NO_GO');assert.equal(candidate.rollback,live);
- assert.equal(candidate.sourceMd5,REVIEWED_U31_MD5);
+ assert.equal(candidate.sourceSha256,REVIEWED_U31_SHA256);
  assert.match(candidate.definition,/IBERFIT_M1_AUTONOMOUS_DATES_V1/);
  assert.equal(count(candidate.definition,'EX43_FROZEN_SOURCE_DRIFT'),2);
  assert.throws(()=>stageDatedPreparation(live+'\n'),/UNREVIEWED/);

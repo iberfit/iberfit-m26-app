@@ -60,12 +60,12 @@ export function preparationSqlCore(){
  if(sql.split(start).length!==2||sql.split(end).length!==2)throw Error('EX42_SQL_BOUNDARY');
  return sql.split(start)[1].split(end)[0];
 }
-export function preparationSqlCoreMd5(){return createHash('md5').update(preparationSqlCore()).digest('hex');}
+export function preparationSqlCoreSha256(){return createHash('sha256').update(preparationSqlCore()).digest('hex');}
 export function buildPreparationSqlProbe(){
  const core=preparationSqlCore(),cases=preparationSqlFixtures();
  const sqlj=x=>x===undefined?'NULL::jsonb':"'"+JSON.stringify(x).replaceAll("'","''")+"'::jsonb";
  const sqlesc=x=>"'"+x.replaceAll("'","''")+"'";
  const values=cases.map((x,i)=>`(${i+1},${sqlesc(x.name)},${sqlj(x.stored)},${sqlj(x.submitted)},${sqlj(x.plan)},${x.expected},${sqlj(x.out)})`).join(',\n');
- return `WITH fixtures(case_id,name,stored,submitted,trusted_queue,expected,expected_result) AS (VALUES ${values}), actual AS (WITH input AS (SELECT * FROM fixtures)\n${core}) SELECT md5($core$${core}$core$) AS core_md5, count(*) AS cases,count(*) FILTER (WHERE a.accepted=f.expected AND a.preparation_results IS NOT DISTINCT FROM f.expected_result) AS passed, array_agg(f.name ORDER BY f.case_id) FILTER (WHERE a.accepted IS DISTINCT FROM f.expected OR a.preparation_results IS DISTINCT FROM f.expected_result) AS failed FROM actual a JOIN fixtures f USING(case_id)`;
+ return `WITH fixtures(case_id,name,stored,submitted,trusted_queue,expected,expected_result) AS (VALUES ${values}), actual AS (WITH input AS (SELECT * FROM fixtures)\n${core}) SELECT encode(sha256(convert_to($core$${core}$core$,'UTF8')),'hex') AS core_sha256, count(*) AS cases,count(*) FILTER (WHERE a.accepted=f.expected AND a.preparation_results IS NOT DISTINCT FROM f.expected_result) AS passed, array_agg(f.name ORDER BY f.case_id) FILTER (WHERE a.accepted IS DISTINCT FROM f.expected OR a.preparation_results IS DISTINCT FROM f.expected_result) AS failed FROM actual a JOIN fixtures f USING(case_id)`;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)process.stdout.write(buildPreparationSqlProbe()+';\n');

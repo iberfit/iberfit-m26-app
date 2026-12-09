@@ -16,3 +16,10 @@ test('without CAS legacy and invalid snapshots never cause unconditional houseke
 test('a failed conditional migration does not suppress a recoverable legacy record',async()=>{const {base,repo}=setup(old,s=>({...s,setIfEqual:async()=>{throw Error('quota');}}));assert.equal((await repo.list())[0].operationId,operationId);assert.deepEqual(await base.get(key),old);});
 test('a vanished receipt requires a fresh scan instead of being recreated or assumed absent',async()=>{const {base,repo}=setup(old,s=>({...s,setIfEqual:async(...args)=>{await s.remove(key);return s.setIfEqual(...args);}}));await assert.rejects(repo.list(),/M26_OPERATION_SNAPSHOT_CHANGED/);assert.equal(await base.get(key),undefined);assert.deepEqual(await repo.list(),[]);});
 test('an ambiguous primary read after failed migration does not authorize a new write',async()=>{const {base,repo}=setup(old,s=>({...s,setIfEqual:async()=>false,get:async()=>undefined}));await assert.rejects(repo.list(),/M26_OPERATION_SNAPSHOT_CHANGED/);assert.deepEqual(await base.get(key),old);});
+
+test('non-boolean CAS results cannot certify stale housekeeping',async()=>{
+ for(const invalidResult of [1,'true',{},null,undefined]){
+  const {base,repo}=setup(old,s=>({...s,setIfEqual:async()=>{await s.set(key,ack);return invalidResult;}}));
+  assert.deepEqual(await repo.list(),[ack]);assert.deepEqual(await base.get(key),ack);
+ }
+});

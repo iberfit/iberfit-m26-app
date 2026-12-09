@@ -2,13 +2,13 @@
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-const md5=s=>createHash('md5').update(s).digest('hex');
-export const REVIEWED_ACTION_OUTCOME_BODY_MD5='46a3f91a994eae7cb183554955d5ea5f';
+const sha256=s=>createHash('sha256').update(s).digest('hex');
+export const REVIEWED_ACTION_OUTCOME_BODY_SHA256='a8afcf816d11ff1a5ff4b274a968d31b6b29b08fc4305824ad4c640d3e782d58';
 const prefix='CREATE OR REPLACE FUNCTION public.iberfit_validate_action_outcome_v26(p_command jsonb)\n RETURNS text\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO \'\'\nAS $function$';
 const suffix='$function$\n';
 function replaceExact(s,a,b){if(s.split(a).length!==2)throw new Error('EX59_ANCHOR_DRIFT');return s.replace(a,()=>b);}
 export function stageActionOutcome(body){
-  if(md5(body)!==REVIEWED_ACTION_OUTCOME_BODY_MD5)throw new Error('EX59_UNREVIEWED_SERVER_BODY');
+  if(sha256(body)!==REVIEWED_ACTION_OUTCOME_BODY_SHA256)throw new Error('EX59_UNREVIEWED_SERVER_BODY');
   let candidate=body;
   candidate=replaceExact(candidate,'  v_key text;',`  v_key text;
   v_entity_id uuid;
@@ -27,7 +27,7 @@ export function stageActionOutcome(body){
         from public.domain_entities_v26 e
         where e.entity_type='action_outcome' and e.entity_id=v_entity_id and e.client_id=v_client_id;
       if v_created_day is null or v_value::date < v_created_day then return 'INVALID_ACTION_REVIEWED_DATE'; end if;`);
-  return Object.freeze({activation:'NO_GO',sourceBodyMd5:md5(body),definition:prefix+candidate+suffix,rollback:prefix+body+suffix});
+  return Object.freeze({activation:'NO_GO',sourceBodySha256:sha256(body),definition:prefix+candidate+suffix,rollback:prefix+body+suffix});
 }
 export function historicalActionOutcomeBody(){
  const source=readFileSync(new URL('../supabase/migrations/20260913220500_action_outcome_tracking_v26.sql',import.meta.url),'utf8');

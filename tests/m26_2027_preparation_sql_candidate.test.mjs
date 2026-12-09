@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {preparationSqlFixtures,preparationSqlCore,preparationSqlCoreMd5,buildPreparationSqlProbe} from '../scripts/ex42_preparation_sql_probe.mjs';
+import {preparationSqlFixtures,preparationSqlCore,preparationSqlCoreSha256,buildPreparationSqlProbe} from '../scripts/ex42_preparation_sql_probe.mjs';
 import {validatePreparationObservations} from '../src/m26/workflows/strength-preparation.js';
 // This suite is a local cross-check of fixture intent against the JS domain,
 // not a SQL runner. The separately recorded hosted QA probe executes the core.
@@ -21,7 +21,7 @@ for(const f of preparationSqlFixtures())test(`EX42 SQL fixture contract: ${f.nam
  assert.deepEqual(accepted?next:undefined,f.out);
 });
 test('EX42 core is the read-only query tested on QA; no migrations or activation',()=>{
- assert.equal(preparationSqlCoreMd5(),'2bc2a26cf7b6acdc747c968b5132bbae');
+ assert.equal(preparationSqlCoreSha256(),'28d9ab8fc29b543e1410ac441916cfa50c89da0af5c2ab3f8c71ee33692fa5c9');
  const q=buildPreparationSqlProbe();assert.ok(q.includes(preparationSqlCore()));
  assert.match(q,/WITH fixtures\(/);assert.doesNotMatch(preparationSqlCore(),/\b(?:INSERT INTO|UPDATE public\.|DELETE FROM|CREATE FUNCTION|ALTER TABLE|GRANT EXECUTE)\b/i);
  assert.equal(preparationSqlFixtures().length,44);

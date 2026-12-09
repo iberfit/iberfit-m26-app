@@ -3,9 +3,9 @@
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-const md5=text=>createHash('md5').update(text).digest('hex');
-export const REVIEWED_RC29_MD5='9ac9d2ae740b433a161f21cca2015a0c';
-export const REVIEWED_U32_MD5='5af78a2cf7890863627a5593913d0a5e';
+const sha256=text=>createHash('sha256').update(text).digest('hex');
+export const REVIEWED_RC29_SHA256='ffb2e135e357acebfc7ebe8265c7b3f0bfe7e9aef7204c556224b2c88b9abac7';
+export const REVIEWED_U32_SHA256='43cdff03bcca4926c7452f37b2b02e0d536934b50a30e2ecfdead1c8fa7b9536';
 const guard=readFileSync(new URL('../docs/product/ex42/preparation-write-guard.sql',import.meta.url),'utf8');
 const core=guard.split('-- EX42 CORE BEGIN\n')[1].split('-- EX42 CORE END')[0].trimEnd();
 function replaceExact(s,a,b){if(s.split(a).length!==2)throw new Error('EX45_ANCHOR_DRIFT:'+a);return s.replace(a,()=>b);}
@@ -109,16 +109,16 @@ const freeze=`    -- EX45: opt in only at start, freeze from the authorized serv
         'sourceRevision',v_revision,'queue',v_preparation_queue));
     end if;
 `;
-export function stageOrdinaryPreparation(definition,{queueMd5}={}){
- if(md5(definition)!==REVIEWED_RC29_MD5||queueMd5!==REVIEWED_U32_MD5)throw new Error('EX45_UNREVIEWED_SERVER_DEFINITION');
+export function stageOrdinaryPreparation(definition,{queueDefinition}={}){
+ if(sha256(definition)!==REVIEWED_RC29_SHA256||typeof queueDefinition!=='string'||sha256(queueDefinition)!==REVIEWED_U32_SHA256)throw new Error('EX45_UNREVIEWED_SERVER_DEFINITION');
  let s=definition;
  s=replaceExact(s,'  v_appointment jsonb; v_execution_id uuid; v_appointment_id uuid; v_plan_id uuid; v_plan jsonb;',`  v_appointment jsonb; v_execution_id uuid; v_appointment_id uuid; v_plan_id uuid; v_plan jsonb;\n  v_preparation_queue jsonb; v_preparation_accepted boolean; v_preparation_results jsonb;\n  v_preparation_patch jsonb := '{}'::jsonb;`);
  s=replaceExact(s,'  v_next_revision:=v_revision+1;\n  v_next_body:=v_body ||',admit+'  v_next_revision:=v_revision+1;\n  v_next_body:=v_body ||');
  s=replaceExact(s,"    perform public.iberfit_persist_entity_v26('session_execution',v_execution_id,v_client_id,'en_curso',1,v_related);",freeze+"    perform public.iberfit_persist_entity_v26('session_execution',v_execution_id,v_client_id,'en_curso',1,v_related);");
  s=replaceExact(s,"  if v_command_type='SESION_INICIAR' then\n    v_execution_id",`  -- Apply the independent field before any completion side effects.\n  if v_entity_type='session_execution' then\n    v_next_body:=v_next_body||v_preparation_patch;\n    if v_preparation_patch<>'{}'::jsonb and octet_length(v_next_body::text)>1048576 then\n      raise exception 'EX45_PREPARATION_BODY_LIMIT' using errcode='54000';\n    end if;\n  end if;\n\n  if v_command_type='SESION_INICIAR' then\n    v_execution_id`);
- return Object.freeze({definition:s,rollback:definition,sourceMd5:md5(definition),queueMd5,activation:'NO_GO'});
+ return Object.freeze({definition:s,rollback:definition,sourceSha256:sha256(definition),queueSha256:sha256(queueDefinition),activation:'NO_GO'});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- if(process.argv.length!==4)throw new Error('Usage: node scripts/ex45_stage_ordinary_preparation.mjs <reviewed-definition> <reviewed-queue-md5>');
- process.stdout.write(JSON.stringify(stageOrdinaryPreparation(readFileSync(process.argv[2],'utf8'),{queueMd5:process.argv[3]}),null,2)+'\n');
+ if(process.argv.length!==4)throw new Error('Usage: node scripts/ex45_stage_ordinary_preparation.mjs <reviewed-definition> <exact-queue-definition>');
+ process.stdout.write(JSON.stringify(stageOrdinaryPreparation(readFileSync(process.argv[2],'utf8'),{queueDefinition:readFileSync(process.argv[3],'utf8')}),null,2)+'\n');
 }

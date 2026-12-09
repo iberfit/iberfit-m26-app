@@ -9,7 +9,7 @@ import {stageActionReceiptBundle,stageActionReceiptWrapper,historicalActionWrapp
 const clientId='57339e70-7a99-48d6-820f-7d4a51f89d9d',trackingId='fd7f2e99-5a3f-49d7-86df-e49e9cdb8f0b',other='fd7f2e99-5a3f-49d7-86df-e49e9cdb8f0c';
 const outcome={outcomeStatus:'stable',outcomeSummary:'Esfuerzo estable',outcomeEvidence:'RPE 7',reviewedAt:'2026-12-08'};
 const request={ownerId:'coach-a',role:'coach',clientId,trackingId,baseRevision:1,outcome};
-const md5=s=>createHash('md5').update(s).digest('hex');
+const sha256=s=>createHash('sha256').update(s).digest('hex');
 const svc=bus=>createEngagementCommandService({commandBus:bus,installedRegistry:M26_EXTENDED_COMMAND_REGISTRY,getRole:()=> 'coach'});
 test('closing retry preserves same identity across normalized input and rejects changed results or revision',()=>{
  const g=createActionOutcomeRetryGuard(),i=g.acquire(request);
@@ -61,7 +61,7 @@ test('new command bus with same durable repository blocks new close after lost A
 });
 test('stage exact rollback fingerprints for all three reviewed QA definitions; refuse drift',()=>{
  const b=stageActionReceiptBundle();assert.equal(b.activation,'NO_GO');
- assert.equal(md5(b.validator.rollback),'513a0ecaf76b2deb5437cadc773db804');assert.equal(md5(b.preflight.rollback),'29065cc4847cf8537c75af8dcb2c0a65');assert.equal(md5(b.execute.rollback),'c8de2236a935b73da2368ab3b556151c');
+ assert.equal(sha256(b.validator.rollback),'40af6979e4b38183dc4cf9e46fb42a18d3953d4188023ed3ab5d0752dc675d6c');assert.equal(sha256(b.preflight.rollback),'9035d05e1e5f51628e93b694037ac7a6a89c00cfc2e2fd2926581ee64fafc0ce');assert.equal(sha256(b.execute.rollback),'4cf3cc4625f720a8d93469f2b59012e927587a603f8e7c19b38a912ff5d7e870');
  for(const kind of ['preflight','execute'])assert.throws(()=>stageActionReceiptWrapper(kind,historicalActionWrapper(kind)+' '),/UNREVIEWED/);
 });
 test('both wrappers authenticate and authorize before looking up receipts; legacy replay before strict text validation',()=>{

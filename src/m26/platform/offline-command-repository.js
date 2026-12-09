@@ -23,7 +23,8 @@ export function createKeyValueOperationRepository({storage=createBrowserKeyValue
     if(typeof compare!=='function')return value; // read-only legacy compatibility
     try{
       const changed=value?await storage.setIfEqual(storageKey,raw,value):await storage.removeIfEqual(storageKey,raw);
-      if(changed===true)return value;
+      if(typeof changed!=='boolean')throw new Error('M26_OPERATION_CAS_RESULT_INVALID');
+      if(changed)return value;
     }catch{} // a failed mirror/quota write is not proof of absence
     // A competing writer may have replaced the snapshot, or the storage may
     // have failed. Re-read once; do not retry housekeeping against a new value.

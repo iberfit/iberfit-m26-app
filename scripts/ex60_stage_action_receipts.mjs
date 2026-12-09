@@ -3,9 +3,9 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {stageActionOutcome,historicalActionOutcomeBody} from './ex59_stage_action_outcome.mjs';
-const md5=s=>createHash('md5').update(s).digest('hex');
+const sha256=s=>createHash('sha256').update(s).digest('hex');
 const names={preflight:'iberfit_command_preflight_v26',execute:'iberfit_execute_command_v26'};
-const reviewed={preflight:'32a4bf672d6fe843e11c60ea992ec044',execute:'6e1e34cdc7ec226cca26c4037a34fd24'};
+const reviewed={preflight:'633c92d94d27fa40859781be7b2bc1d8884896ed0a271034b90aa39cd2a1aba0',execute:'a81665bd6620dc7fb398ee2320ea9a65b03de8f7ec2ad7bdb9052d05223ce382'};
 function exact(s,a,b){if(s.split(a).length!==2)throw new Error('EX60_ANCHOR_DRIFT');return s.replace(a,()=>b);}
 export function historicalActionWrapper(kind){
  if(!Object.hasOwn(names,kind))throw new Error('EX60_UNKNOWN_WRAPPER');
@@ -59,7 +59,7 @@ const replay=`    -- Keep authorization and registry checks in front of receipt 
     end if;`;
 function definition(kind,body){return `CREATE OR REPLACE FUNCTION public.${names[kind]}_pre_training_service_guard_v1(p_command jsonb)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$${body}$function$\n`;}
 export function stageActionReceiptWrapper(kind,body){
- if(!Object.hasOwn(reviewed,kind)||md5(body)!==reviewed[kind])throw new Error('EX60_UNREVIEWED_WRAPPER');
+ if(!Object.hasOwn(reviewed,kind)||sha256(body)!==reviewed[kind])throw new Error('EX60_UNREVIEWED_WRAPPER');
  let candidate=exact(body,'  v_operation_id text:=p_command->>\'operationId\';',`  v_operation_id text:=p_command->>'operationId';\n${variables}${kind==='preflight'?'\n  v_response jsonb;':''}`);
  const assurance='perform public.iberfit_require_privileged_assurance_v65d();';
  candidate=exact(candidate,assurance,`${assurance}\n${replay}`);
@@ -89,7 +89,7 @@ export function stageActionReceiptWrapper(kind,body){
   end if;
   return v_response;`);
  }
- return Object.freeze({sourceBodyMd5:md5(body),definition:definition(kind,candidate),rollback:definition(kind,body)});
+ return Object.freeze({sourceBodySha256:sha256(body),definition:definition(kind,candidate),rollback:definition(kind,body)});
 }
 export function stageActionReceiptBundle(){return Object.freeze({activation:'NO_GO',validator:stageActionOutcome(historicalActionOutcomeBody()),preflight:stageActionReceiptWrapper('preflight',historicalActionWrapper('preflight')),execute:stageActionReceiptWrapper('execute',historicalActionWrapper('execute'))});}
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){if(process.argv.length!==2)throw new Error('Usage: node scripts/ex60_stage_action_receipts.mjs');process.stdout.write(JSON.stringify(stageActionReceiptBundle(),null,2)+'\n');}

@@ -5,12 +5,12 @@ import {createActionTrackingRetryGuard} from '../src/m26/engagement/engagement-c
 import {createEngagementCommandService} from '../src/m26/engagement/command-service.js';
 import {createCommandBus,createMemoryOperationRepository} from '../src/m26/command-bus.js';
 import {M26_EXTENDED_COMMAND_REGISTRY} from '../src/m26/command-catalog.js';
-import {stageActionOutcome,historicalActionOutcomeBody,REVIEWED_ACTION_OUTCOME_BODY_MD5} from '../scripts/ex59_stage_action_outcome.mjs';
+import {stageActionOutcome,historicalActionOutcomeBody,REVIEWED_ACTION_OUTCOME_BODY_SHA256} from '../scripts/ex59_stage_action_outcome.mjs';
 const clientId='57339e70-7a99-48d6-820f-7d4a51f89d9d';
 const another='fd7f2e99-5a3f-49d7-86df-e49e9cdb8f0b';
 const tracking={signalSource:'session',signalSummary:'Mayor esfuerzo observado',decisionSummary:'Ajustar volumen',interventionType:'load_adjustment',interventionSummary:'Reducir una serie',expectedOutcome:'Esfuerzo comparable',reviewAt:'2026-12-12'};
 const request={ownerId:'coach-a',role:'coach',clientId,tracking};
-const md5=s=>createHash('md5').update(s).digest('hex');
+const sha256=s=>createHash('sha256').update(s).digest('hex');
 test('retry identity persists on same normalized draft; distinct clients use distinct ids',()=>{
  const guard=createActionTrackingRetryGuard(); const a=guard.acquire(request);
  assert.equal(guard.acquire({...request,tracking:{...tracking,signalSummary:'  Mayor esfuerzo observado  '}}),a);
@@ -52,7 +52,7 @@ test('real command bus lost ACK keeps operation pending; retry same intent appli
  const result=await svc.recordActionTracking({clientId,tracking,...intent});assert.equal(result.ok,true);assert.equal(result.command.entityId,intent.entityId);assert.equal(result.command.operationId,intent.operationId);assert.equal(applied.size,1);assert.equal(attempts,2);assert.equal((await bus.pending()).length,0);
 });
 test('staged SQL source fingerprint and exact rollback match reviewed QA',()=>{
- const body=historicalActionOutcomeBody(),staged=stageActionOutcome(body);assert.equal(md5(body),REVIEWED_ACTION_OUTCOME_BODY_MD5);assert.equal(md5(staged.rollback),'513a0ecaf76b2deb5437cadc773db804');assert.equal(staged.activation,'NO_GO');assert.throws(()=>stageActionOutcome(body+' '),/UNREVIEWED/);
+ const body=historicalActionOutcomeBody(),staged=stageActionOutcome(body);assert.equal(sha256(body),REVIEWED_ACTION_OUTCOME_BODY_SHA256);assert.equal(sha256(staged.rollback),'40af6979e4b38183dc4cf9e46fb42a18d3953d4188023ed3ab5d0752dc675d6c');assert.equal(staged.activation,'NO_GO');assert.throws(()=>stageActionOutcome(body+' '),/UNREVIEWED/);
 });
 test('candidate preserves permission checks before guarded private lookup; no grants or migration',()=>{
  const staged=stageActionOutcome(historicalActionOutcomeBody());const sql=staged.definition;

@@ -12,13 +12,13 @@ const name=`iberfit-ex65-${randomUUID()}`;
 const db='iberfit_ex65_fixture';
 const password=randomUUID();
 const specs=[['validator','iberfit_validate_action_outcome_v26'],['preflight','iberfit_command_preflight_v26_pre_training_service_guard_v1'],['execute','iberfit_execute_command_v26_pre_training_service_guard_v1']];
-const md5=s=>createHash('md5').update(s).digest('hex');
+const sha256=s=>createHash('sha256').update(s).digest('hex');
 const sqlLiteral=s=>"'"+s.replaceAll("'","''")+"'";
 const setupSession=`SET ex65.actor='20000000-0000-4000-8000-000000000001'; SET ex65.role='coach'; SET ex65.access='true'; SET ex65.canary='true'; SET ex65.assurance='true';`;
 const op=n=>`'30000000-0000-4000-8000-${String(n).padStart(12,'0')}'`;
 const entity=n=>`'40000000-0000-4000-8000-${String(n).padStart(12,'0')}'`;
 const call=(o,e,...rest)=>`public.ex65_command(${op(o)},${entity(e)}${rest.length?','+rest.join(','):''})`;
-const run=(args,opts={})=>execFileSync('docker',args,{encoding:'utf8',timeout:120000,maxBuffer:4*1024*1024,...opts});
+const run=(args,opts={})=>execFileSync('/usr/bin/docker',args,{env:{PATH:'/usr/bin:/bin'},encoding:'utf8',timeout:120000,maxBuffer:4*1024*1024,...opts});
 const psqlArgs=(database=db)=>['exec','-i','-e',`PGPASSWORD=${password}`,name,'psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-U','supabase_admin','-d',database];
 const sql=(input,database=db)=>run(psqlArgs(database),{input,stdio:['pipe','pipe','inherit']}).trim();
 const exec='public.iberfit_execute_command_v26_pre_training_service_guard_v1';
@@ -29,11 +29,11 @@ const condition=(fn,c,field,value)=>`${fn}(${c})->>${sqlLiteral(field)}=${sqlLit
 function definitions(key){return specs.map(([part])=>bundle[part][key]+';').join('\n');}
 function acl(){return specs.map(([,fn])=>`REVOKE ALL ON FUNCTION public.${fn}(jsonb) FROM PUBLIC; GRANT EXECUTE ON FUNCTION public.${fn}(jsonb) TO ex65_service;`).join('\n');}
 function verifyDefinitions(key){return specs.map(([part,fn])=>{
- const expected=key==='rollback'?bundle[part].sourceBodyMd5:md5(bundle[part].definition.split('$function$')[1]);
- return check(`(SELECT md5(prosrc)=${sqlLiteral(expected)} AND prosecdef AND proconfig=ARRAY['search_path=""'] AND provolatile=${sqlLiteral(part==='validator'?'s':'v')} FROM pg_proc WHERE oid='public.${fn}(jsonb)'::regprocedure) AND has_function_privilege('ex65_service','public.${fn}(jsonb)','EXECUTE') AND NOT has_function_privilege('ex65_unprivileged','public.${fn}(jsonb)','EXECUTE')`,`${key} ${part} body/security/ACL`);
+ const expected=key==='rollback'?bundle[part].sourceBodySha256:sha256(bundle[part].definition.split('$function$')[1]);
+ return check(`(SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex')=${sqlLiteral(expected)} AND prosecdef AND proconfig=ARRAY['search_path=""'] AND provolatile=${sqlLiteral(part==='validator'?'s':'v')} FROM pg_proc WHERE oid='public.${fn}(jsonb)'::regprocedure) AND has_function_privilege('ex65_service','public.${fn}(jsonb)','EXECUTE') AND NOT has_function_privilege('ex65_unprivileged','public.${fn}(jsonb)','EXECUTE')`,`${key} ${part} body/security/ACL`);
 }).join('\n');}
 function parallel(query){return new Promise((resolve,reject)=>{
- const child=spawn('docker',psqlArgs(),{stdio:['pipe','pipe','pipe']});let out='',err='';
+ const child=spawn('/usr/bin/docker',psqlArgs(),{env:{PATH:'/usr/bin:/bin'},stdio:['pipe','pipe','pipe']});let out='',err='';
  const timer=setTimeout(()=>child.kill('SIGKILL'),30000);
  child.stdout.on('data',x=>out+=x);child.stderr.on('data',x=>err+=x);
  child.on('error',e=>{clearTimeout(timer);reject(e)});child.on('close',code=>{clearTimeout(timer);code===0?resolve(out.trim()):reject(new Error(`parallel SQL failed: ${err}`))});

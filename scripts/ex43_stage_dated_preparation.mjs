@@ -2,8 +2,8 @@
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-const md5=text=>createHash('md5').update(text).digest('hex');
-export const REVIEWED_U31_MD5='6e63f97899c94d94192c23e669cfd347';
+const sha256=text=>createHash('sha256').update(text).digest('hex');
+export const REVIEWED_U31_SHA256='d1cbf1da5f941a9b0a41185cdd8551aed11cd7e5b64299d12317dc6dfc22a24a';
 const guard=readFileSync(new URL('../docs/product/ex42/preparation-write-guard.sql',import.meta.url),'utf8');
 const core=guard.split('-- EX42 CORE BEGIN\n')[1].split('-- EX42 CORE END')[0];
 const count=(s,a)=>s.split(a).length-1;
@@ -72,8 +72,8 @@ export function transformReviewedU31(definition){
  return s;
 }
 export function stageDatedPreparation(definition){
- if(md5(definition)!==REVIEWED_U31_MD5)throw new Error('EX43_UNREVIEWED_SERVER_DEFINITION');
- return Object.freeze({definition:transformReviewedU31(definition),rollback:definition,sourceMd5:md5(definition),activation:'NO_GO'});
+ if(sha256(definition)!==REVIEWED_U31_SHA256)throw new Error('EX43_UNREVIEWED_SERVER_DEFINITION');
+ return Object.freeze({definition:transformReviewedU31(definition),rollback:definition,sourceSha256:sha256(definition),activation:'NO_GO'});
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  if(process.argv.length!==3)throw new Error('Usage: node scripts/ex43_stage_dated_preparation.mjs <exact pg_get_functiondef capture>');

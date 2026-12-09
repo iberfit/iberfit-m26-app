@@ -36,11 +36,11 @@ def load(page, db, suffix=''):
         page.goto(f'{ORIGIN}{FIXTURE}?db={db}{suffix}', timeout=10000)
         # A DOM id can expose a named Window property before module startup.
         page.wait_for_function("Object.hasOwn(window,'fixture') && typeof window.fixture?.sends === 'number' && typeof window.fixture?.repo?.list === 'function'", timeout=10000)
-        assert not errors,errors
     except Exception as error:
         raise AssertionError(f'EX64_LOAD_FAILED:{db}:{suffix}: {errors}') from error
     finally:
         page.remove_listener('pageerror',record_error)
+    assert not errors,errors
 
 with sync_playwright() as p:
     launch = {'headless':True}
