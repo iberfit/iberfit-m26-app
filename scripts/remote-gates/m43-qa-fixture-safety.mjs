@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
-import previousRetainedHistory from './m43-qa-retained-history-v6.json' with {type:'json'};
-import retainedHistory from './m43-qa-retained-history-v7.json' with {type:'json'};
+import previousRetainedHistory from './m43-qa-retained-history-v7.json' with {type:'json'};
+import retainedHistory from './m43-qa-retained-history-v8.json' with {type:'json'};
 /**
  * M43 QA-only acceptance controls. Never relax Coach/Client server authorization.
  * Observe the existing synthetic fixture, do not mutate or delete prior history.
@@ -8,10 +8,10 @@ import retainedHistory from './m43-qa-retained-history-v7.json' with {type:'json
 export const M43_SYNTHETIC_SESSION_LIMIT=150;
 const MARKER='IBERFIT QA M43';
 const RETAINED_HISTORY_DIGESTS=new Set(retainedHistory.sha256EntityScopeRevisionAndTitle);
-if(retainedHistory.schema!=='iberfit.qa.m43.retained-historical-v7'||retainedHistory.parentLedger!=='m43-qa-retained-history-v6.json'||retainedHistory.parentBlobSha!=='b805566fe06f0a29f1a14398a9c6776d4ff32a90'||retainedHistory.frozenBeforeUtc!=='2026-12-07T19:00:00Z'||retainedHistory.qaOnly!==true||retainedHistory.sourceProject!=='gjztkdwfmunnzhtvxrsu'
+if(retainedHistory.schema!=='iberfit.qa.m43.retained-historical-v8'||retainedHistory.parentLedger!=='m43-qa-retained-history-v7.json'||retainedHistory.parentBlobSha!=='d9ff64e877224b80002f4cd9259f22635c1c39ed'||retainedHistory.frozenBeforeUtc!=='2026-12-09T22:34:00Z'||retainedHistory.qaOnly!==true||retainedHistory.sourceProject!=='gjztkdwfmunnzhtvxrsu'
   ||retainedHistory.mode!=='logical_retention_only_no_database_mutation'
-  ||RETAINED_HISTORY_DIGESTS.size!==1064 || retainedHistory.newlyVerifiedCompleteSessions!==25
-  ||previousRetainedHistory.sha256EntityScopeRevisionAndTitle.length!==1039
+  ||RETAINED_HISTORY_DIGESTS.size!==1091 || retainedHistory.newlyVerifiedCompleteSessions!==27
+  ||previousRetainedHistory.sha256EntityScopeRevisionAndTitle.length!==1064
   ||previousRetainedHistory.sha256EntityScopeRevisionAndTitle.some(d=>!RETAINED_HISTORY_DIGESTS.has(d))
   ||RETAINED_HISTORY_DIGESTS.size!==retainedHistory.sha256EntityScopeRevisionAndTitle.length
   ||[...RETAINED_HISTORY_DIGESTS].some(d=>!/^[a-f0-9]{64}$/u.test(d)))
