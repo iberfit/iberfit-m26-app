@@ -121,16 +121,21 @@ export function createConnected360V46ProdNativeChannel({
      !Number.isInteger(timeoutMs)||timeoutMs<100||timeoutMs>TTL)
     throw new Error('M26_V46_PROD_CHANNEL_CONFIG_INVALID');
   const channel=scope?.[CHANNEL];
-  let disposed=false,reading=false,rejectPending=null;
-  async function identity(){
-    if(disposed||!isConnected360ProdNativeAvailable(scope)||channel!==scope?.[CHANNEL])
+  let disposed=false,activeRead=null,rejectPending=null;
+  function assertRead(lease){
+    if(activeRead!==lease||disposed)throw new Error('M26_V46_PROD_INVALIDATED');
+    if(!isConnected360ProdNativeAvailable(scope)||channel!==scope?.[CHANNEL])
       throw new Error('M26_V46_PROD_CHANNEL_UNAVAILABLE');
+  }
+  async function identity(lease){
+    assertRead(lease);
     const initial=getIdentity();
     const ownerId=String(initial?.ownerId||'');
     const clientId=String(initial?.clientId||'');
     if(initial?.role!=='client'||!ownerId||!clientId)
       throw new Error('M26_V46_PROD_CLIENT_REQUIRED');
     const token=await getToken();
+    assertRead(lease);
     if(typeof token!=='string'||token.length<10)
       throw new Error('M26_V46_PROD_SESSION_REQUIRED');
     const latest=getIdentity();
@@ -140,7 +145,7 @@ export function createConnected360V46ProdNativeChannel({
     return Object.freeze({ownerId,clientId});
   }
   async function readLocal({metrics=['generalHeartRate','exerciseSessions'],workoutHistoryDays=null,workoutCursor=null,includeSwimming=false}={}){
-    if(reading)throw new Error('M26_V46_PROD_BUSY');
+    if(activeRead)throw new Error('M26_V46_PROD_BUSY');
     const requested=Array.isArray(metrics)?[...new Set(metrics)]:[];
     if(!requested.length||requested.length>METRICS.size||requested.some(x=>!METRICS.has(x)))
       throw new Error('M26_V46_PROD_METRICS_INVALID');
@@ -148,10 +153,13 @@ export function createConnected360V46ProdNativeChannel({
     if((workoutHistoryDays!==null&&(![7,30].includes(workoutHistoryDays)||!requested.includes('exerciseSessions')))
       ||(workoutCursor!==null&&(workoutHistoryDays===null||typeof workoutCursor!=='string'||!WORKOUT_CURSOR.test(workoutCursor))))
       throw new Error('M26_V46_PROD_HISTORY_REQUEST_INVALID');
-    const owner=await identity();
-    if(reading)throw new Error('M26_V46_PROD_BUSY');
-    reading=true;
+    // Reserve the operation before either asynchronous identity check. An
+    // invalidated preflight must not re-open native acquisition on resume.
+    const lease={};
+    activeRead=lease;
     try{
+      const owner=await identity(lease);
+      assertRead(lease);
       const requestId=scope?.crypto?.randomUUID?.();
       if(typeof requestId!=='string'||!(/^[a-zA-Z0-9_-]{8,72}$/u.test(requestId)))
         throw new Error('M26_V46_PROD_RANDOM_REQUIRED');
@@ -161,7 +169,7 @@ export function createConnected360V46ProdNativeChannel({
         const cleanup=()=>{
           channel.removeEventListener?.('message',onMessage);
           if(handle!==null)scope.clearTimeout?.(handle);
-          rejectPending=null;
+          if(activeRead===lease)rejectPending=null;
         };
         const finish=(error,answer)=>{
           if(finished)return;
@@ -211,13 +219,14 @@ export function createConnected360V46ProdNativeChannel({
           ...(workoutHistoryDays!==null?{workoutHistoryDays}:{}),...(workoutCursor!==null?{workoutCursor}:{})}));}
         catch{finish(new Error('M26_V46_PROD_CHANNEL_UNAVAILABLE'));}
       });
-      const latest=await identity();
+      const latest=await identity(lease);
+      assertRead(lease);
       if(owner.ownerId!==latest.ownerId||owner.clientId!==latest.clientId||disposed)
         throw new Error('M26_V46_PROD_SESSION_CHANGED');
       return Object.freeze({provider:'health_connect',...response,
         persisted:false,automatic:false,linked:false,ownerId:owner.ownerId,
         clientId:owner.clientId});
-    }finally{reading=false;}
+    }finally{if(activeRead===lease)activeRead=null;}
   }
   function requestPermissions(metrics=[]){
     if(!isConnected360ProdNativeAvailable(scope)||disposed)
@@ -237,7 +246,9 @@ export function createConnected360V46ProdNativeChannel({
       requestId:id,action:'health.permissions',metrics:[...metrics]}));
   }
   function invalidate(){
-    rejectPending?.();rejectPending=null;
+    // Retire even reads waiting for a token, including the final token check.
+    const reject=rejectPending;
+    activeRead=null;rejectPending=null;reject?.();
     try{
       const requestId=scope?.crypto?.randomUUID?.();
       if(isConnected360ProdNativeAvailable(scope)&&channel===scope?.[CHANNEL]&&

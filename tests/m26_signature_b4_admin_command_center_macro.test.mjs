@@ -109,3 +109,14 @@ test('UX07A primary action opens team, clients or verification without relying o
   const capacity=nav(render({...base,coachLoad:[{coachName:'Entrenador',weeklyCapacity:{validSlots:true,capacityMinutes:100,occupiedMinutes:100,identifiedPercent:100}}]},triage));
   assert.match(capacity,/Revisar ocupación del equipo[\s\S]*?data-m26-area="admin-equipo">Ver equipo/u);
 });
+
+test('EX23 daily capacity alert uses existing team navigation and all supported languages',async()=>{
+ const {iberfitSurfaceTranslate}=await import('../src/m26/ui/i18n-surface.js');
+ const commandCenter={summary:{},priorities:[],coachLoad:[{coachName:'Entrenador',weeklyCapacity:{validSlots:true,capacityMinutes:480,occupiedMinutes:60,identifiedPercent:13,days:[{minutes:0,occupiedMinutes:60,nominalExcessMinutes:null}]}}]};
+ const triage=deriveAdminOperationsTriage({tasks:[]});
+ const action=adminPrimaryDecision(commandCenter,triage);
+ const html=renderAdminRoute({admin:true,kind:'admin-inicio',commandCenter,operationTriage:triage});
+ const nav=html.match(/<nav class="m26-signature-admin-next"[\s\S]*?<\/nav>/u)?.[0]||'';
+ assert.ok(nav.includes(action.detail));assert.match(nav,/data-m26-area="admin-equipo">Ver equipo/u);
+ for(const language of ['en','fr','pt'])assert.notEqual(iberfitSurfaceTranslate(action.detail,{language}),action.detail);
+});

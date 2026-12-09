@@ -34,25 +34,41 @@ function volumeOf(execution){
   // Coverage is of observed result rows, not the original prescribed series.
   return {kgReps:known,sets:valid,observedSets:observed};
 }
-function recordId(x){return String(val(unwrap(x),'id','entityId','entity_id')||'').trim();}
-function appointmentDate(x){return val(unwrap(x),'startAt','start_at','scheduledAt','scheduled_at');}
-// Select one revision for each booking before filtering by status or week.
-// Equal-revision contradictions must not silently count in either week.
+function bookingInstant(value){
+  if(typeof value!=='string')return null;
+  const day=reportCivilDate(value);
+  if(!day)return null;
+  if(parseCivilDate(value))return day;
+  const ms=Date.parse(value);
+  return Number.isFinite(ms)?new Date(ms).toISOString():null;
+}
+// Resolve the exact current revision before filtering by status or week.
+// Ambiguous aliases, including a malformed revision, cannot certify a booking.
 function currentPeriodAppointments(rows,clientId){
-  const entries=new Map();
+  const entries=new Map(),ambiguous=new Set();
   for(const row of rows){
-    const data=unwrap(row),id=recordId(row);
-    const owners=[row,row?.body].filter(Boolean).flatMap(x=>['clientId','client_id','clienteId','cliente_id'].map(k=>x[k])).filter(v=>v!=null&&v!=='');
-    if(!id||!owners.length||owners.some(v=>String(v)!==clientId))continue;
-    const revision=evidenceNumber(val(data,'revision','remoteRevision','remote_revision'),{min:0,integer:true})??0;
-    const date=isoOf(appointmentDate(row));
-    const status=normalizeAppointmentStatus(val(data,'status','estado'));
-    const signature=JSON.stringify([date,status]);
+    const source=scopes(row);
+    const ids=declared(source,['id','entityId','entity_id']);
+    const id=consistentEvidence(source,['id','entityId','entity_id'],v=>typeof v==='string'&&v.trim()?v.trim():null);
+    const owners=declared(source,['clientId','client_id','clienteId','cliente_id']);
+    if(!owners.length||!owners.includes(clientId))continue;
+    if(!id||owners.some(v=>v!==clientId)){
+      for(const candidate of ids)if(typeof candidate==='string'&&candidate.trim())ambiguous.add(candidate.trim());
+      continue;
+    }
+    const revisions=declared(source,['revision','remoteRevision','remote_revision']);
+    const revision=revisions.length?consistentEvidence(source,['revision','remoteRevision','remote_revision'],v=>evidenceNumber(v,{min:0,integer:true})):0;
+    if(revision===null){ambiguous.add(id);continue;}
+    const instant=consistentEvidence(source,['startAt','start_at','scheduledAt','scheduled_at'],bookingInstant);
+    const date=isoOf(instant);
+    const status=consistentEvidence(source,['status','estado'],normalizeAppointmentStatus);
+    const signature=JSON.stringify([instant,status]);
     const prev=entries.get(id);
-    if(!prev||revision>prev.revision)entries.set(id,{id,date,status,revision,signature,conflict:false});
-    else if(revision===prev.revision&&signature!==prev.signature)prev.conflict=true;
+    const conflict=!date||!status;
+    if(!prev||revision>prev.revision)entries.set(id,{id,date,status,revision,signature,conflict});
+    else if(revision===prev.revision&&(conflict||signature!==prev.signature))prev.conflict=true;
   }
-  return [...entries.values()].filter(x=>!x.conflict&&x.status==='confirmada'&&x.date);
+  return [...entries.values()].filter(x=>!ambiguous.has(x.id)&&!x.conflict&&x.status==='confirmada'&&x.date);
 }
 export function buildPeriodizationSnapshot(state,clientId,{cycle,now=new Date()}={}){
   const safeId=String(clientId||'').trim(),c=unwrap(cycle);
@@ -114,7 +130,7 @@ export function buildPeriodizationSnapshot(state,clientId,{cycle,now=new Date()}
   }
   const week=weekOf(today)?.index??null;
   return Object.freeze({
-    clientId:safeId,cycleName:String(val(c,'name','nombre')||'Ciclo de entrenamiento').slice(0,120),
+    clientId:safeId,asOfLocalDate:today,cycleName:String(val(c,'name','nombre')||'Ciclo de entrenamiento').slice(0,120),
     goal:String(val(c,'goal','objetivo')||'').slice(0,500),start:new Date(start).toISOString().slice(0,10),
     end:new Date(end).toISOString().slice(0,10),currentWeek:week,
     weeklyFrequency,
@@ -155,7 +171,87 @@ export function renderClientCycleGoal(snapshot){
     +'<div class="m26-inline-actions"><button type="button" data-m26-area="planificacion">Ver mi planificación</button></div>'
     +'</section>';
 }
-export function renderPeriodizationBoard(snapshot,{role='coach',compact=false}={}){
+// Use the already authorized dated-workout projection, never count raw occurrences
+// or manufacture a booking for an autonomous session. A partial/ambiguous
+// projection is not zero, and cannot establish complete calendar coverage.
+function datedWeekCounts(snapshot,decision){
+  if(decision?.schema!=='iberfit.training360.decision.v1'||decision.clientId!==snapshot.clientId||
+    decision.asOfLocalDate!==snapshot.asOfLocalDate||decision.summary?.insufficientEvidence!==false||!Array.isArray(decision.days))return null;
+  const counts=new Map(),seen=new Set();
+  let total=0;
+  for(const day of decision.days){
+    if(typeof day?.date!=='string'||parseCivilDate(day.date)?.iso!==day.date||counts.has(day.date)||!Array.isArray(day.items)||!day.items.length)return null;
+    let confirmed=0;
+    for(const item of day.items){
+      if(typeof item?.id!=='string'||!item.id||seen.has(item.id)||item.localDate!==day.date||item.visible!==true||
+        !['planificada','confirmada','en_curso','completada','cancelada'].includes(item.status)||typeof item.canRequestStartHint!=='boolean'||
+        (item.canRequestStartHint&&item.status!=='confirmada'))return null;
+      seen.add(item.id);total+=1;
+      if(item.status==='confirmada'&&item.canRequestStartHint===true)confirmed+=1;
+    }
+    counts.set(day.date,confirmed);
+  }
+  if(total!==decision.summary.scheduledDates)return null;
+  return counts;
+}
+// Keep the weekly total intact; the breakdown is not another workload or
+// adherence metric. Dates without a positive observation are not rest days.
+function renderDatedWeekDetail(entries,week,today){
+  if(entries===null)return '';
+  const previous=entries.reduce((n,[date,value])=>n+(date<today?value:0),0);
+  const todayCount=entries.find(([date])=>date===today)?.[1]??0;
+  const upcoming=entries.reduce((n,[date,value])=>n+(date>today?value:0),0);
+  const row=(key,label,value)=>'<div><dt>'+label+'</dt><dd data-m28-dated-'+key+'>'+fmt(value)+'</dd></div>';
+  const breakdown='<dl class="m28-dated-breakdown">'+(week.phase==='current'?row('previous','Fechas anteriores por revisar',previous)+row('today','Fechas de hoy',todayCount):'')+row('upcoming','Próximas fechas',upcoming)+'</dl>';
+  const days=entries.filter(([,value])=>value>0);
+  return breakdown+(days.length?'<details class="m28-dated-days"><summary>Detalle por fecha</summary><dl>'+days.map(([date,value])=>'<div data-m28-dated-day="'+escape(date)+'"><dt><time datetime="'+escape(date)+'">'+escape(date)+'</time></dt><dd>'+fmt(value)+'</dd></div>').join('')+'</dl></details>':'<p class="m26-data-footnote">Sin fechas guiadas visibles para revisar.</p>');
+}
+function renderWeeklyPlanningReview(snapshot,counts){
+  const current=snapshot.weeks.findIndex(w=>w.phase==='current');
+  const first=current>=0?current:snapshot.weeks.findIndex(w=>w.phase==='future');
+  if(first<0)return '';
+  const rows=snapshot.weeks.slice(first,first+2).map((week,i)=>{
+    const entries=counts===null?null:[...counts].filter(([date])=>date>=week.start&&date<=week.end).sort(([a],[b])=>a.localeCompare(b));
+    const confirmed=entries===null?null:entries.reduce((n,[,value])=>n+value,0);
+    const title=week.phase==='current'?'Semana actual':i===0?'Próxima semana del ciclo':'Semana siguiente';
+    const frequency=Number.isSafeInteger(week.agreedFrequency)
+      ?'<p><span>Frecuencia acordada:</span> <strong>'+fmt(week.agreedFrequency)+'</strong></p>'
+      :'<p class="m26-data-footnote">'+(dayMs(week.end)-dayMs(week.start)!==6*86400000?'Semana parcial: sin objetivo semanal calculado.':'Frecuencia semanal sin definir.')+'</p>';
+    return '<section class="m28-week-review" data-m28-week-review="'+week.index+'"><h3><span>'+title+'</span> · '+week.index+'</h3><p class="m28-week-review-dates">'+escape(week.start)+' — '+escape(week.end)+'</p>'
+      +frequency+'<dl><div><dt>Citas confirmadas visibles</dt><dd>'+fmt(week.scheduled)+'</dd></div>'
+      +'<div><dt>Sesiones realizadas y confirmadas</dt><dd>'+fmt(week.completed)+'</dd></div>'
+      +(confirmed===null?'<div><dt>Fechas de entrenamiento sin evidencia suficiente</dt><dd>—</dd></div>':'<div><dt>Fechas guiadas confirmadas sin ejecución vinculada</dt><dd data-m28-dated-confirmed>'+fmt(confirmed)+'</dd></div>')+'</dl>'+renderDatedWeekDetail(entries,week,snapshot.asOfLocalDate)+'</section>';
+  }).join('');
+  return '<section class="m28-week-review-group" aria-label="Revisión semanal"><h3>Revisión semanal</h3><div class="m28-week-review-grid">'+rows+'</div><p class="m26-data-footnote">No se suman las citas, fechas guiadas y ejecuciones: pueden corresponder al mismo entrenamiento. Son registros visibles, no una garantía de cobertura ni una tasa de adherencia.</p>'+(counts!==null?'<p class="m26-data-footnote">Se muestran solo fechas con entrenamientos guiados confirmados sin ejecución vinculada. Una fecha anterior requiere revisión, no demuestra una ausencia.</p><p class="m26-data-footnote">Cada entrenamiento cuenta una vez, incluso si comparte día.</p>':'')+'</section>';
+}
+// Calendar blocks are a review aid, not editable or prescribed mesocycles.
+// Reuse the existing reconciled counts and never infer attendance from dates.
+function renderCoachBlockReview(snapshot,counts){
+  const today=snapshot.asOfLocalDate;
+  const current=snapshot.blocks.find(b=>b.start<=today&&today<=b.end);
+  const next=snapshot.blocks.find(b=>b.start>today);
+  const last=snapshot.blocks.at(-1);
+  if(!last||dayMs(today)===null)return '';
+  const summary=(block,heading,active=false)=>{
+    const days=dayMs(block.end)-dayMs(block.start);
+    const partial=days!==27*86400000;
+    const count=counts===null?null:[...counts].reduce((n,[date,value])=>n+(date>=block.start&&date<=block.end&&date>=today?value:0),0);
+    const currentWeek=active?block.weeks.find(w=>w.phase==='current'):null;
+    const position=currentWeek?'<div><dt>Semana dentro del bloque</dt><dd>'+fmt(block.weeks.indexOf(currentWeek)+1)+' / '+fmt(block.weeks.length)+'</dd></div>':'';
+    const remaining=active?'<div><dt>Días hasta el cierre del bloque</dt><dd>'+fmt((dayMs(block.end)-dayMs(today))/86400000)+'</dd></div>':'';
+    return '<section class="m28-week-review m28-block-review" data-m28-block-review="'+block.index+'"'+(active?' aria-current="true"':'')+'><h3>'+heading+' · '+fmt(block.index)+'</h3><p class="m28-week-review-dates"><time datetime="'+escape(block.start)+'">'+escape(block.start)+'</time> — <time datetime="'+escape(block.end)+'">'+escape(block.end)+'</time></p>'
+      +'<dl>'+position+remaining+'<div><dt>Semanas del bloque</dt><dd>'+fmt(block.weeks.length)+'</dd></div><div><dt>Sesiones realizadas y confirmadas</dt><dd>'+fmt(block.completed)+'</dd></div><div><dt>Citas confirmadas visibles</dt><dd>'+fmt(block.scheduled)+'</dd></div>'
+      +(count===null?'<div><dt>Fechas de entrenamiento sin evidencia suficiente</dt><dd>—</dd></div>':'<div><dt>Fechas guiadas visibles pendientes desde hoy</dt><dd data-m28-block-dated>'+fmt(count)+'</dd></div>')+'</dl>'
+      +(partial?'<p class="m26-data-footnote">Bloque de calendario de menos de cuatro semanas.</p>':'')+'</section>';
+  };
+  const body=(current?summary(current,'Bloque actual',true):'')+(next?summary(next,'Próximo bloque'):'');
+  const context=current&&!next?'Último bloque del ciclo. Valora la revisión de objetivos al cierre.':!current&&!next?'El periodo del ciclo ha terminado. Revisa los objetivos antes de preparar otro ciclo.':!current?'El ciclo aún no ha comenzado.':'';
+  return '<section class="m28-week-review-group" data-m28-block-review-group aria-label="Revisión de bloques"><h3>Revisión de bloques</h3>'
+    +(body?'<div class="m28-week-review-grid">'+body+'</div>':'')
+    +(context?'<p class="m26-data-footnote">'+context+'</p>':'')
+    +'<p class="m26-data-footnote">Bloques de calendario para orientar la revisión profesional; no son mesociclos prescritos. Las fechas guiadas pendientes, citas y ejecuciones no se suman. Son registros visibles, no una garantía de cobertura.</p></section>';
+}
+export function renderPeriodizationBoard(snapshot,{role='coach',compact=false,datedDecision=null}={}){
   if(!snapshot)return '';
   const coach=['coach','admin'].includes(String(role||'').trim().toLowerCase());
   const max=Math.max(1,...snapshot.weeks.map(w=>w.completed));
@@ -175,7 +271,10 @@ export function renderPeriodizationBoard(snapshot,{role='coach',compact=false}={
     ?'<p class="m28-frequency"><strong>Frecuencia acordada:</strong> '+fmt(snapshot.weeklyFrequency)+' / semana'
       +(weekly&&Number.isSafeInteger(weekly.agreedFrequency)?'<span>'+fmt(weekly.completed)+' sesiones confirmadas esta semana</span>':'')+'</p>':'';
   const actions=coach&&!compact?'<div class="m26-inline-actions"><button type="button" data-m26-area="sesion">Preparar sesión</button><button type="button" data-m26-area="agenda">Asignar en agenda</button><button type="button" data-m26-area="progreso">Ver evolución</button></div>':'';
-  const overview=compact?'':'<div class="m28-block-grid">'+parts+'</div>';
+  const professionalBlockReview=String(role||'').trim().toLowerCase()==='coach'&&!compact;
+  const datedCounts=coach&&!compact?datedWeekCounts(snapshot,datedDecision):null;
+  const allBlocks='<div class="m28-block-grid">'+parts+'</div>';
+  const overview=compact?'':professionalBlockReview?'<details class="m28-dated-days m28-all-blocks"><summary>Ver todos los bloques del ciclo</summary>'+allBlocks+'</details>':allBlocks;
   const detailed=coach&&!compact?'<details class="m28-period-week-detail"><summary>Cargas y RPE por semana · evidencias confirmadas</summary>'
     +'<div class="m28-week-rows">'+snapshot.weeks.map(w=>'<div><strong>S'+w.index+'</strong><span>'+(w.phase==='future'?'Pendiente de comenzar':w.completed+' sesiones')+'</span>'
       +'<span>RPE '+(w.rpe===null?'—':fmt(w.rpe,{decimals:1}))+'<small>'+ (Number.isSafeInteger(w.rpeSamples)&&w.completed>0?' · '+fmt(w.rpeSamples)+' de '+fmt(w.completed)+' sesiones con RPE':'')+'</small></span>'
@@ -188,5 +287,5 @@ export function renderPeriodizationBoard(snapshot,{role='coach',compact=false}={
     +renderGoalReview(snapshot.goalReview)
     +totals+frequency+'<div class="m28-week-chart" role="img" aria-label="Sesiones terminadas y confirmadas por semana">'
     +bars+'</div><p class="m26-data-footnote">Cada bloque contiene hasta cuatro semanas desde el inicio del ciclo. Barras: sesiones ejecutadas y confirmadas, no carga fisiológica. Las semanas futuras se muestran con trazo discontinuo; la frecuencia acordada no es una tasa de adherencia. Citas y ejecuciones son conteos independientes dentro de las fechas del ciclo, no una atribución a la prescripción. El volumen suma únicamente registros con kg y repeticiones verificables; no equivale a la carga externa total ni permite comparar bases de carga distintas.</p>'
-    +overview+detailed+actions+'</section>';
+    +(coach&&!compact?renderWeeklyPlanningReview(snapshot,datedCounts):'')+(professionalBlockReview?renderCoachBlockReview(snapshot,datedCounts):'')+overview+detailed+actions+'</section>';
 }

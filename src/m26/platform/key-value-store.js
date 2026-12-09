@@ -1,4 +1,15 @@
 function clone(value){return value==null?value:structuredClone(value);}
+// Recovery snapshots are JSON records. Refuse unsupported values instead of
+// equating different records through lossy serialization.
+function sameRecord(a,b,depth=0){
+  if(Object.is(a,b))return true;
+  if(depth>80||!a||!b||typeof a!=='object'||typeof b!=='object')return false;
+  if(a instanceof Date||b instanceof Date)return a instanceof Date&&b instanceof Date&&a.getTime()===b.getTime();
+  if(Array.isArray(a)!==Array.isArray(b)||Object.getPrototypeOf(a)!==Object.getPrototypeOf(b))return false;
+  if(!Array.isArray(a)&&Object.getPrototypeOf(a)!==Object.prototype)return false;
+  if(Array.isArray(a)&&a.length!==b.length)return false;
+  const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&sameRecord(a[k],b[k],depth+1));
+}
 // Storage keys use deterministic UTF-16 code-unit ordering, not locale or numeric ordering.
 function compareKeys(a,b){return a<b?-1:a>b?1:0;}
 function qaStage(stage){
@@ -14,6 +25,8 @@ export function createMemoryKeyValueStore(initial={}){
     async get(key){return clone(records.get(String(key)));},
     async set(key,value){records.set(String(key),clone(value));return clone(value);},
     async remove(key){records.delete(String(key));},
+    async setIfEqual(key,expected,value){const logical=String(key);if(!sameRecord(records.get(logical),expected))return false;records.set(logical,clone(value));return true;},
+    async removeIfEqual(key,expected){const logical=String(key);if(!records.has(logical)||!sameRecord(records.get(logical),expected))return false;records.delete(logical);return true;},
     async keys(prefix=''){return [...records.keys()].filter((key)=>key.startsWith(String(prefix))).sort(compareKeys);},
     async entries(prefix=''){const keys=await this.keys(prefix);return keys.map((key)=>[key,clone(records.get(key))]);},
     async clear(prefix=''){for(const key of await this.keys(prefix))records.delete(key);},
@@ -37,6 +50,19 @@ export function createWebStorageKeyValueStore({storage=globalThis.sessionStorage
     async get(key){const logical=String(key),raw=storage.getItem(fullKey(logical));if(raw==null)return undefined;try{return clone(JSON.parse(raw));}catch{try{storage.removeItem(fullKey(logical));}catch{}return undefined;}},
     async set(key,value){const payload=JSON.stringify(clone(value));if(payload===undefined)throw new Error('M26_WEB_STORAGE_VALUE_INVALID');storage.setItem(fullKey(key),payload);return clone(value);},
     async remove(key){storage.removeItem(fullKey(key));},
+    async setIfEqual(key,expected,value){
+      const name=fullKey(key),raw=storage.getItem(name);let current;
+      if(raw!==null){try{current=JSON.parse(raw);}catch{return false;}}
+      if(!sameRecord(current,expected))return false;
+      const payload=JSON.stringify(clone(value));if(payload===undefined)throw new Error('M26_WEB_STORAGE_VALUE_INVALID');
+      storage.setItem(name,payload);return true;
+    },
+    async removeIfEqual(key,expected){
+      const name=fullKey(key),raw=storage.getItem(name);if(raw==null)return false;
+      let value;try{value=JSON.parse(raw);}catch{return false;}
+      if(!sameRecord(value,expected))return false;
+      storage.removeItem(name);return storage.getItem(name)===null;
+    },
     async keys(prefixValue=''){return logicalKeys(prefixValue);},
     async entries(prefixValue=''){const out=[];for(const key of logicalKeys(prefixValue))out.push([key,await this.get(key)]);return out;},
     async clear(prefixValue=''){for(const key of logicalKeys(prefixValue))storage.removeItem(fullKey(key));},
@@ -213,6 +239,32 @@ export function createIndexedDbKeyValueStore({
     async get(key){const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction(storeName,'readonly');requestResult(tx.objectStore(storeName).get(String(key))).then(resolve,reject);});},
     async set(key,value,{signal}={}){const payload=clone(value);await transaction('readwrite',(store,resolve,reject)=>{const request=store.put(payload,String(key));request.onerror=()=>reject(request.error);request.onsuccess=()=>{};},signal);return clone(value);},
     async remove(key,{signal}={}){await transaction('readwrite',(store,resolve,reject)=>{const request=store.delete(String(key));request.onerror=()=>reject(request.error);request.onsuccess=()=>{};},signal);},
+    async setIfEqual(key,expected,value,{signal}={}){
+      const logical=String(key),snapshot=clone(expected),payload=clone(value);
+      const outcome=await transaction('readwrite',store=>{
+        const result={written:false};const read=store.get(logical);
+        read.onsuccess=()=>{
+          if(!sameRecord(read.result,snapshot))return;
+          const put=store.put(payload,logical);put.onsuccess=()=>{result.written=true;};
+        };
+        return result;
+      },signal);
+      return outcome.written;
+    },
+    async removeIfEqual(key,expected,{signal}={}){
+      const logical=String(key),snapshot=clone(expected);
+      // Comparison and deletion share the same readwrite transaction. Return
+      // success only after commit, not when the delete request succeeds.
+      const outcome=await transaction('readwrite',(store)=>{
+        const result={removed:false};const read=store.get(logical);
+        read.onsuccess=()=>{
+          if(read.result===undefined||!sameRecord(read.result,snapshot))return;
+          const del=store.delete(logical);del.onsuccess=()=>{result.removed=true;};
+        };
+        return result;
+      },signal);
+      return outcome.removed;
+    },
     async keys(prefix=''){
       const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction(storeName,'readonly');const store=tx.objectStore(storeName);const out=[];const request=store.openKeyCursor();request.onerror=()=>reject(request.error);request.onsuccess=()=>{const cursor=request.result;if(!cursor){resolve(out.filter((key)=>key.startsWith(String(prefix))).sort(compareKeys));return;}out.push(String(cursor.key));cursor.continue();};});
     },
@@ -397,6 +449,69 @@ export function createBrowserKeyValueStore(options={}){
         await memory.remove(logical);
         await removeCopies(logical);
         deleted.delete(logical);
+      });
+    },
+    async setIfEqual(key,expected,value,{allowIndependentFallback=false}={}){
+      const logical=String(key),snapshot=clone(expected),payload=clone(value);
+      if(payload===undefined)throw new Error('M26_STORAGE_VALUE_INVALID');
+      return serializeMutation(async()=>{
+        let local,mirror=false;
+        if(session){try{local=await session.get(logical);mirror=(await sessionMirrors?.get(logical))===true;}catch{return false;}}
+        // A divergent independent fallback is evidence, not a stale mirror.
+        if(local!==undefined&&!mirror&&!sameRecord(local,snapshot))return false;
+        if(primary){
+          const written=await primaryCall(signal=>primary.setIfEqual(logical,snapshot,payload,{signal}),null);
+          if(written!==true){
+            // A definitive CAS mismatch is a conflict, never a fallback.
+            // Only unknown/unavailable primary permits a same-tab draft, and
+            // only from the exact local baseline. Do not remove primary data.
+            if(written!==null||!allowIndependentFallback||!session||!sameRecord(local,snapshot))return false;
+            const saved=await sessionAttempt(async()=>{
+              await retireSessionMirror(logical);
+              if(!await session.setIfEqual(logical,local,payload)||!sameRecord(await session.get(logical),payload))throw new Error('M26_STORAGE_STALE_COPY');
+            });
+            if(saved)deleted.delete(logical);
+            return saved;
+          }
+          if(session){
+            const mirrored=await sessionAttempt(async()=>{
+              // Keep confirmed mirror provenance during replacement. If the
+              // mirror write fails, the old confirmed copy cannot shadow IDB.
+              if(!await session.setIfEqual(logical,local,payload))throw new Error('M26_STORAGE_STALE_COPY');
+              await sessionMirrors.set(logical,true);
+              if(await sessionMirrors.get(logical)!==true)throw new Error('M26_STORAGE_STALE_COPY');
+            });
+            // Do not blindly delete a changed fallback after a failed mirror write.
+            if(!mirrored)throw new Error('M26_STORAGE_STALE_COPY');
+          }
+        }else if(!session||!await session.setIfEqual(logical,snapshot,payload))return false;
+        deleted.delete(logical);return true;
+      });
+    },
+    async removeIfEqual(key,expected){
+      const logical=String(key),snapshot=clone(expected);
+      return serializeMutation(async()=>{
+        // Never remove a newer independent same-tab fallback, nor delete a
+        // canonical copy when its transactional comparison is unavailable.
+        let local,mirror=false;
+        if(session){try{local=await session.get(logical);mirror=(await sessionMirrors?.get(logical))===true;}catch{return false;}}
+        if(local!==undefined&&!mirror&&!sameRecord(local,snapshot))return false;
+        if(primary){
+          const removed=await primaryCall(signal=>primary.removeIfEqual(logical,snapshot,{signal}),false);
+          if(!removed)return false;
+        }else if(!session)return false;
+        if(session&&local!==undefined){
+          // Retire the exact mirror we observed (even if older). Do not
+          // retire a replacement value or its provenance marker.
+          const removed=await sessionAttempt(async()=>{
+            if(!await session.removeIfEqual(logical,local))throw new Error('M26_STORAGE_DELETE_UNVERIFIED');
+            if(await session.get(logical)===undefined)await retireSessionMirror(logical);
+          });
+          if(!removed)return false;
+        }else if(!primary)return false;
+        await memory.removeIfEqual(logical,snapshot);
+        deleted.delete(logical);
+        return true;
       });
     },
     async keys(prefix=''){

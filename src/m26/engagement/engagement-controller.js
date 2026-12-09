@@ -1,9 +1,16 @@
 import { normalizeCheckinDraft,validateCheckinDraft,normalizeHabitDefinitionDraft,validateHabitDefinitionDraft,validatePrivateNoteDraft } from './activity-drafts.js';
-import {actionOutcomeEntities,summarizeActionOutcomes} from '../intelligence/action-outcome.js';
+import {actionOutcomeEntities,summarizeActionOutcomes,actionOutcomeReviewQuality,validateActionOutcomeReview,validateActionOutcomeDraft,validateActionDecisionDraft,matchesActionOutcomeReceipt} from '../intelligence/action-outcome.js';
 import {reportCivilDate} from '../domain/civil-date.js';
 import {stableEvidenceJson} from '../domain/evidence-signal.js';
+import {iberfitSurfaceTranslate} from '../ui/i18n-surface.js';
+import {createM26Id} from '../platform/id.js';
 
 const actionOutcomeRenderEvidence=new WeakMap();
+
+// Translate each status independently, including combinations of simultaneous recovery outcomes.
+export function actionReceiptStatusText(messages,options){
+  return (messages.length?messages:['No hay recibos de guardado pendientes de comprobar.']).map(message=>iberfitSurfaceTranslate(message,options)).join(' ');
+}
 
 function setStatus(root,scope,message,kind='info'){
   const node=root?.querySelector?.(`[data-engagement-status="${scope}"]`);
@@ -29,11 +36,14 @@ function friendlyActionOutcomeError(error){
   const code=String(error?.message||error||'');
   if(/ROLE|FORBIDDEN|CLIENT_CONTEXT/.test(code))return 'No tienes permiso para registrar esta decisión o resultado.';
   if(/ONLINE_REQUIRED/.test(code))return 'Necesitas conexión para guardar este seguimiento en la fuente canónica.';
+  if(/ACTION_TRACKING_RETRY_CHANGED|ACTION_TRACKING_PENDING|ACTION_TRACKING_RETRY_LIMIT/.test(code))return 'Hay una decisión pendiente de verificar. Conserva los datos originales y reintenta, o revisa las operaciones pendientes antes de registrar otra.';
+  if(/ACTION_OUTCOME_RETRY_CHANGED|ACTION_OUTCOME_PENDING|ACTION_OUTCOME_RETRY_LIMIT/.test(code))return 'Hay un resultado pendiente de verificar. Conserva los datos originales y reintenta, o revisa las operaciones pendientes antes de registrar otro.';
+  if(/ACTION_OUTCOME_REVIEW_INVALID/.test(code))return 'Revisa la fecha y documenta la evidencia del resultado. Si no se puede evaluar, registra el motivo.';
   if(/INVALID|REQUIRED|DATE|STATUS|REVISION|EVIDENCE/.test(code))return 'Revisa señal, decisión, intervención, fecha y resultado antes de guardar.';
   if(/BACKEND|REGISTRY/.test(code))return 'El seguimiento decisión → resultado aún no está habilitado para tu cuenta.';
   if(/NOT_PERSISTED|REFRESH/.test(code))return 'El servidor respondió, pero no se pudo verificar el seguimiento. Actualiza el expediente antes de volver a intentarlo.';
-  if(/NOT_CONFIRMED/.test(code))return 'El servidor no confirmó el seguimiento. No se registró ningún cambio local.';
-  return 'No fue posible guardar el seguimiento. No se registró ningún cambio local.';
+  if(/NOT_CONFIRMED/.test(code))return 'El servidor no confirmó el seguimiento. Revisa el expediente y las operaciones pendientes antes de registrar otro.';
+  return 'No se pudo confirmar el seguimiento. Revisa la conexión y las operaciones pendientes; el servidor podría haberlo guardado.';
 }
 function entityField(record,...keys){const body=record?.body&&typeof record.body==='object'&&!Array.isArray(record.body)?record.body:{};for(const key of keys){const value=record?.[key]??body?.[key];if(value!==undefined&&value!==null&&value!=='')return value;}return null;}
 function renewalEntity(state,clientId){return [...(state?.collections?.m26Entities||[])].filter((item)=>String(entityField(item,'entityType','entity_type')||'').toLowerCase()==='renewal'&&String(entityField(item,'clientId','client_id')||'')===String(clientId||'')).sort((a,b)=>Number(entityField(b,'revision')||0)-Number(entityField(a,'revision')||0))[0]||null;}
@@ -133,9 +143,69 @@ export function createEngagementActionFlightGuard(){
   });
 }
 
+// EX59: retain only one unresolved create intent per owner/client. This is
+// intentionally memory-only; the canonical owner-scoped command repository
+// handles durable pending operations. Do not infer failure from a lost ACK.
+export function createActionTrackingRetryGuard({newId=createM26Id,maxPending=32}={}){
+  let owner=null;
+  const pending=new Map();
+  return Object.freeze({
+    acquire({ownerId,role,clientId,tracking,recovered=null}){
+      if(!ownerId||!clientId||!['admin','coach'].includes(role))throw new Error('M26_ACTION_TRACKING_ROLE_FORBIDDEN');
+      const ownerKey=JSON.stringify([ownerId,role]);
+      if(owner!==ownerKey){pending.clear();owner=ownerKey;}
+      const validation=validateActionDecisionDraft(tracking);
+      if(!validation.ok)throw new Error('M26_ACTION_TRACKING_INVALID');
+      const signature=stableEvidenceJson(validation.value);
+      const previous=pending.get(clientId);
+      if(previous){
+        if(previous.signature!==signature||recovered&&(previous.entityId!==recovered.entityId||previous.operationId!==recovered.operationId))throw new Error('M26_ACTION_TRACKING_RETRY_CHANGED');
+        return previous;
+      }
+      if(pending.size>=maxPending)throw new Error('M26_ACTION_TRACKING_RETRY_LIMIT');
+      const intent=Object.freeze({signature,entityId:recovered?.entityId||newId(),operationId:recovered?.operationId||newId()});
+      pending.set(clientId,intent);return intent;
+    },
+    release(clientId,intent){if(pending.get(clientId)===intent)pending.delete(clientId);},
+    releaseVerified(clientId,operationId){if(pending.get(clientId)?.operationId===operationId)pending.delete(clientId);},
+    clear(){pending.clear();owner=null;},
+  });
+}
+
+// A close is an immutable intent for one decision revision. Keep its ID
+// through uncertain transport/readback without creating a second write.
+export function createActionOutcomeRetryGuard({newId=createM26Id,maxPending=32}={}){
+  let owner=null;
+  const pending=new Map();
+  const keyFor=(clientId,trackingId)=>JSON.stringify([clientId,trackingId]);
+  return Object.freeze({
+    acquire({ownerId,role,clientId,trackingId,baseRevision,outcome,recovered=null}){
+      if(!ownerId||!clientId||!trackingId||!['admin','coach'].includes(role))throw new Error('M26_ACTION_OUTCOME_ROLE_FORBIDDEN');
+      const ownerKey=JSON.stringify([ownerId,role]);
+      if(owner!==ownerKey){pending.clear();owner=ownerKey;}
+      const validation=validateActionOutcomeDraft(outcome);
+      if(!validation.ok||!Number.isSafeInteger(baseRevision)||baseRevision<1)throw new Error('M26_ACTION_OUTCOME_REVIEW_INVALID');
+      const key=keyFor(clientId,trackingId),signature=stableEvidenceJson([baseRevision,validation.value]);
+      const previous=pending.get(key);
+      if(previous){
+        if(previous.signature!==signature||recovered&&previous.operationId!==recovered.operationId)throw new Error('M26_ACTION_OUTCOME_RETRY_CHANGED');
+        return previous;
+      }
+      if(pending.size>=maxPending)throw new Error('M26_ACTION_OUTCOME_RETRY_LIMIT');
+      const intent=Object.freeze({signature,operationId:recovered?.operationId||newId()});
+      pending.set(key,intent);return intent;
+    },
+    release(clientId,trackingId,intent){const key=keyFor(clientId,trackingId);if(pending.get(key)===intent)pending.delete(key);},
+    releaseVerified(clientId,trackingId,operationId){const key=keyFor(clientId,trackingId);if(pending.get(key)?.operationId===operationId)pending.delete(key);},
+    clear(){pending.clear();owner=null;},
+  });
+}
+
 export function createEngagementController({root,store,draftRepository,service,submitCheckin,savePrivateNote,refreshState}={}){
   if(!root?.addEventListener||!store?.getState||!draftRepository?.save)throw new Error('M26_ENGAGEMENT_CONTROLLER_REQUIRED');let mounted=false;let restoreScheduled=false;let renewalUiScheduled=false;let actionOutcomeUiScheduled=false;let renewalObserver=null;
   const actionFlights=createEngagementActionFlightGuard();
+  const actionTrackingRetries=createActionTrackingRetryGuard();
+  const actionOutcomeRetries=createActionOutcomeRetryGuard();
   function context(){const state=store.getState();const role=String(state.identity?.role||'').toLowerCase();const clientId=['client','cliente'].includes(role)?state.identity?.clientId:state.selectedClientId;return {state,role,clientId};}
   // UI-only managers must never duplicate the authenticated Coach archive
   // for a route repaint. This snapshot is a separate, frozen representation
@@ -268,6 +338,7 @@ export function createEngagementController({root,store,draftRepository,service,s
       const metricNote=documentLike.createElement('p');
       metricNote.className='m26-field-help m26-action-outcome-metric-note';
       metricNote.textContent=summaryData.assessableCount?'Resultados favorables entre revisiones con evidencia documentada. No implican causalidad.':'Sin resultados evaluables con evidencia documentada.';
+      if(summaryData.undocumentedClosedCount)metricNote.textContent+=` Cierres sin fecha o evidencia suficiente: ${summaryData.undocumentedClosedCount}.`;
       metrics.append(metricNote);
 
       const formDisclosure=documentLike.createElement('details');
@@ -354,7 +425,18 @@ export function createEngagementController({root,store,draftRepository,service,s
             const result=documentLike.createElement('p');
             result.className='m26-action-outcome-result';
             result.innerHTML=`<b>Resultado</b> · ${escapeText(item.outcomeSummary||'Registrado')}`;
-            article.append(result);
+            const quality=actionOutcomeReviewQuality(item,{asOf:summaryData.asOf});
+            const labels={improved:'Mejoró',stable:'Estable',worse:'Empeoró',mixed:'Mixto',not_assessable:'No evaluable'};
+            const contextCopy=documentLike.createElement('p');
+            contextCopy.textContent=`${labels[item.outcomeStatus]||'Sin clasificación'} · ${item.reviewedAt||'Sin fecha de revisión'}`;
+            const evidenceCopy=documentLike.createElement('p');
+            evidenceCopy.innerHTML=`<b>Evidencia / contexto</b> · ${escapeText(item.outcomeEvidence||'Sin evidencia documentada')}`;
+            const boundary=documentLike.createElement('small');
+            boundary.className='m26-field-help';
+            boundary.textContent=quality.assessable?'Observación profesional documentada; no demuestra causalidad.'
+              :item.outcomeStatus==='not_assessable'?'No evaluable; no se incluye entre los resultados favorables o desfavorables.'
+              :'Resultado no incluido en los indicadores evaluables: fecha o evidencia insuficiente.';
+            article.append(result,contextCopy,evidenceCopy,boundary);
           }else{
             const outcomeForm=documentLike.createElement('form');
             outcomeForm.setAttribute('data-engagement-form','action-outcome');
@@ -369,11 +451,22 @@ export function createEngagementController({root,store,draftRepository,service,s
             const evidence=createTextarea(documentLike,'Evidencia / contexto','outcomeEvidence',1600);
             const reviewed=createField(documentLike,'Revisado el','reviewedAt','date');reviewed.input.value=civilDateOffset(0);
             for(const control of [outcomeStatus.select,outcomeSummary.input,reviewed.input])control.required=true;
+            reviewed.input.max=summaryData.asOf||civilDateOffset(0);
+            const createdDay=item.createdAt?reportCivilDate(item.createdAt):null;
+            if(createdDay)reviewed.input.min=createdDay;
+            evidence.input.minLength=3;
+            const evidenceHint=documentLike.createElement('small');
+            evidenceHint.className='m26-field-help';
+            evidenceHint.textContent='Indica qué observaste y cuándo. Si no puedes evaluar el resultado, elige «No evaluable» y explica el motivo.';
+            evidence.label.append(evidenceHint);
+            const updateEvidenceRequirement=()=>{evidence.input.required=Boolean(outcomeStatus.select.value&&outcomeStatus.select.value!=='not_assessable');};
+            outcomeStatus.select.addEventListener('change',updateEvidenceRequirement);
             const close=documentLike.createElement('button');close.type='submit';close.setAttribute('data-engagement-action','save-action-outcome');close.textContent='Cerrar con resultado';
             const outcomeFeedback=documentLike.createElement('p');outcomeFeedback.setAttribute('data-engagement-status','action-outcome');outcomeFeedback.setAttribute('role','status');outcomeFeedback.setAttribute('aria-live','polite');
             const outcomeProgress=documentLike.createElement('p');outcomeProgress.className='m26-field-help';outcomeProgress.setAttribute('data-guided-required-progress','');outcomeProgress.setAttribute('aria-live','polite');
             outcomeForm.append(outcomeStatus.label,outcomeSummary.label,evidence.label,reviewed.label,outcomeProgress,close,outcomeFeedback);
             restoreDraft(outcomeForm,`${item.id}:${item.revision}`);
+            updateEvidenceRequirement();
             article.append(outcomeForm);
           }
           history.insertBefore(article,showMore);
@@ -396,6 +489,9 @@ export function createEngagementController({root,store,draftRepository,service,s
         manager.append(summary,metrics,managerFeedback,intro,history,formDisclosure);
       }else{
         manager.append(summary,metrics,managerFeedback,history,formDisclosure);
+      }
+      if(typeof service.verifyActionReceipts==='function'){
+        const verify=documentLike.createElement('button');verify.type='button';verify.dataset.clientId=clientId;verify.setAttribute('data-engagement-action','verify-action-receipts');verify.textContent='Comprobar guardados pendientes';manager.append(verify);
       }
       mount.append(manager);
     }
@@ -438,20 +534,40 @@ export function createEngagementController({root,store,draftRepository,service,s
     const form=button?.closest?.('[data-engagement-form="action-tracking"]');
     if(!form)throw new Error('M26_ACTION_TRACKING_FORM_REQUIRED');
     ensureValidForm(form);
-    const {role}=context();
-    if(!['admin','coach'].includes(role))throw new Error('M26_ACTION_TRACKING_ROLE_FORBIDDEN');
+    const {state,role}=context();
+    const operatorId=state.identity?.id;
+    if(!operatorId||!['admin','coach'].includes(role))throw new Error('M26_ACTION_TRACKING_ROLE_FORBIDDEN');
     if(!service?.recordActionTracking)throw new Error('M26_ACTION_TRACKING_BACKEND_CAPABILITY_REQUIRED');
     const clientId=String(form.dataset?.clientId||'').trim();
     if(!clientId)throw new Error('M26_CLIENT_CONTEXT_REQUIRED');
     const values=formValues(form);
     const workspaceOrigin=Boolean(form.closest?.('[data-action-outcome-manager]')?.classList?.contains?.('is-workspace'));
-    const result=await service.recordActionTracking({clientId,tracking:values});
-    if(!result?.ok)throw new Error('M26_ACTION_TRACKING_NOT_CONFIRMED');
+    const recovered=await service.recoverActionTracking?.({clientId,tracking:values});
+    const active=context();
+    if(active.state.identity?.id!==operatorId||active.role!==role)throw new Error('M26_ACTION_TRACKING_CLIENT_CONTEXT_CHANGED');
+    const intent=actionTrackingRetries.acquire({ownerId:operatorId,role,clientId,tracking:values,recovered});
+    const result=await service.recordActionTracking({clientId,tracking:values,entityId:intent.entityId,operationId:intent.operationId});
+    if(!result?.ok){
+      // Only a definite rejection frees the slot. A conflict, unknown reply or
+      // failed readback cannot prove the original operation never committed.
+      if(result?.kind==='rejected'&&result?.response?.kind==='rejected')actionTrackingRetries.release(clientId,intent);
+      throw new Error('M26_ACTION_TRACKING_NOT_CONFIRMED');
+    }
+    if(result?.command?.entityId!==intent.entityId||result?.command?.operationId!==intent.operationId)throw new Error('M26_ACTION_TRACKING_NOT_CONFIRMED');
     if(typeof refreshState!=='function')throw new Error('M26_ACTION_TRACKING_REFRESH_REQUIRED');
     await refreshState({reason:'action-tracking-recorded'});
+    const refreshed=context();
+    if(refreshed.state.identity?.id!==operatorId||refreshed.role!==role)throw new Error('M26_ACTION_TRACKING_CLIENT_CONTEXT_CHANGED');
     const entityId=String(result?.command?.entityId||'');
-    const persisted=actionOutcomeEntities(store.getState()?.collections?.m26Entities||[],clientId).find((item)=>item.id===entityId);
+    const persisted=actionOutcomeEntities(refreshed.state?.collections?.m26Entities||[],clientId).find((item)=>item.id===entityId);
     if(!persisted)throw new Error('M26_ACTION_TRACKING_NOT_PERSISTED');
+    if(!matchesActionOutcomeReceipt(persisted,{clientId,id:entityId,baseRevision:0,expected:values}))throw new Error('M26_ACTION_TRACKING_NOT_PERSISTED');
+    if(typeof service.verifyActionReceipts==='function'){
+      const checked=await service.verifyActionReceipts({clientId,operationId:intent.operationId,records:refreshed.state?.collections?.m26Entities||[]});
+      if(checked.unverified)throw new Error('M26_ACTION_TRACKING_NOT_PERSISTED');
+      const latest=context();if(latest.state.identity?.id!==operatorId||latest.role!==role)throw new Error('M26_ACTION_TRACKING_CLIENT_CONTEXT_CHANGED');
+    }
+    actionTrackingRetries.release(clientId,intent);
     ensureActionOutcomeManagers();
     const confirmed=actionOutcomeManagerForClient(root,clientId,{workspace:workspaceOrigin});
     // The refresh may have replaced the submitted form. Clear only the
@@ -472,8 +588,9 @@ export function createEngagementController({root,store,draftRepository,service,s
     const form=button?.closest?.('[data-engagement-form="action-outcome"]');
     if(!form)throw new Error('M26_ACTION_OUTCOME_FORM_REQUIRED');
     ensureValidForm(form);
-    const {role}=context();
-    if(!['admin','coach'].includes(role))throw new Error('M26_ACTION_OUTCOME_ROLE_FORBIDDEN');
+    const {state,role}=context();
+    const operatorId=state.identity?.id;
+    if(!operatorId||!['admin','coach'].includes(role))throw new Error('M26_ACTION_OUTCOME_ROLE_FORBIDDEN');
     if(!service?.recordActionOutcome)throw new Error('M26_ACTION_OUTCOME_BACKEND_CAPABILITY_REQUIRED');
     const clientId=String(form.dataset?.clientId||'').trim();
     const trackingId=String(form.dataset?.trackingId||'').trim();
@@ -481,14 +598,33 @@ export function createEngagementController({root,store,draftRepository,service,s
     if(!clientId)throw new Error('M26_CLIENT_CONTEXT_REQUIRED');
     if(!trackingId)throw new Error('M26_ACTION_OUTCOME_ID_REQUIRED');
     const workspaceOrigin=Boolean(form.closest?.('[data-action-outcome-manager]')?.classList?.contains?.('is-workspace'));
-    const current=actionOutcomeEntities(store.getState()?.collections?.m26Entities||[],clientId).find(item=>item.id===trackingId);
+    const current=actionOutcomeEntities(state?.collections?.m26Entities||[],clientId).find(item=>item.id===trackingId);
     if(!current||current.status!=='abierto'||current.revision!==baseRevision)throw new Error('M26_ACTION_OUTCOME_STALE_REVISION');
-    const result=await service.recordActionOutcome({clientId,trackingId,baseRevision,outcome:formValues(form)});
-    if(!result?.ok)throw new Error('M26_ACTION_OUTCOME_NOT_CONFIRMED');
+    const values=formValues(form);
+    const validation=validateActionOutcomeReview(values,current);
+    if(!validation.ok)throw new Error('M26_ACTION_OUTCOME_REVIEW_INVALID');
+    const recovered=await service.recoverActionOutcome?.({clientId,trackingId,baseRevision,outcome:validation.value});
+    const active=context();
+    if(active.state.identity?.id!==operatorId||active.role!==role)throw new Error('M26_ACTION_OUTCOME_CLIENT_CONTEXT_CHANGED');
+    const intent=actionOutcomeRetries.acquire({ownerId:operatorId,role,clientId,trackingId,baseRevision,outcome:validation.value,recovered});
+    const result=await service.recordActionOutcome({clientId,trackingId,baseRevision,outcome:validation.value,operationId:intent.operationId});
+    if(!result?.ok){
+      if(result?.kind==='rejected'&&result?.response?.kind==='rejected')actionOutcomeRetries.release(clientId,trackingId,intent);
+      throw new Error('M26_ACTION_OUTCOME_NOT_CONFIRMED');
+    }
+    if(result?.command?.entityId!==trackingId||result?.command?.operationId!==intent.operationId)throw new Error('M26_ACTION_OUTCOME_NOT_CONFIRMED');
     if(typeof refreshState!=='function')throw new Error('M26_ACTION_OUTCOME_REFRESH_REQUIRED');
     await refreshState({reason:'action-outcome-recorded'});
-    const persisted=actionOutcomeEntities(store.getState()?.collections?.m26Entities||[],clientId).find((item)=>item.id===trackingId);
-    if(!persisted||persisted.status!=='cerrado'||persisted.revision<=baseRevision)throw new Error('M26_ACTION_OUTCOME_NOT_PERSISTED');
+    const refreshed=context();
+    if(refreshed.state.identity?.id!==operatorId||refreshed.role!==role)throw new Error('M26_ACTION_OUTCOME_CLIENT_CONTEXT_CHANGED');
+    const persisted=actionOutcomeEntities(refreshed.state?.collections?.m26Entities||[],clientId).find((item)=>item.id===trackingId);
+    if(!matchesActionOutcomeReceipt(persisted,{clientId,id:trackingId,baseRevision,expected:validation.value,previous:current}))throw new Error('M26_ACTION_OUTCOME_NOT_PERSISTED');
+    if(typeof service.verifyActionReceipts==='function'){
+      const checked=await service.verifyActionReceipts({clientId,operationId:intent.operationId,records:refreshed.state?.collections?.m26Entities||[]});
+      if(checked.unverified)throw new Error('M26_ACTION_OUTCOME_NOT_PERSISTED');
+      const latest=context();if(latest.state.identity?.id!==operatorId||latest.role!==role)throw new Error('M26_ACTION_OUTCOME_CLIENT_CONTEXT_CHANGED');
+    }
+    actionOutcomeRetries.release(clientId,trackingId,intent);
     delete form.dataset.actionDirty;
     ensureActionOutcomeManagers();
     const confirmed=actionOutcomeManagerForClient(root,clientId,{workspace:workspaceOrigin});
@@ -496,20 +632,59 @@ export function createEngagementController({root,store,draftRepository,service,s
     setStatus(confirmed||root,'action-manager','Resultado confirmado y seguimiento cerrado.','success');
     return result;
   }
-  function flightKeyForAction(action,button){
-    const {state,role,clientId}=context();
+  async function verifyActionReceipts(button){
+    const {state,role}=context(),operatorId=state.identity?.id;
+    const clientId=String(button?.dataset?.clientId||'');
+    const workspace=Boolean(button?.closest?.('[data-action-outcome-manager]')?.classList?.contains?.('is-workspace'));
+    if(!operatorId||!clientId||!['admin','coach'].includes(role))throw new Error('M26_ACTION_RECOVERY_ROLE_FORBIDDEN');
+    if(typeof refreshState!=='function'||typeof service.verifyActionReceipts!=='function')throw new Error('M26_ACTION_OUTCOME_REFRESH_REQUIRED');
+    await refreshState({reason:'action-receipts-verification'});
+    const fresh=context();if(fresh.state.identity?.id!==operatorId||fresh.role!==role)throw new Error('M26_ACTION_RECOVERY_CLIENT_CONTEXT_CHANGED');
+    const checked=await service.verifyActionReceipts({clientId,records:fresh.state?.collections?.m26Entities||[],allowSuperseded:true});
+    const latest=context();if(latest.state.identity?.id!==operatorId||latest.role!==role)throw new Error('M26_ACTION_RECOVERY_CLIENT_CONTEXT_CHANGED');
+    ensureActionOutcomeManagers();
+    const manager=actionOutcomeManagerForClient(root,clientId,{workspace});
+    for(const receipt of checked.verifiedOperations||[]){
+      if(receipt.type==='ACCION_SEGUIMIENTO_REGISTRAR'){
+        actionTrackingRetries.releaseVerified(clientId,receipt.operationId);
+        if(receipt.superseded)continue;
+        // Clear only the already saved form, never newer or unrelated edits.
+        const saved=actionOutcomeEntities(fresh.state?.collections?.m26Entities||[],clientId).find(item=>item.id===receipt.entityId);
+        for(const host of root.querySelectorAll?.('[data-action-outcome-manager]')||[]){
+          if(host.dataset.clientId!==clientId)continue;
+          const form=host.querySelector?.('[data-engagement-form="action-tracking"]');
+          if(!form||!saved||!matchesActionOutcomeReceipt(saved,{clientId,id:receipt.entityId,baseRevision:0,expected:formValues(form)}))continue;
+          delete form.dataset.actionDirty;form.reset?.();const review=form.elements?.namedItem?.('reviewAt');if(review)review.value=civilDateOffset(14);
+        }
+      }else actionOutcomeRetries.releaseVerified(clientId,receipt.entityId,receipt.operationId);
+    }
+    if(manager){
+      manager.open=true;
+      const messages=[];
+      if(checked.superseded)messages.push('Se han comprobado guardados en una revisión posterior que conserva los datos originales.');
+      if(checked.verified>Number(checked.superseded||0))messages.push('Guardados confirmados en el expediente.');
+      if(checked.reasons?.awaitingAck)messages.push('Hay operaciones sin confirmación. Reintenta desde el formulario original con los mismos datos.');
+      if(checked.reasons?.discordant||checked.reasons?.invalidReceipt)messages.push('Hay guardados que requieren revisión del expediente. No crees otro registro para sustituirlos.');
+      if(checked.reasons?.storageChanged||checked.reasons?.inFlight)messages.push('Hay una comprobación pendiente. Vuelve a comprobar los guardados.');
+      if(checked.unverified)messages.push('No se han reenviado ni descartado los guardados pendientes.');
+      setStatus(manager,'action-manager',actionReceiptStatusText(messages),checked.unverified?'pending':'info');
+    }
+  }
+  function flightKeyForAction(action,button,{state,role,clientId}=context()){
     const form=button?.closest?.('[data-engagement-form]')||null;
     return engagementActionFlightKey({
       ownerId:state.identity?.id||'',
       role,
-      clientId:form?.dataset?.clientId||clientId||'',
+      clientId:form?.dataset?.clientId||button?.dataset?.clientId||clientId||'',
       action,
       targetId:button?.getAttribute?.('data-habit-id')
         ||form?.dataset?.trackingId||form?.dataset?.entityId||'',
     });
   }
   async function executeAction(action,button){
-    return actionFlights.run(flightKeyForAction(action,button),async()=>{
+    const initial=context(),initialActorId=initial.state.identity?.id,initialRole=initial.role;
+    const key=flightKeyForAction(action,button,initial);
+    return actionFlights.run(key,async()=>{
     const wasDisabled=Boolean(button?.disabled);
     if(button){button.disabled=true;button.setAttribute('aria-busy','true');}
     try{
@@ -522,13 +697,24 @@ export function createEngagementController({root,store,draftRepository,service,s
       else if(action==='save-commercial-renewal')await commercialRenewal(button);
       else if(action==='save-action-tracking')await actionTracking(button);
       else if(action==='save-action-outcome')await actionOutcome(button);
+      else if(action==='verify-action-receipts')await verifyActionReceipts(button);
       else throw new Error('M26_ENGAGEMENT_ACTION_UNKNOWN');
     }catch(error){
       const isRenewal=action==='save-commercial-renewal';
-      const isOutcome=action==='save-action-tracking'||action==='save-action-outcome';
+      const isOutcome=action==='save-action-tracking'||action==='save-action-outcome'||action==='verify-action-receipts';
       const scope=isRenewal?'commercial-renewal':action==='save-action-tracking'?'action-tracking':action==='save-action-outcome'?'action-outcome':action?.includes('private-note')?'private-note':action?.includes('habit')?'habit':'checkin';
       const statusRoot=isRenewal?(button?.closest?.('[data-engagement-form="commercial-renewal"]')||root):isOutcome?(button?.closest?.('[data-action-outcome-manager]')||root):root;
-      setStatus(statusRoot,scope,isRenewal?friendlyRenewalError(error):isOutcome?friendlyActionOutcomeError(error):friendlyError(error),'error');
+      if(isOutcome){
+        const form=button?.closest?.('[data-engagement-form]');
+        const manager=button?.closest?.('[data-action-outcome-manager]');
+        const current=context();
+        if(current.state.identity?.id===initialActorId&&current.role===initialRole){
+          const visible=actionOutcomeManagerForClient(root,form?.dataset?.clientId||button?.dataset?.clientId,{workspace:Boolean(manager?.classList?.contains?.('is-workspace'))});
+          // A readback may replace the form; keep the error in the same owner's visible manager.
+          setStatus(form||manager||root,scope,friendlyActionOutcomeError(error),'error');
+          if(visible){visible.open=true;setStatus(visible,'action-manager',friendlyActionOutcomeError(error),'error');}
+        }
+      }else setStatus(statusRoot,scope,isRenewal?friendlyRenewalError(error):friendlyError(error),'error');
       dispatchError(root,action,error);
     }finally{
       if(button){button.disabled=wasDisabled;button.removeAttribute('aria-busy');}
@@ -540,5 +726,5 @@ export function createEngagementController({root,store,draftRepository,service,s
   function scheduleRestore(event){const area=event?.target?.closest?.('[data-m26-area]')?.getAttribute?.('data-m26-area');if(area&&area!=='actividad'&&area!=='clientes')return;if(!area||area==='clientes')scheduleClientManagers();if(area==='clientes')return;if(restoreScheduled)return;restoreScheduled=true;queueMicrotask(()=>{restoreScheduled=false;void restore();});}
   async function restoreScope(scope,formSelector){const {clientId}=context();if(!clientId)return;const record=await draftRepository.load(clientId,scope);const form=root.querySelector?.(formSelector);if(!record?.value||!form)return;for(const [key,value] of Object.entries(record.value)){const field=form.elements?.namedItem?.(key);if(!field||value===null||value===undefined)continue;if(field.type==='checkbox'||field.type==='radio')field.checked=Boolean(value);else field.value=String(value);}setStatus(root,scope==='checkin'?'checkin':'habit','Borrador local recuperado. Aún no está confirmado.','pending');}
   async function restore(){await restoreScope('checkin','[data-engagement-form="checkin"]');await restoreScope('habit-definition','[data-engagement-form="habit-definition"]');}
-  return Object.freeze({mount(){if(mounted)return;root.addEventListener('click',onClick);root.addEventListener('click',scheduleRestore);root.addEventListener('submit',onSubmit);mounted=true;scheduleClientManagers();if(typeof globalThis.MutationObserver==='function'){renewalObserver=new globalThis.MutationObserver(scheduleClientManagers);renewalObserver.observe(root,{childList:true,subtree:true});}void restore();},destroy(){if(!mounted)return;root.removeEventListener('click',onClick);root.removeEventListener('click',scheduleRestore);root.removeEventListener('submit',onSubmit);renewalObserver?.disconnect?.();renewalObserver=null;mounted=false;},restore,saveCheckinDraft,saveHabitDraft,ensureCommercialRenewalManagers,ensureActionOutcomeManagers});
+  return Object.freeze({mount(){if(mounted)return;root.addEventListener('click',onClick);root.addEventListener('click',scheduleRestore);root.addEventListener('submit',onSubmit);mounted=true;scheduleClientManagers();if(typeof globalThis.MutationObserver==='function'){renewalObserver=new globalThis.MutationObserver(scheduleClientManagers);renewalObserver.observe(root,{childList:true,subtree:true});}void restore();},destroy(){actionTrackingRetries.clear();actionOutcomeRetries.clear();if(!mounted)return;root.removeEventListener('click',onClick);root.removeEventListener('click',scheduleRestore);root.removeEventListener('submit',onSubmit);renewalObserver?.disconnect?.();renewalObserver=null;mounted=false;},restore,saveCheckinDraft,saveHabitDraft,ensureCommercialRenewalManagers,ensureActionOutcomeManagers});
 }

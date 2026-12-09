@@ -1,3 +1,4 @@
+import {appointmentReplanSource} from '../workflows/agenda-workflow.js';
 import {prioritizeClientSessionItems} from './client-session-priority.js';
 import {civilDateInTimeZone,parseCivilDate,reportCivilDate,parseDateValue} from '../domain/civil-date.js';
 import {normalizeAppointmentStatus} from '../domain/appointment.js';
@@ -260,7 +261,7 @@ const clientEditorialSessionFacts=(record)=>{
   return '<dl class="m26-client-session-goals" aria-label="Objetivos previstos de tu sesión">'+
     result.slice(0,4).map(([label,value])=>'<div><dt>'+escape(label)+'</dt><dd>'+escape(value)+'</dd></div>').join('')+'</dl>';
 };
-const sessionCard=(item,role,contractModality=null,{serviceActive=true,catalog=[],mediaMap=null}={})=>{
+const sessionCard=(item,role,contractModality=null,{serviceActive=true,catalog=[],mediaMap=null,agendaReplanReview=''}={})=>{
   const kind=item.ownership==='coach_led'?'coach':item.ownership==='live_online'?'online':'autonomous';
   const visibility=item.visibility==='summary_only'?'Solo resumen':item.visibility==='full'?'Contenido completo':'Oculta';
   const experience=experienceFor(item,role,contractModality);
@@ -306,6 +307,7 @@ const sessionCard=(item,role,contractModality=null,{serviceActive=true,catalog=[
     ${content}
     ${contextHtml}
     ${cardActions(item,role,experience,{serviceActive})}
+    ${role==='coach'?agendaReplanReview:''}
     ${role==='client'&&item.confirmation?.canRequestChange&&item.changeRequestAvailable?`<form class="m26-rc39-change-form" data-rc39-change-form="${escape(item.appointmentId)}" hidden><label>Motivo o alternativa horaria<textarea name="reason" maxlength="500" required></textarea></label><div><button type="submit" class="m26-primary-action">Enviar solicitud</button><button type="button" data-rc39-action="close-change-request">Cancelar</button></div></form>`:''}
   </article>`;
 };
@@ -646,12 +648,30 @@ function renderAgendaProposalForm(vm,role){
       <p class="m26-field-help m26-wide m26-agenda-timezone">Horario de Chile continental · America/Santiago. La cita solo será visible al confirmar.</p>
       <p id="m26-appointment-guidance" class="m26-field-help m26-wide" role="status">Elige primero Cliente y entrenamiento; revisa horario y modalidad antes de crear la propuesta.</p>
       <p id="m26-location-help" class="m26-field-help m26-wide">La dirección habitual del expediente se propone automáticamente para citas presenciales.</p>
+      <p class="m26-field-help m26-wide" data-appointment-overlap role="status" hidden></p>
     </div>
     <div class="m26-inline-actions">
       <button type="submit" class="m26-primary-action" data-workflow-action="create-appointment">Crear propuesta de cita</button>
     </div>
     <div data-workflow-status="appointment" aria-live="polite"></div>
   </form>`;
+}
+
+function renderAgendaReplanReview(appointment,role){
+  if(role!=='coach')return '';
+  const source=appointmentReplanSource(appointment.raw||appointment);
+  if(!source)return '';
+  return `<details class="m26-publication-confirm" data-appointment-replan-review
+    data-appointment-id="${escape(source.id)}" data-client-id="${escape(source.clientId)}"
+    data-source-signature="${escape(source.signature)}">
+    <summary>Revisar otro horario</summary>
+    <p class="m26-field-help">Solo una vista previa. La cita original y el entrenamiento no se modifican.</p>
+    <p><strong>Horario actual</strong> · ${escape(formatDate(source.startAt))} — ${escape(formatDate(source.endAt))}</p>
+    <p><strong>Duración</strong> · ${source.minutes} min</p>
+    <label>Nuevo inicio (hora de Chile continental)<input type="datetime-local" data-appointment-replan-start></label>
+    <p role="status" aria-live="polite" data-appointment-replan-status></p>
+    <p hidden data-appointment-replan-result><strong>Nuevo fin previsto</strong> · <span data-appointment-replan-end></span></p>
+  </details>`;
 }
 
 function renderAgendaStandaloneCard(appointment,role){
@@ -697,6 +717,7 @@ function renderAgendaStandaloneCard(appointment,role){
     </header>
     ${detail?`<p class="m26-rc39-location">${escape(detail)}</p>`:''}
     ${controls}
+    ${renderAgendaReplanReview(appointment,role)}
   </article>`;
 }
 
@@ -776,7 +797,7 @@ function renderAgenda(vm){
   const renderCard=appointment=>{
     const item=projectionByAppointment.get(appointment.id);
     return item
-      ?sessionCard(item,role,contractModality,vm.sessionPreviewAssets||{})
+      ?sessionCard(item,role,contractModality,{...(vm.sessionPreviewAssets||{}),agendaReplanReview:renderAgendaReplanReview(appointment,role)})
       :renderAgendaStandaloneCard(appointment,role);
   };
   const cards=appointments.length

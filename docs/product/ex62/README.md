@@ -1,0 +1,15 @@
+# EX62 — ACK profesional hasta la verificación canónica
+
+## Implementación local
+
+Los comandos de alta y cierre de `action_outcome` conservan el ACK en el repositorio por usuario ya existente (no se añade otro almacenamiento). Se excluyen de la reproducción automática de pendientes. La recuperación de EX61 acepta el ACK si coincide íntegramente el comando normalizado, la identidad de la operación y una revisión remota válida. Un reintento exacto de un ACK conservado no llama al transporte de escritura. En otros tipos de comando no cambia la eliminación ordinaria ni el contrato de finalización de sesión.
+
+El bus bloquea una segunda operación de alta del mismo cliente, o de alta/cierre de la misma entidad, mientras exista una operación pendiente o ACK sin verificar de ese ámbito; también excluye intenciones simultáneas dentro de un mismo bus. El controlador conserva su verificación previa y posterior original, y sólo entonces intenta retirar el ACK mediante la comparación de todos los campos escritos, cliente, entidad, privacidad, estado y revisión remota exacta. Si el guardado del ACK falla, se mantiene la protección del identificador pendiente y del ACK en memoria de la misma sesión; tras recargar, un registro todavía pendiente puede requerir un replay idempotente en servidor.
+
+La acción «Comprobar guardados pendientes» utiliza la actualización canónica existente y permite revisar un ACK aun cuando el formulario de cierre ya no esté visible. No reenvía escrituras. No retira pendientes sin ACK, datos discordantes, revisiones diferentes, resultados no confirmados/conflictivos ni recibos de otro cliente/usuario. La conciliación posterior a recarga comprueba el patch del cierre; no afirma que se haya comparado la decisión original, que el comando de cierre no contiene. La comparación live antes/después de los campos de la decisión sigue intacta. Si la entidad ya avanzó a otra revisión, no se elimina el ACK automáticamente; queda para revisión específica. Al confirmar un alta mediante esta acción se limpia únicamente el borrador coincidente, nunca uno distinto.
+
+## Límites de certificación
+
+- Pruebas del bus real y del servicio, repositorio por usuario sobre almacenamiento en memoria y transporte sintético. No certifican IndexedDB físico, autenticación, latencia real, concurrencia entre pestañas/dispositivos o cierre transaccional en PostgreSQL. La comprobación y eliminación del ACK en repositorio no es CAS atómico entre pestañas.
+- No se añaden consultas a la escritura normal. La nueva acción voluntaria ejecuta una actualización canónica existente. El ACK y su comando privado permanecen más tiempo en el almacenamiento por usuario hasta la comprobación. No se añade persistencia privada fuera de dicho repositorio. La pérdida total del almacenamiento y los ACK históricos ya eliminados no son recuperables por este mecanismo.
+- Pendiente certificación del control en navegador y de textos en otros idiomas. El candidato SQL EX60 y todos los gates NO-GO de EX61 se mantienen intactos; no se ha instalado ni certificado integralmente el SQL. No se ha mutado GitHub, Supabase, Canary ni producción.

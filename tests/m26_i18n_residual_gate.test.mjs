@@ -8,7 +8,7 @@ const ROOTS=['src/m26/modules','src/m26/app','src/m26/admin','src/m26/ui','src/m
 const EXCLUDES=[/i18n(?:-|\.)/,/guided-tour\.js$/,/(?:protocol|catalog|norms|evidence)/,/base\.js$/,/iri-report-document\.js$/,/evolution-report-document\.js$/,/iri-report-visuals\.js$/,/report-workflow\.js$/,/iri-external-report-controller\.js$/,/iri-report-page\.js$/,/contextual-guidance\.js$/,/historical-acquisition\.js$/,/contracts\.js$/,/exercise-video-player\.js$/,/exercise-media\.js$/];
 // Fixed-language print templates and machine-readable signed report evidence
 // are not runtime UI. Keep the exemption exact; controllers remain scanned.
-EXCLUDES.push(/^src\/m26\/admin\/business-report\.js$/u,/^src\/m26\/workflows\/(?:report-cycle-objective|report-private-detail|report-trend-contract)\.js$/u);
+EXCLUDES.push(/^src\/m26\/workflows\/session-pdf-document\.js$/u,/^src\/m26\/admin\/business-report\.js$/u,/^src\/m26\/workflows\/(?:report-cycle-objective|report-private-detail|report-trend-contract)\.js$/u);
 const SPANISH=/[áéíóúüñÁÉÍÓÚÜÑ¿¡]|\b(?:cliente|clientes|sesión|sesiones|entrenamiento|entrenador|agenda|revisar|pendiente|confirmad[oa]s?|disponible|datos|informe|cita|evaluación|progreso|siguiente|guardad[oa]|selecciona|bienestar|sueño|estrés|dispositivo|expediente|planificación|ejercicio|ejercicios|sincronización|contraseña|seguimiento|carga|series|repeticiones)\b/iu;
 const QUOTED=/(?:'([^'\\]*(?:\\.[^'\\]*)*)'|"([^"\\]*(?:\\.[^"\\]*)*)"|`([^`\\]*(?:\\.[^`\\]*)*)`)/gs;
 
@@ -64,6 +64,13 @@ test('M44 A4 report copy is classified as a document template, not an unlocalize
  assert.ok(EXCLUDES.some(pattern=>pattern.test('src/m26/admin/business-report.js')));
  assert.ok(!EXCLUDES.some(pattern=>pattern.test('src/m26/admin/controller.js')));
  assert.ok(EXCLUDES.some(pattern=>pattern.test('src/m26/workflows/evolution-report-document.js')));
+ // Only the fixed-language printable prescription is classified as a document.
+ const sessionDocument=fs.readFileSync('src/m26/workflows/session-pdf-document.js','utf8');
+ assert.match(sessionDocument,/SESSION_PDF_DOCUMENT_LANGUAGE='es'/);
+ assert.ok(EXCLUDES.some(pattern=>pattern.test('src/m26/workflows/session-pdf-document.js')));
+ for(const file of ['session-pdf.js','session-controller.js','session-ui.js'])assert.ok(!EXCLUDES.some(pattern=>pattern.test('src/m26/workflows/'+file)));
+ assert.ok(!EXCLUDES.some(pattern=>pattern.test('src/m26/app/workflow-controller.js')));
+ for(const language of ['en','fr','pt'])assert.notEqual(iberfitSurfaceTranslate('Descargar sesión en PDF',{language}),'Descargar sesión en PDF');
  assert.notEqual(iberfitSurfaceTranslate('Indica por qué se retira esta versión',{language:'en'}),'Indica por qué se retira esta versión');
 });
 

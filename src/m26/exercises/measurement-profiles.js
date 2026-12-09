@@ -70,6 +70,13 @@ export function initialExercisePrescription(exercise={}){
   if(kind==='mobility')return {sets:2,reps:'8',restSeconds:0};
   return {sets:3,reps:'8–12',restSeconds:60};
 }
+// Existing plannedWarmupMinutes is a preparation target, not observed work.
+// Only an explicitly valid, positive quantity is visible in strength views.
+export function strengthWarmupMinutes(p={},profile={}){
+  if(profile.kind!=='strength'||!metricValueValid('plannedWarmupMinutes',p.plannedWarmupMinutes))return null;
+  const value=evidenceNumber(typeof p.plannedWarmupMinutes==='string'?p.plannedWarmupMinutes.replace(',','.'):p.plannedWarmupMinutes,{min:0,max:240});
+  return value!==null&&value>0?value:null;
+}
 export function metricPrescriptionSummary(p={},exercise={}){
   const profile=exerciseMeasurementProfile(exercise),parts=[];
   if(profile.cardio||profile.kind==='carry'){
@@ -86,7 +93,11 @@ export function metricPrescriptionSummary(p={},exercise={}){
     if(profile.kind==='intervals'&&p.intervalDistanceM)parts.push(p.intervalDistanceM+' m/repetición');
     if(p.plannedWarmupMinutes)parts.push(p.plannedWarmupMinutes+' min calentamiento');
     if(p.plannedCooldownMinutes)parts.push(p.plannedCooldownMinutes+' min vuelta a la calma');
-  }else if(p.reps)parts.push(p.reps);
+  }else{
+    if(p.reps)parts.push(p.reps);
+    const warmup=strengthWarmupMinutes(p,profile);
+    if(warmup!==null)parts.push(warmup+' min calentamiento');
+  }
   return parts.join(' · ')||'Objetivo por concretar';
 }
 // A live replacement reuses the original prescription, so its measurement

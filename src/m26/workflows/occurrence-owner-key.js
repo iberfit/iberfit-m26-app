@@ -43,7 +43,15 @@ export function createOccurrenceOwnerKeyVault({
     if(!isUnlocked())fail('LOCKED');
     return key;
   }
+  // A scoped lease lets new recovery adapters fence asynchronous operations
+  // against lock, destroy or a replacement unlock (including the same phrase).
+  function acquireRecoveryLease({ownerId,projectRef}={}){
+    if(ownerId!==owner||projectRef!==project)fail('SCOPE_MISMATCH');
+    if(!isUnlocked())fail('LOCKED');
+    const lease=generation,captured=key;
+    return Object.freeze({key:captured,isCurrent:()=>isUnlocked()&&generation===lease&&key===captured});
+  }
   const lock=()=>{generation++;key=null;};
   const destroy=()=>{lock();disposed=true;};
-  return Object.freeze({unlock,getKey,isUnlocked,lock,destroy});
+  return Object.freeze({unlock,getKey,isUnlocked,acquireRecoveryLease,lock,destroy});
 }

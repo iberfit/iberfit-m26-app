@@ -95,7 +95,7 @@ export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operati
       (b.display.ratio??-1)-(a.display.ratio??-1)||a.coachName.localeCompare(b.coachName,'es',{sensitivity:'base'});
   });
 
-  const operations=operationTriage||deriveAdminOperationsTriage({tasks});
+  const operations=operationTriage||deriveAdminOperationsTriage({tasks,now,timeZone});
   const openTasks=operations.open.map(item=>item.task);
   const criticalTasks=operations.open.filter(item=>item.priorityRank<=1).map(item=>item.task);
 
@@ -147,6 +147,15 @@ export function adminPrimaryDecision(commandCenter={},triage={}){
   const priorities=arr(commandCenter?.priorities);
   if(priorities.length)
     return {area:'admin-clientes',kind:'client',title:'Revisar seguimiento de clientes',detail:'Hay recorridos de clientes que requieren una decisión',label:'Ver clientes'};
+  // A lightly occupied week can still contain a day requiring review.
+  // Use only explicitly identified agenda time and a valid configured week.
+  if(arr(commandCenter?.coachLoad).some(item=>{
+    const weekly=item?.weeklyCapacity;
+    return weekly?.validSlots===true&&Number.isFinite(weekly.capacityMinutes)&&weekly.capacityMinutes>0&&
+      arr(weekly.days).some(day=>Number.isFinite(day?.occupiedMinutes)&&day.occupiedMinutes>0&&
+        (day.minutes===0||day.nominalExcessMinutes>0));
+  }))
+    return {area:'admin-equipo',kind:'capacity',title:'Revisar ocupación del equipo',detail:'Hay citas identificadas en días sin horario o por encima de la capacidad nominal diaria',label:'Ver equipo'};
   if(arr(commandCenter?.coachLoad).some(item=>{
     const evidence=coachLoadDisplayEvidence(item);
     return evidence.basis==='weekly'&&['near','full'].includes(evidence.status);

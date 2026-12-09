@@ -3,6 +3,7 @@ import path from 'node:path';
 import {chromium} from '@playwright/test';
 import {MAX_CANARY_EDGE_ATTEMPTS,isRetryableCanaryStaticFailure} from './m43-canary-edge-policy.mjs';
 import {navigateCanaryLiveForCertification} from './canary-live-navigation.mjs';
+import {buildCanaryImportFailureEvidence} from './canary-import-evidence.mjs';
 
 const CANARY_ORIGIN='https://m26-canary.iberfit.cl';
 const QA_REF='gjztkdwfmunnzhtvxrsu';
@@ -148,14 +149,26 @@ async function inspectViewport(browser,{name,width,height}){
     // Fail closed unless the actual, full app module graph imports on LIVE.
     // The minimal sign-in DOM alone is NOT sufficient for a green gate.
     // No app mount, password submission or state-changing RPC.
-    const moduleReady=await page.evaluate(async()=>{
-      const moduleImport=import('/src/m26/app/application.js').then(
-        module=>typeof module.createM26Application==='function',
-        ()=>false,
-      );
-      const deadline=new Promise(resolve=>setTimeout(()=>resolve(false),45000));
-      return Promise.race([moduleImport,deadline]);
-    });
+    let moduleOutcome='probe_error';
+    try{
+      moduleOutcome=await page.evaluate(async()=>{
+        const moduleImport=import('/src/m26/app/application.js').then(
+          module=>typeof module.createM26Application==='function'?'ready':'missing_export',
+          error=>error instanceof TypeError?'type_error':error instanceof SyntaxError?'syntax_error':error instanceof ReferenceError?'reference_error':'other_error',
+        );
+        let timer;
+        const deadline=new Promise(resolve=>{timer=setTimeout(()=>resolve('timeout'),45000);});
+        try{return await Promise.race([moduleImport,deadline]);}
+        finally{clearTimeout(timer);}
+      });
+    }catch{/* Playwright probe failure is also fail-closed; retain a safe category. */}
+    const moduleReady=moduleOutcome==='ready';
+    if(!moduleReady){
+      const evidence=buildCanaryImportFailureEvidence({name,outcome:moduleOutcome,badResponses,requestFailures,bootstrapWarningCodes,blockedMutations,forbiddenOrigins,pageErrors,consoleErrors});
+      const evidencePath=path.join(EVIDENCE_DIR,`PRELAUNCH_LIVE_CANARY_${name.toUpperCase()}_IMPORT_FAILURE.json`);
+      await writeFile(evidencePath,`${JSON.stringify(evidence,null,2)}\n`,'utf8');
+      console.error(`PRELAUNCH_LIVE_AUTH_IMPORT_DIAGNOSTICS=${JSON.stringify(evidence)}`);
+    }
     invariant(moduleReady===true,'PRELAUNCH_LIVE_AUTH_MODULE_IMPORT_FAILED');
 
     const warningLocator=page.locator('.m26-notice.is-warning');

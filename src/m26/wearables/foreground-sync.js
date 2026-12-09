@@ -59,23 +59,25 @@ export function createWearableForegroundSync({
         skipped:lastFailedAt!==null?'retry-backoff':'recently-checked',
       }));
     }
-    lastStartedAt=timestamp;
     const version=generation;
     // One AbortController per session generation. A new Client may proceed
     // immediately after logout without waiting for a hung old OS/network read.
     const controller=new AbortController();
     const stale=()=>version!==generation||controller.signal.aborted;
-    let retryNeeded=false;
+    let retryNeeded=false,started=false;
     const markRetry=()=>{if(!stale())retryNeeded=true;};
     const failureClock=()=>{const completedAt=now();return Number.isFinite(completedAt)?completedAt:timestamp;};
     const runPromise=Promise.resolve().then(()=>{
       if(stale()||!canRun())return Object.freeze({skipped:'invalidated'});
+      // Only a real acquisition consumes the interval. A temporarily offline
+      // or hidden preflight preserves the previous retry/healthy clocks.
+      started=true;lastStartedAt=timestamp;
       return run({signal:controller.signal,markRetry});
     });
     const settled=runPromise.then(
       result=>{
         if(stale())return Object.freeze({skipped:'invalidated'});
-        lastFailedAt=retryNeeded?failureClock():null;
+        if(started)lastFailedAt=retryNeeded?failureClock():null;
         return result;
       },
       error=>{
@@ -122,9 +124,17 @@ export async function runConnected360ForegroundPages({
     const elapsed=now()-began;
     if(!Number.isFinite(elapsed)||elapsed<0)break;
     if(index>0&&elapsed>=CONNECTED360_FOREGROUND_PAGE_START_BUDGET_MS)break;
-    result=await runPage();
+    try{
+      result=await runPage();
+    }catch(error){
+      // Errors from an obsolete provider read do not belong to the new lease.
+      if(!active())return Object.freeze({skipped:'invalidated'});
+      throw error;
+    }
     if(!active())return Object.freeze({skipped:'invalidated'});
     onPage(result);
+    // Publication may synchronously retire the owner or foreground lease.
+    if(!active())return Object.freeze({skipped:'invalidated'});
     if(result?.workoutHistoryPending!==true)break;
   }
   return result;
@@ -161,9 +171,9 @@ export function createNativeForegroundHeartbeat({
     throw new Error('M26_WEARABLE_HEARTBEAT_CONFIG_INVALID');
   let timer=null,executing=false,version=0;
   const safeError=error=>{try{onError(error);}catch{}};
-  function tick(){
-    if(executing||!canRun())return;
-    const lease=version;
+  function tick(lease){
+    // A callback queued before clearInterval must never acquire a new lease.
+    if(timer===null||version!==lease||executing||!canRun())return;
     executing=true;
     try{
       void Promise.resolve(onTick()).catch(error=>{
@@ -177,8 +187,8 @@ export function createNativeForegroundHeartbeat({
   }
   function start(){
     if(timer!==null||!canRun())return false;
-    version++;
-    const handle=setTimer(tick,intervalMs);
+    const lease=++version;
+    const handle=setTimer(()=>tick(lease),intervalMs);
     if(handle===null||handle===undefined)throw new Error('M26_WEARABLE_HEARTBEAT_TIMER_UNAVAILABLE');
     timer=handle;return true;
   }
@@ -197,13 +207,22 @@ export function visibleWearableHistoryWrap(root){
     ||root?.querySelector?.('[data-m26-device-hub] [data-prod-connected360]')||null;
 }
 
+// Preserve an earlier durable acknowledgement when the final history page
+// contains no observations. Keep the final receipt's status and counts intact.
+export function summarizeWearableForegroundReceipt(receipt,savedPage){
+  if(savedPage===true&&receipt?.skipped==='no-recent-observations'&&receipt.ok!==true)
+    return Object.freeze({...receipt,savedEarlierPage:true});
+  return receipt;
+}
+
 // Result of an automatic attempt is not synonymous with full recovery.
 export function wearableManualSyncMessage(receipt){
-  if(receipt?.workoutHistoryPending===true)return receipt.ok===true
+  const savedEarlier=receipt?.skipped==='no-recent-observations'&&receipt.savedEarlierPage===true;
+  if(receipt?.workoutHistoryPending===true)return receipt.ok===true||savedEarlier
     ?'Actividades guardadas. La recuperación del historial continuará al volver a sincronizar.'
     :'Recuperación del historial en curso. Quedan páginas por consultar.';
   if(receipt?.partial===true)return 'Se guardaron datos, pero la actualización se interrumpió. Puedes reintentar.';
-  if(receipt?.ok===true)return 'Sincronización automática completada.';
+  if(receipt?.ok===true||savedEarlier)return 'Sincronización automática completada.';
   if(receipt?.skipped==='android-permission-required')return 'Faltan permisos de lectura en Android. Pulsa Revisar permisos de Android.';
   if(receipt?.skipped==='consent-required')return 'Revisa tu autorización y vuelve a realizar la lectura si es necesario.';
   if(receipt?.skipped==='release-disabled')return 'La sincronización automática no está disponible en este momento.';

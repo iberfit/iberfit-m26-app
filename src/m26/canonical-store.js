@@ -152,6 +152,19 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
     return {identity,selectedClientId,collections};
   }
 
+  // A local conflict review needs only the current role, visible client and
+  // exact session. Preserve duplicate matching IDs so freshness checks fail
+  // closed; never clone the complete execution/history collection.
+  function getSessionReviewScopeSnapshot(clientId,sessionId){
+    const {identity}=getSessionActorSnapshot();
+    const target=String(sessionId||'');
+    const sessionKey=row=>['id','entityId','entity_id'].map(key=>row?.[key]??row?.body?.[key]).find(value=>value!==null&&value!==undefined&&value!=='');
+    return {identity,selectedClientId:state.selectedClientId||null,
+      applicationAccess:clone(state.applicationAccess||{}),
+      collections:{clients:(state.collections?.clients||[]).filter(row=>row.id===clientId).map(row=>({id:row.id})),
+        sessions:clone((state.collections?.sessions||[]).filter(row=>String(sessionKey(row)||'').trim()===target))}};
+  }
+
   // Onboarding needs verified role/app-choice only. Never clone multi-MB
   // Client/Coach histories to inspect these bounded access claims.
   function getOnboardingAccessSnapshot(){
@@ -312,5 +325,5 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
     return ()=>selectionListeners.delete(listener);
   }
 
-  return Object.freeze({ setHydrationFast, hydrateFast, getState, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getWorkspaceScopeSnapshot, getDatedTrainingSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
+  return Object.freeze({ setHydrationFast, hydrateFast, getState, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getWorkspaceScopeSnapshot, getDatedTrainingSnapshot, getSessionReviewScopeSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
 }

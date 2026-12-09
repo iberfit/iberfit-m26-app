@@ -124,3 +124,27 @@ test('Mastery weekly occupancy remains bounded across all seven civil days and c
  assert.equal(m.completedMinutes,10080);
  assert.equal(m.proposedMinutes,0);
 });
+
+test('EX23 daily capacity exceptions prompt team review despite low weekly occupancy',async()=>{
+ const {adminPrimaryDecision}=await import('../src/m26/admin/command-center.js');
+ const availability=[slot('a',1,540,600),slot('b',2,540,1020)];
+ const cc=deriveAdminCommandCenter({now,coaches:[{userId:'c'}],availability,appointments:[
+  ap('a','2026-12-07T12:00:00Z','2026-12-07T14:00:00Z')]});
+ assert.equal(cc.coachLoad[0].weeklyCapacity.identifiedPercent,22);
+ const action=adminPrimaryDecision(cc);
+ assert.equal(action.kind,'capacity');assert.equal(action.area,'admin-equipo');
+ assert.match(action.detail,/diaria/u);
+ const unscheduled=deriveAdminCommandCenter({now,coaches:[{userId:'c'}],availability,appointments:[
+  ap('b','2026-12-09T12:00:00Z','2026-12-09T13:00:00Z')]});
+ assert.equal(adminPrimaryDecision(unscheduled).kind,'capacity');
+ assert.equal(adminPrimaryDecision({...cc,summary:{unassignedClients:1}}).kind,'unassigned');
+});
+
+test('EX23 does not infer a daily exception from invalid or wholly unconfigured availability or proposals',async()=>{
+ const {adminPrimaryDecision}=await import('../src/m26/admin/command-center.js');
+ const decision=(availability,appointments)=>adminPrimaryDecision(deriveAdminCommandCenter({now,coaches:[{userId:'c'}],availability,appointments}));
+ const booking=ap('a','2026-12-07T12:00:00Z','2026-12-07T14:00:00Z');
+ assert.equal(decision([], [booking]).kind,'routine');
+ assert.equal(decision([slot('bad',1,900,800)],[booking]).kind,'routine');
+ assert.equal(decision([slot('a',1,540,600)],[{...booking,status:'propuesta'}]).kind,'routine');
+});

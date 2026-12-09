@@ -6139,3 +6139,14 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 [data-session-completion-actions]>button{min-block-size:44px;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:520px){[data-session-completion-actions]>button{min-block-size:48px;inline-size:100%}}
 @media(forced-colors:active){.m26-session-completion-continuity{border-color:CanvasText}}
+
+/* EX09: an explicit draft decision, with native controls and no overlay. */
+[data-coach-strength-range-proposal] [data-progression-decision]{min-width:0;max-width:100%;overflow-wrap:anywhere}
+[data-progression-decision]>summary{min-height:44px;padding-block:.65rem;box-sizing:border-box;cursor:pointer;touch-action:manipulation}
+[data-progression-decision] .m26-progression-confirm{display:flex;align-items:center;gap:.65rem;min-height:44px;min-width:0;cursor:pointer}
+[data-progression-decision] .m26-progression-confirm>input{flex:0 0 auto;width:22px;height:22px;min-height:0;min-width:0;margin:0}
+.m26-progression-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-block:.6rem}
+.m26-progression-actions>button{flex:1 1 10rem;min-height:44px;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;touch-action:manipulation}
+[data-progression-decision] :is(summary,button,input):focus-visible{outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px}
+[data-progression-status]:empty{margin:0}
+@media(forced-colors:active){[data-progression-decision] :is(summary,button,input):focus-visible{outline-color:Highlight}}

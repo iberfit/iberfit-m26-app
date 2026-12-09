@@ -1,5 +1,5 @@
 import {parseDateValue,reportCivilDate,isWithinCivilPeriod} from '../domain/civil-date.js';
-import {observedSet,observedLoadKg} from '../domain/evidence-signal.js';
+import {observedSet,observedLoadKg,observedLoadBasisLabel} from '../domain/evidence-signal.js';
 import {
   unconfirmedSessionExecutionIds as blockedCompletionIds,
   sessionExecutionIsConfirmed as executionConfirmed,
@@ -222,6 +222,25 @@ function observedPace(value){
   const text=String(value??'').trim();
   return /^\d{1,2}:[0-5]\d$/u.test(text)&&Number(text.split(':')[0])*60+Number(text.split(':')[1])>0?text:null;
 }
+// Keep the legacy descriptive memory intact. A stricter advisory surface
+// may use this provenance flag only when explicit aliases agree. In particular
+// the canonical kg reader rejects conflicting resistance aliases; the older
+// lb reader is not yet a certified equivalent.
+function strictStrengthObservation(row,load){
+  if(load.comparableKey!=='kg'||!(load.value>0)||row.loadUnit!=='kg'||
+    !['total','per-hand','per-side','per-implement'].includes(row.loadBasis)||
+    observedLoadBasisLabel(row)==='base por implemento no especificada')return false;
+  const consistent=(keys,min,max,integer=false)=>{
+    const supplied=keys.map(key=>row[key]).filter(value=>value!==undefined&&value!==null&&value!=='');
+    if(!supplied.length)return false;
+    const values=supplied.map(numeric),first=values[0];
+    return first!==null&&first>=min&&first<=max&&(!integer||Number.isSafeInteger(first))&&values.every(value=>value===first);
+  };
+  return consistent(['setNumber','set_number','serie','series'],1,100,true)&&
+    consistent(['reps','actualReps','actual_reps'],1,10000,true)&&
+    consistent(['rpe','actualRpe','actual_rpe'],1,10)&&
+    (first(row,'rir','actualRir','actual_rir')===null||consistent(['rir','actualRir','actual_rir'],0,10));
+}
 function normalizeSet(row,index){
   if(!observedSet(row))return null;
   const exerciseId=String(
@@ -287,16 +306,18 @@ function normalizeSet(row,index){
     ),
   );
 
+  const load=normalizeExerciseLoad(row);
   return Object.freeze({
     exerciseId,
     setNumber,
+    strictStrengthEvidence:strictStrengthObservation(row,load),
     reps:Number.isSafeInteger(reps)&&reps>=0&&reps<=10000?reps:null,
     seconds:Number.isFinite(seconds)&&seconds>=0?seconds:null,
     distanceKm:observedDistance(first(row,'distanceKm','distance_km'),1000),
     distanceM:observedDistance(first(row,'distanceM','distance_m'),100000),
     paceMinPerKm:observedPace(first(row,'paceMinPerKm','pace_min_per_km')),
     pacePer100M:observedPace(first(row,'pacePer100M','pace_per_100m')),
-    load:normalizeExerciseLoad(row),
+    load,
     observedContext:Object.freeze(Object.fromEntries(
       ['variantId','equipmentId','loadBasis','side','loadUnit'].map(key=>{
         const value=row[key];
@@ -1831,7 +1852,7 @@ function exerciseEvidenceScope(state,clientId,now,{from=null,civilPeriod=false}=
 export function listExercisePerformanceMemories(
   state,
   clientId,
-  {limit=6,historyLimit=20,now=new Date(),from=null,civilPeriod=false}={},
+  {limit=6,historyLimit=20,now=new Date(),from=null,civilPeriod=false,preferredExerciseIds=null}={},
 ){
   const safeClientId=String(
     clientId||'',
@@ -1853,6 +1874,12 @@ export function listExercisePerformanceMemories(
   const executions=scope.confirmed;
 
   const exerciseIds=[];
+  // Optional preference is a bounded presentation hint, never a new evidence
+  // scope. Fill remaining slots with the same recent confirmed history.
+  const preferred=new Set(Array.isArray(preferredExerciseIds)
+    ?preferredExerciseIds.slice(0,200).filter(id=>typeof id==='string'&&id.trim()===id&&id.length>0&&id.length<=200)
+    :[]);
+  const prioritized=[];
   const seen=new Set();
 
   outer:
@@ -1874,16 +1901,23 @@ export function listExercisePerformanceMemories(
         continue;
       }
 
-      seen.add(exerciseId);
-      exerciseIds.push(exerciseId);
-
-      if(exerciseIds.length>=safeLimit){
+      // Only retain IDs that can enter the bounded result. The no-preference
+      // path preserves its original early exit and ordering.
+      if(preferred.has(exerciseId)){
+        seen.add(exerciseId);
+        prioritized.push(exerciseId);
+      }else if(exerciseIds.length<safeLimit){
+        seen.add(exerciseId);
+        exerciseIds.push(exerciseId);
+      }
+      if(prioritized.length>=safeLimit||
+        (prioritized.length===preferred.size&&prioritized.length+exerciseIds.length>=safeLimit)){
         break outer;
       }
     }
   }
 
-  const memories=exerciseIds
+  const memories=[...prioritized,...exerciseIds].slice(0,safeLimit)
     .map(
       (exerciseId)=>
         buildScopedExercisePerformanceMemory(

@@ -1,0 +1,26 @@
+<!doctype html><html lang="es" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;padding:12px;max-width:960px;margin-inline:auto;background:#0B1310;color:#F5F5F0;font-family:system-ui,sans-serif}*{box-sizing:border-box}</style><link rel="stylesheet" href="/src/m26/design/tokens.css"><link rel="stylesheet" href="/src/m26/design/typography.css"><link rel="stylesheet" href="/src/m26/design/primitives.css"><link rel="stylesheet" href="/src/m26/design/premium-ux.css"><link rel="stylesheet" href="/src/m26/design/dark-iberfit-v2.css"></head><body><main id="fixture"></main><script type="module">
+import {createEngagementController} from '/src/m26/engagement/engagement-controller.js';
+import {createCommandBus} from '/src/m26/command-bus.js';
+import {createEngagementCommandService} from '/src/m26/engagement/command-service.js';
+import {createKeyValueOperationRepository} from '/src/m26/platform/offline-command-repository.js';
+import {createBrowserKeyValueStore,createIndexedDbKeyValueStore} from '/src/m26/platform/key-value-store.js';
+import {M26_EXTENDED_COMMAND_REGISTRY as registry} from '/src/m26/command-catalog.js';
+import {reportCivilDate} from '/src/m26/domain/civil-date.js';
+const q=new URLSearchParams(location.search),clientId='57339e70-7a99-48d6-820f-7d4a51f89d9d',date=reportCivilDate(new Date());
+const tracking={signalSource:'session',signalSummary:'Mayor esfuerzo observado',decisionSummary:'Ajustar volumen',interventionType:'load_adjustment',interventionSummary:'Reducir una serie',expectedOutcome:'Esfuerzo comparable',reviewAt:date};
+const dbName='ex64-'+q.get('db'),ownerId='coach-synthetic';
+const primary=createIndexedDbKeyValueStore({dbName});
+const repo=createKeyValueOperationRepository({ownerId,storage:createBrowserKeyValueStore({dbName})});let sends=0;
+// Fail explicitly if the real database is unavailable; session fallback alone is not a pass.
+const probe='ex64-primary-probe';await primary.set(probe,'ready');if(await primary.get(probe)!=='ready')throw Error('EX64_IDB_UNAVAILABLE');await primary.remove(probe);
+const bus=createCommandBus({repository:repo,registry,getRole:()=> 'coach',getRefreshOwner:()=> 'lease',getToken:async()=> 'synthetic',transport:{preflight:async()=>({kind:'ready'}),execute:async(_t,c)=>{sends++;return {kind:'ack',operationId:c.operationId,remoteRevision:c.baseRevision+1,entityId:c.entityId,clientId:c.clientId}}}});
+const service=createEngagementCommandService({commandBus:bus,installedRegistry:registry,getRole:()=> 'coach'});
+const make=async()=>await service.recordActionTracking({clientId,tracking});
+if(q.get('seed')==='1'&&!(await repo.list()).length)await make();
+const records=await repo.list();const original=records[0];const canonical=original?{entityType:'action_outcome',entityId:original.entityId,clientId,revision:2,status:'cerrado',body:{...tracking,visibleToClient:false,outcomeStatus:'stable',outcomeSummary:'Esfuerzo estable',outcomeEvidence:'RPE 7',reviewedAt:date},createdAt:new Date().toISOString()}:null;
+if(canonical&&q.get('mode')==='discordant')canonical.body.decisionSummary='Otra decisión';
+const state={identity:{id:'coach-synthetic',role:'coach'},selectedClientId:clientId,collections:{m26Entities:canonical?[canonical]:[]}};
+const root=document.querySelector('#fixture');root.innerHTML=`<div class="m26-shell" data-m26-role="coach"><section data-action-outcome-host data-client-id="${clientId}" data-action-outcome-mode="workspace" data-action-outcome-priority="review"></section></div>`;
+const errors=[];root.addEventListener('m26:engagement-error',e=>errors.push(e.detail.code));const controller=createEngagementController({root,store:{getState:()=>structuredClone(state)},draftRepository:{save:async()=>{},load:async()=>null},service,refreshState:async()=>{controller.ensureActionOutcomeManagers();}});controller.mount();
+window.fixture={repo,primary,bus,service,original,canonical,make,errors,ownerId,get sends(){return sends}};
+</script></body></html>

@@ -100,7 +100,9 @@ export function bestComparableStrengthExposure(memory,exercise={}){
 // Coach's existing range; an unknown load increment must never be invented.
 export function coachStrengthRangeProposal(memory,exercise={},prescription={}){
  if(memory?.source!=='sessionExecutions.results'||!memory.clientId||!memory.exerciseId||
-    exerciseMeasurementProfile(exercise).kind!=='strength'||!Array.isArray(memory.history))return null;
+    exerciseMeasurementProfile(exercise).kind!=='strength'||!Array.isArray(memory.history)||
+    memory.excludedUnconfirmedExposures!==0||memory.excludedConflictingExposures!==0||
+    (exercise.id!=null&&exercise.id!==memory.exerciseId))return null;
  const review=coachProgressionReview(memory,exercise);
  if(review?.kind!=='progress-review'||!review.facts.explicitContext)return null;
  const count=review.facts.pointsUsed;
@@ -108,7 +110,13 @@ export function coachStrengthRangeProposal(memory,exercise={},prescription={}){
  const exposures=memory.history.slice(0,count);
  if(exposures[0]!==memory.latest||exposures[1]!==memory.previous||
     new Set(exposures.map(item=>item?.executionId)).size!==count||
-    !exposures.every(item=>explicitScopedStrengthExposure(memory,item)))return null;
+    !exposures.every(item=>explicitScopedStrengthExposure(memory,item)&&
+      item.sets.every((row,index)=>row.setNumber===index+1&&row.seconds==null&&
+        row.distanceM==null&&row.distanceKm==null&&row.paceMinPerKm==null&&row.pacePer100M==null&&
+        row.observedContext.loadUnit===row.load.comparableKey&&
+        ['bilateral','left','right','alternating'].includes(row.observedContext.side)&&
+        row.observedContext.variantId.length<=80&&row.observedContext.equipmentId.length<=80&&
+        ['total','per-hand','per-side','per-implement'].includes(row.observedContext.loadBasis))))return null;
  if(exposures.some((item,index)=>index>0&&Date.parse(item.completedAt)>=Date.parse(exposures[index-1].completedAt)))return null;
  const range=String(prescription.reps??'').trim().match(/^(\d{1,3})\s*[-–—]\s*(\d{1,3})$/u);
  const load=String(prescription.plannedLoad??'').trim().match(/^(\d{1,6}(?:[.,]\d{1,3})?)\s*(kg|lb)$/iu);
@@ -127,4 +135,82 @@ export function coachStrengthRangeProposal(memory,exercise={},prescription={}){
  return Object.freeze({sets:review.facts.sets,reps:observedReps+1,load:weight,unit:review.facts.unit,
     priorReps:observedReps,minRir:Math.min(...rows.map(row=>row.rir)),
     targetRir:rir,pointsUsed:count,range:Object.freeze({low,high})});
+}
+
+// Exact, bounded decision evidence, not an authorization token. The controller
+// rebuilds the memory from the current scoped state on explicit acceptance.
+// Never include free-text notes or transmit this transient key to the server.
+export function coachStrengthDraftDecision(memory,exercise,prescription){
+ const proposal=coachStrengthRangeProposal(memory,exercise,prescription);
+ if(!proposal||proposal.pointsUsed>20||proposal.sets>100)return null;
+ const context=memory.latest.sets[0].observedContext;
+ const key=JSON.stringify([memory.clientId,memory.exerciseId,prescription.reps,prescription.plannedLoad,
+   prescription.sets,prescription.targetRpe,prescription.targetRir,prescription.restSeconds??null,prescription.tempo??null,
+   context.variantId,context.equipmentId,context.loadBasis,context.side,context.loadUnit,
+   ...memory.history.slice(0,proposal.pointsUsed).map(item=>[item.executionId,item.completedAt,
+     item.sets.map(row=>[row.reps,row.rpe,row.rir])])]);
+ if(key.length>16000)return null;
+ return Object.freeze({proposal,key,context:Object.freeze({variantId:context.variantId,equipmentId:context.equipmentId,loadBasis:context.loadBasis,side:context.side})});
+}
+
+// A preparation cue is intentionally stricter than descriptive historical
+// memory. Only the same explicitly recorded resistance/context and the same
+// number of recorded sets as the upcoming individual strength prescription.
+// This is not evidence that the historical prescription was fully completed,
+// nor that the upcoming equipment, technique or recovery is equivalent.
+export function coachPreparationProgression(memory,prescription){
+ if(prescription?.type!=='exercise'||prescription.measurementProfile!=='strength'||
+    prescription.exerciseId!==memory?.exerciseId||prescription.alternativeId||
+    memory?.source!=='sessionExecutions.results'||!memory.clientId||!memory.exerciseId||
+    memory.excludedUnconfirmedExposures!==0||memory.excludedConflictingExposures!==0||
+    !Array.isArray(memory.history)||memory.history[0]!==memory.latest||memory.history[1]!==memory.previous)return null;
+ const load=typeof prescription.plannedLoad==='string'&&prescription.plannedLoad.trim().match(/^(\d{1,6}(?:[.,]\d{1,3})?)\s*(kg|lb)$/iu);
+ if(!load)return null;
+ const review=coachProgressionReview(memory,{measurementProfile:'strength'});
+ if(!review?.facts.explicitContext||Number(prescription.sets)!==review.facts.sets||
+    Number(load[1].replace(',','.'))!==review.facts.load||load[2].toLowerCase()!==review.facts.unit)return null;
+ const count=review.facts.pointsUsed;
+ if(!Number.isSafeInteger(count)||count<2||count>memory.history.length||count>12)return null;
+ const exposures=memory.history.slice(0,count);
+ if(new Set(exposures.map(item=>item?.executionId)).size!==count||
+    !exposures.every((item,index)=>explicitScopedStrengthExposure(memory,item)&&
+      (!index||Date.parse(item.completedAt)<Date.parse(exposures[index-1].completedAt))&&
+      item.sets.every((row,i)=>row.strictStrengthEvidence===true&&row.setNumber===i+1&&row.seconds==null&&row.distanceM==null&&row.distanceKm==null&&
+        row.paceMinPerKm==null&&row.pacePer100M==null&&row.observedContext.loadUnit===row.load.comparableKey&&
+        ['total','per-hand','per-side','per-implement'].includes(row.observedContext.loadBasis)&&
+        ['bilateral','left','right','alternating'].includes(row.observedContext.side))))return null;
+ return Object.freeze({kind:review.kind,sets:review.facts.sets,load:review.facts.load,unit:review.facts.unit,
+   pointsUsed:count,previous:Object.freeze({...review.facts.previous,completedAt:memory.previous.completedAt}),
+   latest:Object.freeze({...review.facts.latest,completedAt:memory.latest.completedAt})});
+}
+
+// Descriptive recent observations, not a prescription or a total workload.
+// Only the contiguous, comparable prefix is used; never bridge a context change.
+export function coachPreparationStrengthHistory(memory,prescription){
+ if(prescription?.type!=='exercise'||prescription.measurementProfile!=='strength'||
+    prescription.exerciseId!==memory?.exerciseId||prescription.alternativeId||
+    memory?.source!=='sessionExecutions.results'||!memory.clientId||!memory.exerciseId||
+    memory.excludedUnconfirmedExposures!==0||memory.excludedConflictingExposures!==0||
+    !Array.isArray(memory.history)||memory.history[0]!==memory.latest||memory.history[1]!==memory.previous||
+    !memory.latest||!memory.previous)return null;
+ const rows=[],seen=new Set();let previousTime=Infinity;
+ for(const exposure of memory.history.slice(0,6)){
+  if(!explicitScopedStrengthExposure(memory,exposure)||seen.has(exposure.executionId)||
+     Date.parse(exposure.completedAt)>=previousTime)return null;
+  if(!performanceContextsComparable(memory.latest,exposure)||exposure.sets.length!==exposure.setCount||
+     exposure.sets.length>100||!exposure.sets.every((row,i)=>
+       row.strictStrengthEvidence===true&&row.setNumber===i+1&&row.load?.comparableKey==='kg'&&
+       Number.isFinite(row.load.value)&&row.load.value>0&&row.load.value<=100000&&
+       Number.isSafeInteger(row.reps)&&row.reps>0&&row.reps<=10000&&Number.isFinite(row.rpe)&&row.rpe>=1&&row.rpe<=10&&
+       row.observedContext.loadUnit==='kg'&&row.observedContext.loadBasis==='total'&&row.observedContext.side==='bilateral'&&
+       row.seconds==null&&row.distanceKm==null&&row.distanceM==null&&row.paceMinPerKm==null&&row.pacePer100M==null))break;
+  const sum=fn=>exposure.sets.reduce((n,row)=>n+fn(row),0);
+  const round=n=>Math.round(n*100)/100;
+  rows.push(Object.freeze({completedAt:exposure.completedAt,sets:exposure.setCount,
+    reps:sum(row=>row.reps),minKg:Math.min(...exposure.sets.map(row=>row.load.value)),
+    maxKg:Math.max(...exposure.sets.map(row=>row.load.value)),volumeKg:round(sum(row=>row.reps*row.load.value)),
+    averageRpe:round(sum(row=>row.rpe)/exposure.setCount)}));
+  seen.add(exposure.executionId);previousTime=Date.parse(exposure.completedAt);
+ }
+ return rows.length>=3?Object.freeze(rows):null;
 }

@@ -4,8 +4,11 @@
 // All writes use U60 authenticated private read + U40 idempotent journal,
 // encrypted U51 checkpoint and the independent U31/U32 CAS executor.
 // A frontend switch is NEVER an alternative to backend JWT/ACL/RLS + M44.
+import {buildDatedSessionPdfModel,downloadSessionPdf,sessionPdfErrorMessage} from './session-pdf.js';
+import {createOccurrencePrivateReader} from './occurrence-private-reader.js';
 import {renderExerciseMedia} from '../library/exercise-media-ui.js';
 import {exerciseMeasurementProfile,metricPrescriptionSummary} from '../exercises/measurement-profiles.js';
+import {renderStrengthPreparation,renderStrengthPlateTool,calculatePlateTool,clearPlateToolResult,resetPlateToolWeights,capturePlateToolState,restorePlateToolState} from './strength-load-ui.js';
 import {createTraining360OccurrenceRuntime} from './occurrence-runtime.js';
 import {createOccurrenceOwnerKeyVault} from './occurrence-owner-key.js';
 import {createAtomicOccurrenceIndexedDbStore} from './occurrence-indexeddb-store.js';
@@ -96,6 +99,25 @@ export function datedExerciseMediaScope(view,role){
   const step=view?.currentStep;
   if(!['ready','active'].includes(view?.phase)||!view?.clientId||!view?.occurrenceId||!step?.blockId||!step?.exerciseId||!['coach','client','cliente'].includes(role))return null;
   return JSON.stringify([role,view.clientId,view.occurrenceId,step.blockId,step.exerciseId]);
+}
+// Local equipment tool, never a permission grant or an execution command.
+// Do not restore an inventory across dates, revisions, sets or recovery states.
+export function datedPlateToolScope(view,role){
+  const step=view?.currentStep;
+  if(view?.phase!=='active'||view.executionStatus!=='active'||view.busy!==false||
+    view.hasUncertain||view.unsavedWork||view.error||!['coach','client','cliente'].includes(role)||
+    !view.clientId||!view.occurrenceId||!view.sessionId||!step?.blockId||!step?.exerciseId||
+    !Number.isSafeInteger(view.occurrenceRevision)||view.occurrenceRevision<0||
+    !Number.isSafeInteger(view.executionRevision)||view.executionRevision<0||
+    !Number.isSafeInteger(step.setNumber)||step.setNumber<1)return null;
+  return JSON.stringify([role,view.clientId,view.occurrenceId,view.sessionId,
+    view.occurrenceRevision,view.executionRevision,step.blockId,step.exerciseId,
+    step.roundNumber??null,step.setNumber]);
+}
+export function renderDatedPlateTool(view,role,exercise){
+  if(!datedPlateToolScope(view,role))return '';
+  return renderStrengthPlateTool(exercise,exerciseMeasurementProfile({...exercise,
+    measurementProfile:view.currentStep.prescription?.measurementProfile}));
 }
 export function datedWorkoutViewForFocus(view,focus){
   if(!focus)return null;
@@ -321,6 +343,8 @@ function formValue(target,name){
 }
 function humanError(error){
   const code=String(error?.message||'');
+  if(/DATE_SCOPE_CHANGED/u.test(code))return 'La fecha o su prescripción ha cambiado. Consulta el calendario y vuelve a intentarlo.';
+  if(/M26_SESSION_PDF_|PRESCRIPTION_DRIFT/u.test(code))return sessionPdfErrorMessage(error);
   if(/EXECUTION_PAUSED|WORKOUT_PAUSED/u.test(code))
     return 'Entrenamiento en pausa. Reanúdalo antes de registrar nuevas series.';
   if(/NEW_STARTS_PAUSED/u.test(code))
@@ -456,7 +480,7 @@ export function createDatedOccurrenceQaUi({
   });
   let mounted=false,disposed=false,busy=false,ticker=null,loadedFor='',rows=[],
     focus=null,preview=null,coachDraft=null,message='',failure='',generation=0,visibleScopeKey='',
-    calendarOffset=0,mediaSelection=null;
+    calendarOffset=0,mediaSelection=null,plateSelection=null,plateNode=null;
   const clockTarget=root.ownerDocument?.defaultView||globalThis;
   const visibilityTarget=root.ownerDocument||globalThis.document;
   const repaint=()=>{if(!disposed)onRender();};
@@ -492,7 +516,7 @@ export function createDatedOccurrenceQaUi({
       // Read-only in-memory projection only. Never delete encrypted recovery
       // journals/checkpoints or active workouts when a workspace changes.
       loadedFor='';rows=[];preview=null;coachDraft=null;message='';failure='';
-      calendarOffset=0;mediaSelection=null; // never carry browsing or media choice across owner/role
+      calendarOffset=0;mediaSelection=null;plateSelection=null;plateNode=null; // never carry browsing or media choice across owner/role
     }
     return scope;
   }
@@ -550,6 +574,8 @@ export function createDatedOccurrenceQaUi({
     const mediaScope=datedExerciseMediaScope(view,scope.role);
     if(!mediaScope||mediaSelection?.key!==mediaScope)mediaSelection=null;
     const locked=!vault.isUnlocked();
+    const plateKey=busy||locked?null:datedPlateToolScope(view,scope.role);
+    if(!plateKey||plateSelection?.key!==plateKey){plateSelection=null;plateNode=null;}
     const status=failure
       ?'<p role="alert" class="m26-form-status is-error">'+escape(failure)+'</p>'
       :message?'<p role="status" class="m26-form-status">'+escape(message)+'</p>':'';
@@ -569,6 +595,8 @@ export function createDatedOccurrenceQaUi({
       const exercise={...catalogExercise,...step?.exercise,id:step?.exerciseId,name_es:stepLabel};
       const objective=datedPrescriptionSummary(step,exercise);
       const coachingNote=String(step?.prescription?.prescriptionNotes||'').trim().slice(0,1000);
+      // The dated player step is reconstructed from the frozen occurrence prescription.
+      const preparation=step&&['ready','active'].includes(phase)?renderStrengthPreparation(step,exerciseMeasurementProfile({...exercise,measurementProfile:step.prescription?.measurementProfile})):'';
       const stepUnit=step?.roundNumber!=null?'ronda':'serie';
       const summary='<p'+(phaseState.loading?' role="status" aria-live="polite"':'')+
         '><strong>'+escape(phaseState.label)+'</strong>'+
@@ -577,7 +605,7 @@ export function createDatedOccurrenceQaUi({
         ?'<div class="m26-dated-exercise-context"><h4>'+escape(stepLabel)+'</h4><p>'+stepUnit+' '+escape(step.setNumber)+' de '+escape(step.totalSets)+'</p></div>'+
          (['ready','active'].includes(phase)
            ?'<div data-u60-prescription class="m26-panel-soft m26-dated-prescription"><p><strong>Objetivo prescrito</strong> · '+escape(objective||'Según indicación del Coach')+'</p>'+
-             (coachingNote?'<p class="m26-field-help">Indicaciones del Coach: '+escape(coachingNote)+'</p>':'')+
+             (preparation|| (coachingNote?'<p class="m26-field-help">Indicaciones del Coach: '+escape(coachingNote)+'</p>':''))+
              '<p class="m26-field-help">Registra el resultado real, no el objetivo.</p></div>':'')
         :view.executionStatus==='awaiting_feedback'
           ?'<p>Series registradas. Añade el feedback antes de finalizar.</p>'
@@ -634,7 +662,8 @@ export function createDatedOccurrenceQaUi({
       body='<section class="m26-panel" data-u60-workout data-u60-phase="'+escape(phase)+'"'+
         (phaseState.loading?' aria-busy="true"':'')+'><h3>Fecha independiente</h3>'+
         summary+(phaseState.loading?'<p class="m26-field-help">Verificando autorización, fecha y estado con el servidor. Todavía no se ha iniciado ningún entrenamiento.</p>':'')+
-        renderDatedCompletionSummary(view)+stepMarkup+stepMedia+buttons+pauseControls+recordForm+feedbackForm+save+retryComplete+
+        renderDatedCompletionSummary(view)+stepMarkup+stepMedia+buttons+pauseControls+recordForm+
+        (plateKey?renderDatedPlateTool(view,scope.role,exercise):'')+feedbackForm+save+retryComplete+
         (view.startedAt&&!(phase==='completed'&&view.completionSummary?.activeMs!=null)?'<p class="m26-field-help">Tiempo activo confirmado · <strong role="timer" aria-live="off" data-u60-clock-start="'+escape(view.activeSince||view.startedAt)+'" data-u60-active-since="'+escape(view.activeSince||'')+'" data-u60-accumulated-ms="'+escape(view.accumulatedActiveMs||0)+'" data-u60-paused="'+(view.executionStatus==='paused'?'true':'false')+'" data-u60-execution-status="'+escape(view.executionStatus||'')+'">'+escape(formatDatedElapsed(executionElapsedMs({status:view.executionStatus,activeSince:view.activeSince,accumulatedActiveMs:view.accumulatedActiveMs})))+'</strong></p>':'')+
         '<p role="alert" data-u60-input-warning hidden></p>'+
         (phase==='active'&&['active','awaiting_feedback','paused'].includes(view.executionStatus)
@@ -656,6 +685,7 @@ export function createDatedOccurrenceQaUi({
           (coach&&['planificada','confirmada'].includes(row.status)
             ?'<details data-u60-date-cancel><summary>Cancelar esta fecha</summary><button type="button" data-iberdates-action="u60-cancel" data-u60-id="'+escape(row.id)+'">Confirmar cancelación</button></details>':'')+
           (canOpen?'<button type="button" data-iberdates-action="u60-open" data-u60-id="'+escape(row.id)+'">Abrir esta fecha</button>':'')+
+          (coach&&['confirmada','en_curso','completada'].includes(row.status)?'<button type="button" data-iberdates-action="u60-download-pdf" data-u60-id="'+escape(row.id)+'">Descargar sesión en PDF</button><small>Incluye las indicaciones previstas. Revisa el PDF antes de compartirlo.</small>':'')+
           (coach&&vault.isUnlocked()?'<button type="button" data-iberdates-action="u60-retry-date" data-u60-id="'+escape(row.id)+'">Recuperar cambio pendiente</button>':'')+
           '</div></article>';
       }).join(''):'';
@@ -849,6 +879,28 @@ export function createDatedOccurrenceQaUi({
       if(focus?.clientId===scope.clientId&&focus?.role===scope.role)
         fail('ACTIVE_WORKOUT_NAVIGATION_FORBIDDEN');
       await load(scope);return;
+    }
+    // A read-only export neither opens an execution nor uses recovery keys.
+    if(action==='u60-download-pdf'){
+      if(scope.role!=='coach'||focus)fail('COACH_REQUIRED');
+      const row=verifiedRow(payload.id,scope);
+      if(!['confirmada','en_curso','completada'].includes(row.status))fail('DATE_SCOPE_CHANGED');
+      const requestedGeneration=generation;
+      const verified=await createOccurrencePrivateReader({enabled:true,transport,getAuthContext}).read({clientId:scope.clientId,occurrenceId:row.id});
+      const latest=await authenticated();
+      if(disposed||focus||generation!==requestedGeneration||roleScope(latest)!==roleScope(scope)||verifiedRow(row.id,latest)!==row)fail('ACTOR_CHANGED');
+      // Resolve only the exercise names/measurement profiles needed by the
+      // frozen prescription, including explicitly prescribed alternatives.
+      const catalog=new Map();
+      const include=id=>{if(typeof id==='string'&&!catalog.has(id)){const ex=getCatalogExercise(id);if(ex)catalog.set(id,ex);}};
+      for(const block of verified.prescriptionSnapshot.blocks){
+        if(block.type==='exercise'){include(block.exerciseId);include(block.alternativeId);}
+        else for(const id of block.exerciseIds||[]){include(id);include(block.prescriptions?.[id]?.alternativeId);}
+      }
+      const model=buildDatedSessionPdfModel(verified,catalog,{row,clientId:scope.clientId});
+      downloadSessionPdf(model,{scope:clockTarget});
+      message='PDF preparado. Comprueba la descarga en tu dispositivo.';
+      return;
     }
     if(!vault.isUnlocked())fail('OWNER_KEY_LOCKED');
     if(action==='u60-prev-period'||action==='u60-next-period'){
@@ -1089,7 +1141,44 @@ export function createDatedOccurrenceQaUi({
       confirm.setAttribute?.('aria-disabled','true');
     }
   }
+  function activePlateContext(target){
+    if(disposed||busy||!mounted||!vault.isUnlocked())return null;
+    const panel=target?.closest?.('[data-strength-plate-tool]');
+    if(!panel||!root.contains(panel)||!panel.closest?.('[data-u60-workout]'))return null;
+    const scope=visibleOwner();
+    const view=scope&&focus?.clientId===scope.clientId&&focus?.role===scope.role?workoutView():null;
+    const key=datedPlateToolScope(view,scope?.role);
+    return key?{panel,key}:null;
+  }
+  function rememberPlate({panel,key}){
+    const snapshot=capturePlateToolState(panel.closest('[data-u60-workout]'));
+    if(snapshot){plateSelection={key,snapshot};plateNode=panel;}
+  }
+  function restoreDatedPlateSelection(){
+    if(!plateSelection||disposed||busy)return;
+    const panel=root.querySelector?.('[data-u60-workout] [data-strength-plate-tool]');
+    const current=activePlateContext(panel);
+    if(!current||current.key!==plateSelection?.key){plateSelection=null;plateNode=null;return;}
+    if(panel===plateNode)return;
+    // Do not move focus from a newly chosen action during an external render.
+    restorePlateToolState(panel.closest('[data-u60-workout]'),{...plateSelection.snapshot,focus:null});
+    plateNode=panel;
+  }
   function onCoachDateInput(event){
+    const plateField=event?.target?.closest?.('[data-plate-field]');
+    if(plateField?.hasAttribute?.('data-plate-field')&&plateField.closest?.('[data-u60-workout]')){
+      const current=activePlateContext(plateField);
+      if(current){
+        const key=plateField.getAttribute('data-plate-field');
+        // Browsers may emit both input and change on a select. Clear only
+        // on the actual unit transition, not twice for the same selection.
+        const previous=plateSelection?.key===current.key?plateSelection.snapshot.values.find(x=>x[0]==='unit')?.[1]:null;
+        if(key==='unit'&&previous!==plateField.value)resetPlateToolWeights(current.panel);
+        else clearPlateToolResult(current.panel);
+        rememberPlate(current);
+      }
+      return;
+    }
     if(event?.target?.name==='u60Rpe'&&!disposed){
       const panel=event.target.closest?.('[data-u60-panel]');
       if(panel&&root.contains(panel))syncDatedQuickRpe(panel);
@@ -1104,6 +1193,13 @@ export function createDatedOccurrenceQaUi({
     captureCoachDateDraft(panel,scope); // in-memory only, zero network/DB calls
   }
   async function onClick(event){
+    const plateButton=event?.target?.closest?.('[data-plate-calculate]');
+    if(plateButton?.hasAttribute?.('data-plate-calculate')&&plateButton.closest?.('[data-u60-workout]')){
+      event.preventDefault?.();event.stopPropagation?.();
+      const current=activePlateContext(plateButton);
+      if(current&&!plateButton.disabled){calculatePlateTool(current.panel);rememberPlate(current);}
+      return;
+    }
     const mediaButton=event?.target?.closest?.('[data-exercise-media-mode]');
     if(mediaButton?.hasAttribute?.('data-exercise-media-mode')&&root.contains(mediaButton)&&!disposed){
       const panel=mediaButton.closest?.('[data-u60-workout]');
@@ -1286,7 +1382,8 @@ export function createDatedOccurrenceQaUi({
     if(!running)stopClock();
     return running;
   }
-  function syncClock(){
+  function syncClock(event){
+    if(event?.type==='m26:shell-rendered')restoreDatedPlateSelection();
     // Shell-rendered and foreground events re-read the current DOM. No
     // polling while idle, hidden or paused, and no server call or mutation.
     if(tick()&&ticker===null&&typeof clockTarget.setInterval==='function')
@@ -1319,7 +1416,7 @@ export function createDatedOccurrenceQaUi({
     root.removeEventListener('input',onCoachDateInput);
     root.removeEventListener('change',onCoachDateInput);
     vault.destroy();persistence.close();
-    rows=[];preview=null;coachDraft=null;focus=null;mediaSelection=null;
+    rows=[];preview=null;coachDraft=null;focus=null;mediaSelection=null;plateSelection=null;plateNode=null;
   }
   return Object.freeze({enabled:true,mount,destroy,renderPanel,hasBlockingWorkout,verifySessionRetirement});
 }

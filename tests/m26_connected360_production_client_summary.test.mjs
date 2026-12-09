@@ -319,7 +319,9 @@ test('recent and paginated activity UI reuse the day renderer, preserving the se
   assert.match(controller,/children\.push\(heading,note,\.\.\.\(combined\?\[renderActivityJournalPage\(document,timelineRows\)\]:renderProductionWorkoutDays\(document,timelineRows\)\)\)/u);
   assert.match(controller,/renderActivityJournalPage\(document,page\.rows,cursor\?\.startedAt\?\?null\)/u);
   assert.match(controller,/const visible=connected360FilterActivityRows\(rows,filter,source\)/u);
-  assert.match(controller,/const groups=renderProductionWorkoutDays\(document,visible,beforeStartedAt\);\s*list\.replaceChildren\(\.\.\.groups\)/u);
+  assert.match(controller,/return renderWorkoutDaysWithOverlap\(document,rows,beforeStartedAt,new Set\(connected360ActivityOverlapRows\(rows\)\)\)/u);
+  assert.match(controller,/const overlaps=new Set\(connected360ActivityOverlapRows\(rows\)\)/u);
+  assert.match(controller,/const groups=renderWorkoutDaysWithOverlap\(document,visible,beforeStartedAt,overlaps\);\s*list\.replaceChildren\(\.\.\.groups\)/u);
   assert.match(controller,/group\.dataset\.prodConnected360Day=day\.dayKey/u);
   assert.match(controller,/connected360WorkoutMix\(rows\)/u);
 });

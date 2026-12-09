@@ -178,7 +178,7 @@ test('failed migration preserves a valid legacy operation instead of deleting it
   const key='m26:operation:owner-legacy:op-legacy';
   const raw={operationId:'op-legacy',status:'pending',schemaVersion:1};
   let removed=0,writes=0;
-  const storage={entries:async()=>[[key,raw]],get:async()=>undefined,set:async()=>{writes++;throw new Error('quota');},remove:async()=>{removed++;}};
+  const storage={entries:async()=>[[key,raw]],get:async k=>k===key?raw:undefined,setIfEqual:async()=>{writes++;throw new Error('quota');},remove:async()=>{removed++;}};
   const repository=createKeyValueOperationRepository({storage,ownerId:'owner-legacy'});
   const list=await repository.list();
   assert.equal(list.length,1);

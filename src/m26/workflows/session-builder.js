@@ -2,7 +2,10 @@ import { validateSessionProposal } from '../intelligence/session-engine.js';
 import {selectCurrentTrainingCycle} from './planning-workflow.js';
 import {createM26Id} from '../platform/id.js';
 import {normalizeAppointmentModality} from '../domain/modality.js';
-import {EXERCISE_METRIC_KEYS,exerciseMeasurementProfile,initialExercisePrescription,metricValueValid,hasCardioPrescription} from '../exercises/measurement-profiles.js';
+import {EXERCISE_METRIC_KEYS,exerciseMeasurementProfile,initialExercisePrescription,metricValueValid,hasCardioPrescription,exerciseAlternativeCompatibility} from '../exercises/measurement-profiles.js';
+import {evidenceNumber} from '../domain/evidence-signal.js';
+import {runningPrescriptionAdvisories} from '../exercises/running-prescription-feedback.js';
+import {swimmingPrescriptionAdvisories} from '../exercises/swimming-prescription-feedback.js';
 const GROUP_TYPES=new Set(['biserie','triserie','circuito','amrap','tabata']);
 function positiveInt(value,fallback,{min=1,max=100}={}){
   if((typeof value!=='number'&&typeof value!=='string')||(typeof value==='string'&&!value.trim()))return fallback;
@@ -26,7 +29,8 @@ function normalizePrescription(input={},fallback={},exercise={}){const resolvedE
   targetRir:boundedNumber(input.targetRir,fallback.targetRir??defaults.targetRir??3,{min:0,max:10}),
   prescriptionNotes:optionalText(input.prescriptionNotes,fallback.prescriptionNotes||'',1000),
   progression:optionalText(input.progression,fallback.progression||'',500),
-  alternativeId:input.alternativeId||fallback.alternativeId||null,
+  // Undefined leaves an existing choice unchanged; empty or null explicitly clears it.
+  alternativeId:(input.alternativeId===undefined?fallback.alternativeId:input.alternativeId)||null,
 };}
 function draftSeedRecord(record){
   return record?.body&&typeof record.body==='object'&&!Array.isArray(record.body)
@@ -209,6 +213,68 @@ export function updateSessionBlock(draft,{blockId,field,value,exerciseId=null,ca
   else {if(!exerciseId||!block.exerciseIds?.includes(exerciseId))throw new Error('M26_SESSION_GROUP_EXERCISE_MISSING');if(field==='alternativeId'&&value&&!catalog?.has(value))throw new Error('M26_SESSION_ALTERNATIVE_NOT_IN_CATALOG');block.prescriptions=block.prescriptions||{};const current=block.prescriptions[exerciseId]||normalizePrescription({});if(!['reps','plannedLoad','restSeconds','tempo','targetRpe','targetRir','prescriptionNotes','progression','alternativeId',...EXERCISE_METRIC_KEYS].includes(field))throw new Error('M26_SESSION_GROUP_FIELD_INVALID');block.prescriptions[exerciseId]=normalizePrescription({[field]:value},current,catalog?.get?.(exerciseId));}
  }
  return invalidateSessionPreview(draft);}
+// Bounded, local-only bulk editing of explicitly selected individual strength blocks.
+export function strengthBulkTargets(draft,catalog){
+  if(draft?.status!=='draft'||draft.previewAccepted||draft.activeGroupId||!Array.isArray(draft.blocks)||draft.blocks.length>100)return [];
+  const ids=new Set();
+  for(const block of draft.blocks){if(typeof block?.id!=='string'||!block.id||ids.has(block.id))return [];ids.add(block.id);}
+  return draft.blocks.filter(block=>{
+    const exercise=catalog?.get?.(block.exerciseId);
+    return block.type==='exercise'&&exercise&&exerciseMeasurementProfile(exercise).kind==='strength'&&
+      exerciseMeasurementProfile({...exercise,measurementProfile:block.measurementProfile}).kind==='strength'&&
+      Number.isInteger(block.sets)&&block.sets>=1&&block.sets<=100&&
+      Number.isInteger(block.restSeconds)&&block.restSeconds>=0&&block.restSeconds<=3600;
+  });
+}
+// Explicit integer repetitions or simple ranges only; never erase complex per-side/time prescriptions.
+function simpleStrengthReps(value){
+  if(typeof value!=='string'&&typeof value!=='number')return null;
+  const match=String(value).trim().match(/^(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?$/u);
+  if(!match)return null;
+  const first=Number(match[1]),last=match[2]===undefined?first:Number(match[2]);
+  return first>=1&&last>=first&&last<=100?first===last?String(first):`${first}-${last}`:null;
+}
+// Deliberately narrow quick-entry options: both values are chosen explicitly, not predicted.
+export const STRENGTH_BULK_EFFORT_PAIRS=Object.freeze(['6/4','7/3','8/2','9/1','10/0']);
+function bulkEffort(block){
+  const {targetRpe:rpe,targetRir:rir}=block;
+  return typeof rpe==='number'&&Number.isFinite(rpe)&&rpe>=1&&rpe<=10&&typeof rir==='number'&&Number.isFinite(rir)&&rir>=0&&rir<=10?`${rpe}/${rir}`:null;
+}
+export function previewStrengthBulkEdit(draft,catalog,{ids,field,value}={}){
+  if(!Array.isArray(ids)||ids.length<2||ids.length>25||new Set(ids).size!==ids.length||!['number','string'].includes(typeof value))return null;
+  let next;
+  if(field==='reps'){next=simpleStrengthReps(value);if(next===null)return null;}
+  else if(field==='effort'){if(!STRENGTH_BULK_EFFORT_PAIRS.includes(value))return null;next=value;}
+  else {
+    const limits=field==='sets'?[1,100]:field==='restSeconds'?[0,3600]:null;
+    if(!limits||!/^\d{1,4}$/u.test(String(value)))return null;
+    next=Number(value);if(next<limits[0]||next>limits[1])return null;
+  }
+  const selected=new Set(ids),targets=strengthBulkTargets(draft,catalog).filter(block=>selected.has(block.id));
+  if(targets.length!==ids.length)return null;
+  const previous=block=>field==='effort'?bulkEffort(block):field==='reps'?simpleStrengthReps(block.reps):block[field];
+  if(targets.some(block=>previous(block)===null))return null;
+  const changes=targets.filter(block=>previous(block)!==next).map(block=>Object.freeze({blockId:block.id,exerciseId:block.exerciseId,before:field==='reps'?block.reps:previous(block),after:next}));
+  if(changes.length<2)return null;
+  return Object.freeze({draftId:draft.id,clientId:draft.clientId,field,value:next,ids:Object.freeze(targets.map(b=>b.id)),changes:Object.freeze(changes),snapshot:JSON.stringify(draft)});
+}
+export function applyStrengthBulkEdit(draft,catalog,preview){
+  if(!preview||preview.draftId!==draft?.id||preview.clientId!==draft?.clientId||preview.snapshot!==JSON.stringify(draft))return false;
+  const current=previewStrengthBulkEdit(draft,catalog,preview);
+  if(!current||JSON.stringify(current.changes)!==JSON.stringify(preview.changes))return false;
+  // Prepare on a copy, then swap the complete block list once. No partial updates.
+  const next=structuredClone(draft);
+  for(const row of current.changes){
+    if(current.field==='effort'){
+      const [rpe,rir]=current.value.split('/').map(Number);
+      updateSessionBlock(next,{blockId:row.blockId,field:'targetRpe',value:rpe,catalog});
+      updateSessionBlock(next,{blockId:row.blockId,field:'targetRir',value:rir,catalog});
+    }else updateSessionBlock(next,{blockId:row.blockId,field:current.field,value:current.value,catalog});
+  }
+  draft.blocks=next.blocks;
+  invalidateSessionPreview(draft);
+  return true;
+}
 export function acceptSessionPreview(draft,catalog){const check=validateSessionDraft(draft,catalog);if(!check.ok)throw new Error(`M26_SESSION_DRAFT_INVALID:${check.errors.join(',')}`);draft.previewAccepted=true;return draft;}
 function metricErrors(p,exercise){
  const profile=exerciseMeasurementProfile(exercise);
@@ -258,6 +324,58 @@ export function validateSessionDraft(draft,catalog){
   }
  }
  return {ok:errors.length===0,errors:[...new Set(errors)]};
+}
+// EX55: read-only review of the exact draft. Counts are prescribed, not achieved.
+// Do not estimate rep speed, infer a safe volume or sum ambiguous group/interval times.
+export function reviewSessionPrescription(draft,catalog){
+ const unavailable=()=>({available:false,notices:[]});
+ if(draft?.status!=='draft'||!Array.isArray(draft.blocks)||draft.blocks.length<1||draft.blocks.length>100||typeof catalog?.has!=='function'||typeof catalog?.get!=='function')return unavailable();
+ if(draft.blocks.some(b=>!b||typeof b!=='object'||(b.type!=='exercise'&&(!Array.isArray(b.exerciseIds)||b.exerciseIds.length>12))))return unavailable();
+ try{if(!validateSessionDraft(draft,catalog).ok)return unavailable();}catch{return unavailable();}
+ const duration=Number(draft.durationMinutes),notices=[];
+ let strengthSets=0,individualRestSeconds=0,timedMinutes=0,timedBlocks=0,groups=0,exercisePositions=0;
+ const number=(value,min,max)=>evidenceNumber(typeof value==='string'?value.replace(',','.'):value,{min,max});
+ const add=(code,blockIndex,exerciseId,extra={})=>notices.push({code,blockIndex,exerciseId,...extra});
+ for(const [index,b] of draft.blocks.entries()){
+  const individual=b.type==='exercise';
+  if(!individual)groups++;
+  for(const id of individual?[b.exerciseId]:b.exerciseIds){
+   const exercise=catalog.get(id),p=individual?b:b.prescriptions?.[id];
+   if(!exercise||!p)return unavailable();
+   const profile=exerciseMeasurementProfile({...exercise,measurementProfile:p.measurementProfile});
+   const catalogProfile=exerciseMeasurementProfile(exercise);
+   exercisePositions++;
+   if(individual&&profile.kind==='strength'&&catalogProfile.kind==='strength'){
+    strengthSets+=Number(b.sets);
+    const rest=number(p.restSeconds,0,3600);
+    if(rest!==null)individualRestSeconds+=(Number(b.sets)-1)*rest;
+   }
+   const minutes=number(p.plannedDurationMinutes,0,1440);
+   // Only explicit cardio duration; phases may already be included. Count
+   // only once for standalone single-block goals, never multiply by rounds.
+   if(profile.cardio&&minutes!==null&&minutes>0){
+    if(minutes>duration)add('exercise-duration',index,id,{minutes});
+    if(individual&&Number(b.sets)===1){timedMinutes+=minutes;timedBlocks++;}
+   }
+   if(profile.kind==='strength'&&catalogProfile.kind==='strength'){
+    const rpe=number(p.targetRpe,6,10),rir=number(p.targetRir,0,10);
+    // RIR-based strength RPE is approximate; only flag marked discrepancies,
+    // as a question about the intended scale, not an invalid prescription.
+    if(rpe!==null&&rir!==null&&Math.abs(rpe+rir-10)>=2)add('effort-scale',index,id,{rpe,rir});
+   }
+   if(p.alternativeId){
+    const alternative=catalog.get(p.alternativeId);
+    if(alternative&&!exerciseAlternativeCompatibility({...exercise,measurementProfile:p.measurementProfile},alternative))add('alternative-profile',index,id);
+   }
+   const sportReview=profile.sport==='running'?runningPrescriptionAdvisories:profile.sport==='swimming'?swimmingPrescriptionAdvisories:null;
+   if(sportReview)for(const advice of sportReview(p,{...exercise,measurementProfile:p.measurementProfile})){
+    if(advice.level==='review')add('sport-target',index,id,{adviceCode:advice.code,message:advice.message});
+   }
+  }
+ }
+ if(timedBlocks>1&&timedMinutes>duration+1e-8)add('timed-total',null,null,{minutes:timedMinutes});
+ if(individualRestSeconds>duration*60)add('rest-total',null,null,{seconds:individualRestSeconds});
+ return {available:true,durationMinutes:duration,strengthSets,exercisePositions,groups,notices};
 }
 export function buildPublishSessionCommand(draft,catalog,baseRevision=0){
  const check=validateSessionDraft(draft,catalog);if(!check.ok)throw new Error(`M26_SESSION_DRAFT_INVALID:${check.errors.join(',')}`);

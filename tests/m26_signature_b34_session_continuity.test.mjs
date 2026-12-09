@@ -7,6 +7,7 @@ import {
   COACH_PLANNING_VISIBLE_SESSIONS,
 } from '../src/m26/modules/route-render.js';
 import {recoverExecutionAfterAuthentication} from '../src/m26/app/application.js';
+import {createMemoryKeyValueStore} from '../src/m26/platform/key-value-store.js';
 import {createExecutionRecoveryStore} from '../src/m26/workflows/session-recovery.js';
 
 const session=(index)=>({
@@ -63,18 +64,16 @@ test('B34 el deadline aborta el trabajo en curso sin bloquear el acceso autentic
 });
 
 test('B34 el listado ya purga snapshots inválidos sin un barrido previo duplicado',async()=>{
-  const removed=[];
+  const removed=[],prefix='m26:execution:synthetic-coach:';
+  const storage=createMemoryKeyValueStore({
+    [prefix+'invalid']:{ownerId:'synthetic-coach',execution:{id:'invalid'},invalid:true},
+    [prefix+'unidentified']:{ownerId:'synthetic-coach',invalid:true},
+    [prefix+'miskeyed']:{ownerId:'synthetic-coach',execution:{id:'different'}},
+    [prefix+'other:foreign']:{ownerId:'synthetic-coach:other',execution:{id:'foreign'}},
+  });
   const store=createExecutionRecoveryStore({
     ownerId:'synthetic-coach',
-    storage:{
-      entries:async(prefix)=>[
-        [prefix+'invalid',{ownerId:'synthetic-coach',execution:{id:'invalid'},invalid:true}],
-        [prefix+'unidentified',{ownerId:'synthetic-coach',invalid:true}],
-        [prefix+'miskeyed',{ownerId:'synthetic-coach',execution:{id:'different'}}],
-        [prefix+'other:foreign',{ownerId:'synthetic-coach:other',execution:{id:'foreign'}}],
-      ],
-      remove:async(key)=>{removed.push(key);},
-    },
+    storage:{...storage,removeIfEqual:async(key,expected)=>{const ok=await storage.removeIfEqual(key,expected);if(ok)removed.push(key);return ok;}},
     now:()=>new Date('2026-10-27T15:00:00.000Z'),
   });
   assert.deepEqual(await store.list(),[]);
@@ -83,16 +82,20 @@ test('B34 el listado ya purga snapshots inválidos sin un barrido previo duplica
 
 test('B34 abort y lease de identidad se verifican antes de navegar o asignar sesión',()=>{
   const source=readFileSync(new URL('../src/m26/app/application.js',import.meta.url),'utf8');
-  const start=source.indexOf('  async function restoreExecution({signal}={})');
+  const start=source.indexOf('  async function restoreExecution({signal,manual=');
   const end=source.indexOf('  async function restoreExecutionAfterAuthentication()',start);
   assert.ok(start>0&&end>start);
   const block=source.slice(start,end);
-  assert.match(block,/ownerCoordinator\.list\?\.\(\)/);
+  assert.match(block,/ownerCoordinator\.list\(\{clientId\}\)/);
   assert.doesNotMatch(block,/purgeExpired\?\.\(\)/);
   assert.match(block,/recoveryCoordinator!==ownerCoordinator/);
   assert.match(block,/String\(session\?\.user\?\.id\|\|''\)!==ownerUserId/);
-  assert.match(block,/fresh\.selectedClientId/);
-  assert.ok(block.lastIndexOf('signal?.aborted')<block.indexOf('sessionUi={'));
+  assert.match(block,/getWorkspaceScopeSnapshot\(\)/);
+  assert.match(block,/runLocalRecoveryRead\(\{getScope,subscribe:store.subscribeInvalidation,signal/);
+  assert.match(block,/selectLocalRecoverySnapshot\(\{state:store.getState\(\)/);
+  const helper=readFileSync(new URL('../src/m26/workflows/session-entry-freshness.js',import.meta.url),'utf8');
+  assert.match(helper,/!retired&&!signal\?\.aborted&&getScope\(\)===captured/);
+  assert.match(helper,/if\(!current\(\)\)return false;\s*return commit\(rows\)/);
   assert.ok(block.includes("store.navigate('sesion')"));
 });
 

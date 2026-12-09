@@ -129,3 +129,31 @@ test('UI presenta 7/28/90 como una trayectoria compacta distinta para Cliente y 
   assert.match(coach,/no explican su causa ni modifican el plan automáticamente/u);
   assert.doesNotMatch(coach,/m26-data-kpis/u);
 });
+
+test('EX24 no declara estabilidad reciente sin una cita evaluable en siete días',()=>{
+  const d28=summary(28,1,3,3),d90=summary(90,1,6,6);
+  for(const d7 of [null,summary(7,null,0,0),summary(7,1,1,0)]){
+    const trajectory=deriveAdherenceTrajectoryFromSummaries({d7,d28,d90});
+    assert.equal(trajectory.status,'insufficient');
+    assert.equal(trajectory.evidence,'limited');
+    assert.equal(trajectory.windows.d28.adherence,1);
+    assert.equal(trajectory.windows.d7.adherence,null);
+  }
+});
+
+test('EX24 las señales de baja continuidad y la estabilidad con evidencia se conservan',()=>{
+  assert.equal(deriveAdherenceTrajectoryFromSummaries({d7:summary(7,1,1,1),d28:summary(28,1,3,3)}).status,'stable');
+  assert.equal(deriveAdherenceTrajectoryFromSummaries({d28:summary(28,0.5,4,2)}).status,'below-plan');
+  assert.equal(deriveAdherenceTrajectoryFromSummaries({d28:summary(28,0.5,4,2),d90:summary(90,0.5,8,4)}).status,'sustained-low');
+});
+
+test('EX24 cliente y entrenador no reciben una conclusión estable sin referencia reciente',()=>{
+  const aggregate={adherence:{d7:null,d28:1,d90:1},progress:{d7:summary(7,null,0,0),d28:summary(28,1,3,3),d90:summary(90,1,6,6)}};
+  for(const role of ['client','coach']){
+    const html=__longitudinalUiInternals.adherencePanel(aggregate,role);
+    assert.match(html,/data-adherence-trajectory="insufficient"/);
+    assert.match(html,/Aún sin trayectoria fiable/);
+    assert.doesNotMatch(html,/Continuidad estable/);
+    assert.match(html,/100\s*%/);
+  }
+});

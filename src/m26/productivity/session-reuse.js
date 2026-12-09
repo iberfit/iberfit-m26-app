@@ -232,6 +232,81 @@ function writeWorkspace(storage,key,workspace){
   return normalized;
 }
 
+// Compare retained normalized snapshots, not generated draft IDs. Positions
+// are intentionally not treated as stable block identities after reordering.
+export function compareSessionTemplateSnapshots(previous,current){
+  if(!Array.isArray(previous?.blocks)||!Array.isArray(current?.blocks))return null;
+  const before=previous.blocks,after=current.blocks;
+  const shape=block=>block.type==='exercise'?[block.type,block.exerciseId]:[block.type,...block.exerciseIds];
+  const structureChanged=before.length!==after.length||before.some((block,i)=>
+    JSON.stringify(shape(block))!==JSON.stringify(shape(after[i])));
+  // When positions are not comparable, do not infer additions, removals,
+  // or prescription changes from a potentially different exercise.
+  const changedPositions=structureChanged?null:Object.freeze(before.flatMap((block,i)=>
+    JSON.stringify(block)!==JSON.stringify(after[i])?[i+1]:[]));
+  return Object.freeze({
+    previousDuration:previous.durationMinutes,currentDuration:current.durationMinutes,
+    previousBlockCount:before.length,currentBlockCount:after.length,
+    titleChanged:previous.title!==current.title,
+    modalityChanged:previous.deliveryModality!==current.deliveryModality,
+    structureChanged,changedPositions,
+  });
+}
+
+// Projection for the chooser only. No prescription notes, loads, execution data
+// or client identity leave the owner-scoped version snapshot here.
+export function sessionTemplateVersionOverview(snapshot){
+  const blocks=Array.isArray(snapshot?.blocks)?snapshot.blocks:[];
+  const exerciseIds=[],alternatives=[];
+  let groups=0;
+  for(const block of blocks){
+    if(block.type==='exercise'){
+      if(block.exerciseId)exerciseIds.push(block.exerciseId);
+      if(block.alternativeId)alternatives.push(block.alternativeId);
+    }else if(GROUP_TYPES.has(block.type)){
+      groups++;
+      for(const id of block.exerciseIds||[]){
+        exerciseIds.push(id);
+        if(block.prescriptions?.[id]?.alternativeId)alternatives.push(block.prescriptions[id].alternativeId);
+      }
+    }
+  }
+  return Object.freeze({durationMinutes:snapshot.durationMinutes,deliveryModality:snapshot.deliveryModality,
+    exerciseCount:exerciseIds.length,groupCount:groups,
+    exercisePreviewIds:Object.freeze(exerciseIds.slice(0,8)),
+    referencedExerciseIds:Object.freeze([...new Set([...exerciseIds,...alternatives])])});
+}
+
+// Keep groups indivisible and expose only catalog references in the chooser.
+export function sessionTemplateBlockChoices(snapshot){
+  return Object.freeze((snapshot?.blocks||[]).map((block,index)=>Object.freeze({
+    index,type:block.type,exerciseIds:Object.freeze(block.type==='exercise'?[block.exerciseId]:[...block.exerciseIds]),
+    referencedExerciseIds:sessionTemplateVersionOverview({blocks:[block]}).referencedExerciseIds,
+  })));
+}
+
+// Build a new draft atomically. The existing draft may be incomplete; validate
+// the imported blocks separately and let the normal publication gate validate all.
+export function appendSessionTemplateBlocks(draft,template,indices,catalog){
+  if(draft?.status!=='draft'||!draft.id||!draft.clientId||!Array.isArray(draft.blocks)||!catalog?.has||draft.activeGroupId)
+    throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');
+  const source=template?.snapshot?.blocks;
+  if(!Array.isArray(source)||!Array.isArray(indices)||!indices.length||new Set(indices).size!==indices.length||
+    indices.some(i=>!Number.isSafeInteger(i)||i<0||i>=source.length)||draft.blocks.length+indices.length>100)
+    throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');
+  const selected=[...indices].sort((a,b)=>a-b).map(i=>safeTemplateBlock(source[i]));
+  const signature=block=>JSON.stringify(safeTemplateBlock(block));
+  const existing=new Set(draft.blocks.map(signature));
+  // Refuse a repeated identical block across operations; the explicit duplicate
+  // action in the builder is still available for intentional repetitions.
+  if(selected.some(block=>existing.has(signature(block))))throw new Error('M26_SESSION_TEMPLATE_APPEND_DUPLICATE');
+  const imported=instantiateBlocks(selected);
+  try{assertReusableDraft({...draft,blocks:imported},catalog);}catch{throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');}
+  const next={...structuredClone(draft),blocks:[...structuredClone(draft.blocks),...imported],previewAccepted:false};
+  if(new Set(next.blocks.map(b=>b.id)).size!==next.blocks.length)throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');
+  return next;
+}
+
 export function createSessionTemplateRepository({
   ownerId,
   storage=globalThis.localStorage,
@@ -251,6 +326,9 @@ export function createSessionTemplateRepository({
       versions:Object.freeze(template.versions.map(entry=>Object.freeze({
         version:entry.version,createdAt:entry.createdAt,
         blockCount:entry.snapshot.blocks.length,
+        overview:sessionTemplateVersionOverview(entry.snapshot),
+        blockChoices:sessionTemplateBlockChoices(entry.snapshot),
+        comparisonToLatest:entry.version===template.latestVersion?null:compareSessionTemplateSnapshots(entry.snapshot,template.versions.at(-1).snapshot),
       })).reverse()),
     })).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||''))));
   }

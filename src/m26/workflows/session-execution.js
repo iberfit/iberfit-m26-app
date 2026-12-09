@@ -1,10 +1,11 @@
 import { freezeExecutionClock,resumeExecutionClock } from './session-timer.js';
 import { createM26Id } from '../platform/id.js';
 import {EXERCISE_METRIC_KEYS,exerciseMeasurementProfile,exerciseAlternativeCompatibility} from '../exercises/measurement-profiles.js';
+import {recordPreparationObservation,assertPreparationTransportReady} from './strength-preparation.js';
 function clone(v){return structuredClone(v);}
 function now(){return new Date().toISOString();}
 function uid(){return createM26Id();}
-function remoteSnapshot(execution){const out=clone(execution);delete out.syncStatus;delete out.pendingOperationIds;delete out.lastSyncError;delete out.recoveredAt;delete out.liveTelemetry;delete out.activeSetDraft;delete out.finalFeedbackDraft;delete out.reviewingHistory;return out;}
+function remoteSnapshot(execution){assertPreparationTransportReady(execution);const out=clone(execution);delete out.syncStatus;delete out.pendingOperationIds;delete out.lastSyncError;delete out.recoveredAt;delete out.liveTelemetry;delete out.activeSetDraft;delete out.finalFeedbackDraft;delete out.reviewingHistory;return out;}
 function groupedExerciseFromBlock(block,exerciseId){
   if(!block||!exerciseId)return null;
   if(Array.isArray(block.exercises)){
@@ -622,6 +623,16 @@ export function cancelExecution(execution,reason,{actor=null}={}){
   clearActiveSetDraft(execution);clearFinalFeedbackDraft(execution);delete execution.reviewingHistory;freezeExecutionClock(execution);execution.status='cancelled';execution.cancelledAt=now();execution.cancellationReason=safeReason;execution.restUntil=null;
   event(execution,'SESSION_CANCELLED',{reason:safeReason},actor);return execution;
 }
+// Staged domain operation, not mounted in the live player until transport certification.
+export function recordPerformedPreparation(execution,input={}){
+  return recordPreparationObservation(execution,input,{hasResolvedWork:item=>{
+    for(let n=1;n<=item.sets;n++){
+      const step={...item,setNumber:n,totalSets:item.sets};
+      if(executionResultForStep(execution,step,n)||skippedSetForStep(execution,step,n))return true;
+    }
+    return false;
+  }});
+}
 export function recordSet(execution,session,input={}){
   if(execution.status!=='active')throw new Error('M26_EXECUTION_NOT_ACTIVE');
   const step=currentStep(execution,session);if(!step)throw new Error('M26_EXECUTION_STEP_MISSING');
@@ -977,6 +988,7 @@ export function finishExecution(execution,feedback={}, {actor=null}={}){
 export function buildExecutionCommand(execution,baseRevision=0){if(execution.status!=='completed')throw new Error('M26_EXECUTION_NOT_COMPLETED');return {operationId:execution.id,type:'EJECUCION_COMPLETAR',entityType:'session_execution',entityId:execution.id,clientId:execution.clientId,baseRevision,payload:{patch:remoteSnapshot(execution)}};}
 export function buildStartExecutionCommand(execution,{appointmentId,sessionRevision=0}={}){
  if(!execution?.sessionId||!execution?.id||!execution?.clientId)throw new Error('M26_EXECUTION_START_CONTEXT_REQUIRED');
+ assertPreparationTransportReady(execution);
  // Absence of a confirmed appointment is NOT authorization: the server
  // verifies the persisted session's delivery, visibility, state and service.
  return {type:'SESION_INICIAR',entityType:'session',entityId:execution.sessionId,clientId:execution.clientId,

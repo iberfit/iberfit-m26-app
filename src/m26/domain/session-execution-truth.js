@@ -1,5 +1,5 @@
 import {canonicalTrainingRecordsForClient} from './training-operational-truth.js';
-import {stableEvidenceJson,observedSet,evidenceNumber} from './evidence-signal.js';
+import {stableEvidenceJson,observedSet,evidenceNumber,observedLoadKg,observedLoadBasisLabel} from './evidence-signal.js';
 
 const COMPLETE_STATUSES=new Set([
   'completed',
@@ -193,7 +193,7 @@ export function readOriginalExecutionPrescription(record){
 }
 // Match observed coordinates to the immutable prescription. Never infer a
 // substitution or completion from equal counts, a live queue or a mutable plan.
-export function originalSeriesCoverage(record,snapshot){
+export function originalSeriesCoverage(record,snapshot,{includeStrengthDetail=false}={}){
  const obj=v=>v&&typeof v==='object'&&!Array.isArray(v);
  const rows=v=>Array.isArray(v)?v.map(x=>[null,x]):obj(v)?Object.entries(v):[];
  const val=(r,keys)=>keys.map(k=>r?.[k]).filter(v=>v!=null&&v!=='');
@@ -212,7 +212,7 @@ export function originalSeriesCoverage(record,snapshot){
   if(!sets||!Array.isArray(exercises)||!exercises.length||exercises.length>50||exercises.some(v=>!id(v))||new Set(exercises).size!==exercises.length)return null;
   for(const exerciseId of exercises){for(let setNumber=1;setNumber<=sets;setNumber++){
    const key=JSON.stringify([blockIndex,exerciseId,setNumber]);const legacy=JSON.stringify([exerciseId,setNumber]);
-   const point={key,blockId,exerciseId,setNumber};expected.set(key,point);
+   const point={key,blockId,exerciseId,setNumber,blockIndex};expected.set(key,point);
    if(!byExercise.has(legacy))byExercise.set(legacy,[]);byExercise.get(legacy).push(point);
    const oldKey=exerciseId+':'+setNumber;if(!byLegacyStorage.has(oldKey))byLegacyStorage.set(oldKey,[]);byLegacyStorage.get(oldKey).push(point);
    if(blockId){const storage=blockId+':'+exerciseId+':'+setNumber;if(!byStorage.has(storage))byStorage.set(storage,[]);byStorage.get(storage).push(point);}
@@ -228,7 +228,7 @@ export function originalSeriesCoverage(record,snapshot){
  const measured=(r,keys,min,max,integer=false)=>{const v=val(r,keys).map(x=>evidenceNumber(typeof x==='string'?x.replace(',','.'):x,{min,max,integer}));return v.length>0&&v.every(x=>x!==null&&x===v[0]);};
  const hasWork=r=>measured(r,['reps','actualReps','actual_reps','repeticiones'],0,10000)||measured(r,['seconds','durationSeconds','duration_seconds'],0,86400)||measured(r,['durationMinutes','duration_minutes'],0,1440)||measured(r,['distanceKm','distance_km'],0.000001,1000)||measured(r,['distanceM','distance_m','distanceMeters'],0.000001,100000)||measured(r,['intervalsCompleted','intervals_completed'],1,1000,true);
  const claims=new Map();let excludedRows=0,unlinkedRecordedSets=0,unlinkedSkippedSets=0;
- const unlinked=new Map();
+ const unlinked=new Map(),matchedDetail=includeStrengthDetail?new Map():null;
  const collect=(storage,row,kind)=>{
   if(!obj(row)){excludedRows++;return;}
   const exerciseIds=val(row,['exerciseId','exercise_id']),blocks=val(row,['blockId','block_id']),numbers=val(row,['setNumber','set_number']).map(count);
@@ -249,7 +249,7 @@ export function originalSeriesCoverage(record,snapshot){
   // when the live queue may have changed. Explicit scoped keys can.
   const valid=Boolean(exercise&&number&&(!blocks.length||block)&&(!scoped.length||scoped.length===1&&scoped.every(p=>p.exerciseId===exercise&&p.setNumber===number&&(!block||p.blockId===block)))&&(!legacyPoints.length||legacyPoints.every(p=>p.exerciseId===exercise&&p.setNumber===number))&&(kind==='skip'||observedSet(row)&&hasWork(row)));
   if(!valid||matching.length>1||candidates.size>1&&matching.length!==1){excludedRows++;for(const p of candidates){const c=claims.get(p.key)||[];c.push('invalid');claims.set(p.key,c);}return;}
-  if(matching.length===1){const p=matching[0],c=claims.get(p.key)||[];c.push(kind);claims.set(p.key,c);return;}
+  if(matching.length===1){const p=matching[0],c=claims.get(p.key)||[];c.push(kind);claims.set(p.key,c);if(matchedDetail&&kind==='result')matchedDetail.set(p.key,row);return;}
   // An extra or replacement remains an observed but unlinked row. Do not
   // call it an added set unless an explicit event establishes that fact.
   if(scoped.length||legacyStorage&&blocks.length){excludedRows++;return;}
@@ -262,10 +262,31 @@ export function originalSeriesCoverage(record,snapshot){
  for(const c of unlinked.values()){if(c.length!==1){conflictingCoordinates++;excludedRows+=c.length;continue;}if(c[0]==='result')unlinkedRecordedSets++;else unlinkedSkippedSets++;}
  const unresolvedPlannedSets=expected.size-matchedRecordedSets-matchedSkippedSets;
  const completeEvidence=!result.conflict&&!skips.conflict&&excludedRows===0&&conflictingCoordinates===0;
- return Object.freeze({plannedSets:expected.size,matchedRecordedSets,matchedSkippedSets,unlinkedRecordedSets,unlinkedSkippedSets,unresolvedPlannedSets,excludedRows,conflictingCoordinates,completeEvidence,collectionConflict:result.conflict||skips.conflict});
+ // Optional bounded projection for the Coach's next-session review. Only
+ // exact, accepted original coordinates, and only explicit strength targets.
+ // No raw result objects, notes, automatic unit conversions or performance verdict.
+ const strengthDetail=[];let strengthDetailTotal=0;
+ if(matchedDetail&&completeEvidence){
+  const text=(v,max)=>(typeof v==='string'||typeof v==='number'&&Number.isFinite(v))&&String(v).trim()&&String(v).trim().length<=max?String(v).trim():null;
+  for(const [key,point] of expected){
+   const row=matchedDetail.get(key);if(!row||claims.get(key)?.length!==1||claims.get(key)[0]!=='result'||!point.blockId)continue;
+   const b=shape[point.blockIndex];
+   const target=b.type==='exercise'||(!b.type&&b.exerciseId)?b:b.prescriptions?.[point.exerciseId];
+   if(!obj(target)||target.measurementProfile!=='strength')continue;
+   const plannedReps=text(target.reps,40),plannedLoad=text(target.plannedLoad,80);
+   if(!plannedReps&&!plannedLoad)continue;
+   const repsValues=val(row,['reps','actualReps','actual_reps','repeticiones']).map(v=>evidenceNumber(v,{min:0,max:10000,integer:true}));
+   const actualReps=repsValues.length&&repsValues[0]!==null&&repsValues.every(v=>v===repsValues[0])?repsValues[0]:null;
+   const actualLoadKg=observedLoadKg(row);
+   if(actualReps===null&&actualLoadKg===null)continue;
+   strengthDetailTotal++;
+   if(strengthDetail.length<12)strengthDetail.push(Object.freeze({blockId:point.blockId,exerciseId:point.exerciseId,exerciseName:(b.exerciseId===point.exerciseId?text(b.name,120):null),setNumber:point.setNumber,plannedReps,plannedLoad,actualReps,actualLoadKg,actualLoadBasis:actualLoadKg===null?null:observedLoadBasisLabel(row)}));
+  }
+ }
+ return Object.freeze({plannedSets:expected.size,matchedRecordedSets,matchedSkippedSets,unlinkedRecordedSets,unlinkedSkippedSets,unresolvedPlannedSets,excludedRows,conflictingCoordinates,completeEvidence,collectionConflict:result.conflict||skips.conflict,...(includeStrengthDetail?{strengthDetail:Object.freeze(strengthDetail),strengthDetailTotal}:{})});
 }
 // Closing review uses the same immutable plan and coordinate truth as longitudinal reporting.
-export function sessionCompletionPlanEvidence(record){
+export function sessionCompletionPlanEvidence(record,{includeStrengthDetail=false}={}){
  const original=readOriginalExecutionPrescription(record);
  const item=unwrap(record);
  const confirmed=sessionExecutionIsCompleted(record,{allowDatedFallback:false})&&
@@ -274,7 +295,7 @@ export function sessionCompletionPlanEvidence(record){
  if(!confirmed)return Object.freeze({kind:'pending',coverage:null});
  if(original.kind==='invalid'||original.kind==='absent')
    return Object.freeze({kind:original.kind,coverage:null});
- const coverage=originalSeriesCoverage(record,original.snapshot);
+ const coverage=originalSeriesCoverage(record,original.snapshot,{includeStrengthDetail});
  if(!coverage||!coverage.completeEvidence)
    return Object.freeze({kind:'unverified',coverage:null});
  return Object.freeze({kind:'verified',coverage});

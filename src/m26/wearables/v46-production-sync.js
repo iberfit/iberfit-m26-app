@@ -7,6 +7,14 @@ import {connected360NeedsWorkoutRecovery} from './foreground-sync.js';
 export const V46_PROD_SCOPES=CONNECTED360_PRODUCTION_SCOPES;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const METRICS=new Set(V46_PROD_SCOPES);
+// Native WorkoutHistoryLease uses a two-hour monotonic lifetime. Use the
+// preceding page's read start as a conservative wall-clock lower bound.
+// Native still validates every handle; no persisted cursor or extra request.
+const WORKOUT_CURSOR_MAX_AGE_MS=2*60*60*1000;
+function workoutCursorExpired(at,issuedAt){
+  return !Number.isFinite(at)||!Number.isFinite(issuedAt)||at<issuedAt
+    ||at-issuedAt>=WORKOUT_CURSOR_MAX_AGE_MS;
+}
 function same(a,b){return a?.role==='client'&&b?.role==='client'&&a?.ownerId===b?.ownerId&&a?.clientId===b?.clientId;}
 function fullReceipt(receipt,count){
   return receipt?.ok===true&&receipt.persisted===true
@@ -101,7 +109,8 @@ export function createConnected360ProductionSync({
       const readStartedAt=now();
       if(!exerciseAuthorized||workoutSweep?.key!==sweepKey
         ||(workoutSweep?.days===7&&connected360NeedsWorkoutRecovery(readStartedAt,workoutSweep.coveredThrough))
-        ||(workoutSweep?.cursor&&connected360NeedsWorkoutRecovery(readStartedAt,workoutSweep.startedAt)))
+        ||(workoutSweep?.cursor&&(connected360NeedsWorkoutRecovery(readStartedAt,workoutSweep.startedAt)
+          ||workoutCursorExpired(readStartedAt,workoutSweep.cursorIssuedAt))))
         resetWorkoutSweep();
       if(exerciseAuthorized&&!workoutSweep)workoutSweep={key:sweepKey,days:30,cursor:null,failures:0,seen:new Set()};
       const sweep=workoutSweep;
@@ -207,6 +216,7 @@ export function createConnected360ProductionSync({
       if(page&&workoutSweep===sweep)workoutSweep={key:sweepKey,
         days:page.nextCursor===null?7:sweep.days,cursor:page.nextCursor,failures:0,pulseEnabled,
         startedAt:page.nextCursor===null?null:snapshotStartedAt,
+        cursorIssuedAt:page.nextCursor===null?null:readStartedAt,
         coveredThrough:page.nextCursor===null?snapshotStartedAt:sweep.coveredThrough,
         seen:page.nextCursor===null?new Set():new Set([...sweep.seen,page.nextCursor])};
       if(!results.length)return Object.freeze({skipped:'no-recent-observations',workoutHistoryPending:Boolean(page?.nextCursor)});

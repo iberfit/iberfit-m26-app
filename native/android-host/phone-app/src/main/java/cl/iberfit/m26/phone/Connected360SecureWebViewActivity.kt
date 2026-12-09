@@ -18,6 +18,11 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import android.widget.Toast
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.withContext
 import androidx.health.connect.client.HealthConnectClient
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
@@ -57,6 +62,36 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
     private var healthPermissionReturnPending = false
     private val requestIds = LinkedHashSet<String>()
     private val readFence = Connected360PageFence()
+    private val pdfExport = SessionPdfExportLease()
+    private val pdfExpiryHandler = Handler(Looper.getMainLooper())
+    private val pdfExpire = Runnable { pdfExport.expire(SystemClock.elapsedRealtime()) }
+    private val pdfPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        pdfExpiryHandler.removeCallbacks(pdfExpire)
+        val bytes = pdfExport.finish(SystemClock.elapsedRealtime())
+        val view = browser
+        if (bytes != null && uri?.scheme == "content" && view != null && !isFinishing && !isDestroyed && trustedTopPage(view)) {
+            // The system picker grants only this explicitly chosen document URI.
+            // Do not persist URI grants, use raw paths, or share automatically.
+            scope.launch {
+                val saved = try {
+                    withContext(Dispatchers.IO) {
+                        contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } != null
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { false }
+                finally { bytes.fill(0) }
+                if (!isFinishing && !isDestroyed) pdfNotice(if (saved) "PDF guardado." else "No se pudo guardar el PDF completo.")
+            }
+        } else {
+            bytes?.fill(0)
+            if (uri != null && !isFinishing && !isDestroyed) pdfNotice("La exportación caducó. Vuelve a preparar la sesión.")
+        }
+    }
+
+    private fun pdfNotice(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
     // Only short-lived opaque handles cross the WebView. Health Connect page
     // tokens, native source IDs and raw records never leave this Activity.
     private data class WorkoutHistoryLease(
@@ -82,6 +117,9 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState?.getBoolean("sessionPdfPickerOutstanding") == true) {
+            pdfExport.restoreOutstandingPicker()
+        }
         // Health preview may contain personal data: block captures and task snapshots.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val root = LinearLayout(this).apply {
@@ -175,6 +213,7 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                 if (!allowed) {
                     resetReadApproval()
                     readFence.retire()
+                    pdfExport.retire()
                     status.text = "Navegación externa bloqueada."
                     if (production) {
                         status.visibility = View.VISIBLE
@@ -187,6 +226,7 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                 resetReadApproval()
                 readFence.retire()
                 requestIds.clear()
+                pdfExport.retire()
                 workoutHistoryLeases.clear()
                 if (production) {
                     status.visibility = View.GONE
@@ -197,6 +237,7 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                 if (production && request.isForMainFrame) {
                     resetReadApproval()
                     readFence.retire()
+                    pdfExport.retire()
                     status.text = "No hemos podido conectar con IBERFIT. Comprueba la conexión y reintenta."
                     status.visibility = View.VISIBLE
                     retry.visibility = View.VISIBLE
@@ -205,6 +246,7 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
             override fun onReceivedSslError(target: WebView, handler: SslErrorHandler, error: SslError) {
                 resetReadApproval()
                 readFence.retire()
+                pdfExport.retire()
                 handler.cancel()
                 status.text = "Error de certificado TLS. Canal bloqueado."
                 if (production) {
@@ -594,6 +636,35 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                 }
             }
         )
+        // Separate origin-bound export channel: no changes to the health protocol.
+        WebViewCompat.addWebMessageListener(
+            view, SessionPdfExportLease.CHANNEL,
+            setOf(Connected360OriginGate.origin(production)),
+            object : WebViewCompat.WebMessageListener {
+                override fun onPostMessage(target: WebView, message: WebMessageCompat,
+                    sourceOrigin: Uri, isMainFrame: Boolean, replyProxy: JavaScriptReplyProxy) {
+                    if (target !== view || isFinishing || isDestroyed ||
+                        !Connected360OriginGate.trusted(sourceOrigin.scheme, sourceOrigin.host,
+                            sourceOrigin.port, sourceOrigin.userInfo, isMainFrame, production) ||
+                        !trustedTopPage(view)) return
+                    val raw = message.data ?: return
+                    if (raw == "invalidate") { pdfExport.retire(); return }
+                    if (!hasWindowFocus() || !pdfExport.begin(raw, SystemClock.elapsedRealtime())) {
+                        pdfNotice("No se pudo preparar el PDF. Cierra la exportación anterior o revisa el tamaño.")
+                        return
+                    }
+                    try {
+                        pdfExpiryHandler.postDelayed(pdfExpire, SessionPdfExportLease.TTL_MS)
+                        pdfPicker.launch(SessionPdfExportLease.FILENAME)
+                    } catch (_: Exception) {
+                        pdfExpiryHandler.removeCallbacks(pdfExpire)
+                        pdfExport.retire()
+                        pdfExport.finish(SystemClock.elapsedRealtime())
+                        pdfNotice("No se pudo abrir el selector de documentos.")
+                    }
+                }
+            }
+        )
         root.addView(view, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
@@ -634,6 +705,11 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
         if (view?.canGoBack() == true) view.goBack() else super.onBackPressed()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("sessionPdfPickerOutstanding", pdfExport.pickerOutstanding)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onStop() {
         resetReadApproval()
         readFence.retire()
@@ -642,6 +718,8 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
 
     override fun onDestroy() {
         workoutHistoryLeases.clear()
+        pdfExpiryHandler.removeCallbacks(pdfExpire)
+        pdfExport.retire()
         readFence.retire()
         scope.cancel()
         resetReadApproval()

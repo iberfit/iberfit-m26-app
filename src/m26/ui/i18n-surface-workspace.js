@@ -118,6 +118,7 @@ export const WORKSPACE_SURFACE_ROWS=Object.freeze([
 ['Revisar mi planificación','Review my plan','Revoir ma planification','Rever o meu planeamento'],
 ['Abrir sesiones','Open sessions','Ouvrir les séances','Abrir sessões'],
 ['Entrenamientos disponibles','Available training sessions','Entraînements disponibles','Treinos disponíveis'],
+['Elige qué entrenamiento quieres realizar.','Choose which workout you want to do.','Choisissez l’entraînement que vous souhaitez réaliser.','Escolhe o treino que queres realizar.'],
 ['Consultar informes','View reports','Consulter les rapports','Consultar relatórios'],
 ['Evaluaciones compartidas','Shared assessments','Évaluations partagées','Avaliações partilhadas'],
 ['Tu sesión de hoy','Your session today','Votre séance du jour','A sua sessão de hoje'],

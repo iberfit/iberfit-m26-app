@@ -1837,6 +1837,7 @@ body {
   font-size:.7rem;
   line-height:1.42;
 }
+.m26-action-outcome-item :is(p,small){overflow-wrap:anywhere}
 .m26-action-outcome-item p b{color:var(--iberfit-color-text-primary,#f7f1e4)}
 .m26-action-outcome-item[data-status="abierto"]{
   border-color:color-mix(in srgb,var(--iberfit-role-accent,#c8a65d) 24%,transparent);
@@ -2116,6 +2117,17 @@ body {
   gap:.55rem;
 }
 .m26-next-session-decisions p{font-size:.68rem}
+.m26-prep-decision-continuity{display:grid;min-width:0;gap:.55rem;overflow-wrap:anywhere}
+.m26-prep-decision-continuity .m26-next-session-decisions article>div{flex-wrap:wrap;align-items:center}
+.m26-prep-decision-continuity .m26-next-session-decisions p{font-size:.8rem;line-height:1.45}
+.m26-prep-decision-history{min-width:0;border-top:1px solid rgba(216,185,111,.18)}
+.m26-prep-decision-history summary{display:flex;align-items:center;justify-content:space-between;gap:.5rem;min-height:44px;cursor:pointer;font-size:.8rem}
+.m26-prep-decision-history summary::before{content:'+';color:var(--iberfit-color-gold-300,#D7BA7C)}
+.m26-prep-decision-history[open] summary::before{content:'−'}
+.m26-prep-decision-history summary span{flex:1}
+.m26-prep-decision-history summary:focus-visible,.m26-prep-decision-continuity button:focus-visible{outline:2px solid var(--iberfit-color-gold-300,#D7BA7C);outline-offset:2px}
+.m26-prep-decision-continuity button{min-height:44px;white-space:normal;text-align:left}
+
 .m26-next-session-empty{
   margin:0!important;
   color:var(--m26-muted,#aaa)!important;
@@ -2169,6 +2181,25 @@ body {
 
 /* M28 · Evidence-based macro/meso/microcycle overview, accessible mobile chart. */
 .m28-periodization{display:grid;gap:1rem;min-width:0}
+/* EX10: weekly review, scoped to the existing professional periodization board. */
+.m28-week-review-group{display:grid;gap:.65rem;min-width:0}
+.m28-week-review-group>h3,.m28-week-review h3{margin:0;font-size:1rem;line-height:1.4;overflow-wrap:anywhere}
+.m28-week-review-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:.65rem;min-width:0}
+.m28-week-review{display:grid;align-content:start;gap:.5rem;min-width:0;padding:.8rem;border:1px solid rgba(212,183,117,.20);border-radius:.65rem}
+.m28-block-review[aria-current="true"]{border-inline-start:3px solid var(--iberfit-role-accent,#c8a65d)}
+.m28-week-review p{margin:0;overflow-wrap:anywhere}
+.m28-week-review-dates{color:var(--iberfit-color-text-secondary);font-size:.8rem;font-variant-numeric:tabular-nums}
+.m28-week-review dl{display:grid;gap:.25rem;margin:0;min-width:0}
+.m28-week-review dl>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.6rem;align-items:center;border-top:1px solid rgba(212,183,117,.13);padding:.45rem 0}
+.m28-week-review dt{font-size:.78rem;line-height:1.45;overflow-wrap:anywhere;color:var(--iberfit-color-text-secondary)}
+.m28-week-review dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;color:var(--iberfit-color-text-primary)}
+/* EX46: compact calendar detail; no additional card or horizontal scrolling. */
+.m28-week-review .m28-dated-breakdown{padding-inline-start:.65rem;border-inline-start:2px solid rgba(212,183,117,.25)}
+.m28-dated-days{min-width:0}
+.m28-dated-days summary{cursor:pointer;min-height:44px;padding:.65rem 0;font-size:.8rem;line-height:1.5;overflow-wrap:anywhere;color:var(--iberfit-color-text-primary)}
+.m28-dated-days summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.m28-dated-days time{font-variant-numeric:tabular-nums}
+
 .m28-period-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem}
 .m28-period-stats span{display:grid;gap:.2rem;padding:.75rem;border-radius:.7rem;background:rgba(255,255,255,.035);font-size:.75rem;color:var(--iberfit-color-text-secondary)}
 .m28-period-stats strong{font-size:1.35rem;font-variant-numeric:tabular-nums;color:var(--iberfit-color-text-primary)}
@@ -2361,3 +2392,119 @@ body {
 .m28-week.is-current small{color:var(--iberfit-role-accent,#c8a65d);font-weight:700}
 .m28-frequency{display:flex;flex-wrap:wrap;gap:.35rem .6rem;align-items:baseline;font-size:.84rem;color:var(--iberfit-color-text-secondary)}
 .m28-frequency span{flex-basis:100%}
+
+/* PRODUCT EXCELLENCE 2027 — optional plate preparation, never a set field. */
+:is(.m26-session-live,[data-u60-workout]) .m26-plate-tool { min-width: 0; }
+:is(.m26-session-live,[data-u60-workout]) .m26-plate-tool > summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; }
+:is(.m26-session-live,[data-u60-workout]) .m26-plate-tool .m26-plate-weights,
+:is(.m26-session-live,[data-u60-workout]) .m26-plate-tool .m26-plate-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .65rem; align-items: end; }
+:is(.m26-session-live,[data-u60-workout]) .m26-plate-tool .m26-plate-weights > label:first-child { grid-column: 1/-1; }
+:is(.m26-session-live,[data-u60-workout]) .m26-plate-tool .m26-plate-inventory { display: grid; gap: .5rem; margin-block: .6rem; }
+:is(.m26-session-live,[data-u60-workout]) .m26-plate-tool .m26-plate-row { grid-template-columns: 1.25rem minmax(0,1fr) minmax(0,1fr); }
+:is(.m26-session-live,[data-u60-workout]) .m26-plate-tool .m26-plate-row-number { align-self: center; color: var(--m26-muted,#a9b5ad); font-variant-numeric: tabular-nums; }
+:is(.m26-session-live,[data-u60-workout]) .m26-plate-tool :is(input,select,button) { min-height: 44px; min-width: 0; max-width: 100%; }
+:is(.m26-session-live,[data-u60-workout]) .m26-plate-tool input { width: 100%; box-sizing: border-box; }
+:is(.m26-session-live,[data-u60-workout]) .m26-plate-tool [data-plate-result]:not([hidden]) { margin-block: .6rem; padding: .75rem; border-inline-start: 2px solid var(--iberfit-color-accent,#C5A059); overflow-wrap: anywhere; }
+
+/* EX04 — preparation remains distinct from the work-set recorder. */
+:is(.m26-session-live,[data-u60-workout]) .m26-session-strength-preparation{min-width:0;padding:.8rem 1rem;margin-block:.5rem;border-inline-start:2px solid var(--iberfit-color-accent,#C5A059);background:var(--iberfit-color-surface-raised,#192E24);border-radius:.5rem;overflow-wrap:anywhere}
+:is(.m26-session-live,[data-u60-workout]) .m26-session-strength-preparation :is(h4,p){margin:.25rem 0;line-height:1.5}
+:is(.m26-session-live,[data-u60-workout]) .m26-session-strength-preparation p{white-space:pre-wrap}
+:is(.m26-session-live,[data-u60-workout]) .m26-session-strength-preparation small{display:block;line-height:1.5}
+@media(forced-colors:active){:is(.m26-session-live,[data-u60-workout]) .m26-session-strength-preparation{border-color:CanvasText;background:Canvas;color:CanvasText}}
+
+/* EX06 — bounded professional preparation authoring, separate from work fields. */
+.m26-session-builder .m26-preparation-author{min-width:0;grid-column:1/-1;overflow-wrap:anywhere}
+.m26-session-builder .m26-preparation-author summary{min-height:44px;align-content:center;cursor:pointer}
+.m26-session-builder .m26-preparation-author-row{display:grid;grid-template-columns:1.25rem minmax(0,1fr) minmax(0,1.5fr);gap:.5rem;align-items:end;margin-block:.5rem}
+.m26-session-builder .m26-preparation-author-row>span{align-self:center;color:var(--m26-muted,#a9b5ad)}
+.m26-session-builder .m26-preparation-author :is(label,input,button){min-width:0;max-width:100%}
+.m26-session-builder .m26-preparation-author :is(input,button){min-height:44px}
+.m26-session-builder .m26-preparation-author input{width:100%;box-sizing:border-box}
+.m26-session-builder .m26-preparation-author [data-preparation-status]:not(:empty){margin-block:.5rem;border-inline-start:2px solid var(--iberfit-color-accent,#C5A059);padding-inline-start:.65rem}
+
+/* Professional draft-only multi-edit: bounded controls, no nested scroll. */
+.m26-strength-bulk{border:1px solid var(--m26-border, #52685b);border-radius:12px;padding:.75rem;min-width:0;margin-block:.6rem}
+.m26-strength-bulk summary{cursor:pointer;min-height:44px;align-content:center;font-weight:650}
+.m26-strength-bulk fieldset{min-width:0;border:0;padding:0;margin:.5rem 0}
+.m26-strength-bulk-targets{display:grid;gap:.25rem}
+.m26-strength-bulk-targets label{display:flex;align-items:center;gap:.6rem;min-height:44px;overflow-wrap:anywhere}
+.m26-strength-bulk-targets input[type=checkbox]{width:20px;min-width:20px;height:20px;min-height:20px;flex:none}
+.m26-strength-bulk-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:.6rem;margin-block:.5rem}
+.m26-strength-bulk-fields :is(input,select),.m26-strength-bulk button{min-height:44px;max-width:100%;width:100%}
+.m26-strength-bulk ul{padding-inline-start:1.2rem;overflow-wrap:anywhere}
+.m26-strength-bulk [hidden]{display:none!important}
+
+/* EX12: retained template comparisons; native disclosure, no new event handlers. */
+.m26-template-comparison,.m26-template-comparison-item{min-width:0;overflow-wrap:anywhere}
+.m26-template-comparison summary,.m26-template-comparison-item summary{min-height:44px;align-content:center;cursor:pointer;padding:8px 0}
+.m26-template-comparison-item{border-top:1px solid var(--m26-border,rgba(128,128,128,.35))}
+.m26-template-comparison-row{padding:12px 0;min-width:0}
+.m26-template-comparison-row dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:8px 0}
+.m26-template-comparison-row dt{font-size:.8rem;opacity:.85}
+.m26-template-comparison-row dd{margin:4px 0 0;font-variant-numeric:tabular-nums}
+.m26-template-comparison-row p{margin:4px 0;font-size:.85rem}
+
+/* Individual adaptation: use the existing block navigation; no edit controls here. */
+.m26-template-individual-review{min-width:0;overflow-wrap:anywhere;margin-top:12px}
+.m26-template-individual-review summary{min-height:44px;align-content:center;cursor:pointer;padding:8px 0}
+.m26-template-individual-list{list-style:none;padding:0;margin:0;display:grid;gap:0}
+.m26-template-individual-list li{border-top:1px solid var(--m26-border,rgba(128,128,128,.35));padding:12px 0;min-width:0}
+.m26-template-individual-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.m26-template-individual-heading button{min-height:44px;max-width:100%;white-space:normal;padding:8px 12px;border:1px solid var(--iberfit-color-border-strong);border-radius:8px;background:var(--iberfit-color-surface-base);color:var(--iberfit-color-text-primary)}
+.m26-template-individual-heading button:focus-visible{outline:2px solid var(--iberfit-ux-focus);outline-offset:2px}
+.m26-template-individual-list dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:8px 0 0}
+.m26-template-individual-list dt{font-size:.8rem;opacity:.85}
+.m26-template-individual-list dd{margin:4px 0 0;font-variant-numeric:tabular-nums}
+@media(max-width:480px){.m26-template-individual-list dl{grid-template-columns:minmax(0,1fr);gap:8px}}
+
+/* EX39 — bounded, readable prescribed warm-up rows. No completion controls. */
+.m26-preparation-prescribed{min-width:0;overflow-wrap:anywhere;margin-block:.5rem}
+.m26-preparation-prescribed-list{margin:.35rem 0 .5rem;padding-inline-start:1.6rem;list-style:decimal}
+.m26-preparation-prescribed-list>li{padding-block:.25rem;line-height:1.45;overflow-wrap:anywhere}
+.m26-preparation-prescribed-list>li::marker{color:var(--iberfit-color-accent-strong,var(--iberfit-color-text-secondary));font-variant-numeric:tabular-nums}
+.m26-preparation-prescribed small{display:block;line-height:1.45;color:var(--iberfit-color-text-secondary)}
+
+/* EX47 — compact, read-only original prescription review. */
+.m26-next-session-plan-counts{display:grid;gap:.35rem;margin:.65rem 0;min-width:0}
+.m26-next-session-plan-counts>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:.75rem;min-width:0}
+.m26-next-session-plan-counts dt{overflow-wrap:anywhere;min-width:0}
+.m26-next-session-plan-counts dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
+
+.m26-next-session-strength-detail{min-width:0;margin:.65rem 0}
+.m26-next-session-strength-detail>summary{min-height:44px;cursor:pointer;display:list-item;align-content:center;overflow-wrap:anywhere}
+.m26-next-session-strength-detail>summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.m26-next-session-strength-detail>ol{padding-inline-start:1.2rem;margin:.5rem 0}
+.m26-next-session-strength-detail li{min-width:0;overflow-wrap:anywhere;margin:.5rem 0}
+.m26-next-session-strength-detail dd{text-align:end;max-width:12em;overflow-wrap:anywhere}
+.m26-next-session-strength-detail dd small{display:block;font-weight:400}
+
+/* Contextual confirmed exercise history in the existing Coach preparation. */
+.m26-next-session-loads article[data-coach-prepared-exercise]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);align-items:start;column-gap:.6rem;row-gap:.2rem}
+.m26-next-session-loads article[data-coach-prepared-exercise]>span{white-space:normal;overflow-wrap:anywhere;text-align:end}
+.m26-next-session-loads article[data-coach-prepared-exercise]>div>strong{white-space:normal;overflow-wrap:anywhere}
+.m26-next-session-loads .m26-prepared-exercise-label{color:#d7c59a}
+.m26-next-session-loads .m26-preparation-progression{grid-column:1/-1;margin:0;min-width:0}
+.m26-preparation-progression>summary{font-size:.8rem}
+.m26-preparation-progression p{overflow-wrap:anywhere}
+@media(max-width:480px){.m26-next-session-loads article[data-coach-prepared-exercise]{grid-template-columns:minmax(0,1fr)}.m26-next-session-loads article[data-coach-prepared-exercise]>span{text-align:start}}
+
+/* EX52 — explicit template replacement, with a native keyboard/touch control. */
+.m26-template-replace-consent{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;overflow-wrap:anywhere}
+.m26-template-replace-consent input[type="checkbox"]{flex:0 0 auto;width:20px;height:20px;min-width:20px;accent-color:var(--iberfit-color-accent,#C5A059)}
+.m26-template-replace-consent input:focus-visible{outline:2px solid var(--iberfit-ux-focus);outline-offset:3px}
+.m26-template-preview-exercises{margin:8px 0;padding-inline-start:24px;overflow-wrap:anywhere;font-size:.85rem}
+
+/* EX55 — advisory review within the existing publication preview. */
+.m26-prescription-review{min-width:0;margin:.9rem 0;padding:1rem;border:1px solid var(--iberfit-color-border-subtle,rgba(209,183,127,.26));border-radius:.8rem;overflow-wrap:anywhere}
+.m26-prescription-review h4{margin:0 0 .6rem;font-size:1rem}
+.m26-prescription-review dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr));gap:.7rem;margin:0 0 .65rem}
+.m26-prescription-review dt{font-size:.78rem;color:var(--iberfit-color-text-secondary,#d7cbb2)}
+.m26-prescription-review dd{font-size:1.15rem;font-weight:650;margin:0}
+.m26-prescription-review summary{min-height:44px;display:list-item;padding:.65rem 0;cursor:pointer;font-weight:650}
+.m26-prescription-review summary:focus-visible{outline:2px solid var(--iberfit-color-accent,#dabf7e);outline-offset:2px}
+.m26-prescription-review ul{list-style:none;display:grid;gap:.5rem;margin:0;padding:0;max-height:28rem;overflow:auto}
+.m26-prescription-review li{padding:.65rem;border-inline-start:2px solid var(--iberfit-color-accent,#dabf7e);font-size:.86rem;line-height:1.5}
+.m26-prescription-review li>strong{display:block}
+.m26-prescription-review li button{display:block;min-height:44px;max-width:100%;white-space:normal;margin:.25rem 0 0}
+.m26-prescription-review p{margin:.6rem 0 0;font-size:.84rem;line-height:1.5}

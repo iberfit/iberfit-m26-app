@@ -1,0 +1,15 @@
+# EX64 — Concurrencia en mantenimiento del repositorio y preparación de certificación real
+
+Base: EX63, árbol `1da89c2be69deba4209167b19b181adc91144070`, commit `4ee719f14ee287f3ef3d4c23ddc651cb0162df5f`. Ambos ZIP anteriores superaron CRC y los 141 hashes de su manifiesto coinciden con candidato y árbol completo.
+
+## Corrección
+El mantenimiento de operaciones antiguas e inválidas en `get/list` utilizaba escrituras y eliminaciones incondicionales sobre una copia leída previamente. Una confirmación concurrente podía quedar sobrescrita o borrada. La normalización y limpieza usan ahora los métodos existentes `setIfEqual/removeIfEqual` sobre la copia bruta observada; si falla el CAS, se relee una sola vez para adoptar el registro vigente, sin volver a mutarlo. Una ausencia ambigua tras fallo obliga a repetir la comprobación (`M26_OPERATION_SNAPSHOT_CHANGED`) y no autoriza una nueva escritura. Los adaptadores antiguos sin CAS conservan lectura compatible sin mantenimiento destructivo. No se cambia esquema, claves, contratos remotos ni dependencias. Esto reduce la ventana de mantenimiento, no certifica exclusión global entre pestañas ni transacciones distribuidas; las lecturas de operaciones válidas actuales conservan su semántica anterior. No se confunde el fallo de lectura con una eliminación confirmada. En caso de fallo persistente se requiere recuperar el almacenamiento y repetir la lectura.
+
+## Validación
+- 9 pruebas nuevas sobre repositorio real y almacén en memoria con carreras deterministas; 53/53 focalizadas, incluidas las pruebas históricas de migración y ACK. Regresión dirigida 1636/1636, 191 archivos, 0 fallos/cancelaciones/omitidas. PWA 434/434.
+- Se ha adaptado una prueba histórica de fallo de migración para inyectar el fallo en `setIfEqual` y mantener el registro legado disponible en la relectura; conserva su criterio de aceptación, no se elimina ninguna prueba.
+- `qa/ex64/verify_receipts_browser.py` y `receipt-fixture.html`: prueba reproducible con Playwright, origen sintético interceptado sin acceso a red, almacén IndexedDB nativo obligatorio, cuatro tamaños, recarga, no replay, persistencia canónica y dos pestañas. No sustituye por memoria un fallo de IndexedDB. Ejecutar en entorno autorizado con Python Playwright y Chromium: `python qa/ex64/verify_receipts_browser.py` (opcional `IBERFIT_CHROMIUM` indica binario local). El intento aquí falla en la navegación `ERR_BLOCKED_BY_ADMINISTRATOR`; no se certifica ningún caso de navegador nuevo. No se modifica el entorno para eludir dicha política.
+- No hay servidor PostgreSQL local ni Docker disponibles. No se instala ni ejecuta el candidato SQL EX60. Mantener NO-GO de EX61; faltan compilación/rollback real, concurrencia transaccional, autorización y aislamiento, traducciones, autenticación y dispositivos físicos. Sin modificaciones remotas.
+
+## Próximo paso
+Ejecutar las pruebas de navegador y PostgreSQL en un entorno QA aislado autorizado, certificar el recorrido completo y resolver los bloqueos con evidencia real antes de ampliar de nuevo el producto. No contabilizar otro incremento local como cierre de esas certificaciones.

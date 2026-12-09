@@ -1,5 +1,8 @@
 import {actorCanExecuteSession,normalizeDeliveryOwnership} from '../rc39/session-policy.js';
 import {createExecution} from './session-execution.js';
+import {requiresRoleChoice} from '../rc39/multi-role.js';
+import {trainingServiceActive} from '../domain/training-service.js';
+import {validateExecutionSnapshot} from './session-recovery.js';
 
 // M42 · A delayed local recovery must never open a withdrawn, replaced or
 // reassigned remote session using the snapshot captured when the user clicked.
@@ -71,6 +74,64 @@ export function resolveRecoveredSessionForEntry({state,snapshot,clientId,request
       throw Error('M42_RECOVERY_NO_LONGER_EXECUTABLE');
   }
   return latest;
+}
+
+// Read-only local review requires the same currently visible session and
+// authenticated role as entry; a stored owner prefix alone is insufficient.
+export function sessionConflictClientAuthorization({state,clientId,ownerId}={}){
+  const role=state?.identity?.role;
+  if(!ownerId||!clientId||!['client','coach'].includes(role)||state?.identity?.id!==ownerId||
+    requiresRoleChoice(state.applicationAccess||{})||
+    !(state.collections?.clients||[]).some(row=>row.id===clientId)||
+    (role==='client'&&state.identity.clientId!==clientId)||
+    (role==='coach'&&state.selectedClientId!==clientId))return false;
+  return role;
+}
+export function sessionConflictReviewAuthorization({state,context,ownerId}={}){
+  const clientId=context?.execution?.clientId;
+  const role=sessionConflictClientAuthorization({state,clientId,ownerId});
+  if(!role)return false;
+  try{resolveRecoveredSessionForEntry({state,snapshot:context,clientId,requestedId:context.session?.id,role});return role;}
+  catch{return false;}
+}
+
+// EX38: use only the CURRENT authorized workspace after local I/O. A
+// recovery is not a new start; do not select archived divergent branches.
+export function selectLocalRecoverySnapshot({state,snapshots,ownerId,requireUnique=false,resolve=resolveRecoveredSessionForEntry}={}){
+  const role=state?.identity?.role;
+  const clientId=role==='client'?state.identity.clientId:state?.selectedClientId;
+  if(!clientId||state?.hydration?.status!=='ready'||!sessionConflictClientAuthorization({state,clientId,ownerId}))return null;
+  const client=state.collections.clients.find(row=>row.id===clientId);
+  if(!trainingServiceActive(client)||!Array.isArray(snapshots))return null;
+  const candidates=snapshots.filter(snapshot=>{
+    if(snapshot?.ownerId!==ownerId||snapshot.execution?.clientId!==clientId||!validateExecutionSnapshot(snapshot).ok)return false;
+    try{return Boolean(resolve({state,snapshot,clientId,role}));}catch{return false;}
+  });
+  if(requireUnique&&candidates.length>1)throw Error('EX38_RECOVERY_MULTIPLE');
+  // Automatic entry must not silently choose between independent executions.
+  return candidates.length===1?candidates[0]:null;
+}
+
+// A transient A→B→A route/identity change still retires this read. Abort
+// releases the caller even if the underlying IndexedDB operation is stalled.
+// Commit is synchronous, within the same validated lease, never after an await.
+export async function runLocalRecoveryRead({getScope,subscribe,read,commit,signal}={}){
+  const captured=getScope();
+  if(!captured||signal?.aborted)return false;
+  let retired=false,release;
+  const cancelled=new Promise(resolve=>{release=resolve;});
+  const retire=()=>{retired=true;release(null);};
+  const current=()=>!retired&&!signal?.aborted&&getScope()===captured;
+  const unsubscribe=subscribe(()=>{if(!current())retire();});
+  signal?.addEventListener('abort',retire,{once:true});
+  try{
+    if(!current())return false;
+    const rows=await Promise.race([Promise.resolve().then(()=>current()?read():null),cancelled]);
+    if(!current())return false;
+    return commit(rows);
+  }finally{
+    retire();unsubscribe?.();signal?.removeEventListener('abort',retire);
+  }
 }
 
 /**
