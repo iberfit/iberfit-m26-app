@@ -10,7 +10,7 @@ const bundle=stageActionReceiptBundle();
 const image='supabase/postgres:17.6.1.147';
 const name=`iberfit-ex65-${randomUUID()}`;
 const db='iberfit_ex65_fixture';
-const password='ex65-disposable-fixture-only';
+const password=randomUUID();
 const specs=[['validator','iberfit_validate_action_outcome_v26'],['preflight','iberfit_command_preflight_v26_pre_training_service_guard_v1'],['execute','iberfit_execute_command_v26_pre_training_service_guard_v1']];
 const md5=s=>createHash('md5').update(s).digest('hex');
 const sqlLiteral=s=>"'"+s.replaceAll("'","''")+"'";

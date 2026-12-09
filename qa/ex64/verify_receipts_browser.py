@@ -6,6 +6,7 @@ Failure to open a routed origin or access real IndexedDB is a failing gate.
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import uuid4
 from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,8 +28,19 @@ def route_request(route):
     return route.fulfill(status=200, content_type=mime, body=path.read_bytes())
 
 def load(page, db, suffix=''):
-    page.goto(f'{ORIGIN}{FIXTURE}?db={db}{suffix}', timeout=10000)
-    page.wait_for_function('window.fixture!==undefined', timeout=10000)
+    errors=[]
+    def record_error(error):
+        errors.append(str(error))
+    page.on('pageerror',record_error)
+    try:
+        page.goto(f'{ORIGIN}{FIXTURE}?db={db}{suffix}', timeout=10000)
+        # A DOM id can expose a named Window property before module startup.
+        page.wait_for_function("Object.hasOwn(window,'fixture') && typeof window.fixture?.sends === 'number' && typeof window.fixture?.repo?.list === 'function'", timeout=10000)
+        assert not errors,errors
+    except Exception as error:
+        raise AssertionError(f'EX64_LOAD_FAILED:{db}:{suffix}: {errors}') from error
+    finally:
+        page.remove_listener('pageerror',record_error)
 
 with sync_playwright() as p:
     launch = {'headless':True}
@@ -42,11 +54,12 @@ with sync_playwright() as p:
             page=context.new_page()
             errors=[]
             page.on('pageerror',lambda e:errors.append(str(e)))
-            load(page,f'viewport{width}','&seed=1')
-            assert page.evaluate('fixture.sends')==1
+            db=f'viewport{width}-{uuid4().hex}'
+            load(page,db,'&seed=1')
+            assert page.evaluate('fixture.sends')==1, f'{width}px: expected one seed write'
             assert page.evaluate('async()=> (await fixture.primary.get(`m26:operation:${fixture.ownerId}:${fixture.original.operationId}`))?.status')=='ack'
             mode='discordant' if width==320 else 'matching'
-            load(page,f'viewport{width}',f'&mode={mode}')
+            load(page,db,f'&mode={mode}')
             assert page.evaluate('fixture.sends')==0
             assert page.evaluate('fixture.original.status')=='ack'
             manager=page.locator('[data-action-outcome-manager]')
@@ -66,7 +79,8 @@ with sync_playwright() as p:
             context.close()
         context=browser.new_context();context.route('**/*',route_request)
         a=context.new_page();b=context.new_page()
-        load(a,'two-tabs','&seed=1');load(b,'two-tabs')
+        db=f'two-tabs-{uuid4().hex}'
+        load(a,db,'&seed=1');load(b,db)
         assert a.evaluate('fixture.original.operationId')==b.evaluate('fixture.original.operationId')
         b.evaluate('async()=>fixture.repo.put({...fixture.original,attempts:999})')
         assert a.evaluate('async()=>fixture.repo.removeIfEqual(fixture.original)') is False
