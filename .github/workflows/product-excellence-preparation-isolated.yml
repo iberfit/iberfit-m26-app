@@ -1,0 +1,46 @@
+name: IBERFIT Product Excellence Preparation Isolated
+on:
+  pull_request:
+    branches: [canary/rc74-4]
+    paths:
+      - '.github/workflows/product-excellence-preparation-isolated.yml'
+      - 'qa/ex77/**'
+      - 'docs/product/ex42/preparation-write-guard.sql'
+      - 'docs/product/ex43/u31-reviewed-definition.sql.txt'
+      - 'docs/product/ex44/u60-reviewed-definition.sql.txt'
+      - 'scripts/ex42_preparation_sql_probe.mjs'
+      - 'scripts/ex43_stage_dated_preparation.mjs'
+      - 'scripts/ex44_stage_preparation_reader.mjs'
+      - 'scripts/ex45_stage_ordinary_preparation.mjs'
+      - 'supabase/migrations/20261013162700_m37_start_patch_integrity.sql'
+      - 'supabase/migrations/20261025203500_signature_u32_private_coach_occurrence_batch_v1.sql'
+      - 'tests/m26_2027_ex77_preparation_certification.test.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: product-excellence-preparation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  isolated-pg17-preparation-ddl-reader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile preparation adapters and exercise exact private reader in synthetic PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex77-evidence
+          node qa/ex77/verify_preparation_isolated.mjs 2>&1 | tee /tmp/ex77-evidence/postgres.txt
+      - name: Retain isolated evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ex77-preparation-${{ github.sha }}
+          path: /tmp/ex77-evidence/postgres.txt
