@@ -32,12 +32,15 @@ const denied=fn=>['anon','authenticated','service_role'].map(role=>"NOT has_func
 const revoke=fn=>'REVOKE ALL ON FUNCTION '+fn+' FROM PUBLIC,anon,authenticated,service_role;';
 const statements=s=>s.map(x=>x+';').join('\n');
 const name='iberfit-ex77-'+randomUUID(),password=randomUUID(),db='iberfit_ex77_fixture';
-const run=(args,opts={})=>execFileSync('/usr/bin/docker',args,{env:{PATH:'/usr/bin:/bin'},encoding:'utf8',timeout:120000,maxBuffer:4*1024*1024,...opts});
-const sql=(input,database=db)=>run(['exec','-i','-e','PGPASSWORD='+password,name,'psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-U','supabase_admin','-d',database],{input,stdio:['pipe','pipe','inherit']}).trim();
+const run=(args,opts={})=>{
+ try{return execFileSync('/usr/bin/docker',args,{env:{PATH:'/usr/bin:/bin'},encoding:'utf8',timeout:120000,maxBuffer:4*1024*1024,...opts});}
+ catch(error){throw new Error('EX77_DOCKER_COMMAND_FAILED:'+args[0]+':'+(error.status??error.code??'unknown'));}
+};
+const sql=(input,database=db)=>run(['exec','-i','-e',`PGPASSWORD=${password}`,name,'psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-U','supabase_admin','-d',database],{input,stdio:['pipe','pipe','inherit']}).trim();
 let started=false;
 try {
  run(['version','--format','{{.Server.Version}}']);
- run(['run','--detach','--name',name,'--network','none','-e','POSTGRES_USER=supabase_admin','-e','POSTGRES_PASSWORD='+password,'-e','POSTGRES_DB=postgres','supabase/postgres:17.6.1.147']);started=true;
+ run(['run','--detach','--name',name,'--network','none','-e','POSTGRES_USER=supabase_admin','-e',`POSTGRES_PASSWORD=${password}`,'-e','POSTGRES_DB=postgres','supabase/postgres:17.6.1.147']);started=true;
  if(run(['inspect','--format','{{.HostConfig.NetworkMode}}',name]).trim()!=='none'||run(['port',name]).trim())throw Error('EX77_NETWORK_ISOLATION_FAILED');
  let ready=false;
  for(let i=0;i<60;i++){try{if(sql('SELECT 1;','postgres')==='1'){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,1000))}
@@ -45,10 +48,14 @@ try {
  sql("DO $$BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF; IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF; IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF; END$$; CREATE DATABASE "+db+";",'postgres');
  sql('SET check_function_bodies=on;'+read('./rowtype-fixture.sql')+statements([queueDefinition,readerSource,...specs.map(([,s])=>s.rollback)])+[queue,legacy,...specs.map(([fn])=>fn)].map(revoke).join('\n'));
  sql([assertSql(definitionMatches(queue,queueDefinition),'EX77_QUEUE_SOURCE'),assertSql(definitionMatches(legacy,readerSource),'EX77_READER_SOURCE'),...specs.map(([fn,s])=>assertSql(definitionMatches(fn,s.rollback),'EX77_SOURCE'))].join('\n'));
+ console.log('EX77_PHASE: candidate compilation');
  sql('BEGIN;SET LOCAL check_function_bodies=on;'+statements([...specs.map(([,s])=>s.definition),reader.definition])+reader.requiredRevocation+specs.map(([fn,s])=>assertSql(bodyMatches(fn,s.definition),'EX77_WRITE_COMPILE')).join('\n')+assertSql(bodyMatches(next,reader.definition)+' AND '+denied(next),'EX77_PRIVATE_READER_ACL')+'COMMIT;');
+ console.log('EX77_PHASE: preparation core matrix');
  const probe=JSON.parse(sql('SELECT row_to_json(x)::text FROM ('+buildPreparationSqlProbe()+') x;'));
  if(probe.core_sha256!==preparationSqlCoreSha256()||probe.cases!==preparationSqlFixtures().length||probe.passed!==probe.cases||probe.failed!==null)throw Error('EX77_SQL_CORE_PROBE_FAILED:'+JSON.stringify(probe));
+ console.log('EX77_PHASE: private reader');
  sql(read('./private-reader-probe.sql'));
+ console.log('EX77_PHASE: rollback');
  sql('BEGIN;'+statements(specs.map(([,s])=>s.rollback))+reader.rollback+specs.map(([fn,s])=>assertSql(definitionMatches(fn,s.rollback),'EX77_ROLLBACK')).join('\n')+assertSql(definitionMatches(legacy,readerSource)+" AND to_regprocedure("+lit(next)+") IS NULL",'EX77_READER_ROLLBACK')+'COMMIT;');
  console.log('EX77_ISOLATED_DDL_READER_ROLLBACK_PASS '+JSON.stringify({coreCases:probe.cases,compiledCandidates:3,scope:'synthetic rowtypes; writers not executed; actual authorization, full dependencies, RLS and activation remain NO_GO'}));
 } finally {if(started)run(['rm','-f',name]);}

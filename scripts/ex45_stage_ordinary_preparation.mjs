@@ -94,10 +94,10 @@ const freeze=`    -- EX45: opt in only at start, freeze from the authorized serv
       end if;
       -- Only recognized published snapshots matching canonical blocks may
       -- opt in. Never infer historical source or trust client planSnapshot.
-      if case jsonb_typeof(v_body->'publishedSnapshot')
+      if (case jsonb_typeof(v_body->'publishedSnapshot')
         when 'array' then v_body->'publishedSnapshot' is distinct from v_body->'blocks'
         when 'object' then v_body#>'{publishedSnapshot,blocks}' is distinct from v_body->'blocks'
-        else true end then
+        else true end) then
         raise exception 'EX45_PUBLISHED_SOURCE_DRIFT' using errcode='42501';
       end if;
       v_preparation_queue:=private.iberfit_u32_build_execution_queue_v1(v_body->'blocks');
