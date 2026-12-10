@@ -1,5 +1,5 @@
 // EX91B: explicit, private evidence read; never settles local recovery or writes.
-import {preparationReadbackMatches,validPreparationObservation} from './strength-preparation.js';
+import {preparationReadbackMatches,validPreparationObservation,validatePreparationObservations} from './strength-preparation.js';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const fail=reason=>{throw Error('M26_ORDINARY_PREPARATION_'+reason);};
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -33,15 +33,28 @@ function actor(context,scope){
 function unchanged(before,after){
  return Object.keys(before).every(key=>before[key]===after[key]);
 }
+function freezeBody(b){
+ return Object.freeze({...b,preparationResults:Object.freeze(b.preparationResults.map(row=>Object.freeze({...row})))});
+}
+function localScope(execution){
+ return ordinaryPreparationScope({clientId:execution?.clientId,sessionId:execution?.sessionId,executionId:execution?.id});
+}
+function baselineLocal(execution,expectedRevision){
+ return execution?.occurrenceId==null&&Number.isSafeInteger(expectedRevision)&&expectedRevision>0
+  &&execution.revision===expectedRevision&&execution.planSnapshot?.sessionId===execution.sessionId
+  &&Number.isSafeInteger(execution.planSnapshot.sessionRevision)&&execution.planSnapshot.sessionRevision>0
+  &&Array.isArray(execution.planSnapshot.queue)&&execution.planSnapshot.queue.length>0
+  &&validatePreparationObservations(execution);
+}
+function baselineProjection(execution){
+ return JSON.stringify([execution.id,execution.clientId,execution.sessionId,execution.occurrenceId,
+  execution.revision,execution.status,execution.planSnapshot,execution.preparationResults]);
+}
 export function createOrdinaryPreparationReader({enabled=false,transport,getAuthContext}={}){
- if(enabled!==true)return Object.freeze({enabled:false,read:async()=>fail('NOT_ENABLED')});
+ if(enabled!==true)return Object.freeze({enabled:false,read:async()=>fail('NOT_ENABLED'),readBaseline:async()=>fail('NOT_ENABLED')});
  if(typeof transport?.ordinaryPreparationPrivateRead!=='function'||typeof getAuthContext!=='function')fail('DEPENDENCIES_REQUIRED');
- async function read({execution,expectedRevision,signal}={}){
+ async function authenticatedRead(scope,signal){
   if(signal?.aborted)fail('CANCELLED');
-  const scope=ordinaryPreparationScope({clientId:execution?.clientId,sessionId:execution?.sessionId,executionId:execution?.id});
-  // Copy before awaiting so a changed local draft cannot legitimize a response.
-  const original=structuredClone(execution);
-  if(!preparationReadbackMatches({execution:original,persisted:{...original,revision:expectedRevision},expectedRevision}))fail('LOCAL_EVIDENCE_INVALID');
   const before=actor(await getAuthContext(),scope);
   if(signal?.aborted)fail('CANCELLED');
   const raw=await transport.ordinaryPreparationPrivateRead(before.accessToken,scope,{signal});
@@ -49,10 +62,36 @@ export function createOrdinaryPreparationReader({enabled=false,transport,getAuth
   const after=actor(await getAuthContext(),scope);
   if(!unchanged(before,after))fail('AUTH_CONTEXT_CHANGED');
   if(signal?.aborted)fail('CANCELLED');
-  const b=ordinaryPreparationEnvelope(raw,scope).executionBody;
+  return ordinaryPreparationEnvelope(raw,scope);
+ }
+ async function read({execution,expectedRevision,signal}={}){
+  if(signal?.aborted)fail('CANCELLED');
+  const scope=localScope(execution);
+  const original=structuredClone(execution);
+  if(!preparationReadbackMatches({execution:original,persisted:{...original,revision:expectedRevision},expectedRevision}))fail('LOCAL_EVIDENCE_INVALID');
+  const b=(await authenticatedRead(scope,signal)).executionBody;
+  if(signal?.aborted)fail('CANCELLED');
   if(!preparationReadbackMatches({execution:original,persisted:b,expectedRevision})
    ||!preparationReadbackMatches({execution,persisted:b,expectedRevision}))fail('EVIDENCE_MISMATCH');
-  return Object.freeze({...b,preparationResults:Object.freeze(b.preparationResults.map(row=>Object.freeze({...row})))});
+  return freezeBody(b);
  }
- return Object.freeze({enabled:true,read});
+ // Pre-write enrollment evidence only; never a persistence confirmation.
+ // It may contain fewer observations than the local draft (including zero).
+ // Do not replace or retire local observations from this result.
+ async function readBaseline({execution,expectedRevision,signal}={}){
+  if(signal?.aborted)fail('CANCELLED');
+  const scope=localScope(execution);
+  const original=structuredClone(execution);
+  if(!baselineLocal(original,expectedRevision))fail('LOCAL_BASELINE_INVALID');
+  const projection=baselineProjection(original);
+  const raw=await authenticatedRead(scope,signal);
+  if(signal?.aborted)fail('CANCELLED');
+  const b=raw.executionBody;
+  if(b.revision!==expectedRevision||baselineProjection(execution)!==projection)fail('BASELINE_CHANGED');
+  if(!validatePreparationObservations({...original,preparationResults:b.preparationResults}))fail('SOURCE_MISMATCH');
+  const targets=new Set((original.preparationResults??[]).map(row=>JSON.stringify([row.blockId,row.exerciseId,row.number])));
+  if(b.preparationResults.some(row=>!targets.has(JSON.stringify([row.blockId,row.exerciseId,row.number]))))fail('BASELINE_DIVERGED');
+  return Object.freeze({...raw,executionBody:freezeBody(b)});
+ }
+ return Object.freeze({enabled:true,read,readBaseline});
 }
