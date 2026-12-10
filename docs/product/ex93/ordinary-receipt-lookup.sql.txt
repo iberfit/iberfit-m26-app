@@ -11,6 +11,8 @@ DECLARE
  v_execution_revision bigint;
 BEGIN
  IF v_actor IS NULL THEN RAISE EXCEPTION 'AUTH_REQUIRED' USING errcode='42501'; END IF;
+ IF (SELECT value #>> '{}' FROM public.iberfit_system_settings WHERE key='environment') IS DISTINCT FROM 'QA'
+ THEN RAISE EXCEPTION 'EX93_QA_ONLY' USING errcode='42501'; END IF;
  IF p_version IS DISTINCT FROM 1 OR p_session_id IS NULL OR jsonb_typeof(p_command) IS DISTINCT FROM 'object'
    OR octet_length(p_command::text)>262144 OR jsonb_typeof(p_command->'payload') IS DISTINCT FROM 'object'
  THEN RAISE EXCEPTION 'EX93_LOOKUP_INVALID' USING errcode='22023'; END IF;

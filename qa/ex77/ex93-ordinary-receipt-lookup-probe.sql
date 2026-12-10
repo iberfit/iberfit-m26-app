@@ -6,6 +6,21 @@ BEGIN
 END;
 $acl$;
 GRANT EXECUTE ON FUNCTION public.iberfit_ordinary_preparation_receipt_lookup_v1(uuid,jsonb,integer) TO authenticated;
+-- Both reviewed writer chains must refuse the same operation when the
+-- synthetic environment marker says PRODUCTION. Then test only QA.
+SET LOCAL ROLE authenticated;
+DO $environment$
+BEGIN
+ PERFORM set_config('ex77.actor','50000000-0000-4000-8000-000000000083',true);
+ BEGIN
+  PERFORM public.iberfit_ordinary_preparation_receipt_lookup_v1('20000000-0000-4000-8000-000000000081',public.ex88_command('ordinary-progress'),1);
+  RAISE EXCEPTION 'EX93_PRODUCTION_ACCEPTED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM IS DISTINCT FROM 'EX93_QA_ONLY' THEN RAISE; END IF; END;
+END;
+$environment$;
+RESET ROLE;
+UPDATE public.iberfit_system_settings SET value='"QA"'::jsonb WHERE key='environment';
+
 SET LOCAL ROLE authenticated;
 DO $lookup$
 DECLARE
@@ -77,3 +92,4 @@ END;
 $unchanged$;
 REVOKE ALL ON FUNCTION public.iberfit_ordinary_preparation_receipt_lookup_v1(uuid,jsonb,integer) FROM PUBLIC,anon,authenticated,service_role;
 DROP FUNCTION public.iberfit_ordinary_preparation_receipt_lookup_v1(uuid,jsonb,integer);
+UPDATE public.iberfit_system_settings SET value='"PRODUCTION"'::jsonb WHERE key='environment';
