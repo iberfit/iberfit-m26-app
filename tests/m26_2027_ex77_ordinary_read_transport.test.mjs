@@ -212,3 +212,14 @@ test('EX93D start receipt distinguishes session revision from new execution revi
  const raw={...lookupReply(input),executionRevision:1,remoteRevision:8,currentExecutionRevision:1};
  const {transport}=reconciliationSetup(raw);assert.deepEqual(await transport.ordinaryReceiptLookup('jwt',input),raw);
 });
+
+
+test('EX93D lossy JSON objects, sparse arrays and accessors cannot change the pending command on wire',async()=>{
+ const {transport,calls}=reconciliationSetup();
+ const values=[new Date('2026-12-10T00:00:00Z'),Array(2),{toJSON(){return 'changed';}},Object.create({hidden:true}),Object.defineProperty({},'private',{enumerable:true,get(){throw Error('must not execute');}})];
+ for(const value of values){
+  const input=lookupInput();input.command.payload.extra=value;
+  await assert.rejects(transport.ordinaryReceiptLookup('jwt',input),/INVALID/);
+ }
+ assert.equal(calls.length,0);
+});

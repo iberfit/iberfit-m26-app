@@ -177,6 +177,32 @@ const ordinaryLookupObject=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const ordinaryLookupFail=()=>{throw Error('M26_ORDINARY_RECONCILIATION_INVALID');};
 const ordinaryClosureTrueFields=['submittedResultsVerified','submittedSkippedSetsVerified','submittedEventsVerified','submittedFeedbackVerified','preparationReadValidated','terminalStateVerified','closureSideEffectsVerified'];
 const ordinaryClosureOptionalFields=['submittedPreparationVerified','submittedClockFieldsVerified'];
+// Refuse non-JSON shapes before serialization, including toJSON, getters,
+// sparse arrays and custom prototypes. Bound depth/work before stringify.
+function validateOrdinaryLookupJson(root){
+ const ancestors=new Set();let nodes=0;
+ function visit(value,depth){
+  if(++nodes>40000||depth>64)ordinaryLookupFail();
+  if(value===null||typeof value==='boolean'||typeof value==='string')return;
+  if(typeof value==='number'&&Number.isFinite(value)&&!Object.is(value,-0))return;
+  if(typeof value!=='object'||ancestors.has(value))ordinaryLookupFail();
+  const array=Array.isArray(value),proto=Object.getPrototypeOf(value);
+  if(array?proto!==Array.prototype:(proto!==Object.prototype&&proto!==null))ordinaryLookupFail();
+  const names=Reflect.ownKeys(value);
+  if(array&&(value.length>40000||names.length!==value.length+1))ordinaryLookupFail();
+  ancestors.add(value);
+  for(const name of names){
+   if(array&&name==='length')continue;
+   if(typeof name!=='string'||(array&&(!/^(?:0|[1-9][0-9]*)$/u.test(name)||Number(name)>=value.length))||
+    /^(?:toJSON|__proto__|constructor|prototype|token|access[_-]?token|refresh[_-]?token|password|authorization|jwt|recovery[_-]?phrase|api[_-]?key)$/iu.test(name))ordinaryLookupFail();
+   const descriptor=Object.getOwnPropertyDescriptor(value,name);
+   if(!descriptor?.enumerable||!Object.hasOwn(descriptor,'value'))ordinaryLookupFail();
+   visit(descriptor.value,depth+1);
+  }
+  ancestors.delete(value);
+ }
+ visit(root,0);
+}
 function ordinaryLookupInput(input,closure){
  if(!ordinaryLookupObject(input)||Object.keys(input).length!==3||!['sessionId','actorUserId','command'].every(k=>Object.hasOwn(input,k)))ordinaryLookupFail();
  const {sessionId,actorUserId,command}=input;
@@ -185,6 +211,7 @@ function ordinaryLookupInput(input,closure){
  // fields rather than silently rewriting the original pending operation.
  let encoded;
  try{
+  validateOrdinaryLookupJson(command);
   encoded=JSON.stringify(command,(k,v)=>{
    if(/^(?:token|access[_-]?token|refresh[_-]?token|password|authorization|jwt|recovery[_-]?phrase|api[_-]?key)$/iu.test(k)
     ||v===undefined||typeof v==='function'||typeof v==='symbol'||(typeof v==='number'&&(!Number.isFinite(v)||Object.is(v,-0))))ordinaryLookupFail();
