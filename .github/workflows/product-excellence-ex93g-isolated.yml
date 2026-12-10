@@ -1,0 +1,42 @@
+name: IBERFIT EX93G full offline regression
+on:
+  push:
+    branches: [test/ex93g-full-regression]
+permissions:
+  contents: read
+concurrency:
+  group: ex93g-full-regression
+  cancel-in-progress: true
+jobs:
+  full-regression:
+    if: github.ref == 'refs/heads/test/ex93g-full-regression'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned development dependencies
+        run: npm ci --ignore-scripts
+      - name: Existing RC74.4 offline validation including full regression and repository hygiene
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex93g
+          npm run validate:rc74-4 2>&1 | tee /tmp/ex93g/validation.txt
+      - name: Check app shell provenance and encoding
+        run: |
+          set -euo pipefail
+          node scripts/generate_rc58_app_shell.mjs --check
+          node scripts/check_utf8_mojibake.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex93g-regression-${{ github.sha }}
+          path: |
+            /tmp/ex93g/validation.txt
+            recovery/RC74_4_PHASE_B_LOCAL_VALIDATION.json
+            recovery/RC74_4_*_FAILURE.txt
+          retention-days: 14
