@@ -34,3 +34,6 @@ BEGIN IF $1 IS NOT TRUE THEN RAISE EXCEPTION 'EX84_ASSERT: %',$2; END IF; END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.ex84_assert(boolean,text) TO authenticated,anon;
+
+CREATE TABLE public.iberfit_system_settings(key text PRIMARY KEY,value jsonb);
+INSERT INTO public.iberfit_system_settings VALUES('environment','"PRODUCTION"'::jsonb);

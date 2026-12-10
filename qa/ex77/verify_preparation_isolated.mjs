@@ -2,6 +2,7 @@
 import {execFileSync,spawn} from 'node:child_process';
 import {certifyConcurrentPreparation} from './ex83-concurrency.mjs';
 import {buildAuthorizationCatalog} from './ex84-authorization.mjs';
+import {buildRevocationTransition} from '../../scripts/ex87_stage_revocation_transition.mjs';
 import {readFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {stageDatedPreparation} from '../../scripts/ex43_stage_dated_preparation.mjs';
@@ -94,7 +95,11 @@ try {
  const authorization=JSON.parse(read('./ex84-authorization-catalog.json'));
  for(const variant of ['qa','prod','prod-hardened']){
   console.log('EX84_PHASE: actual RLS and authorization predicates '+variant);
-  sql('BEGIN;'+read('./ex84-authorization-fixture.sql')+buildAuthorizationCatalog(authorization,{variant,sha,assertSql,definitionMatches})+read('./ex84-authorization-probe.sql')+'ROLLBACK;');
+  const apply=variant==='prod-hardened'?buildRevocationTransition(authorization,{fixture:true}):'';
+  const rollback=variant==='prod-hardened'?buildRevocationTransition(authorization,{direction:'rollback',fixture:true}):'';
+  const rejectRepeat=apply?"DO $repeat$ BEGIN BEGIN EXECUTE "+lit(apply)+"; RAISE EXCEPTION 'EX87_REPEAT_ACCEPTED'; EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM NOT LIKE 'EX87_PRECONDITION_FAILED:%' THEN RAISE; END IF; END; END $repeat$;":'';
+  sql('BEGIN;'+read('./ex84-authorization-fixture.sql')+buildAuthorizationCatalog(authorization,{variant,sha,assertSql,definitionMatches})+apply+rejectRepeat+read('./ex84-authorization-probe.sql')+rollback+apply+rollback+'ROLLBACK;');
+  if(apply)console.log('EX87_REVOCATION_TRANSITION_ROUNDTRIP_PASS');
   console.log('EX84_RLS_DIFFERENTIAL_PASS '+variant);
  }
  console.log('EX77_PHASE: rollback');
