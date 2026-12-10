@@ -1,6 +1,7 @@
 // EX77: no remote connections. Actual candidate DDL and private reader in a synthetic, networkless PostgreSQL.
 import {execFileSync,spawn} from 'node:child_process';
 import {certifyConcurrentPreparation} from './ex83-concurrency.mjs';
+import {buildAuthorizationCatalog} from './ex84-authorization.mjs';
 import {readFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {stageDatedPreparation} from '../../scripts/ex43_stage_dated_preparation.mjs';
@@ -89,6 +90,12 @@ try {
    await certifyConcurrentPreparation({environment,sql:input=>sql(input,concurrencyDb),connect:()=>connect(concurrencyDb)});
   }finally{sql('DROP DATABASE '+concurrencyDb+' WITH (FORCE);','postgres');}
 
+ }
+ const authorization=JSON.parse(read('./ex84-authorization-catalog.json'));
+ for(const variant of ['qa','prod','prod-hardened']){
+  console.log('EX84_PHASE: actual RLS and authorization predicates '+variant);
+  sql('BEGIN;'+read('./ex84-authorization-fixture.sql')+buildAuthorizationCatalog(authorization,{variant,sha,assertSql,definitionMatches})+read('./ex84-authorization-probe.sql')+'ROLLBACK;');
+  console.log('EX84_RLS_DIFFERENTIAL_PASS '+variant);
  }
  console.log('EX77_PHASE: rollback');
  sql('BEGIN;'+statements(specs.map(([,s])=>s.rollback))+reader.rollback+specs.map(([fn,s])=>assertSql(definitionMatches(fn,s.rollback),'EX77_ROLLBACK')).join('\n')+assertSql(definitionMatches(legacy,readerSource)+" AND to_regprocedure("+lit(next)+") IS NULL",'EX77_READER_ROLLBACK')+'COMMIT;');

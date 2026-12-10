@@ -1,0 +1,557 @@
+{
+  "qa": [
+    {
+      "schema": "private",
+      "name": "iberfit_client_id",
+      "args": "",
+      "definition": "CREATE OR REPLACE FUNCTION private.iberfit_client_id()\n RETURNS uuid\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select p.client_id\n  from public.user_profiles p\n  where p.user_id = auth.uid()\n  limit 1\n$function$\n",
+      "sha256": "7654bbe92744940977d5925e1cf29919dd0265edf5ca517924ddc15f5bca9f34",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "private",
+      "name": "iberfit_role",
+      "args": "",
+      "definition": "CREATE OR REPLACE FUNCTION private.iberfit_role()\n RETURNS iberfit_role\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select p.role\n  from public.user_profiles p\n  where p.user_id = auth.uid()\n  limit 1\n$function$\n",
+      "sha256": "b1c75aea756bac83faebae52f93c975db336fd12d087438363d26896c45c20c6",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "private",
+      "name": "is_assigned_coach",
+      "args": "target_client uuid",
+      "definition": "CREATE OR REPLACE FUNCTION private.is_assigned_coach(target_client uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select coalesce(private.iberfit_role() = 'admin'::public.iberfit_role, false)\n    or (\n      coalesce(private.iberfit_role() = 'coach'::public.iberfit_role, false)\n      and exists (\n        select 1\n        from public.client_assignments a\n        where a.client_id = target_client\n          and a.coach_user_id = auth.uid()\n          and a.active\n      )\n    )\n$function$\n",
+      "sha256": "f61f0baa864efc77c17cf068aa9813396f5a0ecbe1de4a2407e97d8d9e30d85c",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_can_access_client_v26",
+      "args": "p_client_id uuid",
+      "definition": "CREATE OR REPLACE FUNCTION public.iberfit_can_access_client_v26(p_client_id uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_role text;\nBEGIN\n  IF auth.uid() IS NULL THEN\n    RETURN false;\n  END IF;\n\n  v_role:=public.iberfit_current_role_v26();\n\n  IF v_role='admin' THEN\n    RETURN true;\n  ELSIF v_role='coach' THEN\n    RETURN EXISTS (\n      SELECT 1\n      FROM public.client_assignments a\n      WHERE a.client_id=p_client_id\n        AND a.coach_user_id=auth.uid()\n        AND a.active\n    );\n  ELSIF v_role='cliente' THEN\n    RETURN public.iberfit_client_id()=p_client_id;\n  END IF;\n\n  RETURN false;\nEND\n$function$\n",
+      "sha256": "b3981c22ba818cf789732810959de4acea6cbaa2ea317cd711ad4b0ea517c993",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_canary_enabled_v26",
+      "args": "p_client_id uuid",
+      "definition": "CREATE OR REPLACE FUNCTION public.iberfit_canary_enabled_v26(p_client_id uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select coalesce(\n    p_client_id is not null\n    and public.iberfit_can_access_client_v26(p_client_id)\n    and exists(\n      select 1\n      from public.m26_canary_clients_v26 c\n      where c.client_id=p_client_id\n        and c.active=true\n    ),\n    false\n  )\n$function$\n",
+      "sha256": "63f9ee3b08b98400897f27669eb9ca60c6cdc8137e6992538c26d790c3c738b8",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_client_id",
+      "args": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.iberfit_client_id()\n RETURNS uuid\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$ select private.iberfit_client_id() $function$\n",
+      "sha256": "7a89c20c22862e87f057bdc98aaa021ccbbe5c6def74ca70017dc15482386d4e",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_current_role_v26",
+      "args": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.iberfit_current_role_v26()\n RETURNS text\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_role text;\nBEGIN\n  v_role:=public.iberfit_role()::text;\n  RETURN CASE v_role\n    WHEN 'client' THEN 'cliente'\n    ELSE coalesce(v_role,'sin_rol')\n  END;\nEND\n$function$\n",
+      "sha256": "d6dd80d5a0f6dae4f42b09a0367f674d0f3b3389577cfc47687fbf7b360027c2",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_role",
+      "args": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.iberfit_role()\n RETURNS iberfit_role\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$ select private.iberfit_role() $function$\n",
+      "sha256": "5a3303a23bd264999dac2335cef44a18a8b185baffe376fea9070c21b6f4a608",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "public",
+      "name": "is_assigned_coach",
+      "args": "target_client uuid",
+      "definition": "CREATE OR REPLACE FUNCTION public.is_assigned_coach(target_client uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$ select private.is_assigned_coach(target_client) $function$\n",
+      "sha256": "c40fc70fcee909fa4fd3effa24fabaa680a53eeca917da47085ac68e20446cf1",
+      "anon": false,
+      "authenticated": true
+    }
+  ],
+  "prod": [
+    {
+      "schema": "private",
+      "name": "iberfit_client_id",
+      "args": "",
+      "definition": "CREATE OR REPLACE FUNCTION private.iberfit_client_id()\n RETURNS uuid\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select coalesce(\n    nullif(auth.jwt() -> 'app_metadata' ->> 'iberfit_client_id', '')::uuid,\n    (select p.client_id from public.user_profiles p where p.user_id = auth.uid())\n  )\n$function$\n",
+      "sha256": "271c99fb0ae249f7ae965a723d37658ff37835c06425f8ba4b9e2bd850ab779f",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "private",
+      "name": "iberfit_role",
+      "args": "",
+      "definition": "CREATE OR REPLACE FUNCTION private.iberfit_role()\n RETURNS iberfit_role\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select p.role\n  from public.user_profiles p\n  where p.user_id = auth.uid()\n  limit 1\n$function$\n",
+      "sha256": "b1c75aea756bac83faebae52f93c975db336fd12d087438363d26896c45c20c6",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "private",
+      "name": "is_assigned_coach",
+      "args": "target_client uuid",
+      "definition": "CREATE OR REPLACE FUNCTION private.is_assigned_coach(target_client uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select private.iberfit_role() = 'admin'\n    or (\n      private.iberfit_role() = 'coach'\n      and (\n        target_client::text in (\n          select jsonb_array_elements_text(coalesce(auth.jwt() -> 'app_metadata' -> 'iberfit_client_ids', '[]'::jsonb))\n        )\n        or exists (\n          select 1 from public.client_assignments a\n          where a.client_id = target_client and a.coach_user_id = auth.uid() and a.active\n        )\n      )\n    )\n$function$\n",
+      "sha256": "865148c80061a31fd3db95fb99d54abd3332dc15856e3770373e24df80ac85ac",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_can_access_client_v26",
+      "args": "p_client_id uuid",
+      "definition": "CREATE OR REPLACE FUNCTION public.iberfit_can_access_client_v26(p_client_id uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_role text;\nBEGIN\n  IF auth.uid() IS NULL THEN\n    RETURN false;\n  END IF;\n\n  v_role:=public.iberfit_current_role_v26();\n\n  IF v_role='admin' THEN\n    RETURN true;\n  ELSIF v_role='coach' THEN\n    RETURN EXISTS (\n      SELECT 1\n      FROM public.client_assignments a\n      WHERE a.client_id=p_client_id\n        AND a.coach_user_id=auth.uid()\n        AND a.active\n    );\n  ELSIF v_role='cliente' THEN\n    RETURN public.iberfit_client_id()=p_client_id;\n  END IF;\n\n  RETURN false;\nEND\n$function$\n",
+      "sha256": "b3981c22ba818cf789732810959de4acea6cbaa2ea317cd711ad4b0ea517c993",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_canary_enabled_v26",
+      "args": "p_client_id uuid",
+      "definition": "CREATE OR REPLACE FUNCTION public.iberfit_canary_enabled_v26(p_client_id uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\r\n  select exists(\r\n    select 1 from public.m26_canary_clients_v26 c\r\n    where c.client_id=p_client_id and c.active=true\r\n  )\r\n$function$\n",
+      "sha256": "d58ebff62a70180fc18a83ccd951c944ead1758490d784e3df287023c2fb1a4b",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_client_id",
+      "args": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.iberfit_client_id()\n RETURNS uuid\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$ select private.iberfit_client_id() $function$\n",
+      "sha256": "7a89c20c22862e87f057bdc98aaa021ccbbe5c6def74ca70017dc15482386d4e",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_current_role_v26",
+      "args": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.iberfit_current_role_v26()\n RETURNS text\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_role text;\nBEGIN\n  v_role:=public.iberfit_role()::text;\n  RETURN CASE v_role\n    WHEN 'client' THEN 'cliente'\n    ELSE coalesce(v_role,'sin_rol')\n  END;\nEND\n$function$\n",
+      "sha256": "d6dd80d5a0f6dae4f42b09a0367f674d0f3b3389577cfc47687fbf7b360027c2",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_role",
+      "args": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.iberfit_role()\n RETURNS iberfit_role\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$ select private.iberfit_role() $function$\n",
+      "sha256": "5a3303a23bd264999dac2335cef44a18a8b185baffe376fea9070c21b6f4a608",
+      "anon": false,
+      "authenticated": true
+    },
+    {
+      "schema": "public",
+      "name": "is_assigned_coach",
+      "args": "target_client uuid",
+      "definition": "CREATE OR REPLACE FUNCTION public.is_assigned_coach(target_client uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$ select private.is_assigned_coach(target_client) $function$\n",
+      "sha256": "c40fc70fcee909fa4fd3effa24fabaa680a53eeca917da47085ac68e20446cf1",
+      "anon": false,
+      "authenticated": true
+    }
+  ],
+  "tables": [
+    {
+      "relname": "active_execution_locks_v26",
+      "rls": true,
+      "force_rls": false,
+      "acl": {
+        "anon": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "authenticated": [
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      "policies": []
+    },
+    {
+      "relname": "appointments",
+      "rls": true,
+      "force_rls": false,
+      "acl": {
+        "anon": [
+          true,
+          false,
+          false,
+          false
+        ],
+        "authenticated": [
+          true,
+          false,
+          false,
+          false
+        ]
+      },
+      "policies": [
+        {
+          "cmd": "SELECT",
+          "name": "appointments_v26_select",
+          "check": null,
+          "roles": [
+            "authenticated"
+          ],
+          "using": "(iberfit_canary_enabled_v26(client_id) AND iberfit_can_access_client_v26(client_id))",
+          "permissive": "PERMISSIVE"
+        }
+      ]
+    },
+    {
+      "relname": "command_events_v26",
+      "rls": true,
+      "force_rls": false,
+      "acl": {
+        "anon": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "authenticated": [
+          true,
+          false,
+          false,
+          false
+        ]
+      },
+      "policies": [
+        {
+          "cmd": "SELECT",
+          "name": "command_events_v26_select",
+          "check": null,
+          "roles": [
+            "authenticated"
+          ],
+          "using": "(iberfit_canary_enabled_v26(client_id) AND iberfit_can_access_client_v26(client_id) AND ((iberfit_current_role_v26() <> 'cliente'::text) OR (entity_type <> ALL (ARRAY['private_note'::text, 'intelligence'::text]))))",
+          "permissive": "PERMISSIVE"
+        },
+        {
+          "cmd": "SELECT",
+          "name": "command_events_v26_select_rc29",
+          "check": null,
+          "roles": [
+            "service_role"
+          ],
+          "using": "(iberfit_canary_enabled_v26(client_id) AND iberfit_can_access_client_v26(client_id))",
+          "permissive": "PERMISSIVE"
+        }
+      ]
+    },
+    {
+      "relname": "command_operation_identities_v26",
+      "rls": true,
+      "force_rls": false,
+      "acl": {
+        "anon": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "authenticated": [
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      "policies": []
+    },
+    {
+      "relname": "command_receipts_v26",
+      "rls": true,
+      "force_rls": false,
+      "acl": {
+        "anon": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "authenticated": [
+          true,
+          false,
+          false,
+          false
+        ]
+      },
+      "policies": [
+        {
+          "cmd": "SELECT",
+          "name": "command_receipts_v26_select",
+          "check": null,
+          "roles": [
+            "authenticated"
+          ],
+          "using": "(iberfit_canary_enabled_v26(client_id) AND iberfit_can_access_client_v26(client_id) AND ((iberfit_current_role_v26() <> 'cliente'::text) OR (entity_type <> ALL (ARRAY['private_note'::text, 'intelligence'::text]))))",
+          "permissive": "PERMISSIVE"
+        },
+        {
+          "cmd": "SELECT",
+          "name": "command_receipts_v26_select_rc29",
+          "check": null,
+          "roles": [
+            "service_role"
+          ],
+          "using": "(iberfit_canary_enabled_v26(client_id) AND iberfit_can_access_client_v26(client_id))",
+          "permissive": "PERMISSIVE"
+        }
+      ]
+    },
+    {
+      "relname": "domain_entities_v26",
+      "rls": true,
+      "force_rls": false,
+      "acl": {
+        "anon": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "authenticated": [
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      "policies": [
+        {
+          "cmd": "SELECT",
+          "name": "domain_entities_v26_select",
+          "check": null,
+          "roles": [
+            "authenticated"
+          ],
+          "using": "(iberfit_canary_enabled_v26(client_id) AND iberfit_can_access_client_v26(client_id) AND ((iberfit_current_role_v26() <> 'cliente'::text) OR ((entity_type <> ALL (ARRAY['private_note'::text, 'intelligence'::text])) AND ((entity_type <> ALL (ARRAY['planning'::text, 'session'::text, 'report'::text])) OR ((status = ANY (ARRAY['publicado'::text, 'publicada'::text, 'published'::text, 'disponible'::text, 'en_curso'::text, 'activo'::text, 'active'::text, 'habilitado'::text, 'enabled'::text, 'completado'::text, 'completada'::text, 'completed'::text])) AND (COALESCE(lower((body ->> 'visibleToClient'::text)), 'true'::text) <> ALL (ARRAY['false'::text, '0'::text, 'no'::text])))))))",
+          "permissive": "PERMISSIVE"
+        },
+        {
+          "cmd": "SELECT",
+          "name": "domain_entities_v26_select_rc29",
+          "check": null,
+          "roles": [
+            "service_role"
+          ],
+          "using": "(iberfit_canary_enabled_v26(client_id) AND iberfit_can_access_client_v26(client_id))",
+          "permissive": "PERMISSIVE"
+        },
+        {
+          "cmd": "SELECT",
+          "name": "m44_private_canonical_report_body",
+          "check": null,
+          "roles": [
+            "authenticated"
+          ],
+          "using": "((entity_type <> 'report'::text) OR (COALESCE(iberfit_current_role_v26(), ''::text) = ANY (ARRAY['coach'::text, 'admin'::text])))",
+          "permissive": "RESTRICTIVE"
+        }
+      ]
+    },
+    {
+      "relname": "domain_events_v26",
+      "rls": true,
+      "force_rls": false,
+      "acl": {
+        "anon": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "authenticated": [
+          true,
+          false,
+          false,
+          false
+        ]
+      },
+      "policies": [
+        {
+          "cmd": "SELECT",
+          "name": "domain_events_v26_select",
+          "check": null,
+          "roles": [
+            "authenticated"
+          ],
+          "using": "(iberfit_canary_enabled_v26(client_id) AND iberfit_can_access_client_v26(client_id) AND ((iberfit_current_role_v26() <> 'cliente'::text) OR (entity_type <> ALL (ARRAY['private_note'::text, 'intelligence'::text]))))",
+          "permissive": "PERMISSIVE"
+        },
+        {
+          "cmd": "SELECT",
+          "name": "domain_events_v26_select_rc29",
+          "check": null,
+          "roles": [
+            "service_role"
+          ],
+          "using": "(iberfit_canary_enabled_v26(client_id) AND iberfit_can_access_client_v26(client_id))",
+          "permissive": "PERMISSIVE"
+        }
+      ]
+    },
+    {
+      "relname": "session_executions",
+      "rls": true,
+      "force_rls": false,
+      "acl": {
+        "anon": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "authenticated": [
+          true,
+          false,
+          false,
+          false
+        ]
+      },
+      "policies": [
+        {
+          "cmd": "DELETE",
+          "name": "session_executions_delete_coach",
+          "check": null,
+          "roles": [
+            "authenticated"
+          ],
+          "using": "((( SELECT iberfit_role() AS iberfit_role) = 'coach'::iberfit_role) AND is_assigned_coach(client_id))",
+          "permissive": "PERMISSIVE"
+        },
+        {
+          "cmd": "INSERT",
+          "name": "session_executions_insert",
+          "check": "(((( SELECT iberfit_role() AS iberfit_role) = 'coach'::iberfit_role) AND is_assigned_coach(client_id)) OR ((( SELECT iberfit_role() AS iberfit_role) = 'client'::iberfit_role) AND (client_id = ( SELECT iberfit_client_id() AS iberfit_client_id)) AND (started_by = ( SELECT auth.uid() AS uid))))",
+          "roles": [
+            "authenticated"
+          ],
+          "using": null,
+          "permissive": "PERMISSIVE"
+        },
+        {
+          "cmd": "SELECT",
+          "name": "session_executions_read",
+          "check": null,
+          "roles": [
+            "authenticated"
+          ],
+          "using": "((( SELECT iberfit_role() AS iberfit_role) = 'admin'::iberfit_role) OR ((( SELECT iberfit_role() AS iberfit_role) = 'coach'::iberfit_role) AND is_assigned_coach(client_id)) OR ((( SELECT iberfit_role() AS iberfit_role) = 'client'::iberfit_role) AND (client_id = ( SELECT iberfit_client_id() AS iberfit_client_id))))",
+          "permissive": "PERMISSIVE"
+        },
+        {
+          "cmd": "UPDATE",
+          "name": "session_executions_update_coach",
+          "check": "((( SELECT iberfit_role() AS iberfit_role) = 'coach'::iberfit_role) AND is_assigned_coach(client_id))",
+          "roles": [
+            "authenticated"
+          ],
+          "using": "((( SELECT iberfit_role() AS iberfit_role) = 'coach'::iberfit_role) AND is_assigned_coach(client_id))",
+          "permissive": "PERMISSIVE"
+        }
+      ]
+    },
+    {
+      "relname": "sessions",
+      "rls": true,
+      "force_rls": false,
+      "acl": {
+        "anon": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "authenticated": [
+          true,
+          false,
+          false,
+          false
+        ]
+      },
+      "policies": [
+        {
+          "cmd": "DELETE",
+          "name": "sessions_delete_coach",
+          "check": null,
+          "roles": [
+            "authenticated"
+          ],
+          "using": "is_assigned_coach(client_id)",
+          "permissive": "PERMISSIVE"
+        },
+        {
+          "cmd": "INSERT",
+          "name": "sessions_insert_coach",
+          "check": "is_assigned_coach(client_id)",
+          "roles": [
+            "authenticated"
+          ],
+          "using": null,
+          "permissive": "PERMISSIVE"
+        },
+        {
+          "cmd": "SELECT",
+          "name": "sessions_read",
+          "check": null,
+          "roles": [
+            "authenticated"
+          ],
+          "using": "(is_assigned_coach(client_id) OR ((client_id = ( SELECT iberfit_client_id() AS iberfit_client_id)) AND (status = 'publicado'::publication_status)))",
+          "permissive": "PERMISSIVE"
+        },
+        {
+          "cmd": "UPDATE",
+          "name": "sessions_update_coach",
+          "check": "is_assigned_coach(client_id)",
+          "roles": [
+            "authenticated"
+          ],
+          "using": "is_assigned_coach(client_id)",
+          "permissive": "PERMISSIVE"
+        }
+      ]
+    },
+    {
+      "relname": "training_session_occurrences_v1",
+      "rls": true,
+      "force_rls": false,
+      "acl": {
+        "anon": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "authenticated": [
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      "policies": []
+    }
+  ]
+}
