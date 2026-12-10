@@ -163,6 +163,7 @@ const QA_REAL_WRITE_EXACT_FILES=new Set([
   'scripts/remote-gates/m43-qa-retained-history-v6.json',
   'scripts/remote-gates/m43-qa-retained-history-v7.json',
   'scripts/remote-gates/m43-qa-retained-history-v8.json',
+  'scripts/remote-gates/m43-qa-retained-history-v9.json',
   'tests/m26_universal_m43_qa_retention_v4.test.mjs',
   'tests/m26_universal_m43_qa_retention_v5.test.mjs',
   'tests/m26_universal_m43_qa_retention_v6.test.mjs',

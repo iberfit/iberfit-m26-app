@@ -40,3 +40,16 @@ test('v8 changes trigger real QA on PR and Canary push',()=>{
   assert.equal(yaml.split("'"+path+"'").length-1,2);
  }
 });
+
+test('v9 retains all 1091 prior fingerprints and excludes incomplete certification',()=>{
+ const previous=read('v8'),current=read('v9'),before=new Set(previous.sha256EntityScopeRevisionAndTitle),after=current.sha256EntityScopeRevisionAndTitle;
+ assert.equal(before.size,1091);assert.equal(after.length,1115);assert.equal(new Set(after).size,1115);
+ assert.ok([...before].every(d=>after.includes(d)));assert.equal(after.filter(d=>!before.has(d)).length,24);
+ assert.deepEqual(after,[...after].sort());assert.ok(after.every(d=>/^[a-f0-9]{64}$/u.test(d)));
+ assert.equal(current.parentBlobSha,'018beb30074abb1bc037dad4c983944da6a61218');assert.equal(current.parentLedger,'m43-qa-retained-history-v8.json');
+ assert.equal(current.frozenBeforeUtc,'2026-12-10T14:16:31Z');assert.equal(current.qaOnly,true);
+ assert.equal(current.mode,'logical_retention_only_no_database_mutation');assert.deepEqual(current.verifiedFixtureCounts,[24]);
+ assert.ok(!after.includes('d2fd97bdd029a0d7b1787c1dae846a8d7f1ef2d81c6602cab172149b5c55a486'));
+ assert.equal(M43_SYNTHETIC_SESSION_LIMIT,150);
+ const yaml=readFileSync(new URL('../.github/workflows/qa-real-write-cert.yml',import.meta.url),'utf8');assert.equal(yaml.split("'scripts/remote-gates/m43-qa-retained-history-v9.json'").length-1,2);
+});
