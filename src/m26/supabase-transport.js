@@ -1,3 +1,4 @@
+import {ordinaryPreparationScope,ordinaryPreparationEnvelope} from './workflows/ordinary-preparation-reader.js';
 import {createPrivilegedHistoryAssembler,__u36HistoryInternals} from './domain/privileged-history-assembler.js';
 import {verifyAppleExerciseStatus,appleExerciseConsentParams,verifyAppleExerciseConsentReceipt,appleExerciseImportParams,verifyAppleExerciseImportReceipt} from './wearables/v53-apple-authorization-contract.js';
 import {CONNECTED360_PRODUCTION_WORKOUT_BATCH_LIMIT} from './wearables/measurement-capability-contract.js';
@@ -58,6 +59,7 @@ function isQaAuthorizedEmail(email){const normalized=String(email||'').trim().to
 const MAX_RESPONSE_BYTES=20_000_000;
 const OCCURRENCE_STAGED_RPC='iberfit_occurrence_api_u60_v1';
 const OCCURRENCE_PRIVATE_READ_RPC='iberfit_occurrence_detail_v1';
+const ORDINARY_PREPARATION_READ_RPC='iberfit_execution_preparation_read_v1';
 const OCCURRENCE_PREPARATION_READ_RPC='iberfit_occurrence_preparation_read_v1';
 const OCCURRENCE_ACTIONS=Object.freeze({
   OCURRENCIAS_CREAR_LOTE:'CREAR_LOTE',
@@ -205,6 +207,9 @@ export function resolveM26Runtime(raw, locationLike = globalThis.location) {
     // EX90: explicit QA certification only, never production or localhost.
     // This is not authorization; the server must independently grant access.
     preparationReadCertificationEnabled:enabled&&raw?.preparationReadCertificationEnabled===true
+      &&canary===true&&qaOnly===true&&raw?.projectRef===M26_QA_PROJECT_REF
+      &&raw?.url===M26_QA_SUPABASE_ORIGIN,
+    ordinaryPreparationReadCertificationEnabled:enabled&&raw?.ordinaryPreparationReadCertificationEnabled===true
       &&canary===true&&qaOnly===true&&raw?.projectRef===M26_QA_PROJECT_REF
       &&raw?.url===M26_QA_SUPABASE_ORIGIN,
     environment:expected.environment,
@@ -1117,14 +1122,31 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     return result;
   }
 
-  // Separate negotiated read. No probing, automatic retries or fallback.
-  async function occurrencePreparationPrivateRead(token,query,{signal}={}){
-    if(runtime.preparationReadCertificationEnabled!==true||runtime.qaOnly!==true
+  function requirePreparationReadCertification(enabled,token,errorCode){
+    if(enabled!==true||runtime.qaOnly!==true
       ||runtime.canary!==true||runtime.host!=='m26-canary.iberfit.cl'
       ||runtime.projectRef!==M26_QA_PROJECT_REF||runtime.url!==M26_QA_SUPABASE_ORIGIN)
-      throw new Error('M26_PREPARATION_READ_NOT_RELEASED');
+      throw new Error(errorCode);
     if(typeof token!=='string'||!token.trim()||/[\u0000-\u001f\u007f]/u.test(token))
       throw new Error('M26_AUTH_REQUIRED');
+  }
+
+  // Separate ordinary evidence route; never use a legacy summary as proof.
+  async function ordinaryPreparationPrivateRead(token,query,{signal}={}){
+    requirePreparationReadCertification(runtime.ordinaryPreparationReadCertificationEnabled,token,'M26_ORDINARY_PREPARATION_NOT_RELEASED');
+    const scope=ordinaryPreparationScope(query);
+    const result=await request('/rest/v1/rpc/'+ORDINARY_PREPARATION_READ_RPC,{
+      method:'POST',token,signal,
+      body:JSON.stringify({p_client_id:scope.clientId,p_session_id:scope.sessionId,p_execution_id:scope.executionId,p_version:1}),
+    });
+    if(signal?.aborted)throw new Error('M26_REQUEST_CANCELLED');
+    if(jsonByteLength(result)>524288)throw new Error('M26_ORDINARY_PREPARATION_RESPONSE_INVALID');
+    return ordinaryPreparationEnvelope(result,scope);
+  }
+
+  // Separate negotiated read. No probing, automatic retries or fallback.
+  async function occurrencePreparationPrivateRead(token,query,{signal}={}){
+    requirePreparationReadCertification(runtime.preparationReadCertificationEnabled,token,'M26_PREPARATION_READ_NOT_RELEASED');
     validateOccurrenceReadQuery(query,'M26_PREPARATION_READ_FILTER_INVALID');
     const result=await request('/rest/v1/rpc/'+OCCURRENCE_PREPARATION_READ_RPC,{
       method:'POST',token,signal,
@@ -2634,6 +2656,7 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     occurrenceCalendar,
     occurrencePrivateRead,
     occurrencePreparationPrivateRead,
+    ordinaryPreparationPrivateRead,
     occurrenceCommand,
     clientOnboardingPreflight,
     coachInviteClient,

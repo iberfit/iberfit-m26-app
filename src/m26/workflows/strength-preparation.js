@@ -54,7 +54,7 @@ export function hasPreparationObservations(execution){
 export function assertPreparationTransportReady(execution){
  if(hasPreparationObservations(execution))throw new Error('M26_PREPARATION_TRANSPORT_NOT_CERTIFIED');
 }
-function validObservation(row){
+export function validPreparationObservation(row){
  return row&&typeof row==='object'&&!Array.isArray(row)&&Object.keys(row).length===5&&['blockId','exerciseId','number','reps','load'].every(k=>own(row,k))&&safeId(row.blockId)&&safeId(row.exerciseId)&&Number.isInteger(row.number)&&row.number>=1&&row.number<=PREPARATION_ROW_LIMIT&&Number.isInteger(row.reps)&&row.reps>=1&&row.reps<=100&&typeof row.load==='string'&&row.load.trim()===row.load&&validPreparationLoad(row.load);
 }
 export function validatePreparationObservations(execution){
@@ -63,7 +63,7 @@ export function validatePreparationObservations(execution){
  if(!Array.isArray(rows)||rows.length>4000)return false;
  const seen=new Set();
  return rows.every(row=>{
-  if(!validObservation(row))return false;
+  if(!validPreparationObservation(row))return false;
   const target=originalPreparation(execution,row);
   if(!target||row.number>target.rows.length)return false;
   const key=JSON.stringify([row.blockId,row.exerciseId,row.number]);
@@ -83,7 +83,7 @@ export function recordPreparationObservation(execution,input,{hasResolvedWork}={
  const current=readPrescribedPreparation(item.prescription,{kind:item.prescription?.measurementProfile});
  if(!current||JSON.stringify(current.rows)!==JSON.stringify(plan.rows))fail('TARGET_CHANGED');
  const row={blockId:input.blockId,exerciseId:input.exerciseId,number:input.number,reps:input.reps,load:typeof input.load==='string'?input.load.trim():input.load};
- if(!validObservation(row)||row.number>plan.rows.length)fail('INVALID_RESULT');
+ if(!validPreparationObservation(row)||row.number>plan.rows.length)fail('INVALID_RESULT');
  const rows=execution.preparationResults||[];
  const index=rows.findIndex(r=>sameTarget(r,row)&&r.number===row.number);
  // Repeating an identical input is idempotent; different observations require
