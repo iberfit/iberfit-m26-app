@@ -82,4 +82,29 @@ export async function certifyConcurrentPreparation({environment,sql,connect}){
  check("(SELECT t.revision=4 AND d.revision=4 AND t.summary=d.body AND d.body#>>'{preparationResults,0,reps}'='8' FROM public.session_executions t JOIN public.domain_entities_v26 d ON d.entity_id=t.id AND d.entity_type='session_execution' WHERE t.id="+lit(e3)+") AND NOT EXISTS(SELECT 1 FROM public.command_receipts_v26 WHERE operation_id="+lit(operation(842))+")",'dated mirror and stale writer rejected');
  assert.equal(proven,9);
  console.log('EX83_CONCURRENT_PREPARATION_PASS '+environment+' '+JSON.stringify({observedContention:proven,scope:'actual writer chains, modeled identity/service/assurance, partial constraints'}));
+
+ // EX89: a closure must be linearizable even when acknowledgements are retried.
+ // Both writers have already completed the preparation-only race matrix above.
+ const queue=JSON.parse(sql("SELECT body#>'{preparationSourceV1,queue}' FROM public.domain_entities_v26 WHERE entity_type='session_execution' AND entity_id="+lit(e)+";"));
+ assert.ok(Array.isArray(queue)&&queue.length===1,'EX89 frozen queue');
+ const feedback={sessionRpe:7,comment:'synthetic concurrent closure',pain:false};
+ const results={'b83:squat:1':{reps:10,load:'40 kg'}};
+ const close={clientId:c,entityId:e,entityType:'session_execution',baseRevision:5,type:'EJECUCION_COMPLETAR',operationId:operation(843),payload:{feedback,patch:{queue,results,skippedSets:{},events:[{type:'SESSION_COMPLETED',payload:feedback}]}}};
+ const closeCompeting={...close,operationId:operation(844)};
+ const [ca,cb]=await race('ordinary_close',ordinary,close,ordinary,closeCompeting);
+ assert.equal(ca.kind,'ack');assert.equal(ca.remoteRevision,6);
+ assert.equal(cb.kind,'conflict');assert.equal(cb.reason,'REVISION_MISMATCH');
+ // Treat the winner's response as lost: only the persisted exact command is available.
+ const replay=JSON.parse(sql(setup('ex89_ordinary_replay',c,actor)+"SELECT "+ordinary+"("+lit(JSON.stringify(close))+"::jsonb)::text;COMMIT;"));
+ assert.equal(replay.kind,'ack');assert.equal(replay.duplicate,true);assert.equal(replay.remoteRevision,6);
+ check("(SELECT t.revision=6 AND d.revision=6 AND t.summary=d.body AND t.execution_status='cerrada_confirmada' AND d.body#>>'{preparationResults,0,reps}'='7' AND d.body#>>'{feedback,sessionRpe}'='7' FROM public.session_executions t JOIN public.domain_entities_v26 d ON d.entity_id=t.id AND d.entity_type='session_execution' WHERE t.id="+lit(e)+") AND (SELECT revision=4 AND status='completada' FROM public.domain_entities_v26 WHERE entity_type='session' AND entity_id="+lit(s)+") AND NOT EXISTS(SELECT 1 FROM public.active_execution_locks_v26 WHERE client_id="+lit(c)+") AND (SELECT count(*)=1 FROM public.command_receipts_v26 WHERE operation_id IN ("+lit(close.operationId)+","+lit(closeCompeting.operationId)+"))",'EX89 ordinary one close, mirror, preparation, receipt and lock');
+ const datedClose={clientId:c2,entityId:o3,baseRevision:2,type:'OCURRENCIA_COMPLETAR',operationId:operation(845),payload:{executionId:e3,executionBaseRevision:4,results,skippedSets:{},feedback}};
+ const datedCompeting={...datedClose,operationId:operation(846)};
+ const [dca,dcb]=await race('dated_close',dated,datedClose,dated,datedCompeting);
+ assert.equal(dca.kind,'ack');assert.equal(dcb.kind,'conflict');assert.equal(dcb.reason,'REVISION_MISMATCH');
+ const datedReplay=JSON.parse(sql(setup('ex89_dated_replay',c2,actor)+"SELECT "+dated+"("+lit(JSON.stringify(datedClose))+"::jsonb)::text;COMMIT;"));
+ assert.equal(datedReplay.kind,'ack');assert.equal(datedReplay.duplicate,true);
+ check("(SELECT t.revision=5 AND d.revision=5 AND t.summary=d.body AND d.body#>>'{preparationResults,0,reps}'='8' AND d.body#>>'{feedback,sessionRpe}'='7' FROM public.session_executions t JOIN public.domain_entities_v26 d ON d.entity_id=t.id AND d.entity_type='session_execution' WHERE t.id="+lit(e3)+") AND (SELECT revision=3 AND status='completada' FROM public.training_session_occurrences_v1 WHERE id="+lit(o3)+") AND NOT EXISTS(SELECT 1 FROM public.active_execution_locks_v26 WHERE client_id="+lit(c2)+") AND (SELECT count(*)=1 FROM public.command_receipts_v26 WHERE operation_id IN ("+lit(datedClose.operationId)+","+lit(datedCompeting.operationId)+"))",'EX89 dated one close, mirror, preparation, receipt and lock');
+ assert.equal(proven,11);
+ console.log('EX89_CONCURRENT_CLOSURE_PASS '+environment+' '+JSON.stringify({observedContention:2,replayedClosures:2,scope:'actual writers and persistence, modeled identity/service/assurance'}));
 }
