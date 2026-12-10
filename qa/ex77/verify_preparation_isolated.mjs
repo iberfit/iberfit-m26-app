@@ -62,7 +62,9 @@ try {
   if(sha(source)!==expected)throw Error('EX79_COMPLETION_SOURCE_DRIFT');
   sql('BEGIN;'+statements([source])+revoke(fn)+assertSql(definitionMatches(fn,source),'EX79_COMPLETION_SOURCE')+read('./dated-writer-probe.sql')+'ROLLBACK;');
  }
+ console.log('EX80_PHASE: ordinary inner writer with modeled persistence');
+ sql('BEGIN;'+read('./ordinary-writer-probe.sql')+'ROLLBACK;');
  console.log('EX77_PHASE: rollback');
  sql('BEGIN;'+statements(specs.map(([,s])=>s.rollback))+reader.rollback+specs.map(([fn,s])=>assertSql(definitionMatches(fn,s.rollback),'EX77_ROLLBACK')).join('\n')+assertSql(definitionMatches(legacy,readerSource)+" AND to_regprocedure("+lit(next)+") IS NULL",'EX77_READER_ROLLBACK')+'COMMIT;');
- console.log('EX77_ISOLATED_DDL_READER_ROLLBACK_PASS '+JSON.stringify({coreCases:probe.cases,compiledCandidates:3,scope:'synthetic rowtypes; dated writer transactions against both exact completion validators; ordinary writer, actual authorization, full dependencies, RLS and activation remain NO_GO'}));
+ console.log('EX77_ISOLATED_DDL_READER_ROLLBACK_PASS '+JSON.stringify({coreCases:probe.cases,compiledCandidates:3,scope:'synthetic rowtypes; dated writer transactions against both exact completion validators; ordinary inner writer with modeled persistence; real persistence/mirrors, outer wrappers, authorization, RLS and activation remain NO_GO'}));
 } finally {if(started)run(['rm','-f',name]);}

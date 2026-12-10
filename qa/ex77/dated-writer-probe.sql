@@ -62,7 +62,7 @@ BEGIN
  cmd:=jsonb_set(cmd,'{payload,preparationResults}',jsonb_set(observed,'{0,blockId}','"foreign"'::jsonb));
  answer:=private.iberfit_u31_occurrence_transition_v1(cmd);
  PERFORM public.ex79_assert(answer->>'reason'='PREPARATION_CONTENT_INVALID','foreign target rejected');
- cmd:=cmd||jsonb_build_object('payload',(progress_cmd->'payload'-'preparationResults')||jsonb_build_object('executionBaseRevision',2));
+ cmd:=cmd||jsonb_build_object('payload',((progress_cmd->'payload')-'preparationResults'::text)||jsonb_build_object('executionBaseRevision',2));
  UPDATE public.session_executions SET revision=99 WHERE id=e;
  BEGIN
   PERFORM private.iberfit_u31_occurrence_transition_v1(cmd);
@@ -79,6 +79,20 @@ BEGIN
  close_cmd:=cmd||jsonb_build_object('type','OCURRENCIA_COMPLETAR','operationId','60000000-0000-4000-8000-000000000074','payload',jsonb_build_object('executionId',e,'executionBaseRevision',3,'results','{}'::jsonb,'skippedSets','{}'::jsonb,'feedback',jsonb_build_object('sessionRpe',7,'comment','synthetic','pain',false)));
  answer:=private.iberfit_u31_occurrence_transition_v1(close_cmd);
  PERFORM public.ex79_assert(answer->>'reason'='M26_EXECUTION_NOT_READY_TO_COMPLETE','preparation cannot replace effective work');
+ -- Simulate an existing paused execution without claiming the pause writer was tested.
+ UPDATE public.domain_entities_v26 SET status='pausada' WHERE entity_type='session_execution' AND entity_id=e;
+ cmd:=progress_cmd||jsonb_build_object('operationId','60000000-0000-4000-8000-000000000075');
+ cmd:=jsonb_set(cmd,'{payload,executionBaseRevision}','3'::jsonb);
+ cmd:=jsonb_set(cmd,'{payload,preparationResults,0,reps}','9'::jsonb);
+ answer:=private.iberfit_u31_occurrence_transition_v1(cmd);
+ PERFORM public.ex79_assert(answer->>'reason'='PREPARATION_POSITION_INVALID','paused preparation correction rejected');
+ UPDATE public.domain_entities_v26 SET status='en_curso' WHERE entity_type='session_execution' AND entity_id=e;
+ -- A synthetic existing effective result isolates the late correction rule.
+ UPDATE public.domain_entities_v26 SET body=jsonb_set(body,'{results}','{"b79:squat:1":{"reps":10}}'::jsonb) WHERE entity_type='session_execution' AND entity_id=e;
+ answer:=private.iberfit_u31_occurrence_transition_v1(cmd);
+ PERFORM public.ex79_assert(answer->>'reason'='PREPARATION_WORK_ALREADY_RECORDED','late correction rejected');
+ UPDATE public.domain_entities_v26 SET body=jsonb_set(body,'{results}','{}'::jsonb) WHERE entity_type='session_execution' AND entity_id=e;
+ PERFORM public.ex79_assert(NOT EXISTS(SELECT 1 FROM public.command_receipts_v26 WHERE operation_id=(cmd->>'operationId')::uuid),'no receipts for rejected corrections');
  close_cmd:=jsonb_set(close_cmd,'{payload,results}','{"b79:squat:1":{"reps":10,"load":"40 kg"}}'::jsonb);
  answer:=private.iberfit_u31_occurrence_transition_v1(close_cmd);
  PERFORM public.ex79_assert(answer->>'kind'='ack' AND answer->>'status'='completada' AND answer->>'executionRevision'='4','actual completed transaction');
