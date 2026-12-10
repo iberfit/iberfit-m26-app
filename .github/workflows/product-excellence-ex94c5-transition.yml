@@ -1,0 +1,60 @@
+name: IBERFIT EX94C5 transition recovery
+on:
+  push:
+    branches: [test/ex94c5-transition-recovery]
+permissions:
+  contents: read
+concurrency:
+  group: ex94c5-isolated-first-start
+  cancel-in-progress: true
+jobs:
+  native-node:
+    if: github.ref == 'refs/heads/test/ex94c5-transition-recovery'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Transition recovery, transport and existing crypto regression
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex94c5
+          node scripts/run_node_tests_offline.mjs --test tests/m26_2027_ex77_ordinary_read_transport.test.mjs tests/m26_2027_ex77_ordinary_preparation_command.test.mjs tests/m26_2027_encrypted_recovery_archive.test.mjs tests/m26_universal_occurrence_owner_key.test.mjs 2>&1 | tee /tmp/ex94c5/node.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex94c5-node-${{ github.sha }}
+          path: /tmp/ex94c5/
+          retention-days: 14
+  native-browser:
+    if: github.ref == 'refs/heads/test/ex94c5-transition-recovery'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned browser
+        run: |
+          python -m pip install --only-binary :all: playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Real journal, coordinator, transport and read-only recovery
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex94c5-browser
+          python qa/ex93/verify_ordinary_journal_browser.py 2>&1 | tee /tmp/ex94c5-browser/journal.txt
+          python qa/ex93/verify_ordinary_start_browser.py 2>&1 | tee /tmp/ex94c5-browser/composition.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex94c5-browser-${{ github.sha }}
+          path: /tmp/ex94c5-browser/
+          retention-days: 14

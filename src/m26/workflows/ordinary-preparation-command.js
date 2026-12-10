@@ -232,12 +232,36 @@ function reconciliationEvidence(raw,command,target,actor,expected,closure){
   typeof raw.submittedClockFieldsVerified!=='boolean'))reconcileFail('EVIDENCE_INVALID');
  return Object.freeze({...raw});
 }
-export function createStagedOrdinaryReadOnlyRecovery({certificationVersion=0,projectRef,ownerId,journal,transport,getAuthContext}={}){
+// EX94C.5 shared strict transition evidence contract.
+const transitionProofSpecs=Object.freeze({
+ EJECUCION_GUARDAR_PROGRESO:Object.freeze({kind:'verified-ordinary-progress-evidence',rpc:'iberfit_ordinary_progress_proof_v1',method:'ordinaryProgressProof',required:Object.freeze(["submittedSnapshotVerified","projectedFieldsVerified","preparationReadValidated","activeLockVerified","transitionEventVerified"]),booleans:Object.freeze(["submittedPreparationVerified"])}),
+ EJECUCION_PAUSAR:Object.freeze({kind:'verified-ordinary-pause-resume-evidence',rpc:'iberfit_ordinary_pause_resume_proof_v1',method:'ordinaryPauseResumeProof',required:Object.freeze(["submittedPatchVerified","preparationReadValidated","activeLockVerified","transitionEventVerified","submittedClockFieldsVerified"]),booleans:Object.freeze(["submittedPreparationVerified"])}),
+ EJECUCION_REANUDAR:Object.freeze({kind:'verified-ordinary-pause-resume-evidence',rpc:'iberfit_ordinary_pause_resume_proof_v1',method:'ordinaryPauseResumeProof',required:Object.freeze(["submittedPatchVerified","preparationReadValidated","activeLockVerified","transitionEventVerified","submittedClockFieldsVerified"]),booleans:Object.freeze(["submittedPreparationVerified"])}),
+ EJECUCION_CANCELAR:Object.freeze({kind:'verified-ordinary-cancellation-evidence',rpc:'iberfit_ordinary_cancellation_proof_v1',method:'ordinaryCancellationProof',required:Object.freeze(["submittedPatchVerified","normalizedReasonVerified","preparationReadValidated","submittedClockFieldsVerified","terminalStateVerified","cancellationSideEffectsVerified"]),booleans:Object.freeze(["submittedPreparationVerified","appointmentLinked"])})
+});
+export function ordinaryTransitionProofSpec(type){return Object.hasOwn(transitionProofSpecs,type)?transitionProofSpecs[type]:null;}
+export function verifyOrdinaryTransitionProof(raw,{command,target,actor}){
+ const spec=ordinaryTransitionProofSpec(command.type),expected=reconciliationExpected(command,target);
+ if(!spec||!receiptObject(raw)||![Object.prototype,null].includes(Object.getPrototypeOf(raw)))reconcileFail('EVIDENCE_INVALID');
+ const keys=[...reconciliationBaseFields,...spec.required,...spec.booleans,'journalRetirementAllowed'];
+ if(Reflect.ownKeys(raw).length!==keys.length||!keys.every(k=>{const d=Object.getOwnPropertyDescriptor(raw,k);return d?.enumerable&&Object.hasOwn(d,'value');}))reconcileFail('EVIDENCE_INVALID');
+ if(raw.kind!==spec.kind||raw.journalRetirementAllowed!==false||raw.currentExecutionRevision!==expected.executionRevision||
+ !spec.required.every(k=>raw[k]===true)||!spec.booleans.every(k=>typeof raw[k]==='boolean')||
+ raw.submittedPreparationVerified!==(command.type==='EJECUCION_GUARDAR_PROGRESO'&&Object.hasOwn(command.payload,'preparationResults')))reconcileFail('EVIDENCE_INVALID');
+ if(command.type==='EJECUCION_CANCELAR'&&Object.hasOwn(command.payload.patch,'appointmentId')&&raw.appointmentLinked!==(command.payload.patch.appointmentId!=null))reconcileFail('EVIDENCE_INVALID');
+ const base=Object.fromEntries(reconciliationBaseFields.map(k=>[k,k==='kind'?'verified-ordinary-receipt-lookup':raw[k]]));
+ reconciliationEvidence(base,command,target,actor,expected,false);
+ return Object.freeze({...raw});
+}
+export function createStagedOrdinaryReadOnlyRecovery({certificationVersion=0,transitionCertificationVersion=0,projectRef,ownerId,journal,transport,getAuthContext}={}){
  if(certificationVersion!==1)return Object.freeze({enabled:false,reconcile:async()=>reconcileFail('NOT_CERTIFIED')});
  if(projectRef!==qaProject||!uuidValue(ownerId)||journal?.capability!=='encrypted-ordinary-command-journal-staged'||
   !['readPending','acquireDispatchLease'].every(k=>typeof journal[k]==='function')||
   !['ordinaryReceiptLookup','ordinaryClosureProof','ordinaryPreparationPrivateRead'].every(k=>typeof transport?.[k]==='function')||
   typeof getAuthContext!=='function')reconcileFail('DEPENDENCIES_REQUIRED');
+ const transitionEnabled=transitionCertificationVersion===1;
+ if(transitionCertificationVersion!==0&&!transitionEnabled)reconcileFail('DEPENDENCIES_REQUIRED');
+ if(transitionEnabled&&!['ordinaryProgressProof','ordinaryPauseResumeProof','ordinaryCancellationProof'].every(k=>typeof transport[k]==='function'))reconcileFail('DEPENDENCIES_REQUIRED');
  const active=new Set();
  async function auth(target){
   const s=await getAuthContext();
@@ -283,14 +307,21 @@ export function createStagedOrdinaryReadOnlyRecovery({certificationVersion=0,pro
    if(receipt.currentExecutionRevision!==expected.executionRevision){
     localGuard();return Object.freeze({state:'historical-receipt-only',...result,submittedPreparationVerified:false,closureEvidenceVerified:false});
    }
-   const scope=ordinaryPreparationScope({...target,executionId:expected.executionId});
-   const body=ordinaryPreparationEnvelope(await read('ordinaryPreparationPrivateRead',scope),scope).executionBody;
-   if(body.revision!==expected.executionRevision)reconcileFail('READBACK_REVISION_CHANGED');
+   const transitionSpec=transitionEnabled?ordinaryTransitionProofSpec(command.type):null;
+   const cancellation=transitionSpec&&command.type==='EJECUCION_CANCELAR';
+   // Cancelled executions require the dedicated terminal proof.
+   let body=null;
+   if(!cancellation){
+    const scope=ordinaryPreparationScope({...target,executionId:expected.executionId});
+    body=ordinaryPreparationEnvelope(await read('ordinaryPreparationPrivateRead',scope),scope).executionBody;
+    if(body.revision!==expected.executionRevision)reconcileFail('READBACK_REVISION_CHANGED');
+   }
    // For start the intended preparation set is empty. For other transitions,
    // omission is NOT a declaration that no preparation exists.
    const submitted=command.type==='SESION_INICIAR'?[]:command.payload.preparationResults;
    const submittedKnown=command.type==='SESION_INICIAR'||Object.hasOwn(command.payload,'preparationResults');
-   if(submittedKnown&&(!Array.isArray(submitted)||!exactPreparationRows(submitted,body.preparationResults)))reconcileFail('PREPARATION_MISMATCH');
+   if(submittedKnown&&(!body||!Array.isArray(submitted)||!exactPreparationRows(submitted,body.preparationResults)))reconcileFail('PREPARATION_MISMATCH');
+   const transition=transitionSpec?verifyOrdinaryTransitionProof(await read(transitionSpec.method,lookupInput()),{command,target,actor:before.userId}):null;
    let closure=null;
    if(command.type==='EJECUCION_COMPLETAR'){
     closure=reconciliationEvidence(await read('ordinaryClosureProof',lookupInput()),command,target,before.userId,expected,true);
@@ -300,8 +331,9 @@ export function createStagedOrdinaryReadOnlyRecovery({certificationVersion=0,pro
    // A last independent lookup detects revision changes between read routes.
    const finalReceipt=reconciliationEvidence(await read('ordinaryReceiptLookup',lookupInput()),command,target,before.userId,expected,false);
    if(finalReceipt.currentExecutionRevision!==expected.executionRevision)reconcileFail('READBACK_REVISION_CHANGED');
-   localGuard();return Object.freeze({state:closure?'bounded-closure-evidence':'current-receipt-evidence',...result,
-    submittedPreparationVerified:submittedKnown,closureEvidenceVerified:Boolean(closure),submittedClockFieldsVerified:closure?.submittedClockFieldsVerified===true});
+   localGuard();return Object.freeze({state:transition?'bounded-transition-evidence':closure?'bounded-closure-evidence':'current-receipt-evidence',...result,
+    submittedPreparationVerified:submittedKnown,closureEvidenceVerified:Boolean(closure),submittedClockFieldsVerified:closure?.submittedClockFieldsVerified===true||transition?.submittedClockFieldsVerified===true,
+    ...(transition?{transitionEvidenceVerified:true,transitionEvidenceKind:transition.kind}:{})});
   }finally{active.delete(slot);}
  }
  return Object.freeze({enabled:true,reconcile});

@@ -1,4 +1,4 @@
-import {verifyStagedOrdinaryPreparationReceipt} from './workflows/ordinary-preparation-command.js';
+import {verifyStagedOrdinaryPreparationReceipt,ordinaryTransitionProofSpec,verifyOrdinaryTransitionProof} from './workflows/ordinary-preparation-command.js';
 import {ordinaryPreparationScope,ordinaryPreparationEnvelope} from './workflows/ordinary-preparation-reader.js';
 import {createPrivilegedHistoryAssembler,__u36HistoryInternals} from './domain/privileged-history-assembler.js';
 import {verifyAppleExerciseStatus,appleExerciseConsentParams,verifyAppleExerciseConsentReceipt,appleExerciseImportParams,verifyAppleExerciseImportReceipt} from './wearables/v53-apple-authorization-contract.js';
@@ -207,6 +207,7 @@ function validateOrdinaryLookupJson(root){
 }
 function ordinaryLookupInput(input,closure){
  if(!ordinaryLookupObject(input)||Object.keys(input).length!==3||!['sessionId','actorUserId','command'].every(k=>Object.hasOwn(input,k)))ordinaryLookupFail();
+ validateOrdinaryLookupJson(input);
  const {sessionId,actorUserId,command}=input;
  if(!ordinaryLookupId(sessionId)||!ordinaryLookupId(actorUserId)||!ordinaryLookupObject(command))ordinaryLookupFail();
  // Capture JSON exactly once, rejecting lossy conversions and credential
@@ -297,6 +298,9 @@ export function resolveM26Runtime(raw, locationLike = globalThis.location) {
     // EX93D: read-only reconciliation is independent of enrollment reads and writes.
     // EX94B: separate, default-closed, explicit first-start certification.
     ordinaryStartAdmissionCertificationEnabled:enabled&&raw?.ordinaryStartAdmissionCertificationEnabled===true
+      &&canary===true&&qaOnly===true&&raw?.projectRef===M26_QA_PROJECT_REF
+      &&raw?.url===M26_QA_SUPABASE_ORIGIN,
+    ordinaryTransitionProofCertificationEnabled:enabled&&raw?.ordinaryTransitionProofCertificationEnabled===true
       &&canary===true&&qaOnly===true&&raw?.projectRef===M26_QA_PROJECT_REF
       &&raw?.url===M26_QA_SUPABASE_ORIGIN,
     ordinaryReconciliationCertificationEnabled:enabled&&raw?.ordinaryReconciliationCertificationEnabled===true
@@ -1297,6 +1301,30 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
   async function ordinaryClosureProof(token,input,options){
     return ordinaryReconciliationRead(token,input,options,true);
   }
+
+  async function ordinaryTransitionRead(token,input,{signal}={},method){
+    requirePreparationReadCertification(runtime.ordinaryTransitionProofCertificationEnabled,token,'M26_ORDINARY_TRANSITION_NOT_RELEASED');
+    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+    const expected=ordinaryLookupInput(input,false),spec=ordinaryTransitionProofSpec(expected.command.type);
+    if(!spec||spec.method!==method)ordinaryLookupFail();
+    let raw;
+    try{
+      raw=await request('/rest/v1/rpc/'+spec.rpc,{method:'POST',token,signal,
+        body:JSON.stringify({p_session_id:expected.sessionId,p_command:expected.command,p_version:1})});
+    }catch{
+      if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+      throw Error('M26_ORDINARY_RECONCILIATION_UNAVAILABLE');
+    }
+    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+    try{
+      validateOrdinaryLookupJson(raw);
+      if(jsonByteLength(raw)>4096)ordinaryLookupFail();
+      return verifyOrdinaryTransitionProof(raw,{command:expected.command,target:{clientId:expected.command.clientId,sessionId:expected.sessionId},actor:expected.actorUserId});
+    }catch{ordinaryLookupFail();}
+  }
+  async function ordinaryProgressProof(token,input,options){return ordinaryTransitionRead(token,input,options,'ordinaryProgressProof');}
+  async function ordinaryPauseResumeProof(token,input,options){return ordinaryTransitionRead(token,input,options,'ordinaryPauseResumeProof');}
+  async function ordinaryCancellationProof(token,input,options){return ordinaryTransitionRead(token,input,options,'ordinaryCancellationProof');}
 
   // Separate negotiated read. No probing, automatic retries or fallback.
   async function occurrencePreparationPrivateRead(token,query,{signal}={}){
@@ -2814,6 +2842,9 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     ordinaryStartAdmission,
     ordinaryReceiptLookup,
     ordinaryClosureProof,
+    ordinaryProgressProof,
+    ordinaryPauseResumeProof,
+    ordinaryCancellationProof,
     occurrenceCommand,
     clientOnboardingPreflight,
     coachInviteClient,

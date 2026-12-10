@@ -328,3 +328,33 @@ test('EX94B invalid wire identities, appointment and revision fail before durabl
  }
  assert.equal(f.records.size,0);assert.deepEqual(f.calls,[]);
 });
+
+const transitionCases=[["EJECUCION_GUARDAR_PROGRESO","ordinaryProgressProof","progress","verified-ordinary-progress-evidence",{"submittedSnapshotVerified":true,"projectedFieldsVerified":true,"preparationReadValidated":true,"activeLockVerified":true,"transitionEventVerified":true,"submittedPreparationVerified":true}],["EJECUCION_PAUSAR","ordinaryPauseResumeProof","pause_resume","verified-ordinary-pause-resume-evidence",{"submittedPatchVerified":true,"preparationReadValidated":true,"activeLockVerified":true,"transitionEventVerified":true,"submittedClockFieldsVerified":true,"submittedPreparationVerified":false}],["EJECUCION_REANUDAR","ordinaryPauseResumeProof","pause_resume","verified-ordinary-pause-resume-evidence",{"submittedPatchVerified":true,"preparationReadValidated":true,"activeLockVerified":true,"transitionEventVerified":true,"submittedClockFieldsVerified":true,"submittedPreparationVerified":false}],["EJECUCION_CANCELAR","ordinaryCancellationProof","cancellation","verified-ordinary-cancellation-evidence",{"submittedPatchVerified":true,"normalizedReasonVerified":true,"preparationReadValidated":true,"submittedClockFieldsVerified":true,"terminalStateVerified":true,"cancellationSideEffectsVerified":true,"submittedPreparationVerified":false,"appointmentLinked":false}]];
+function transitionRecoveryFixture(type,{mutate,lookup,context}={}){
+ const cmd=build(options()),p=cmd.payload;cmd.type=type;
+ if(type!=='EJECUCION_GUARDAR_PROGRESO'){p.patch=p.progressSnapshot;delete p.progressSnapshot;delete p.preparationResults;delete p.preparationWriteVersion;}
+ const f=reconciliationFixture({pending:cmd,lookup,context});
+ const [,method,,kind,fields]=transitionCases.find(x=>x[0]===type);
+ const response={kind,operationId:cmd.operationId,actorUserId:ackActor,clientId:client,sessionId:session,commandType:type,executionId:cmd.entityId,executionRevision:3,remoteRevision:3,currentExecutionRevision:3,fullExecutionVerified:false,journalRetirementAllowed:false,...fields};
+ if(type==='EJECUCION_CANCELAR')response.appointmentLinked=p.patch.appointmentId!=null;
+ for(const m of ['ordinaryProgressProof','ordinaryPauseResumeProof','ordinaryCancellationProof'])f.transport[m]=async()=>{f.calls.push(m);assert.equal(m,method);return mutate?mutate(response,f):response;};
+ f.makeTransition=()=>createStagedOrdinaryReadOnlyRecovery({certificationVersion:1,transitionCertificationVersion:1,projectRef:coordinatorProject,ownerId:ackActor,journal:f.journal,transport:f.transport,getAuthContext:context??f.auth});
+ return f;
+}
+for(const [type,method] of transitionCases){
+ test('EX94C5 recovery '+type,async()=>{
+  const f=transitionRecoveryFixture(type),before=f.get();const result=await f.makeTransition().reconcile(coordTarget);
+  assert.equal(result.state,'bounded-transition-evidence');assert.equal(result.transitionEvidenceVerified,true);
+  assert.equal(result.journalRetirementAllowed,false);assert.equal(result.maySubmit,false);assert.deepEqual(f.get(),before);
+  assert.deepEqual(f.calls,type==='EJECUCION_CANCELAR'?['receipt',method,'receipt']:['receipt','read',method,'receipt']);
+ });
+ test('EX94C5 divergent proof '+type,async()=>{
+  const f=transitionRecoveryFixture(type,{mutate:r=>({...r,journalRetirementAllowed:true})}),before=f.get();
+  await assert.rejects(f.makeTransition().reconcile(coordTarget),/EVIDENCE_INVALID/);assert.deepEqual(f.get(),before);
+ });
+}
+test('EX94C5 cancellation cannot settle after journal replacement',async()=>{
+ const f=transitionRecoveryFixture('EJECUCION_CANCELAR',{mutate:(r,f)=>{f.replace(null);return r;}});
+ await assert.rejects(f.makeTransition().reconcile(coordTarget),/JOURNAL_CHANGED/);
+ assert.deepEqual(f.calls,['receipt','ordinaryCancellationProof']);
+});

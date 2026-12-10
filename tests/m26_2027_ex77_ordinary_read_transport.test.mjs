@@ -255,3 +255,37 @@ test('EX94B rejects duplicate, foreign actor, wrong appointment or revision, no 
  const f=startSetup(startAck(),{fetchImpl:async()=>({ok:false,status:403,headers:{get:()=> 'application/json'},json:async()=>({message:'synthetic private diagnostic'})})});
  await assert.rejects(f.transport.ordinaryStartAdmission('jwt',startInput()),{message:'M26_ORDINARY_START_UNCONFIRMED'});assert.equal(f.calls.length,1);
 });
+
+const transitionEnabled={ordinaryTransitionProofCertificationEnabled:true};
+const transitionCases=[["EJECUCION_GUARDAR_PROGRESO","ordinaryProgressProof","progress","verified-ordinary-progress-evidence",{"submittedSnapshotVerified":true,"projectedFieldsVerified":true,"preparationReadValidated":true,"activeLockVerified":true,"transitionEventVerified":true,"submittedPreparationVerified":true}],["EJECUCION_PAUSAR","ordinaryPauseResumeProof","pause_resume","verified-ordinary-pause-resume-evidence",{"submittedPatchVerified":true,"preparationReadValidated":true,"activeLockVerified":true,"transitionEventVerified":true,"submittedClockFieldsVerified":true,"submittedPreparationVerified":false}],["EJECUCION_REANUDAR","ordinaryPauseResumeProof","pause_resume","verified-ordinary-pause-resume-evidence",{"submittedPatchVerified":true,"preparationReadValidated":true,"activeLockVerified":true,"transitionEventVerified":true,"submittedClockFieldsVerified":true,"submittedPreparationVerified":false}],["EJECUCION_CANCELAR","ordinaryCancellationProof","cancellation","verified-ordinary-cancellation-evidence",{"submittedPatchVerified":true,"normalizedReasonVerified":true,"preparationReadValidated":true,"submittedClockFieldsVerified":true,"terminalStateVerified":true,"cancellationSideEffectsVerified":true,"submittedPreparationVerified":false,"appointmentLinked":false}]];
+function transitionInput(type){
+ const i=lookupInput(),c=i.command;c.type=type;
+ if(type!=='EJECUCION_GUARDAR_PROGRESO'){c.payload.patch=c.payload.progressSnapshot;delete c.payload.progressSnapshot;delete c.payload.preparationResults;delete c.payload.preparationWriteVersion;}
+ return i;
+}
+for(const [type,method,rpc,kind,fields] of transitionCases){
+ test('EX94C5 exact transport '+type,async()=>{
+  const input=transitionInput(type),raw={...lookupReply(input),...fields,kind,journalRetirementAllowed:false};
+  const f=reconciliationSetup(raw,{cfg:config(transitionEnabled)});
+  assert.deepEqual(await f.transport[method]('jwt',input),raw);assert.equal(f.calls.length,1);
+  assert.ok(f.calls[0].url.endsWith('/iberfit_ordinary_'+rpc+'_proof_v1'));
+  assert.deepEqual(JSON.parse(f.calls[0].opts.body),{p_session_id:session,p_command:input.command,p_version:1});
+  for(const mutate of [r=>r.currentExecutionRevision=4,r=>r.journalRetirementAllowed=true,r=>r.actorUserId=other,r=>r.extra='private',r=>r.submittedPreparationVerified=!fields.submittedPreparationVerified,r=>delete r.kind]){
+   const bad=structuredClone(raw);mutate(bad);const g=reconciliationSetup(bad,{cfg:config(transitionEnabled)});
+   await assert.rejects(g.transport[method]('jwt',input),/INVALID/);assert.equal(g.calls.length,1);
+  }
+ });
+ test('EX94C5 default closed '+type,async()=>{
+  for(const cfg of [config(),config(reconciliationEnabled),config(transitionEnabled,'localhost'),config({...transitionEnabled,qaOnly:false,projectRef:M26_PRODUCTION_PROJECT_REF,url:M26_PRODUCTION_SUPABASE_ORIGIN},'app.iberfit.cl')]){
+   const f=reconciliationSetup(lookupReply(),{cfg});await assert.rejects(f.transport[method]('jwt',transitionInput(type)),/NOT_RELEASED/);assert.equal(f.calls.length,0);
+  }
+ });
+}
+test('EX94C5 outer getter never runs; route mismatch fails closed',async()=>{
+ const f=reconciliationSetup(lookupReply(),{cfg:config({...reconciliationEnabled,...transitionEnabled})});
+ let invoked=0;const input=lookupInput();Object.defineProperty(input,'command',{enumerable:true,get(){invoked++;return lookupInput().command;}});
+ await assert.rejects(f.transport.ordinaryReceiptLookup('jwt',input),/INVALID/);
+ await assert.rejects(f.transport.ordinaryProgressProof('jwt',input),/INVALID/);
+ await assert.rejects(f.transport.ordinaryCancellationProof('jwt',lookupInput()),/INVALID/);
+ assert.equal(invoked,0);assert.equal(f.calls.length,0);
+});

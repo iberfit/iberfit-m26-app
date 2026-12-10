@@ -1,0 +1,2 @@
+# EX94C.5 — staged transition recovery (NO-GO)
+Separate explicit QA transport flag and coordinator version, strict shared evidence schema and original command routing. Cancellation bypasses ordinary EX91 read and requires dedicated terminal proof. All routes keep lease/authorization/journal rechecks and final receipt. Outer request descriptors checked before destructuring. Existing behavior preserved. No automatic writes or retirement. Node and browser diagnostics pending; browser existing composition is regression, not new transition E2E.
