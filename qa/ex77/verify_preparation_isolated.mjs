@@ -55,7 +55,14 @@ try {
  if(probe.core_sha256!==preparationSqlCoreSha256()||probe.cases!==preparationSqlFixtures().length||probe.passed!==probe.cases||probe.failed!==null)throw Error('EX77_SQL_CORE_PROBE_FAILED:'+JSON.stringify(probe));
  console.log('EX77_PHASE: private reader');
  sql(read('./private-reader-probe.sql'));
+ for(const [environment,expected] of [['qa','38bb7f704e6ba20648e1906366f4e3d69a371b5770c45b4a0534ddff8f1ffa30'],['prod','b16ff8767e5f1efd421569c0d53ebcdd7a6460db2b9d937b50ae6ec0a8f7a637']]){
+  console.log('EX79_PHASE: dated writer transactions '+environment);
+  const source=read('./completion-validator-'+environment+'.sql.txt');
+  const fn='public.iberfit_validate_execution_completion_v26(jsonb)';
+  if(sha(source)!==expected)throw Error('EX79_COMPLETION_SOURCE_DRIFT');
+  sql('BEGIN;'+statements([source])+revoke(fn)+assertSql(definitionMatches(fn,source),'EX79_COMPLETION_SOURCE')+read('./dated-writer-probe.sql')+'ROLLBACK;');
+ }
  console.log('EX77_PHASE: rollback');
  sql('BEGIN;'+statements(specs.map(([,s])=>s.rollback))+reader.rollback+specs.map(([fn,s])=>assertSql(definitionMatches(fn,s.rollback),'EX77_ROLLBACK')).join('\n')+assertSql(definitionMatches(legacy,readerSource)+" AND to_regprocedure("+lit(next)+") IS NULL",'EX77_READER_ROLLBACK')+'COMMIT;');
- console.log('EX77_ISOLATED_DDL_READER_ROLLBACK_PASS '+JSON.stringify({coreCases:probe.cases,compiledCandidates:3,scope:'synthetic rowtypes; writers not executed; actual authorization, full dependencies, RLS and activation remain NO_GO'}));
+ console.log('EX77_ISOLATED_DDL_READER_ROLLBACK_PASS '+JSON.stringify({coreCases:probe.cases,compiledCandidates:3,scope:'synthetic rowtypes; dated writer transactions against both exact completion validators; ordinary writer, actual authorization, full dependencies, RLS and activation remain NO_GO'}));
 } finally {if(started)run(['rm','-f',name]);}

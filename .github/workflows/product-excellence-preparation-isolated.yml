@@ -15,6 +15,7 @@ on:
       - 'supabase/migrations/20261013162700_m37_start_patch_integrity.sql'
       - 'supabase/migrations/20261025203500_signature_u32_private_coach_occurrence_batch_v1.sql'
       - 'tests/m26_2027_ex77_preparation_certification.test.mjs'
+      - 'tests/m26_2027_ex77_dated_writer_transactions.test.mjs'
   workflow_dispatch:
 permissions:
   contents: read
