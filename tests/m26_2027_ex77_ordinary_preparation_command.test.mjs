@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildStagedOrdinaryPreparationCommand as build} from '../src/m26/workflows/ordinary-preparation-command.js';
+import {buildStagedOrdinaryPreparationCommand as build,verifyStagedOrdinaryPreparationReceipt} from '../src/m26/workflows/ordinary-preparation-command.js';
 import {buildProgressExecutionCommand} from '../src/m26/workflows/session-execution.js';
 import {client,session,execution,other,row,fixture} from './helpers/preparation-private-read-fixture.mjs';
 const op='60000000-0000-4000-8000-000000000091';
@@ -43,5 +43,46 @@ test('EX91C existing observations cannot disappear and pause resume cancel requi
   assert.equal(Object.hasOwn(c.payload,'preparationResults'),false);
   assert.equal(Object.hasOwn(c.payload,'preparationWriteVersion'),false);
   assert.equal(Object.hasOwn(c.payload.patch,'preparationResults'),false);
+ }
+});
+
+const ackActor=other;
+function receiptFor(cmd,{duplicate=false}={}){
+ const start=cmd.type==='SESION_INICIAR',revision=cmd.baseRevision+1;
+ return {kind:'ack',operationId:cmd.operationId,remoteRevision:revision,duplicate,receipt:{
+  operation_id:cmd.operationId,command_type:cmd.type,entity_type:cmd.entityType,entity_id:cmd.entityId,
+  client_id:cmd.clientId,actor_user_id:ackActor,base_revision:cmd.baseRevision,remote_revision:revision,
+  response:start?{executionId:cmd.payload.executionId,executionRevision:1,appointmentId:null}:{},
+ }};
+}
+const verify=(command,reply=receiptFor(command),patch={})=>verifyStagedOrdinaryPreparationReceipt({certificationVersion:1,command,reply,actorUserId:ackActor,...patch});
+test('EX92B start receipt distinguishes session revision from execution revision',()=>{
+ const cmd=build(options({action:'start',execution:local({revision:0,preparationResults:[]}),baseRevision:7,evidence:undefined}));
+ const verified=verify(cmd);assert.equal(verified.remoteRevision,8);assert.equal(verified.executionRevision,1);assert.equal(verified.executionId,execution);
+ assert.ok(Object.isFrozen(verified));assert.equal(Object.hasOwn(verified,'receipt'),false);
+ const duplicate=verify(cmd,receiptFor(cmd,{duplicate:true}));assert.equal(duplicate.duplicate,true);
+});
+test('EX92B exact ordinary transition receipt and replay preserve CAS without claiming persistence',()=>{
+ const cmd=build(options());
+ for(const duplicate of [false,true]){
+  const ack=verify(cmd,receiptFor(cmd,{duplicate}));assert.equal(ack.executionRevision,3);assert.equal(ack.duplicate,duplicate);
+  assert.equal(ack.kind,'verified-ordinary-command-receipt');assert.equal(Object.hasOwn(ack,'preparationResults'),false);
+ }
+ assert.throws(()=>verify(cmd,receiptFor(cmd),{certificationVersion:0}),/RECEIPT_NOT_CERTIFIED/);
+});
+test('EX92B stale, foreign, malformed or ambiguous receipt cannot verify a pending command',()=>{
+ const cmd=build(options());
+ for(const mutate of [r=>r.kind='conflict',r=>r.operationId=other,r=>r.remoteRevision=4,r=>r.remoteRevision='3',
+  r=>delete r.duplicate,r=>r.receipt=null,r=>r.receipt.operation_id=other,r=>r.receipt.actor_user_id=client,
+  r=>r.receipt.entity_id=other,r=>r.receipt.client_id=other,r=>r.receipt.command_type='EJECUCION_COMPLETAR',
+  r=>r.receipt.base_revision=1,r=>r.receipt.remote_revision=2,r=>r.receipt.response=[],
+  r=>r.clientId=other,r=>r.executionRevision=4,r=>r.receipt.response.executionId=other]){
+  const reply=receiptFor(cmd);mutate(reply);assert.throws(()=>verify(cmd,reply),/RECEIPT_UNVERIFIED|RECEIPT_EXECUTION_MISMATCH/);
+ }
+});
+test('EX92B start without exact related execution receipt cannot prove enrollment',()=>{
+ const cmd=build(options({action:'start',execution:local({revision:0,preparationResults:[]}),baseRevision:7,evidence:undefined}));
+ for(const change of [r=>delete r.receipt.response.executionId,r=>r.receipt.response.executionId=other,r=>r.receipt.response.executionRevision=8]){
+  const reply=receiptFor(cmd);change(reply);assert.throws(()=>verify(cmd,reply),/RECEIPT_EXECUTION_MISMATCH/);
  }
 });

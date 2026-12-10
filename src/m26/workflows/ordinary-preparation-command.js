@@ -61,3 +61,45 @@ export function buildStagedOrdinaryPreparationCommand({certificationVersion=0,ac
  if(action==='complete')payload.feedback=structuredClone(execution.feedback);
  return {...command,operationId};
 }
+
+// EX92B: structural verification of the actual RC29 receipt contract.
+// Only the authenticated transport may provide reply; this predicate does
+// not authenticate a caller, prove preparation persistence or retire a journal.
+const receiptObject=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const receiptTransitions=new Set(['EJECUCION_GUARDAR_PROGRESO','EJECUCION_COMPLETAR','EJECUCION_PAUSAR','EJECUCION_REANUDAR','EJECUCION_CANCELAR']);
+const uuidValue=x=>typeof x==='string'&&UUID.test(x);
+function consistentOptional(value,expected){
+ return value==null||value===expected;
+}
+export function verifyStagedOrdinaryPreparationReceipt({certificationVersion=0,command,reply,actorUserId}={}){
+ if(certificationVersion!==1)fail('RECEIPT_NOT_CERTIFIED');
+ const start=command?.type==='SESION_INICIAR';
+ if(!receiptObject(command)||!uuidValue(actorUserId)
+  ||![command.operationId,command.entityId,command.clientId].every(uuidValue)
+  ||!positive(command.baseRevision)||command.baseRevision===Number.MAX_SAFE_INTEGER
+  ||!receiptObject(command.payload)
+  ||(start?(command.entityType!=='session'||command.payload.preparationWriteVersion!==1||!uuidValue(command.payload.executionId))
+    :(!receiptTransitions.has(command.type)||command.entityType!=='session_execution')))fail('RECEIPT_CONTEXT_INVALID');
+ const receipt=reply?.receipt;
+ const revision=command.baseRevision+1;
+ if(!receiptObject(reply)||reply.kind!=='ack'||reply.operationId!==command.operationId
+  ||reply.remoteRevision!==revision||typeof reply.duplicate!=='boolean'||!receiptObject(receipt)
+  ||receipt.operation_id!==command.operationId||receipt.command_type!==command.type
+  ||receipt.entity_type!==command.entityType||receipt.entity_id!==command.entityId
+  ||receipt.client_id!==command.clientId||receipt.actor_user_id!==actorUserId
+  ||receipt.base_revision!==command.baseRevision||receipt.remote_revision!==revision
+  ||!receiptObject(receipt.response)
+  ||!consistentOptional(reply.commandType,command.type)||!consistentOptional(reply.entityType,command.entityType)
+  ||!consistentOptional(reply.entityId,command.entityId)||!consistentOptional(reply.clientId,command.clientId)
+  ||!consistentOptional(reply.baseRevision,command.baseRevision))fail('RECEIPT_UNVERIFIED');
+ const executionId=start?command.payload.executionId:command.entityId;
+ const executionRevision=start?1:revision;
+ if((start&&(receipt.response.executionId!==executionId||receipt.response.executionRevision!==1))
+  ||!consistentOptional(receipt.response.executionId,executionId)
+  ||!consistentOptional(receipt.response.executionRevision,executionRevision)
+  ||!consistentOptional(reply.executionId,executionId)
+  ||!consistentOptional(reply.executionRevision,executionRevision))fail('RECEIPT_EXECUTION_MISMATCH');
+ return Object.freeze({kind:'verified-ordinary-command-receipt',operationId:command.operationId,
+  commandType:command.type,clientId:command.clientId,entityId:command.entityId,actorUserId,
+  executionId,executionRevision,remoteRevision:revision,duplicate:reply.duplicate});
+}
