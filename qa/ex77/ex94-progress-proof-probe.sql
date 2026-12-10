@@ -26,6 +26,7 @@ BEGIN
  ack:=public.iberfit_execute_command_v26(cmd);
  PERFORM public.ex81_assert(ack->>'kind'='ack' AND ack->>'remoteRevision'='3','EX94 progress write');
  proof:=public.iberfit_ordinary_progress_proof_v1(s,cmd,1);
+ RAISE NOTICE 'EX94_WIRE:%',jsonb_build_object('environment',current_setting('ex94.fixture_environment'),'case', 'progress-submitted','command',cmd,'proof',proof,'receipt',public.iberfit_ordinary_preparation_receipt_lookup_v1(s,cmd,1),'readback',public.iberfit_execution_preparation_read_v1(c,s,e,1));
  PERFORM public.ex81_assert(proof->>'kind'='verified-ordinary-progress-evidence' AND proof->'submittedSnapshotVerified'='true'::jsonb
  AND proof->'submittedPreparationVerified'='true'::jsonb AND proof->'submittedClockFieldsVerified'='true'::jsonb
  AND proof->'fullExecutionVerified'='false'::jsonb AND proof->'journalRetirementAllowed'='false'::jsonb,'EX94 exact progress proof');
@@ -35,6 +36,7 @@ BEGIN
  ack:=public.iberfit_execute_command_v26(cmd);
  PERFORM public.ex81_assert(ack->>'kind'='ack' AND ack->>'remoteRevision'='4','EX94 progress without preparation submission');
  proof:=public.iberfit_ordinary_progress_proof_v1(s,cmd,1);
+ RAISE NOTICE 'EX94_WIRE:%',jsonb_build_object('environment',current_setting('ex94.fixture_environment'),'case', 'progress-omitted','command',cmd,'proof',proof,'receipt',public.iberfit_ordinary_preparation_receipt_lookup_v1(s,cmd,1),'readback',public.iberfit_execution_preparation_read_v1(c,s,e,1));
  PERFORM public.ex81_assert(proof->'submittedPreparationVerified'='false'::jsonb AND proof->'preparationReadValidated'='true'::jsonb,'EX94 omission not historical equality');
  BEGIN
   PERFORM public.iberfit_ordinary_progress_proof_v1(s,first_cmd,1);

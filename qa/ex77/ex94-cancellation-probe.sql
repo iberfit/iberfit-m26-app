@@ -84,6 +84,7 @@ BEGIN
  DECLARE cmd jsonb:=current_setting('ex94.cancel_command')::jsonb; proof jsonb; scenario text;
  BEGIN
   proof:=public.iberfit_ordinary_cancellation_proof_v1(s,cmd,1);
+ RAISE NOTICE 'EX94_WIRE:%',jsonb_build_object('environment',current_setting('ex94.fixture_environment'),'case', 'cancel-unlinked','command',cmd,'proof',proof,'receipt',public.iberfit_ordinary_preparation_receipt_lookup_v1(s,cmd,1),'readback',NULL::jsonb);
   PERFORM public.ex81_assert(proof->>'kind'='verified-ordinary-cancellation-evidence' AND proof->'appointmentLinked'=to_jsonb(linked)
   AND proof->'submittedPreparationVerified'='false'::jsonb AND proof->'journalRetirementAllowed'='false'::jsonb
   AND proof->'fullExecutionVerified'='false'::jsonb,'EX94C3 bounded cancellation proof');
@@ -211,6 +212,7 @@ BEGIN
  DECLARE cmd jsonb:=current_setting('ex94.cancel_command')::jsonb; proof jsonb; scenario text;
  BEGIN
   proof:=public.iberfit_ordinary_cancellation_proof_v1(s,cmd,1);
+ RAISE NOTICE 'EX94_WIRE:%',jsonb_build_object('environment',current_setting('ex94.fixture_environment'),'case', 'cancel-linked','command',cmd,'proof',proof,'receipt',public.iberfit_ordinary_preparation_receipt_lookup_v1(s,cmd,1),'readback',NULL::jsonb);
   PERFORM public.ex81_assert(proof->>'kind'='verified-ordinary-cancellation-evidence' AND proof->'appointmentLinked'=to_jsonb(linked)
   AND proof->'submittedPreparationVerified'='false'::jsonb AND proof->'journalRetirementAllowed'='false'::jsonb
   AND proof->'fullExecutionVerified'='false'::jsonb,'EX94C3 bounded cancellation proof');

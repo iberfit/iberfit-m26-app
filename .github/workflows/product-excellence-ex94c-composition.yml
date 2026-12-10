@@ -1,0 +1,59 @@
+name: IBERFIT EX94C6 exact SQL wire composition and regression
+on:
+  push:
+    branches: [test/ex94c-sql-wire-composition]
+permissions:
+  contents: read
+concurrency:
+  group: ex94c6-sql-wire-composition
+  cancel-in-progress: true
+jobs:
+  pg-wire:
+    if: github.ref == 'refs/heads/test/ex94c-sql-wire-composition'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact PostgreSQL responses through actual transport and coordinator
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex94c6
+          node qa/ex77/verify_preparation_isolated.mjs 2>&1 | tee /tmp/ex94c6/postgres.txt
+          node qa/ex94/verify-sql-wire-composition.mjs /tmp/ex94c6/postgres.txt | tee /tmp/ex94c6/wire.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex94c6-pg-wire-${{ github.sha }}
+          path: /tmp/ex94c6/
+          retention-days: 14
+  full-regression:
+    if: github.ref == 'refs/heads/test/ex94c-sql-wire-composition'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Complete offline regression
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex94c6-full
+          npm ci --ignore-scripts
+          npm run validate:rc74-4 2>&1 | tee /tmp/ex94c6-full/validation.txt
+          node scripts/generate_rc58_app_shell.mjs --check
+          node scripts/check_utf8_mojibake.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex94c6-full-${{ github.sha }}
+          path: /tmp/ex94c6-full/
+          retention-days: 14

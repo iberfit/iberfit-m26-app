@@ -39,6 +39,7 @@ BEGIN
   ack:=public.iberfit_execute_command_v26(pause_cmd);
   PERFORM public.ex81_assert(ack->>'kind'='ack' AND ack->>'remoteRevision'='3','EX94C pause written by canonical writer');
   evidence:=public.iberfit_ordinary_pause_resume_proof_v1(s,pause_cmd,1);
+ RAISE NOTICE 'EX94_WIRE:%',jsonb_build_object('environment',current_setting('ex94.fixture_environment'),'case', 'pause','command',pause_cmd,'proof',evidence,'receipt',public.iberfit_ordinary_preparation_receipt_lookup_v1(s,pause_cmd,1),'readback',public.iberfit_execution_preparation_read_v1(c,s,e,1));
   PERFORM public.ex81_assert(evidence->>'kind'='verified-ordinary-pause-resume-evidence' AND evidence->'activeLockVerified'='true'::jsonb
     AND evidence->'submittedPatchVerified'='true'::jsonb AND evidence->'submittedPreparationVerified'='false'::jsonb
     AND evidence->'fullExecutionVerified'='false'::jsonb AND evidence->'journalRetirementAllowed'='false'::jsonb,'EX94C pause bounded proof');
@@ -56,6 +57,7 @@ BEGIN
   ack:=public.iberfit_execute_command_v26(resume_cmd);
   PERFORM public.ex81_assert(ack->>'kind'='ack' AND ack->>'remoteRevision'='4','EX94C resume written by canonical writer');
   evidence:=public.iberfit_ordinary_pause_resume_proof_v1(s,resume_cmd,1);
+ RAISE NOTICE 'EX94_WIRE:%',jsonb_build_object('environment',current_setting('ex94.fixture_environment'),'case', 'resume','command',resume_cmd,'proof',evidence,'receipt',public.iberfit_ordinary_preparation_receipt_lookup_v1(s,resume_cmd,1),'readback',public.iberfit_execution_preparation_read_v1(c,s,e,1));
   PERFORM public.ex81_assert(evidence->'transitionEventVerified'='true'::jsonb AND evidence->'submittedClockFieldsVerified'='true'::jsonb
     AND evidence->'currentExecutionRevision'='4'::jsonb,'EX94C resume bounded proof');
   PERFORM public.ex81_assert((SELECT revision=4 AND execution_status='activa' AND summary->'preparationResults'=prior FROM public.session_executions WHERE id=e),'EX94C resume preserves observations');
