@@ -103,3 +103,39 @@ BEGIN
 END;
 $anon$;
 RESET ROLE;
+-- Complete the original enrolled execution through the actual public writer,
+-- then recover observations via the private read contract as its owner.
+SET LOCAL ROLE authenticated;
+DO $complete$
+DECLARE c constant uuid:='10000000-0000-4000-8000-000000000083';
+ s constant uuid:='20000000-0000-4000-8000-000000000081';
+ e constant uuid:='40000000-0000-4000-8000-000000000083';
+ before_read jsonb; after_read jsonb; cmd jsonb; ack jsonb; q jsonb;
+ feedback jsonb:='{"sessionRpe":7,"comment":"synthetic","pain":false}';
+BEGIN
+ PERFORM set_config('ex77.actor','50000000-0000-4000-8000-000000000083',true);
+ PERFORM set_config('ex84.jwt','{}',true);
+ before_read:=public.iberfit_execution_preparation_read_v1(c,s,e,1);
+ SELECT summary#>'{preparationSourceV1,queue}' INTO STRICT q FROM public.session_executions WHERE id=e AND client_id=c;
+ cmd:=public.ex88_command('ordinary-progress')||jsonb_build_object(
+  'type','EJECUCION_COMPLETAR','baseRevision',2,'operationId','60000000-0000-4000-8000-000000000891',
+  'payload',jsonb_build_object('feedback',feedback,'patch',jsonb_build_object(
+   'queue',q,'results','{"b83:squat:1":{"reps":10,"load":"40 kg"}}'::jsonb,
+   'skippedSets','{}'::jsonb,'events',jsonb_build_array(jsonb_build_object('type','SESSION_COMPLETED','payload',feedback)))));
+ ack:=public.iberfit_execute_command_v26(cmd);
+ PERFORM public.ex81_assert(ack->>'kind'='ack' AND ack->>'remoteRevision'='3','EX91 actual ordinary closure');
+ after_read:=public.iberfit_execution_preparation_read_v1(c,s,e,1);
+ PERFORM public.ex81_assert(after_read#>>'{executionBody,revision}'='3' AND after_read#>'{executionBody,preparationResults}'=before_read#>'{executionBody,preparationResults}','EX91 completed readback preserves all observations');
+ ack:=public.iberfit_execute_command_v26(cmd);
+ PERFORM public.ex81_assert(ack->>'kind'='ack' AND ack->>'duplicate'='true','EX91 lost confirmation replay');
+ PERFORM public.ex81_assert(public.iberfit_execution_preparation_read_v1(c,s,e,1)=after_read,'EX91 replay does not alter readback');
+END;
+$complete$;
+RESET ROLE;
+DO $persisted$
+BEGIN
+ PERFORM public.ex81_assert((SELECT a.revision=3 AND b.revision=3 AND a.summary=b.body AND a.execution_status='cerrada_confirmada' FROM public.session_executions a JOIN public.domain_entities_v26 b ON b.entity_type='session_execution' AND b.entity_id=a.id WHERE a.id='40000000-0000-4000-8000-000000000083'),'EX91 completed mirror');
+ PERFORM public.ex81_assert(NOT EXISTS(SELECT 1 FROM public.active_execution_locks_v26 WHERE client_id='10000000-0000-4000-8000-000000000083'),'EX91 completed lock released');
+ PERFORM public.ex81_assert((SELECT count(*)=1 FROM public.command_receipts_v26 WHERE operation_id='60000000-0000-4000-8000-000000000891'),'EX91 one closure receipt');
+END;
+$persisted$;
