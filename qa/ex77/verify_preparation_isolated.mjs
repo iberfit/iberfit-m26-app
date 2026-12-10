@@ -1,6 +1,7 @@
 // EX77: no remote connections. Actual candidate DDL and private reader in a synthetic, networkless PostgreSQL.
 import {execFileSync,spawn} from 'node:child_process';
 import {certifyConcurrentPreparation} from './ex83-concurrency.mjs';
+import {ex94RaceFixture,ex94StartRaces,certifyEx94StartRace} from './ex94-start-concurrency.mjs';
 import {buildAuthorizationCatalog} from './ex84-authorization.mjs';
 import {buildRevocationTransition} from '../../scripts/ex87_stage_revocation_transition.mjs';
 import {installWriterGateway} from './ex88-writer-authorization.mjs';
@@ -104,6 +105,17 @@ try {
    sql('BEGIN;'+read('./ex81-boundary-fixture.sql')+statements([completion])+install+attest+read('./ex83-concurrency-fixture.sql')+'COMMIT;',concurrencyDb);
    await certifyConcurrentPreparation({environment,sql:input=>sql(input,concurrencyDb),connect:()=>connect(concurrencyDb)});
   }finally{sql('DROP DATABASE '+concurrencyDb+' WITH (FORCE);','postgres');}
+  // Each race gets a pristine clone. All writer and authorization definitions
+  // are attested exactly as above; no hosted services or persisted fixtures.
+  for(const [index,scenario] of ex94StartRaces.entries()){
+   const raceDb='iberfit_ex94_'+environment+'_'+index;
+   sql('CREATE DATABASE '+raceDb+' TEMPLATE '+db+';','postgres');
+   try{
+    sql('BEGIN;'+read('./ex81-boundary-fixture.sql')+statements([completion])+install+attest+read('./ex83-concurrency-fixture.sql')+read('./ex88-writer-authorization-fixture.sql')+buildAuthorizationCatalog(authorization,{variant,sha,assertSql,definitionMatches})+(environment==='prod'?buildRevocationTransition(authorization,{fixture:true}):'')+installWriterGateway(writerGateway,{sha,assertSql,definitionMatches})+read('../../docs/product/ex93/ordinary-receipt-lookup.sql.txt')+read('../../docs/product/ex94/ordinary-start-admission.sql.txt')+ex94RaceFixture+'COMMIT;',raceDb);
+    await certifyEx94StartRace({environment,scenario,sql:input=>sql(input,raceDb),connect:()=>connect(raceDb)});
+   }finally{sql('DROP DATABASE '+raceDb+' WITH (FORCE);','postgres');}
+  }
+  console.log('EX94A_START_CONTENTION_MATRIX_PASS '+environment+' '+ex94StartRaces.length);
 
  }
  for(const variant of ['qa','prod','prod-hardened']){
