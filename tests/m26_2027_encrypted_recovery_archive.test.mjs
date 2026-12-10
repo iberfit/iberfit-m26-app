@@ -248,3 +248,32 @@ test('EX93C dispatch lease fences lock and same-phrase re-unlock',async()=>{
  lease.assertCurrent();v.lock();await v.unlock(phrase);
  assert.throws(()=>lease.assertCurrent(),/KEY_RETIRED/);journal.acquireDispatchLease(ordinaryTarget).assertCurrent();v.destroy();
 });
+
+
+test('EX93C privacy blocks all generic cleanup before any other store is cleared',async()=>{
+ const calls=[];const opts=privacyTargets();
+ for(const name of ['operations','drafts','recovery','telemetry','wearables','sessionTemplates','productivity']){
+  opts[name]={...opts[name],clearOwner:async()=>{calls.push(name);return true;}};
+ }
+ opts.clearPreferences=async()=>{calls.push('preferences');return true;};
+ for(const present of [false,true]){
+  const ordinaryJournal={inspectPending:async()=>({present,countKnown:false}),clearOwner:async()=>false};
+  const summary=await inspectOwnerDeviceData({...opts,ordinaryJournal});
+  assert.equal(summary.inspectionComplete,false);
+  assert.ok(summary.inspectionFailures.some(x=>x.code==='M26_DEVICE_ORDINARY_JOURNAL_COUNT_UNKNOWN'));
+  const result=await clearOwnerDeviceData({...opts,ordinaryJournal});
+  assert.equal(result.ok,false);assert.equal(result.attempted,1);assert.deepEqual(result.cleared,[]);
+  assert.deepEqual(calls,[]);
+ }
+});
+test('EX93C previously staged slot is never overwritten or silently treated as empty',async()=>{
+ const store=memory(),journal=ordinaryJournal(store);
+ const scope=['IBERFIT','EX92C','ordinary-command','v1',projectRef,ownerId,ordinaryTarget.clientId,ordinaryTarget.sessionId].join('|');
+ const bytes=new Uint8Array(await webcrypto.subtle.digest('SHA-256',new TextEncoder().encode(scope)));
+ const key='m26:occurrence:v1:'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ store.data.set(key,'synthetic legacy ciphertext placeholder');
+ const before=[...store.data];
+ await assert.rejects(journal.readPending(ordinaryTarget),/LEGACY_STAGED_RECORD/);
+ await assert.rejects(journal.writePending(ordinaryTarget,ordinaryStart()),/LEGACY_STAGED_RECORD/);
+ assert.deepEqual([...store.data],before);
+});
