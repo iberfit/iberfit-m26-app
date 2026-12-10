@@ -1,0 +1,65 @@
+-- EX94C.4: independent bounded progress evidence. Staged only.
+CREATE FUNCTION public.iberfit_ordinary_progress_proof_v1(p_session_id uuid,p_command jsonb,p_version integer)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
+AS $ex94progress$
+DECLARE
+ v_lookup jsonb; v_prepared jsonb; v_payload jsonb; v_snapshot jsonb; v_body jsonb; v_rows jsonb;
+ v_actor uuid:=auth.uid(); v_client uuid; v_execution uuid; v_operation uuid;
+ v_revision bigint; v_receipt public.command_receipts_v26%rowtype; v_submitted boolean;
+BEGIN
+ IF p_command->>'type' IS DISTINCT FROM 'EJECUCION_GUARDAR_PROGRESO'
+ THEN RAISE EXCEPTION 'EX94_PROGRESS_REQUIRED' USING errcode='22023'; END IF;
+ v_lookup:=public.iberfit_ordinary_preparation_receipt_lookup_v1(p_session_id,p_command,p_version);
+ IF v_lookup->'currentExecutionRevision' IS DISTINCT FROM v_lookup->'executionRevision'
+ THEN RAISE EXCEPTION 'EX94_PROGRESS_SUPERSEDED' USING errcode='42501'; END IF;
+ v_client:=(v_lookup->>'clientId')::uuid; v_execution:=(v_lookup->>'executionId')::uuid;
+ v_operation:=(v_lookup->>'operationId')::uuid; v_revision:=(v_lookup->>'executionRevision')::bigint;
+ v_prepared:=public.iberfit_prepare_command_rc30_v26(private.iberfit_apply_registry_conflict_policy_v26(p_command));
+ v_payload:=v_prepared->'payload'; v_snapshot:=v_payload->'progressSnapshot';
+ SELECT body INTO STRICT v_body FROM public.domain_entities_v26 WHERE entity_type='session_execution'
+ AND entity_id=v_execution AND client_id=v_client AND revision=v_revision AND status='en_curso';
+ SELECT * INTO STRICT v_receipt FROM public.command_receipts_v26 WHERE operation_id=v_operation;
+ -- Verify actual persisted snapshot and separately materialized fields.
+ IF jsonb_typeof(v_snapshot) IS DISTINCT FROM 'object'
+ OR jsonb_typeof(v_snapshot->'results') IS DISTINCT FROM 'object'
+ OR (v_snapshot?'skippedSets' AND jsonb_typeof(v_snapshot->'skippedSets') IS DISTINCT FROM 'object')
+ OR (v_snapshot ?| ARRAY['preparationSourceV1','preparationResults'])
+ OR v_payload?'patch'
+ OR (v_snapshot?'id' AND v_snapshot->>'id' IS DISTINCT FROM v_execution::text)
+ OR (v_snapshot?'clientId' AND v_snapshot->>'clientId' IS DISTINCT FROM v_client::text)
+ OR (v_snapshot?'sessionId' AND v_snapshot->>'sessionId' IS DISTINCT FROM p_session_id::text)
+ OR (v_snapshot?'revision' AND v_snapshot->'revision' IS DISTINCT FROM to_jsonb(v_revision-1))
+ OR v_snapshot->>'occurrenceId' IS NOT NULL
+ OR v_body->'progressSnapshot' IS DISTINCT FROM v_snapshot
+ OR v_body->'items' IS DISTINCT FROM coalesce(v_snapshot->'items','[]'::jsonb)
+ OR v_body->'cursor' IS DISTINCT FROM coalesce(v_snapshot->'cursor','{}'::jsonb)
+ OR v_body->'incidents' IS DISTINCT FROM coalesce(v_snapshot->'incidents','[]'::jsonb)
+ OR v_body->>'progressSavedBy' IS DISTINCT FROM v_actor::text
+ OR v_receipt.processed_at IS NULL
+ OR (v_body->>'progressSavedAt')::timestamptz IS DISTINCT FROM v_receipt.processed_at
+ THEN RAISE EXCEPTION 'EX94_PROGRESS_SNAPSHOT_UNVERIFIED' USING errcode='42501'; END IF;
+ v_rows:=public.iberfit_execution_preparation_read_v1(v_client,p_session_id,v_execution,1);
+ v_submitted:=v_payload?'preparationResults';
+ IF v_rows#>'{executionBody,revision}' IS DISTINCT FROM to_jsonb(v_revision)
+ OR (v_submitted AND (v_payload->'preparationWriteVersion' IS DISTINCT FROM '1'::jsonb
+ OR v_rows#>'{executionBody,preparationResults}' IS DISTINCT FROM v_payload->'preparationResults'))
+ THEN RAISE EXCEPTION 'EX94_PROGRESS_PREPARATION_UNVERIFIED' USING errcode='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.domain_entities_v26 WHERE entity_type='session' AND entity_id=p_session_id
+ AND client_id=v_client AND status='en_curso' AND body->>'activeExecutionId'=v_execution::text)
+ OR (SELECT count(*) FROM public.active_execution_locks_v26 WHERE client_id=v_client AND session_id=p_session_id AND execution_id=v_execution)<>1
+ OR (SELECT count(*) FROM public.domain_events_v26 WHERE operation_id=v_operation AND phase='applied')<>1
+ OR EXISTS(SELECT 1 FROM public.domain_events_v26 WHERE operation_id=v_operation AND phase='related_applied')
+ OR (SELECT count(*) FROM public.domain_events_v26 WHERE operation_id=v_operation AND entity_type='session_execution'
+ AND entity_id=v_execution AND client_id=v_client AND actor_user_id=v_actor AND command_type='EJECUCION_GUARDAR_PROGRESO'
+ AND phase='applied' AND from_status='en_curso' AND to_status='en_curso' AND base_revision=v_revision-1 AND remote_revision=v_revision)<>1
+ THEN RAISE EXCEPTION 'EX94_PROGRESS_TRANSITION_UNVERIFIED' USING errcode='42501'; END IF;
+ RETURN v_lookup||jsonb_build_object('kind','verified-ordinary-progress-evidence',
+ 'submittedSnapshotVerified',true,'projectedFieldsVerified',true,'preparationReadValidated',true,
+ 'submittedPreparationVerified',v_submitted,'activeLockVerified',true,'transitionEventVerified',true,
+ 'fullExecutionVerified',false,'journalRetirementAllowed',false);
+EXCEPTION WHEN no_data_found THEN RAISE EXCEPTION 'EX94_PROGRESS_SNAPSHOT_UNVERIFIED' USING errcode='42501';
+ WHEN invalid_text_representation OR numeric_value_out_of_range OR invalid_datetime_format OR datetime_field_overflow
+ THEN RAISE EXCEPTION 'EX94_PROGRESS_INVALID' USING errcode='22023';
+END;
+$ex94progress$;
+REVOKE ALL ON FUNCTION public.iberfit_ordinary_progress_proof_v1(uuid,jsonb,integer) FROM PUBLIC,anon,authenticated,service_role;
