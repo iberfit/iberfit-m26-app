@@ -1,0 +1,3 @@
+# EX94C.3a — exact cancellation event cardinality (NO-GO)
+
+Parent 0b158fbf33f3a433e7b37cc3a5fa17dd2dc57678 passed isolated QA/PROD definitions, run 48674654915, artifact 16469226928. Previous proof counted matching events but could overlook extra divergent rows for the same operation. Require exactly one applied event and exactly one related event for unlinked cancellation or two for linked cancellation, in addition to existing exact predicates. Two extra-event negative cases per fixture and authenticated minimal-response positive checks. Existing writer, shared reader and guards unchanged. No hosted access, grants, migration, release or journal retirement. Candidate CI pending.

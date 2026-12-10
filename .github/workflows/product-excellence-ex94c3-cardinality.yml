@@ -1,0 +1,32 @@
+name: IBERFIT EX94C3 evidence cardinality
+on:
+  push:
+    branches: [test/ex94c3-evidence-cardinality]
+permissions:
+  contents: read
+concurrency:
+  group: ex94c3-isolated-evidence-cardinality
+  cancel-in-progress: true
+jobs:
+  isolated-pg17:
+    if: github.ref == 'refs/heads/test/ex94c3-evidence-cardinality'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact writer and independent cancellation proof
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex94c3
+          node qa/ex77/verify_preparation_isolated.mjs 2>&1 | tee /tmp/ex94c3/postgres.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex94c3-pg-${{ github.sha }}
+          path: /tmp/ex94c3/
+          retention-days: 14
