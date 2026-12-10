@@ -8,7 +8,7 @@ $closed$;
 GRANT EXECUTE ON FUNCTION public.iberfit_occurrence_preparation_read_v1(uuid,uuid,integer) TO authenticated;
 SET LOCAL ROLE authenticated;
 DO $owner$
-DECLARE c constant uuid:='10000000-0000-4000-8000-000000000084'; o constant uuid:='30000000-0000-4000-8000-000000000083'; reply jsonb;
+DECLARE c constant uuid:='10000000-0000-4000-8000-000000000084'; o constant uuid:='30000000-0000-4000-8000-000000000083'; reply jsonb; denied record;
 BEGIN
  PERFORM set_config('ex77.actor','50000000-0000-4000-8000-000000000084',true);
  PERFORM set_config('ex84.jwt','{}',true);
@@ -22,23 +22,21 @@ BEGIN
   PERFORM private.iberfit_u60_occurrence_preparation_detail_v1(c,o);
   RAISE EXCEPTION 'EX90_DIRECT_PRIVATE_READ_ACCEPTED';
  EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM NOT LIKE 'permission denied for function%' THEN RAISE; END IF; END;
- PERFORM set_config('ex77.actor','50000000-0000-4000-8000-000000000083',true);
- BEGIN
-  PERFORM public.iberfit_occurrence_preparation_read_v1(c,o,1);
-  RAISE EXCEPTION 'EX90_FOREIGN_READ_ACCEPTED';
- EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM IS DISTINCT FROM 'CLIENT_ACCESS_DENIED' THEN RAISE; END IF; END;
- PERFORM set_config('ex77.actor','50000000-0000-4000-8000-000000000088',true);
- PERFORM set_config('ex84.jwt','{"app_metadata":{"iberfit_client_ids":["10000000-0000-4000-8000-000000000084"]}}',true);
- BEGIN
-  PERFORM public.iberfit_occurrence_preparation_read_v1(c,o,1);
-  RAISE EXCEPTION 'EX90_REVOKED_READ_ACCEPTED';
- EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM IS DISTINCT FROM 'CLIENT_ACCESS_DENIED' THEN RAISE; END IF; END;
- PERFORM set_config('ex77.actor','50000000-0000-4000-8000-000000000090',true);
- PERFORM set_config('ex84.jwt','{}',true);
- BEGIN
-  PERFORM public.iberfit_occurrence_preparation_read_v1(c,o,1);
-  RAISE EXCEPTION 'EX90_ADMIN_READ_ACCEPTED';
- EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM IS DISTINCT FROM 'CLIENT_ACCESS_DENIED' THEN RAISE; END IF; END;
+ -- Same denial contract for three distinct actors; every case must execute.
+ FOR denied IN SELECT * FROM (VALUES
+   ('50000000-0000-4000-8000-000000000083','{}','EX90_FOREIGN_READ_ACCEPTED'),
+   ('50000000-0000-4000-8000-000000000088','{"app_metadata":{"iberfit_client_ids":["10000000-0000-4000-8000-000000000084"]}}','EX90_REVOKED_READ_ACCEPTED'),
+   ('50000000-0000-4000-8000-000000000090','{}','EX90_ADMIN_READ_ACCEPTED')
+ ) AS cases(actor,jwt,failure) LOOP
+  PERFORM set_config('ex77.actor',denied.actor,true);
+  PERFORM set_config('ex84.jwt',denied.jwt,true);
+  BEGIN
+   PERFORM public.iberfit_occurrence_preparation_read_v1(c,o,1);
+   RAISE EXCEPTION '%',denied.failure;
+  EXCEPTION WHEN insufficient_privilege THEN
+   IF SQLERRM IS DISTINCT FROM 'CLIENT_ACCESS_DENIED' THEN RAISE; END IF;
+  END;
+ END LOOP;
 END;
 $owner$;
 RESET ROLE;

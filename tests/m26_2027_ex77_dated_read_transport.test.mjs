@@ -5,10 +5,8 @@ import {resolveM26Runtime,createM26Transport,M26_QA_PROJECT_REF,M26_QA_SUPABASE_
 import {createOccurrencePrivateReader} from '../src/m26/workflows/occurrence-private-reader.js';
 const raw={enabled:true,qaOnly:true,projectRef:M26_QA_PROJECT_REF,url:M26_QA_SUPABASE_ORIGIN,publishableKey:'pk_synthetic_contract_only',preparationReadCertificationEnabled:true};
 const cfg=(host='m26-canary.iberfit.cl',patch={})=>resolveM26Runtime({...raw,...patch},{hostname:host});
-const [client,session,occurrence,execution]=[1,2,3,4].map(n=>'10000000-0000-4000-8000-00000000010'+n);
+import {client,occurrence,execution,row as observation,fixture as response} from './helpers/preparation-private-read-fixture.mjs';
 const query={clientId:client,occurrenceId:occurrence};
-const observation={blockId:'b',exerciseId:'squat',number:1,reps:10,load:'20 kg'};
-function response(){const p={clientId:client,sessionId:session,queue:[{blockId:'b',exerciseId:'squat',prescription:{measurementProfile:'strength',plannedWarmupMinutes:'5',prescriptionNotes:'Series de aproximación: 10 × 20 kg.'}}],blocks:[{id:'b'}]};return {kind:'private-occurrence',preparationContractVersion:1,occurrence:{id:occurrence,clientId:client,sessionId:session,appointmentId:null,localDate:'2026-12-09',timeZone:'America/Santiago',status:'completada',revision:3,executionId:execution},prescriptionSnapshot:p,executionBody:{id:execution,clientId:client,sessionId:session,occurrenceId:occurrence,revision:3,status:'completada',sourceSnapshot:structuredClone(p),queue:structuredClone(p.queue),preparationResults:[{...observation}]}};}
 const wire=(body,status=200)=>({ok:status===200,status,headers:{get:()=> 'application/json'},json:async()=>body});
 test('EX90 certification is default-off, exact Canary-only and cannot enable PROD',async()=>{
  assert.equal(cfg().preparationReadCertificationEnabled,true);
