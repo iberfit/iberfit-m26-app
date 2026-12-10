@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildStagedOrdinaryPreparationCommand as build,verifyStagedOrdinaryPreparationReceipt} from '../src/m26/workflows/ordinary-preparation-command.js';
+import {buildStagedOrdinaryPreparationCommand as build,verifyStagedOrdinaryPreparationReceipt,createStagedOrdinaryRecoveryCoordinator} from '../src/m26/workflows/ordinary-preparation-command.js';
 import {buildProgressExecutionCommand} from '../src/m26/workflows/session-execution.js';
 import {client,session,execution,other,row,fixture} from './helpers/preparation-private-read-fixture.mjs';
 const op='60000000-0000-4000-8000-000000000091';
@@ -111,4 +111,82 @@ test('EX92B receipt verification covers each supported ordinary transition and r
    assert.throws(()=>verify(cmd,reply,{actorUserId:client}),/RECEIPT_UNVERIFIED/);
   }
  }
+});
+
+
+const coordinatorProject='gjztkdwfmunnzhtvxrsu';
+function coordinatorFixture({journal,context,send,read}={}){
+ const values=new Map(),calls=[];
+ const store=journal??{capability:'encrypted-ordinary-command-journal-staged',
+  readPending:async t=>values.get(t.sessionId)??null,
+  writePending:async(t,c)=>{if(values.has(t.sessionId))return {verified:true,alreadyPresent:true};values.set(t.sessionId,structuredClone(c));return {verified:true,alreadyPresent:false};}};
+ const auth=()=>({userId:ackActor,projectRef:coordinatorProject,workspaceClientId:client,clientId:client,sessionId:session,role:'client',epoch:'auth-1',accessToken:'synthetic',authorized:true});
+ let dispatched=false;
+ const transport={
+  ordinaryPreparationCommand:async(token,cmd)=>{calls.push('send');dispatched=true;return send?send(token,cmd):receiptFor(cmd);},
+  ordinaryPreparationPrivateRead:async(token,scope)=>{calls.push(dispatched?'readback':'baseline');return read?read(token,scope,dispatched):evidence(dispatched?[row]:[],dispatched?3:2);}};
+ const setup=()=>createStagedOrdinaryRecoveryCoordinator({certificationVersion:1,projectRef:coordinatorProject,ownerId:ackActor,journal:store,transport,getAuthContext:context??auth});
+ return {coordinator:setup(),setup,store,values,calls,auth};
+}
+const coordTarget={clientId:client,sessionId:session};
+const submitInput=()=>({action:'progress',execution:local(),baseRevision:2,operationId:op});
+test('EX92D default off and QA-only dedicated transport; no generic fallback or retry/delete',async()=>{
+ const disabled=createStagedOrdinaryRecoveryCoordinator();
+ await assert.rejects(disabled.submit(submitInput()),/NOT_CERTIFIED/);
+ assert.throws(()=>createStagedOrdinaryRecoveryCoordinator({certificationVersion:1,projectRef:'pjhmrhejsoofmouedavw'}),/DEPENDENCIES_REQUIRED/);
+ const {coordinator}=coordinatorFixture();
+ for(const method of ['retry','clearPending','deletePending'])assert.equal(Object.hasOwn(coordinator,method),false);
+});
+test('EX92D fresh baseline then durable claim then exact receipt and independent readback; journal retained',async()=>{
+ const f=coordinatorFixture();const result=await f.coordinator.submit(submitInput());
+ assert.deepEqual(f.calls,['baseline','send','readback']);
+ assert.deepEqual(result,{state:'preparation-evidence-verified',operationId:op,executionRevision:3,journalRetained:true,fullExecutionVerified:false});
+ assert.equal(f.values.size,1);
+ assert.deepEqual(await f.setup().inspectPending(coordTarget),{state:'recovery-required',journalRetained:true,remoteStateKnown:false});
+ await assert.rejects(f.setup().submit({...submitInput(),operationId:other}),/RECOVERY_REQUIRED/);
+ assert.deepEqual(f.calls,['baseline','send','readback']);
+});
+test('EX92D ambiguous loss, conflict or duplicate receipt preserve original and forbid a second dispatch',async()=>{
+ for(const send of [()=>{throw Error('synthetic connection lost');},(_t,c)=>({...receiptFor(c),kind:'conflict'}),(_t,c)=>receiptFor(c,{duplicate:true})]){
+  const f=coordinatorFixture({send});await assert.rejects(f.coordinator.submit(submitInput()));
+  assert.equal(f.values.size,1);assert.deepEqual(f.calls,['baseline','send']);
+  await assert.rejects(f.setup().submit(submitInput()),/RECOVERY_REQUIRED/);
+  assert.equal(f.calls.filter(c=>c==='send').length,1);
+ }
+});
+test('EX92D ACK without independent exact revision and rows is not a persistence confirmation',async()=>{
+ for(const raw of [evidence([row],4),evidence([],3),evidence([{...row,reps:9}],3)]){
+  const f=coordinatorFixture({read:(_t,_s,after)=>after?raw:evidence()});
+  await assert.rejects(f.coordinator.submit(submitInput()),/READBACK_MISMATCH/);
+  assert.equal(f.values.size,1);assert.deepEqual(f.calls,['baseline','send','readback']);
+ }
+});
+test('EX92D changed baseline is refused before local claim or remote write',async()=>{
+ const f=coordinatorFixture({read:()=>evidence([{...row,reps:9}])});
+ await assert.rejects(f.coordinator.submit(submitInput()),/BASELINE_DIVERGED/);
+ assert.equal(f.values.size,0);assert.deepEqual(f.calls,['baseline']);
+});
+test('EX92D cross-instance concurrent claim permits exactly one first dispatch',async()=>{
+ const f=coordinatorFixture(),b=f.setup();
+ const outcomes=await Promise.allSettled([f.coordinator.submit(submitInput()),b.submit(submitInput())]);
+ assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);
+ assert.equal(f.calls.filter(c=>c==='send').length,1);assert.equal(f.values.size,1);
+});
+test('EX92D auth epoch changes during remote operation suppress success and preserve original',async()=>{
+ let epoch='auth-1';
+ const auth=()=>({userId:ackActor,projectRef:coordinatorProject,workspaceClientId:client,clientId:client,sessionId:session,role:'client',epoch,accessToken:'synthetic',authorized:true});
+ const f=coordinatorFixture({context:auth,send:(_t,c)=>{epoch='auth-2';return receiptFor(c);}});
+ await assert.rejects(f.coordinator.submit(submitInput()),/AUTH_CONTEXT_CHANGED/);
+ assert.deepEqual(f.calls,['baseline','send']);assert.equal(f.values.size,1);
+});
+test('EX92D missing durable readback prevents dispatch and empty local record never proves remote absence',async()=>{
+ const journal={capability:'encrypted-ordinary-command-journal-staged',readPending:async()=>null,writePending:async()=>({verified:true,alreadyPresent:false})};
+ const f=coordinatorFixture({journal});await assert.rejects(f.coordinator.submit(submitInput()),/JOURNAL_UNVERIFIED/);
+ assert.deepEqual(f.calls,['baseline']);
+ assert.deepEqual(await f.coordinator.inspectPending(coordTarget),{state:'no-local-record',journalRetained:false,remoteStateKnown:false});
+});
+test('EX92D start uses exact new execution revision and independently verifies empty enrollment',async()=>{
+ const f=coordinatorFixture({read:()=>evidence([],1)});
+ const result=await f.coordinator.submit({action:'start',execution:local({revision:0,preparationResults:[]}),baseRevision:7,operationId:op});
+ assert.deepEqual(f.calls,['send','readback']);assert.equal(result.executionRevision,1);assert.equal(f.values.size,1);
 });

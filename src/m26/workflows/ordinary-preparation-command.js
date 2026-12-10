@@ -2,7 +2,7 @@
 // The integration must supply fresh, authenticated readback evidence, never an
 // ACK alone or a locally fabricated enrollment. All existing builders stay closed.
 import {buildStartExecutionCommand,buildProgressExecutionCommand,buildExecutionCommand,buildPauseExecutionCommand,buildResumeExecutionCommand,buildCancelExecutionCommand} from './session-execution.js';
-import {ordinaryPreparationScope,ordinaryPreparationEnvelope} from './ordinary-preparation-reader.js';
+import {ordinaryPreparationScope,ordinaryPreparationEnvelope,createOrdinaryPreparationReader} from './ordinary-preparation-reader.js';
 import {validatePreparationObservations,hasPreparationObservations} from './strength-preparation.js';
 const fail=reason=>{throw Error('M26_PREPARATION_COMMAND_'+reason);};
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -104,4 +104,91 @@ export function verifyStagedOrdinaryPreparationReceipt({certificationVersion=0,c
  return Object.freeze({kind:'verified-ordinary-command-receipt',operationId:command.operationId,
   commandType:command.type,clientId:command.clientId,entityId:command.entityId,actorUserId,
   executionId,executionRevision,remoteRevision:revision,duplicate:reply.duplicate});
+}
+
+
+// EX92D: staged composition only. The dedicated authenticated write adapter
+// does not yet exist in the hosted runtime. Never use generic execute fallback.
+const recoveryFail=reason=>{throw Error('EX92D_'+reason);};
+const qaProject='gjztkdwfmunnzhtvxrsu';
+function recoveryTarget(input){
+ if(!uuidValue(input?.clientId)||!uuidValue(input?.sessionId))recoveryFail('SCOPE_INVALID');
+ return Object.freeze({clientId:input.clientId,sessionId:input.sessionId});
+}
+function exactPreparationRows(expected,actual){
+ if(!Array.isArray(expected)||expected.length!==actual.length)return false;
+ const byId=new Map(actual.map(row=>[key(row),row]));
+ return expected.every(row=>{const found=byId.get(key(row));return found&&equal(row,found);});
+}
+export function createStagedOrdinaryRecoveryCoordinator({certificationVersion=0,projectRef,ownerId,journal,transport,getAuthContext}={}){
+ if(certificationVersion!==1)return Object.freeze({enabled:false,submit:async()=>recoveryFail('NOT_CERTIFIED'),inspectPending:async()=>recoveryFail('NOT_CERTIFIED')});
+ if(projectRef!==qaProject||!uuidValue(ownerId)||journal?.capability!=='encrypted-ordinary-command-journal-staged'||
+  !['readPending','writePending'].every(k=>typeof journal[k]==='function')||
+  !['ordinaryPreparationCommand','ordinaryPreparationPrivateRead'].every(k=>typeof transport?.[k]==='function')||
+  typeof getAuthContext!=='function')recoveryFail('DEPENDENCIES_REQUIRED');
+ const active=new Set();
+ async function auth(target){
+  const s=await getAuthContext();
+  if(s?.userId!==ownerId||s.projectRef!==projectRef||s.workspaceClientId!==target.clientId||s.sessionId!==target.sessionId||
+   !['client','cliente','coach'].includes(s.role)||s.authorized!==true||
+   typeof s.epoch!=='string'||!s.epoch.trim()||s.epoch.length>200||
+   typeof s.accessToken!=='string'||!s.accessToken.trim()||s.accessToken.length>16384||
+   (s.role!=='coach'&&s.clientId!==target.clientId))recoveryFail('AUTH_CONTEXT_INVALID');
+  return {userId:s.userId,role:s.role,epoch:s.epoch,accessToken:s.accessToken,clientId:s.clientId??null};
+ }
+ async function guarded(target,before){
+  const current=await auth(target);
+  if(Object.keys(before).some(k=>before[k]!==current[k]))recoveryFail('AUTH_CONTEXT_CHANGED');
+  return current;
+ }
+ async function pendingMatches(target,command,before){
+  const persisted=await journal.readPending(target);await guarded(target,before);
+  if(!persisted||JSON.stringify(persisted)!==JSON.stringify(command))recoveryFail('JOURNAL_UNVERIFIED');
+ }
+ async function inspectPending(input){
+  const target=recoveryTarget(input),before=await auth(target);
+  const pending=await journal.readPending(target);await guarded(target,before);
+  return Object.freeze({state:pending?'recovery-required':'no-local-record',journalRetained:Boolean(pending),remoteStateKnown:false});
+ }
+ async function submit(input={}){
+  // Capture all caller-owned values before awaiting anything.
+  const captured=structuredClone(input);
+  const execution=captured.execution;
+  const target=recoveryTarget(execution);
+  const scope=target.clientId+'|'+target.sessionId;
+  if(active.has(scope))recoveryFail('IN_FLIGHT');
+  active.add(scope);
+  try{
+   const before=await auth(target);
+   const pending=await journal.readPending(target);await guarded(target,before);
+   if(pending)recoveryFail('RECOVERY_REQUIRED');
+   const reader=createOrdinaryPreparationReader({enabled:true,transport,getAuthContext:()=>guarded(target,before)});
+   const evidence=captured.action==='start'?undefined:await reader.readBaseline({execution,expectedRevision:captured.baseRevision});
+   await guarded(target,before);
+   const command=buildStagedOrdinaryPreparationCommand({certificationVersion:1,action:captured.action,
+    execution,baseRevision:captured.baseRevision,operationId:captured.operationId,appointmentId:captured.appointmentId,evidence});
+   const expected=structuredClone(execution.preparationResults??[]);
+   const written=await journal.writePending(target,command);await guarded(target,before);
+   if(written?.verified!==true||written.alreadyPresent!==false)recoveryFail('RECOVERY_REQUIRED');
+   await pendingMatches(target,command,before);
+   const dispatch=await guarded(target,before);
+   // Exactly one first dispatch by the durable insertion winner; retain on
+   // errors, non-ACK, duplicate or later reads. No resend/retirement method.
+   const reply=await transport.ordinaryPreparationCommand(dispatch.accessToken,structuredClone(command));await guarded(target,before);
+   const ack=verifyStagedOrdinaryPreparationReceipt({certificationVersion:1,command,reply,actorUserId:before.userId});
+   if(ack.duplicate)recoveryFail('DUPLICATE_REQUIRES_RECONCILIATION');
+   const readScope=ordinaryPreparationScope({...target,executionId:ack.executionId});
+   const latest=await guarded(target,before);
+   const raw=await transport.ordinaryPreparationPrivateRead(latest.accessToken,readScope);await guarded(target,before);
+   const body=ordinaryPreparationEnvelope(raw,readScope).executionBody;
+   if(body.revision!==ack.executionRevision||!validatePreparationObservations({...execution,preparationResults:body.preparationResults})||
+    !exactPreparationRows(expected,body.preparationResults))recoveryFail('READBACK_MISMATCH');
+   await pendingMatches(target,command,before);
+   // This is evidence of preparation rows only, never a complete workout
+   // confirmation. No journal clearing, automatic retry or live UI mounting.
+   return Object.freeze({state:'preparation-evidence-verified',operationId:ack.operationId,
+    executionRevision:ack.executionRevision,journalRetained:true,fullExecutionVerified:false});
+  }finally{active.delete(scope);}
+ }
+ return Object.freeze({enabled:true,submit,inspectPending});
 }
