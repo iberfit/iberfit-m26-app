@@ -30,6 +30,7 @@ test('freeze occurs only after original authorization, transition, start patch a
  before('-- EX45: opt in only at start',"perform public.iberfit_persist_entity_v26('session_execution',v_execution_id");
 });
 test('freeze uses canonical server blocks and supported published snapshot shapes',()=>{
+ assert.match(sql,/if \(case jsonb_typeof\(v_body->'publishedSnapshot'\)[\s\S]*?else true end\) then/);
  assert.match(sql,/when 'array' then v_body->'publishedSnapshot' is distinct from v_body->'blocks'/);
  assert.match(sql,/when 'object' then v_body#>'\{publishedSnapshot,blocks\}' is distinct from v_body->'blocks'/);
  assert.match(sql,/v_preparation_queue:=private\.iberfit_u32_build_execution_queue_v1\(v_body->'blocks'\)/);

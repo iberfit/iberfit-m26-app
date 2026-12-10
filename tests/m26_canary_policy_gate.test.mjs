@@ -274,6 +274,8 @@ test('real-write aggregate requires all five actual results or existing verified
 
 test('specialized gates mirror every actual workflow PR trigger and never accept skipped checks',()=>{
  const groups=[
+  {"workflow":".github/workflows/product-excellence-recovery-isolated.yml","checks":["native-indexeddb","isolated-postgres-wrappers"]},
+  {"workflow":".github/workflows/product-excellence-preparation-isolated.yml","checks":["isolated-pg17-preparation-ddl-reader"]},
   {
     "workflow": ".github/workflows/m26-c-connected360-isolated-pg17.yml",
     "checks": [
