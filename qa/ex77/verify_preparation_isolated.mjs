@@ -8,6 +8,7 @@ import {readFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {stageDatedPreparation} from '../../scripts/ex43_stage_dated_preparation.mjs';
 import {stagePreparationReader} from '../../scripts/ex44_stage_preparation_reader.mjs';
+import {stageOrdinaryReadback,ordinaryReadSignature} from '../../scripts/ex91_stage_ordinary_readback.mjs';
 import {stageOrdinaryPreparation} from '../../scripts/ex45_stage_ordinary_preparation.mjs';
 import {buildPreparationSqlProbe,preparationSqlCoreSha256,preparationSqlFixtures} from '../../scripts/ex42_preparation_sql_probe.mjs';
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
@@ -19,6 +20,7 @@ const dated=stageDatedPreparation(read('../../docs/product/ex43/u31-reviewed-def
 const readerSource=read('../../docs/product/ex44/u60-reviewed-definition.sql.txt');
 const reader=stagePreparationReader(readerSource);
 const ordinary=stageOrdinaryPreparation(history.slice(history.indexOf('CREATE OR REPLACE FUNCTION ')),{queueDefinition});
+const ordinaryRead=stageOrdinaryReadback();
 const specs=[
  ['private.iberfit_u31_occurrence_transition_v1(jsonb)',dated],
  ['public.iberfit_execute_command_v26_rc29(jsonb)',ordinary]
@@ -89,7 +91,8 @@ try {
   // Clone only the synthetic baseline; commit fixture data to allow independent connections.
   console.log('EX88_PHASE: actual gateway authorization and RLS '+environment);
   const variant=environment==='prod'?'prod-hardened':'qa';
-  sql('BEGIN;'+read('./ex81-boundary-fixture.sql')+statements([completion])+install+attest+read('./ex83-concurrency-fixture.sql')+read('./ex88-writer-authorization-fixture.sql')+buildAuthorizationCatalog(authorization,{variant,sha,assertSql,definitionMatches})+(environment==='prod'?buildRevocationTransition(authorization,{fixture:true}):'')+installWriterGateway(writerGateway,{sha,assertSql,definitionMatches})+read('./ex88-writer-authorization-probe.sql')+read('../../docs/product/ex90/dated-preparation-read-gateway.sql.txt')+read('./ex90-dated-read-gateway-probe.sql')+assertSql("to_regprocedure('public.iberfit_occurrence_preparation_read_v1(uuid,uuid,integer)') IS NULL",'EX90_GATEWAY_ROLLBACK')+'ROLLBACK;');
+  sql('BEGIN;'+read('./ex81-boundary-fixture.sql')+statements([completion])+install+attest+read('./ex83-concurrency-fixture.sql')+read('./ex88-writer-authorization-fixture.sql')+buildAuthorizationCatalog(authorization,{variant,sha,assertSql,definitionMatches})+(environment==='prod'?buildRevocationTransition(authorization,{fixture:true}):'')+installWriterGateway(writerGateway,{sha,assertSql,definitionMatches})+read('./ex88-writer-authorization-probe.sql')+read('../../docs/product/ex90/dated-preparation-read-gateway.sql.txt')+read('./ex90-dated-read-gateway-probe.sql')+assertSql("to_regprocedure('public.iberfit_occurrence_preparation_read_v1(uuid,uuid,integer)') IS NULL",'EX90_GATEWAY_ROLLBACK')+ordinaryRead.definition+ordinaryRead.requiredRevocation+read('./ex91-ordinary-readback-probe.sql')+ordinaryRead.rollback+assertSql("to_regprocedure("+lit(ordinaryReadSignature)+") IS NULL",'EX91_GATEWAY_ROLLBACK')+'ROLLBACK;');
+  console.log('EX91_ORDINARY_READBACK_PASS '+environment);
   console.log('EX88_WRITER_AUTHORIZATION_PASS '+environment);
   console.log('EX90_DATED_READ_GATEWAY_PASS '+environment);
   const concurrencyDb='iberfit_ex83_'+environment;

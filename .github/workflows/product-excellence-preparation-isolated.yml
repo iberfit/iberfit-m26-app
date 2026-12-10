@@ -27,6 +27,8 @@ on:
       - 'tests/helpers/preparation-private-read-fixture.mjs'
       - 'docs/product/ex90/dated-preparation-read-gateway.sql.txt'
       - 'src/m26/supabase-transport.js'
+      - 'scripts/ex91_stage_ordinary_readback.mjs'
+      - 'tests/m26_2027_ex77_ordinary_readback.test.mjs'
       - 'scripts/ex87_stage_revocation_transition.mjs'
   workflow_dispatch:
 permissions:
