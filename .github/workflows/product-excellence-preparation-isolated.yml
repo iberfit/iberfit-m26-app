@@ -22,6 +22,9 @@ on:
       - 'tests/m26_2027_ex77_revocation_transition.test.mjs'
       - 'tests/m26_2027_ex77_writer_authorization.test.mjs'
       - 'tests/m26_2027_ex77_concurrent_closure.test.mjs'
+      - 'tests/m26_2027_ex77_dated_read_transport.test.mjs'
+      - 'docs/product/ex90/dated-preparation-read-gateway.sql.txt'
+      - 'src/m26/supabase-transport.js'
       - 'scripts/ex87_stage_revocation_transition.mjs'
   workflow_dispatch:
 permissions:
