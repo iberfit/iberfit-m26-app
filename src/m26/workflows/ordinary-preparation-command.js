@@ -17,7 +17,9 @@ function checkEvidence(execution,scope,evidence,baseRevision,rows,canWrite){
  const local=new Map(rows.map(row=>[key(row),row]));
  for(const prior of stored.preparationResults){
   const next=local.get(key(prior));
-  if(!next||(!canWrite&&!equal(prior,next)))fail('UNCONFIRMED_OBSERVATIONS');
+  // Until an explicit correction protocol is certified, a previously stored
+  // value must match even when progress/completion can append new rows.
+  if(!next||!equal(prior,next))fail('UNCONFIRMED_OBSERVATIONS');
  }
  if(!canWrite&&local.size!==stored.preparationResults.length)fail('UNCONFIRMED_OBSERVATIONS');
 }

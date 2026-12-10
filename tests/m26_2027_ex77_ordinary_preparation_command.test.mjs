@@ -86,3 +86,29 @@ test('EX92B start without exact related execution receipt cannot prove enrollmen
   const reply=receiptFor(cmd);change(reply);assert.throws(()=>verify(cmd,reply),/RECEIPT_EXECUTION_MISMATCH/);
  }
 });
+
+
+test('EX92B progress and completion cannot silently correct an already persisted observation',()=>{
+ for(const action of ['progress','complete']){
+  const status=action==='complete'?'completed':'active';
+  const feedback={sessionRpe:7,comment:'synthetic',pain:false};
+  for(const changed of [{...row,reps:row.reps===1?2:1},{...row,load:row.load==='25 kg'?'20 kg':'25 kg'}]){
+   const e=local({status,feedback,preparationResults:[changed]});
+   const before=structuredClone(e),prior=evidence([row]),priorBefore=structuredClone(prior);
+   assert.throws(()=>build(options({action,execution:e,evidence:prior})),/UNCONFIRMED_OBSERVATIONS/);
+   assert.deepEqual(e,before);assert.deepEqual(prior,priorBefore);
+  }
+  const exact=build(options({action,execution:local({status,feedback}),evidence:evidence([row])}));
+  assert.deepEqual(exact.payload.preparationResults,[row]);
+ }
+});
+test('EX92B receipt verification covers each supported ordinary transition and rejects a foreign actor',()=>{
+ for(const [action,status] of [['progress','active'],['complete','completed'],['pause','paused'],['resume','active'],['cancel','cancelled']]){
+  const cmd=build(options({action,execution:local({status,cancellationReason:'synthetic',feedback:{sessionRpe:7,comment:'synthetic',pain:false}}),evidence:evidence([row])}));
+  for(const duplicate of [false,true]){
+   const reply=receiptFor(cmd,{duplicate});
+   assert.equal(verify(cmd,reply).commandType,cmd.type);
+   assert.throws(()=>verify(cmd,reply,{actorUserId:client}),/RECEIPT_UNVERIFIED/);
+  }
+ }
+});
