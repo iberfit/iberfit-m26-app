@@ -52,3 +52,18 @@ test('EX90 staged gateway has no grant and isolated probe requires closed privat
  assert.match(sql,/REVOKE ALL ON FUNCTION public\.iberfit_occurrence_preparation_read_v1/);assert.doesNotMatch(sql,/GRANT EXECUTE/);
  for(const marker of ['EX90 gateway closed by default','EX90_REVOKED_READ_ACCEPTED','EX90_FOREIGN_READ_ACCEPTED','EX90_WRONG_VERSION_ACCEPTED','EX90_ANON_READ_ACCEPTED','EX90 legacy response unchanged','DROP FUNCTION public.iberfit_occurrence_preparation_read_v1'])assert.ok(probe.includes(marker),marker);
 });
+
+test('EX90 shared scope preserves legacy wire contract and independent release switches',async()=>{
+ const calls=[];const payload=response();
+ delete payload.preparationContractVersion;delete payload.executionBody.preparationResults;
+ const transport=createM26Transport(cfg('m26-canary.iberfit.cl',{preparationReadCertificationEnabled:false}),{fetchImpl:async(url,opts)=>{calls.push({url,opts});return wire(payload)}});
+ await assert.rejects(transport.occurrencePreparationPrivateRead('jwt',query),/M26_PREPARATION_READ_NOT_RELEASED/);
+ await assert.rejects(transport.occurrencePrivateRead('jwt',{...query,clientId:[client]}),/M26_OCCURRENCE_PRIVATE_READ_FILTER_INVALID/);
+ assert.equal(calls.length,0);
+ assert.deepEqual(await transport.occurrencePrivateRead('jwt',query),payload);
+ assert.equal(calls[0].url,M26_QA_SUPABASE_ORIGIN+'/rest/v1/rpc/iberfit_occurrence_detail_v1');
+ assert.deepEqual(JSON.parse(calls[0].opts.body),{p_client_id:client,p_occurrence_id:occurrence});
+ payload.occurrence.id=execution;
+ await assert.rejects(transport.occurrencePrivateRead('jwt',query),/M26_OCCURRENCE_PRIVATE_READ_RESPONSE_INVALID/);
+ assert.equal(calls.length,2);
+});

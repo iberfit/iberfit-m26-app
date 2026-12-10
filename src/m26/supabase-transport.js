@@ -1085,26 +1085,35 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     return Object.freeze({...result,occurrences:Object.freeze(result.occurrences)});
   }
 
+  // Shared query and scope validation; release and version remain route-specific.
+  function validateOccurrenceReadQuery(query,errorCode){
+    if(!query||typeof query!=='object'||Array.isArray(query)
+      ||Object.keys(query).length!==2
+      ||Object.keys(query).some(key=>!['clientId','occurrenceId'].includes(key))
+      ||typeof query.clientId!=='string'||!UUID_PATTERN.test(query.clientId)
+      ||typeof query.occurrenceId!=='string'||!UUID_PATTERN.test(query.occurrenceId))
+      throw new Error(errorCode);
+  }
+
+  function validateOccurrenceReadScope(result,query,errorCode){
+    if(!result||typeof result!=='object'||Array.isArray(result)
+      ||result.kind!=='private-occurrence'
+      ||String(result.occurrence?.id||'').toLowerCase()!==query.occurrenceId.toLowerCase()
+      ||String(result.occurrence?.clientId||'').toLowerCase()!==query.clientId.toLowerCase())
+      throw new Error(errorCode);
+  }
+
   // U60 opt-in QA, or explicitly staged production UX AFTER protected rollout.
   // Never fall back to legacy; the SQL RPC independently checks owner/RLS.
   async function occurrencePrivateRead(token,query){
     if(runtime.qaOnly!==true&&runtime.datedTrainingProductionReleased!==true)
       throw new Error('M26_OCCURRENCE_PRIVATE_READ_NOT_RELEASED');
-    if(!query||typeof query!=='object'||Array.isArray(query)
-      ||Object.keys(query).length!==2
-      ||Object.keys(query).some(key=>!['clientId','occurrenceId'].includes(key))
-      ||!UUID_PATTERN.test(String(query.clientId||''))
-      ||!UUID_PATTERN.test(String(query.occurrenceId||'')))
-      throw new Error('M26_OCCURRENCE_PRIVATE_READ_FILTER_INVALID');
+    validateOccurrenceReadQuery(query,'M26_OCCURRENCE_PRIVATE_READ_FILTER_INVALID');
     const result=await request('/rest/v1/rpc/'+OCCURRENCE_PRIVATE_READ_RPC,{
       method:'POST',token,
       body:JSON.stringify({p_client_id:query.clientId,p_occurrence_id:query.occurrenceId}),
     });
-    if(!result||typeof result!=='object'||Array.isArray(result)
-      ||result.kind!=='private-occurrence'
-      ||String(result.occurrence?.id||'').toLowerCase()!==query.occurrenceId.toLowerCase()
-      ||String(result.occurrence?.clientId||'').toLowerCase()!==query.clientId.toLowerCase())
-      throw new Error('M26_OCCURRENCE_PRIVATE_READ_RESPONSE_INVALID');
+    validateOccurrenceReadScope(result,query,'M26_OCCURRENCE_PRIVATE_READ_RESPONSE_INVALID');
     return result;
   }
 
@@ -1116,20 +1125,13 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
       throw new Error('M26_PREPARATION_READ_NOT_RELEASED');
     if(typeof token!=='string'||!token.trim()||/[\u0000-\u001f\u007f]/u.test(token))
       throw new Error('M26_AUTH_REQUIRED');
-    if(!query||typeof query!=='object'||Array.isArray(query)
-      ||Object.keys(query).length!==2
-      ||Object.keys(query).some(key=>!['clientId','occurrenceId'].includes(key))
-      ||typeof query.clientId!=='string'||!UUID_PATTERN.test(query.clientId)
-      ||typeof query.occurrenceId!=='string'||!UUID_PATTERN.test(query.occurrenceId))
-      throw new Error('M26_PREPARATION_READ_FILTER_INVALID');
+    validateOccurrenceReadQuery(query,'M26_PREPARATION_READ_FILTER_INVALID');
     const result=await request('/rest/v1/rpc/'+OCCURRENCE_PREPARATION_READ_RPC,{
       method:'POST',token,signal,
       body:JSON.stringify({p_client_id:query.clientId,p_occurrence_id:query.occurrenceId,p_version:1}),
     });
-    if(!result||typeof result!=='object'||Array.isArray(result)
-      ||result.kind!=='private-occurrence'||result.preparationContractVersion!==1
-      ||String(result.occurrence?.id||'').toLowerCase()!==query.occurrenceId.toLowerCase()
-      ||String(result.occurrence?.clientId||'').toLowerCase()!==query.clientId.toLowerCase()
+    validateOccurrenceReadScope(result,query,'M26_PREPARATION_READ_RESPONSE_INVALID');
+    if(result.preparationContractVersion!==1
       ||!Object.hasOwn(result,'executionBody')
       ||(result.executionBody!==null&&(!result.executionBody||typeof result.executionBody!=='object'
         ||Array.isArray(result.executionBody)||!Array.isArray(result.executionBody.preparationResults)))
