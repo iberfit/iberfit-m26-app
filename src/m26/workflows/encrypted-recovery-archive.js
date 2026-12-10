@@ -239,3 +239,110 @@ export function createProtectedRecoveryReview({ownerId,projectRef,store,getScope
   }
   return Object.freeze({review,cancel,destroy,status:()=>disposed?'retired':active?'busy':'locked'});
 }
+
+
+// EX92C · staged ordinary command journal. Reuse EX34 crypto primitives,
+// U60 owner lease and U45 atomic store. One slot per owner/project/client/
+// session (NOT execution): a new execution ID cannot bypass pending start.
+// No network, automatic replay, retirement or runtime activation.
+const ORDINARY_TRANSITIONS=new Set(['EJECUCION_GUARDAR_PROGRESO','EJECUCION_COMPLETAR','EJECUCION_PAUSAR','EJECUCION_REANUDAR','EJECUCION_CANCELAR']);
+const journalFail=reason=>{throw new Error('EX92C_'+reason);};
+const journalId=v=>typeof v==='string'&&UUID.test(v);
+const journalObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+function rejectJournalCredentials(value){
+ if(!value||typeof value!=='object')return;
+ for(const [name,entry] of Object.entries(value)){
+  if(/^(?:token|access[_-]?token|refresh[_-]?token|password|authorization|jwt|recovery[_-]?phrase|api[_-]?key)$/iu.test(name))journalFail('CREDENTIAL_FIELD');
+  rejectJournalCredentials(entry);
+ }
+}
+function validateOrdinaryJournalCommand(command,target){
+ if(!journalObject(command)||!journalId(command.operationId)||command.clientId!==target.clientId||
+   !Number.isSafeInteger(command.baseRevision)||command.baseRevision<1||command.baseRevision===Number.MAX_SAFE_INTEGER||
+   !journalObject(command.payload))journalFail('COMMAND_INVALID');
+ const start=command.type==='SESION_INICIAR';
+ const p=command.payload;
+ if(start){
+  if(command.entityType!=='session'||command.entityId!==target.sessionId||!journalId(p.executionId)||
+    p.preparationWriteVersion!==1||p.patch?.activeExecutionId!==p.executionId)journalFail('COMMAND_SCOPE_MISMATCH');
+ }else{
+  const snapshot=command.type==='EJECUCION_GUARDAR_PROGRESO'?p.progressSnapshot:p.patch;
+  if(!ORDINARY_TRANSITIONS.has(command.type)||command.entityType!=='session_execution'||!journalId(command.entityId)||
+    snapshot?.id!==command.entityId||snapshot.clientId!==target.clientId||snapshot.sessionId!==target.sessionId||
+    snapshot.occurrenceId!=null||snapshot.revision!==command.baseRevision)journalFail('COMMAND_SCOPE_MISMATCH');
+ }
+ rejectJournalCredentials(command);
+}
+export function createStagedOrdinaryCommandJournal({certificationVersion=0,ownerId,projectRef,store,vault,getScope,cryptoImpl=globalThis.crypto}={}){
+ if(certificationVersion!==1)return Object.freeze({enabled:false,readPending:async()=>journalFail('NOT_CERTIFIED'),writePending:async()=>journalFail('NOT_CERTIFIED')});
+ if(!journalId(ownerId)||typeof projectRef!=='string'||!PROJECT.test(projectRef)||
+   store?.capability!=='persistent-owner-isolated-atomic'||!['get','putIfAbsent'].every(k=>typeof store[k]==='function')||
+   typeof vault?.acquireRecoveryLease!=='function'||typeof getScope!=='function'||
+   !cryptoImpl?.subtle?.digest||!cryptoImpl?.subtle?.encrypt||!cryptoImpl?.subtle?.decrypt||!cryptoImpl?.getRandomValues)journalFail('DEPENDENCIES_REQUIRED');
+ function context(target){
+  const s=getScope();
+  if(s?.ownerId!==ownerId||s.projectRef!==projectRef||s.clientId!==target.clientId||s.sessionId!==target.sessionId||
+    !['client','coach'].includes(s.role)||!validId(s.epoch)||s.authorized!==true)journalFail('ACCESS_RETIRED');
+  return {role:s.role,epoch:s.epoch};
+ }
+ function begin(input){
+  if(!journalId(input?.clientId)||!journalId(input?.sessionId))journalFail('SCOPE_INVALID');
+  const target=Object.freeze({clientId:input.clientId,sessionId:input.sessionId});
+  const before=context(target),lease=vault.acquireRecoveryLease({ownerId,projectRef});
+  if(lease?.key?.algorithm?.name!=='AES-GCM'||lease.key.algorithm.length!==256||lease.key.extractable!==false||
+    !lease.key.usages?.includes('encrypt')||!lease.key.usages?.includes('decrypt'))journalFail('KEY_INVALID');
+  const guard=()=>{
+   const after=context(target);
+   if(before.role!==after.role||before.epoch!==after.epoch)journalFail('ACCESS_RETIRED');
+   if(lease.isCurrent?.()!==true)journalFail('KEY_RETIRED');
+  };
+  guard();
+  const scope=['IBERFIT','EX92C','ordinary-command','v1',projectRef,ownerId,target.clientId,target.sessionId].join('|');
+  return {target,scope,aad:encoder.encode(scope),lease,guard};
+ }
+ async function readRecord(name,state){
+  const {target,scope,aad,lease,guard}=state;
+  const tag=await store.get(name);guard();
+  if(tag==null)return null;
+  if(typeof tag!=='string'||tag.length>MAX_BYTES*2)journalFail('CIPHERTEXT_INVALID');
+  let wrapper;try{wrapper=JSON.parse(tag);}catch{journalFail('CIPHERTEXT_INVALID');}
+  if(wrapper?.v!==1)journalFail('CIPHERTEXT_INVALID');
+  const iv=unb64(wrapper.iv),cipher=unb64(wrapper.data);
+  if(iv.length!==12||cipher.length<16)journalFail('CIPHERTEXT_INVALID');
+  let plain;try{plain=await cryptoImpl.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad},lease.key,cipher);}catch{journalFail('AUTHENTICATION_FAILED');}
+  guard();
+  if(plain.byteLength>MAX_BYTES)journalFail('CAPACITY_EXCEEDED');
+  let record;try{record=JSON.parse(decoder.decode(plain));}catch{journalFail('RECORD_INVALID');}
+  if(record?.v!==1||record.scope!==scope)journalFail('RECORD_INVALID');
+  validateOrdinaryJournalCommand(record.command,target);
+  return {tag,command:record.command};
+ }
+ async function readPending(target){
+  const state=begin(target),name=await archiveLocation(cryptoImpl,state.scope);state.guard();
+  const record=await readRecord(name,state);state.guard();
+  return record===null?null:structuredClone(record.command);
+ }
+ async function writePending(target,command){
+  const state=begin(target);
+  jsonData(command);validateOrdinaryJournalCommand(command,state.target);
+  const plain=encoder.encode(JSON.stringify({v:1,scope:state.scope,command}));
+  if(plain.byteLength>MAX_BYTES)journalFail('CAPACITY_EXCEEDED');
+  const captured=JSON.parse(decoder.decode(plain)).command;
+  validateOrdinaryJournalCommand(captured,state.target);
+  const name=await archiveLocation(cryptoImpl,state.scope);state.guard();
+  const prior=await readRecord(name,state);state.guard();
+  if(prior!==null){
+   if(JSON.stringify(prior.command)!==JSON.stringify(captured))journalFail('PENDING_CONFLICT');
+   return Object.freeze({verified:true,alreadyPresent:true});
+  }
+  const iv=cryptoImpl.getRandomValues(new Uint8Array(12));
+  const encrypted=await cryptoImpl.subtle.encrypt({name:'AES-GCM',iv,additionalData:state.aad},state.lease.key,plain);state.guard();
+  const tag=JSON.stringify({v:1,iv:b64(iv),data:b64(encrypted)});
+  const won=await store.putIfAbsent(name,tag);state.guard();
+  if(won!==true)journalFail('PENDING_CONFLICT');
+  const confirmed=await readRecord(name,state);state.guard();
+  if(confirmed?.tag!==tag||JSON.stringify(confirmed.command)!==JSON.stringify(captured))journalFail('PERSISTENCE_UNVERIFIED');
+  return Object.freeze({verified:true,alreadyPresent:false});
+ }
+ return Object.freeze({enabled:true,capability:'encrypted-ordinary-command-journal-staged',readPending,writePending});
+}
