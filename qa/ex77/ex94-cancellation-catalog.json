@@ -1,0 +1,94 @@
+{
+  "captured": "2026-12-10",
+  "projects": [
+    "qa",
+    "prod"
+  ],
+  "scope": "read-only schema/function and registry metadata; identical results on both hosted projects; no user rows",
+  "finalizer": {
+    "sha256": "ed4b2c113fa470537b702c2a081cec43920e6249b1967d597808331989f3a8ef",
+    "definition": "CREATE OR REPLACE FUNCTION private.iberfit_finalize_execution_cancel_v26(p_command jsonb)\n RETURNS void\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\ndeclare\n  v_operation_id uuid := nullif(p_command->>'operationId','')::uuid;\n  v_client_id uuid := nullif(p_command->>'clientId','')::uuid;\n  v_execution_id uuid := nullif(p_command->>'entityId','')::uuid;\n  v_session_id uuid;\n  v_appointment_id uuid;\n  v_reason text := nullif(btrim(coalesce(p_command#>>'{payload,reason}',p_command->>'reason')),'');\n  v_now timestamptz := now();\n  v_body jsonb;\n  v_status text;\n  v_revision bigint;\n  v_actor_role text := public.iberfit_current_role_v26();\nbegin\n  if auth.uid() is null then raise exception 'AUTH_REQUIRED' using errcode='42501'; end if;\n  if p_command->>'type' <> 'EJECUCION_CANCELAR' or p_command->>'entityType' <> 'session_execution' then\n    raise exception 'RC74_4N_INVALID_CANCEL_COMMAND' using errcode='22023';\n  end if;\n  if v_operation_id is null or v_client_id is null or v_execution_id is null then\n    raise exception 'INVALID_COMMAND_IDENTIFIERS' using errcode='22023';\n  end if;\n  if not exists(\n    select 1 from public.command_receipts_v26 r\n    where r.operation_id=v_operation_id and r.command_type='EJECUCION_CANCELAR'\n      and r.entity_type='session_execution' and r.entity_id=v_execution_id\n      and r.client_id=v_client_id and r.actor_user_id=auth.uid()\n  ) then\n    raise exception 'RC74_4N_RECEIPT_REQUIRED' using errcode='42501';\n  end if;\n\n  select nullif(e.body->>'sessionId','')::uuid,\n         nullif(e.body->>'appointmentId','')::uuid,\n         e.status\n    into v_session_id,v_appointment_id,v_status\n  from public.domain_entities_v26 e\n  where e.entity_type='session_execution' and e.entity_id=v_execution_id and e.client_id=v_client_id;\n\n  if v_status is distinct from 'cancelada' then\n    raise exception 'RC74_4N_EXECUTION_NOT_CANCELLED' using errcode='P0001';\n  end if;\n\n  if v_session_id is not null then\n    perform pg_advisory_xact_lock(hashtextextended('session:'||v_session_id::text,0));\n    select e.body,e.status,e.revision into v_body,v_status,v_revision\n    from public.domain_entities_v26 e\n    where e.entity_type='session' and e.entity_id=v_session_id and e.client_id=v_client_id\n    for update;\n\n    if v_body is not null then\n      if v_status='en_curso' then\n        if nullif(v_body->>'activeExecutionId','')::uuid is distinct from v_execution_id then\n          raise exception 'RC74_4N_SESSION_EXECUTION_MISMATCH' using errcode='P0001';\n        end if;\n        v_body := (v_body - 'activeExecutionId') || jsonb_build_object(\n          'status','cancelada','revision',v_revision+1,'cancelledAt',v_now,'cancelledBy',auth.uid(),\n          'closedAt',v_now,'closedBy',auth.uid(),'closeReason',v_reason,'updatedAt',v_now\n        );\n        perform public.iberfit_persist_entity_v26('session',v_session_id,v_client_id,'cancelada',v_revision+1,v_body);\n        insert into public.domain_events_v26(\n          operation_id,command_type,entity_type,entity_id,client_id,actor_user_id,actor_role,\n          phase,from_status,to_status,base_revision,remote_revision,reason,details\n        ) values(\n          v_operation_id,'EJECUCION_CANCELAR','session',v_session_id,v_client_id,auth.uid(),v_actor_role,\n          'related_applied',v_status,'cancelada',v_revision,v_revision+1,v_reason,\n          jsonb_build_object('executionId',v_execution_id)\n        );\n      elsif v_status='cancelada' and nullif(v_body->>'activeExecutionId','')::uuid is not null then\n        if nullif(v_body->>'activeExecutionId','')::uuid is distinct from v_execution_id then\n          raise exception 'RC74_4N_SESSION_EXECUTION_MISMATCH' using errcode='P0001';\n        end if;\n        v_body := (v_body - 'activeExecutionId') || jsonb_build_object('revision',v_revision+1,'updatedAt',v_now);\n        perform public.iberfit_persist_entity_v26('session',v_session_id,v_client_id,'cancelada',v_revision+1,v_body);\n        insert into public.domain_events_v26(\n          operation_id,command_type,entity_type,entity_id,client_id,actor_user_id,actor_role,\n          phase,from_status,to_status,base_revision,remote_revision,reason,details\n        ) values(\n          v_operation_id,'EJECUCION_CANCELAR','session',v_session_id,v_client_id,auth.uid(),v_actor_role,\n          'related_applied','cancelada','cancelada',v_revision,v_revision+1,v_reason,\n          jsonb_build_object('executionId',v_execution_id,'cleanupActiveExecution',true)\n        );\n      elsif v_status <> 'cancelada' then\n        raise exception 'RC74_4N_SESSION_STATE_MISMATCH:%',v_status using errcode='P0001';\n      end if;\n    end if;\n  end if;\n\n  if v_appointment_id is not null then\n    perform pg_advisory_xact_lock(hashtextextended('appointment:'||v_appointment_id::text,0));\n    select e.body,e.status,e.revision into v_body,v_status,v_revision\n    from public.domain_entities_v26 e\n    where e.entity_type='appointment' and e.entity_id=v_appointment_id and e.client_id=v_client_id\n    for update;\n\n    if v_body is not null then\n      if v_status='confirmada' then\n        if nullif(v_body->>'sessionId','')::uuid is distinct from v_session_id then\n          raise exception 'RC74_4N_APPOINTMENT_SESSION_MISMATCH' using errcode='P0001';\n        end if;\n        v_body := v_body || jsonb_build_object(\n          'status','cancelada','revision',v_revision+1,'cancelledAt',v_now,'cancelledBy',auth.uid(),\n          'closedAt',v_now,'closedBy',auth.uid(),'closeReason',v_reason,'updatedAt',v_now\n        );\n        perform public.iberfit_persist_entity_v26('appointment',v_appointment_id,v_client_id,'cancelada',v_revision+1,v_body);\n        insert into public.domain_events_v26(\n          operation_id,command_type,entity_type,entity_id,client_id,actor_user_id,actor_role,\n          phase,from_status,to_status,base_revision,remote_revision,reason,details\n        ) values(\n          v_operation_id,'EJECUCION_CANCELAR','appointment',v_appointment_id,v_client_id,auth.uid(),v_actor_role,\n          'related_applied',v_status,'cancelada',v_revision,v_revision+1,v_reason,\n          jsonb_build_object('executionId',v_execution_id,'sessionId',v_session_id)\n        );\n      elsif v_status <> 'cancelada' then\n        raise exception 'RC74_4N_APPOINTMENT_STATE_MISMATCH:%',v_status using errcode='P0001';\n      end if;\n    end if;\n  end if;\nend\n$function$\n",
+    "anon": false,
+    "authenticated": false,
+    "service": false
+  },
+  "registry": [
+    {
+      "command_type": "EJECUCION_CANCELAR",
+      "event_name": "CANCELAR",
+      "entity_type": "session_execution",
+      "allowed_roles": [
+        "coach",
+        "cliente"
+      ],
+      "requires_reason": true,
+      "requires_preview": false,
+      "bootstrap_allowed": false,
+      "snapshot_on_apply": false,
+      "conflict_sensitive": true,
+      "enabled": true
+    },
+    {
+      "command_type": "EJECUCION_PAUSAR",
+      "event_name": "PAUSAR",
+      "entity_type": "session_execution",
+      "allowed_roles": [
+        "coach",
+        "cliente"
+      ],
+      "requires_reason": false,
+      "requires_preview": false,
+      "bootstrap_allowed": false,
+      "snapshot_on_apply": false,
+      "conflict_sensitive": true,
+      "enabled": true
+    },
+    {
+      "command_type": "EJECUCION_REANUDAR",
+      "event_name": "REANUDAR",
+      "entity_type": "session_execution",
+      "allowed_roles": [
+        "coach",
+        "cliente"
+      ],
+      "requires_reason": false,
+      "requires_preview": false,
+      "bootstrap_allowed": false,
+      "snapshot_on_apply": false,
+      "conflict_sensitive": true,
+      "enabled": true
+    }
+  ],
+  "transitions": [
+    {
+      "entity_type": "session_execution",
+      "event_name": "CANCELAR",
+      "from_status": "creada",
+      "to_status": "cancelada"
+    },
+    {
+      "entity_type": "session_execution",
+      "event_name": "CANCELAR",
+      "from_status": "en_curso",
+      "to_status": "cancelada"
+    },
+    {
+      "entity_type": "session_execution",
+      "event_name": "CANCELAR",
+      "from_status": "pausada",
+      "to_status": "cancelada"
+    },
+    {
+      "entity_type": "session_execution",
+      "event_name": "PAUSAR",
+      "from_status": "en_curso",
+      "to_status": "pausada"
+    },
+    {
+      "entity_type": "session_execution",
+      "event_name": "REANUDAR",
+      "from_status": "pausada",
+      "to_status": "en_curso"
+    }
+  ]
+}
