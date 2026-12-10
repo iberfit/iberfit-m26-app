@@ -1,0 +1,172 @@
+{
+  "gateways": [
+    {
+      "schema": "public",
+      "name": "iberfit_occurrence_api_u60_v1",
+      "args": "p_action text, p_payload jsonb",
+      "definition": "CREATE OR REPLACE FUNCTION public.iberfit_occurrence_api_u60_v1(p_action text, p_payload jsonb)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_reply jsonb;\nBEGIN\n  IF auth.uid() IS NULL THEN\n    RAISE EXCEPTION 'AUTH_REQUIRED' USING errcode='42501';\n  END IF;\n  -- U36 validates action, filters, payload and role using the ORIGINAL\n  -- caller JWT; its EXECUTE privileges remain revoked to public roles.\n  IF p_action='TRANSICION' AND (p_payload->>'type') IN\n    ('OCURRENCIA_PAUSAR','OCURRENCIA_REANUDAR') THEN\n    v_reply:=private.iberfit_u72_occurrence_pause_resume_v1(p_payload);\n  ELSE\n    -- The old U31 writer cannot make progress or close a paused execution.\n    -- The shared per-client advisory key serializes every transition.\n    IF p_action='TRANSICION' AND (p_payload->>'type') IN\n      ('OCURRENCIA_GUARDAR_PROGRESO','OCURRENCIA_COMPLETAR')\n      AND (p_payload->>'clientId') ~* '^[0-9a-f-]{36}$'\n      AND (p_payload->>'entityId') ~* '^[0-9a-f-]{36}$' THEN\n      IF public.iberfit_can_access_client_v26((p_payload->>'clientId')::uuid)\n        AND public.iberfit_canary_enabled_v26((p_payload->>'clientId')::uuid)\n        AND public.iberfit_current_role_v26() IN ('coach','cliente') THEN\n        PERFORM pg_advisory_xact_lock(hashtextextended(\n          'active_execution_client:'||(p_payload->>'clientId'),0));\n        IF NOT EXISTS (SELECT 1 FROM public.command_receipts_v26\n          WHERE operation_id=nullif(p_payload->>'operationId','')::uuid)\n          AND EXISTS (\n            SELECT 1 FROM public.training_session_occurrences_v1 o\n            JOIN public.domain_entities_v26 d\n              ON d.entity_type='session_execution'\n              AND d.entity_id=o.execution_id AND d.client_id=o.client_id\n            WHERE o.id=(p_payload->>'entityId')::uuid\n              AND o.client_id=(p_payload->>'clientId')::uuid\n              AND o.status='en_curso' AND d.status='pausada') THEN\n          RETURN jsonb_build_object('kind','rejected','reason','EXECUTION_PAUSED',\n            'operationId',p_payload->'operationId','serverAt',clock_timestamp());\n        END IF;\n      END IF;\n    END IF;\n    v_reply:=public.iberfit_occurrence_api_v1(p_action,p_payload);\n  END IF;\n  IF p_action='CAMBIO' AND (\n    v_reply='{\"kind\":\"conflict\",\"reason\":\"APPOINTMENT_ALREADY_TERMINAL\"}'::jsonb\n    OR v_reply='{\"kind\":\"conflict\",\"reason\":\"APPOINTMENT_REVISION_DRIFT\"}'::jsonb\n  ) THEN\n    -- U34 already checked this request's operationId and Coach permission\n    -- before returning either side-effect-free conflict. The exact ID can\n    -- therefore be returned for safe encrypted-journal cleanup.\n    RETURN v_reply||jsonb_build_object('operationId',p_payload->'operationId');\n  END IF;\n  RETURN v_reply;\nEND;\n$function$\n",
+      "sha256": "b778ac33a807b4aa038614013f9f84b3e15a56c835104aa6ad870660aec177a1"
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_occurrence_api_v1",
+      "args": "p_action text, p_payload jsonb",
+      "definition": "CREATE OR REPLACE FUNCTION public.iberfit_occurrence_api_v1(p_action text, p_payload jsonb)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_actor uuid := auth.uid();\n  v_client uuid;\n  v_start date;\n  v_end date;\n  v_cursor_date date;\n  v_cursor_id uuid;\n  v_limit integer;\nBEGIN\n  IF v_actor IS NULL THEN\n    RAISE EXCEPTION 'AUTH_REQUIRED' USING errcode='42501';\n  END IF;\n  IF p_action IS NULL\n    OR p_action NOT IN ('CALENDARIO','CREAR_LOTE','TRANSICION','CAMBIO')\n    OR jsonb_typeof(p_payload) IS DISTINCT FROM 'object'\n    OR octet_length(p_payload::text)>524288 THEN\n    RAISE EXCEPTION 'U36_INVALID_REQUEST' USING errcode='22023';\n  END IF;\n  IF p_action='CALENDARIO' THEN\n    -- These are the ONLY client-supplied read filters. No raw query, role,\n    -- source snapshot, permission override or arbitrary SQL expression.\n    IF (p_payload - 'clientId' - 'startDate' - 'endDate'\n      - 'afterDate' - 'afterId' - 'limit')<>'{}'::jsonb THEN\n      RAISE EXCEPTION 'U36_UNTRUSTED_CALENDAR_FILTER'\n        USING errcode='22023';\n    END IF;\n    BEGIN\n      v_client:=nullif(p_payload->>'clientId','')::uuid;\n      v_start:=nullif(p_payload->>'startDate','')::date;\n      v_end:=nullif(p_payload->>'endDate','')::date;\n      v_cursor_date:=nullif(p_payload->>'afterDate','')::date;\n      v_cursor_id:=nullif(p_payload->>'afterId','')::uuid;\n      v_limit:=coalesce(nullif(p_payload->>'limit','')::integer,50);\n    EXCEPTION WHEN invalid_text_representation\n      OR invalid_datetime_format OR datetime_field_overflow\n      OR numeric_value_out_of_range THEN\n      RAISE EXCEPTION 'U36_INVALID_CALENDAR_FIELDS'\n        USING errcode='22023';\n    END;\n    RETURN private.iberfit_u33_occurrence_calendar_v1(\n      v_client,v_start,v_end,v_cursor_date,v_cursor_id,v_limit);\n  ELSIF p_action='CREAR_LOTE' THEN\n    RETURN private.iberfit_u32_create_occurrences_batch_v1(p_payload);\n  ELSIF p_action='TRANSICION' THEN\n    RETURN private.iberfit_u31_occurrence_transition_v1(p_payload);\n  ELSE\n    RETURN private.iberfit_u34_coach_occurrence_change_v1(p_payload);\n  END IF;\nEND\n$function$\n",
+      "sha256": "3f02c5827f3d6708ae3a5f0e3a9fd6d44ed744e486412b823cdb693fb1467819"
+    }
+  ],
+  "acl": [
+    {
+      "schema": "private",
+      "name": "iberfit_active_execution_command_guard_v26",
+      "args": "p_command jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": false
+    },
+    {
+      "schema": "private",
+      "name": "iberfit_apply_registry_conflict_policy_v26",
+      "args": "p_command jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": false
+    },
+    {
+      "schema": "private",
+      "name": "iberfit_u31_occurrence_transition_v1",
+      "args": "p_command jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": false
+    },
+    {
+      "schema": "private",
+      "name": "iberfit_u60_occurrence_detail_v1",
+      "args": "p_client_id uuid, p_occurrence_id uuid",
+      "anon": false,
+      "authenticated": false,
+      "service": false
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_execute_command_v26",
+      "args": "p_command jsonb",
+      "anon": false,
+      "authenticated": true,
+      "service": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_execute_command_v26_pre_action_outcome",
+      "args": "p_command jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_execute_command_v26_pre_crm_renewal",
+      "args": "p_command jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_execute_command_v26_pre_rc74_4h",
+      "args": "p_command jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_execute_command_v26_pre_training_service_guard_v1",
+      "args": "p_command jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_execute_command_v26_pre_v65e",
+      "args": "p_command jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_execute_command_v26_rc29",
+      "args": "p_command jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_occurrence_api_u60_v1",
+      "args": "p_action text, p_payload jsonb",
+      "anon": false,
+      "authenticated": true,
+      "service": false
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_occurrence_api_v1",
+      "args": "p_action text, p_payload jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": false
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_operation_identity_guard_v26",
+      "args": "p_command jsonb, p_claim boolean",
+      "anon": false,
+      "authenticated": false,
+      "service": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_persist_entity_v26",
+      "args": "p_entity_type text, p_entity_id uuid, p_client_id uuid, p_status text, p_revision bigint, p_body jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_persist_entity_v26_rc29",
+      "args": "p_entity_type text, p_entity_id uuid, p_client_id uuid, p_status text, p_revision bigint, p_body jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_prepare_command_rc30_v26",
+      "args": "p_command jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_prepare_command_rc30_v26_pre_rc74_4",
+      "args": "p_command jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": true
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_validate_execution_completion_v26",
+      "args": "p_body jsonb",
+      "anon": false,
+      "authenticated": false,
+      "service": true
+    }
+  ]
+}

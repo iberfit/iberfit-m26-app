@@ -20,6 +20,7 @@ on:
       - 'tests/m26_2027_ex77_concurrency.test.mjs'
       - 'tests/m26_2027_ex77_authorization.test.mjs'
       - 'tests/m26_2027_ex77_revocation_transition.test.mjs'
+      - 'tests/m26_2027_ex77_writer_authorization.test.mjs'
       - 'scripts/ex87_stage_revocation_transition.mjs'
   workflow_dispatch:
 permissions:
