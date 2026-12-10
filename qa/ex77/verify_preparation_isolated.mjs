@@ -1,5 +1,6 @@
 // EX77: no remote connections. Actual candidate DDL and private reader in a synthetic, networkless PostgreSQL.
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
+import {certifyConcurrentPreparation} from './ex83-concurrency.mjs';
 import {readFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {stageDatedPreparation} from '../../scripts/ex43_stage_dated_preparation.mjs';
@@ -36,7 +37,9 @@ const run=(args,opts={})=>{
  try{return execFileSync('/usr/bin/docker',args,{env:{PATH:'/usr/bin:/bin'},encoding:'utf8',timeout:120000,maxBuffer:4*1024*1024,...opts});}
  catch(error){throw new Error('EX77_DOCKER_COMMAND_FAILED:'+args[0]+':'+(error.status??error.code??'unknown'));}
 };
-const sql=(input,database=db)=>run(['exec','-i','-e',`PGPASSWORD=${password}`,name,'psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-U','supabase_admin','-d',database],{input,stdio:['pipe','pipe','inherit']}).trim();
+const psqlArgs=database=>['exec','-i','-e',`PGPASSWORD=${password}`,name,'psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-U','supabase_admin','-d',database];
+const sql=(input,database=db)=>run(psqlArgs(database),{input,stdio:['pipe','pipe','inherit']}).trim();
+const connect=database=>spawn('/usr/bin/docker',psqlArgs(database),{env:{PATH:'/usr/bin:/bin'},stdio:['pipe','pipe','pipe']});
 let started=false;
 try {
  run(['version','--format','{{.Server.Version}}']);
@@ -78,8 +81,16 @@ try {
   const attest=entries.map((x,i)=>assertSql(definitionMatches(identities[i],x.definition),'EX81_CATALOG_PIN_'+x.name)).join('\n');
   const completion=read('./completion-validator-'+environment+'.sql.txt');
   sql('BEGIN;'+read('./ex81-boundary-fixture.sql')+statements([completion]) +install+attest+"SELECT set_config('ex82.catalog_environment',"+lit(environment)+",true);"+read('./ex81-outer-writer-probe.sql')+'ROLLBACK;');
+  // Clone only the synthetic baseline; commit fixture data to allow independent connections.
+  const concurrencyDb='iberfit_ex83_'+environment;
+  sql('CREATE DATABASE '+concurrencyDb+' TEMPLATE '+db+';','postgres');
+  try{
+   sql('BEGIN;'+read('./ex81-boundary-fixture.sql')+statements([completion])+install+attest+read('./ex83-concurrency-fixture.sql')+'COMMIT;',concurrencyDb);
+   await certifyConcurrentPreparation({environment,sql:input=>sql(input,concurrencyDb),connect:()=>connect(concurrencyDb)});
+  }finally{sql('DROP DATABASE '+concurrencyDb+' WITH (FORCE);','postgres');}
+
  }
  console.log('EX77_PHASE: rollback');
  sql('BEGIN;'+statements(specs.map(([,s])=>s.rollback))+reader.rollback+specs.map(([fn,s])=>assertSql(definitionMatches(fn,s.rollback),'EX77_ROLLBACK')).join('\n')+assertSql(definitionMatches(legacy,readerSource)+" AND to_regprocedure("+lit(next)+") IS NULL",'EX77_READER_ROLLBACK')+'COMMIT;');
- console.log('EX77_ISOLATED_DDL_READER_ROLLBACK_PASS '+JSON.stringify({coreCases:probe.cases,compiledCandidates:3,scope:'synthetic rowtypes; dated writer transactions against both exact completion validators; ordinary inner and exact outer execution/persistence tested with modeled boundary functions; actual authorization, full dependencies, RLS and activation remain NO_GO'}));
+ console.log('EX77_ISOLATED_DDL_READER_ROLLBACK_PASS '+JSON.stringify({coreCases:probe.cases,compiledCandidates:3,scope:'synthetic rowtypes; dated writer transactions against both exact completion validators; ordinary inner and exact outer execution/persistence tested with modeled boundary functions; independent connections and observed advisory contention; actual authorization, full dependencies, RLS and activation remain NO_GO'}));
 } finally {if(started)run(['rm','-f',name]);}
