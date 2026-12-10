@@ -198,3 +198,111 @@ export function createStagedOrdinaryRecoveryCoordinator({certificationVersion=0,
  }
  return Object.freeze({enabled:true,submit,inspectPending});
 }
+
+
+// EX93E: independent read-only recovery. Does NOT require a writer dependency.
+// Only the exact original durable journal command can be consulted. Missing
+// local storage is not a remote admission decision, including on new devices.
+const reconcileFail=reason=>{throw Error('EX93E_'+reason);};
+const reconciliationBaseFields=['kind','operationId','actorUserId','clientId','sessionId','commandType','executionId','executionRevision','remoteRevision','currentExecutionRevision','fullExecutionVerified'];
+const reconciliationClosureFields=['submittedResultsVerified','submittedSkippedSetsVerified','submittedEventsVerified','submittedFeedbackVerified','preparationReadValidated','terminalStateVerified','closureSideEffectsVerified'];
+function reconciliationExpected(command,target){
+ if(!receiptObject(command)||!uuidValue(command.operationId)||!uuidValue(command.entityId)||command.clientId!==target.clientId||
+  !positive(command.baseRevision)||command.baseRevision===Number.MAX_SAFE_INTEGER||!receiptObject(command.payload))reconcileFail('JOURNAL_INVALID');
+ const start=command.type==='SESION_INICIAR',p=command.payload;
+ if(start){
+  if(command.entityType!=='session'||command.entityId!==target.sessionId||!uuidValue(p.executionId)||p.preparationWriteVersion!==1)reconcileFail('JOURNAL_INVALID');
+ }else{
+  const s=command.type==='EJECUCION_GUARDAR_PROGRESO'?p.progressSnapshot:p.patch;
+  if(!receiptTransitions.has(command.type)||command.entityType!=='session_execution'||!receiptObject(s)||
+   s.id!==command.entityId||s.clientId!==target.clientId||s.sessionId!==target.sessionId||s.occurrenceId!=null||s.revision!==command.baseRevision)reconcileFail('JOURNAL_INVALID');
+ }
+ return {executionId:start?p.executionId:command.entityId,executionRevision:start?1:command.baseRevision+1,remoteRevision:command.baseRevision+1};
+}
+function reconciliationEvidence(raw,command,target,actor,expected,closure){
+ const keys=closure?[...reconciliationBaseFields,...reconciliationClosureFields,'submittedPreparationVerified','submittedClockFieldsVerified','journalRetirementAllowed']:reconciliationBaseFields;
+ if(!receiptObject(raw)||Object.keys(raw).length!==keys.length||!keys.every(k=>Object.hasOwn(raw,k))||
+  raw.kind!==(closure?'verified-ordinary-closure-evidence':'verified-ordinary-receipt-lookup')||
+  raw.operationId!==command.operationId||raw.actorUserId!==actor||raw.clientId!==target.clientId||raw.sessionId!==target.sessionId||
+  raw.commandType!==command.type||raw.executionId!==expected.executionId||raw.executionRevision!==expected.executionRevision||
+  raw.remoteRevision!==expected.remoteRevision||!Number.isSafeInteger(raw.currentExecutionRevision)||
+  raw.currentExecutionRevision<expected.executionRevision||raw.fullExecutionVerified!==false)reconcileFail('EVIDENCE_INVALID');
+ if(closure&&(raw.currentExecutionRevision!==expected.executionRevision||raw.journalRetirementAllowed!==false||
+  !reconciliationClosureFields.every(k=>raw[k]===true)||typeof raw.submittedPreparationVerified!=='boolean'||
+  typeof raw.submittedClockFieldsVerified!=='boolean'))reconcileFail('EVIDENCE_INVALID');
+ return Object.freeze({...raw});
+}
+export function createStagedOrdinaryReadOnlyRecovery({certificationVersion=0,projectRef,ownerId,journal,transport,getAuthContext}={}){
+ if(certificationVersion!==1)return Object.freeze({enabled:false,reconcile:async()=>reconcileFail('NOT_CERTIFIED')});
+ if(projectRef!==qaProject||!uuidValue(ownerId)||journal?.capability!=='encrypted-ordinary-command-journal-staged'||
+  !['readPending','acquireDispatchLease'].every(k=>typeof journal[k]==='function')||
+  !['ordinaryReceiptLookup','ordinaryClosureProof','ordinaryPreparationPrivateRead'].every(k=>typeof transport?.[k]==='function')||
+  typeof getAuthContext!=='function')reconcileFail('DEPENDENCIES_REQUIRED');
+ const active=new Set();
+ async function auth(target){
+  const s=await getAuthContext();
+  if(s?.userId!==ownerId||s.projectRef!==projectRef||s.workspaceClientId!==target.clientId||s.sessionId!==target.sessionId||
+   !['client','cliente','coach'].includes(s.role)||s.authorized!==true||typeof s.epoch!=='string'||!s.epoch.trim()||s.epoch.length>200||
+   typeof s.accessToken!=='string'||!s.accessToken.trim()||s.accessToken.length>16384||
+   (s.role!=='coach'&&s.clientId!==target.clientId))reconcileFail('AUTH_CONTEXT_INVALID');
+  return {userId:s.userId,role:s.role,epoch:s.epoch,accessToken:s.accessToken,clientId:s.clientId??null};
+ }
+ async function reconcile(input,{signal}={}){
+  if(!receiptObject(input)||Object.keys(input).length!==2||!['clientId','sessionId'].every(k=>Object.hasOwn(input,k)&&uuidValue(input[k])))reconcileFail('SCOPE_INVALID');
+  const target=Object.freeze({clientId:input.clientId,sessionId:input.sessionId}),slot=target.clientId+'|'+target.sessionId;
+  if(signal?.aborted)reconcileFail('CANCELLED');
+  if(active.has(slot))reconcileFail('IN_FLIGHT');
+  active.add(slot);
+  try{
+   const lease=journal.acquireDispatchLease(target);
+   const localGuard=()=>{if(signal?.aborted)reconcileFail('CANCELLED');lease.assertCurrent();};
+   localGuard();const before=await auth(target);localGuard();
+   async function guard(){
+    localGuard();const after=await auth(target);localGuard();
+    if(Object.keys(before).some(k=>before[k]!==after[k]))reconcileFail('AUTH_CONTEXT_CHANGED');
+   }
+   const record=await journal.readPending(target);await guard();
+   if(record===null)return Object.freeze({state:'local-record-unavailable',journalRetained:false,remoteStateKnown:false,maySubmit:false,journalRetirementAllowed:false});
+   const command=structuredClone(record),fingerprint=JSON.stringify(command),expected=reconciliationExpected(command,target);
+   async function unchanged(){
+    const current=await journal.readPending(target);await guard();
+    if(!current||JSON.stringify(current)!==fingerprint)reconcileFail('JOURNAL_CHANGED');
+   }
+   const lookupInput=()=>({sessionId:target.sessionId,actorUserId:before.userId,command:structuredClone(command)});
+   async function read(method,args){
+    await unchanged();localGuard();
+    let reply;
+    try{reply=await transport[method](before.accessToken,args,{signal});}
+    catch{await guard();reconcileFail('REMOTE_EVIDENCE_UNAVAILABLE');}
+    await guard();await unchanged();return reply;
+   }
+   const receipt=reconciliationEvidence(await read('ordinaryReceiptLookup',lookupInput()),command,target,before.userId,expected,false);
+   const result={operationId:command.operationId,executionRevision:expected.executionRevision,currentExecutionRevision:receipt.currentExecutionRevision,
+    journalRetained:true,remoteStateKnown:true,maySubmit:false,journalRetirementAllowed:false,fullExecutionVerified:false};
+   // Historical receipt proves original admission, not the current workout.
+   if(receipt.currentExecutionRevision!==expected.executionRevision){
+    localGuard();return Object.freeze({state:'historical-receipt-only',...result,submittedPreparationVerified:false,closureEvidenceVerified:false});
+   }
+   const scope=ordinaryPreparationScope({...target,executionId:expected.executionId});
+   const body=ordinaryPreparationEnvelope(await read('ordinaryPreparationPrivateRead',scope),scope).executionBody;
+   if(body.revision!==expected.executionRevision)reconcileFail('READBACK_REVISION_CHANGED');
+   // For start the intended preparation set is empty. For other transitions,
+   // omission is NOT a declaration that no preparation exists.
+   const submitted=command.type==='SESION_INICIAR'?[]:command.payload.preparationResults;
+   const submittedKnown=command.type==='SESION_INICIAR'||Object.hasOwn(command.payload,'preparationResults');
+   if(submittedKnown&&(!Array.isArray(submitted)||!exactPreparationRows(submitted,body.preparationResults)))reconcileFail('PREPARATION_MISMATCH');
+   let closure=null;
+   if(command.type==='EJECUCION_COMPLETAR'){
+    closure=reconciliationEvidence(await read('ordinaryClosureProof',lookupInput()),command,target,before.userId,expected,true);
+    if(closure.submittedPreparationVerified!==submittedKnown)reconcileFail('EVIDENCE_INVALID');
+   }
+   // No data retirement, automatic resubmission, or local-success mutation.
+   // A last independent lookup detects revision changes between read routes.
+   const finalReceipt=reconciliationEvidence(await read('ordinaryReceiptLookup',lookupInput()),command,target,before.userId,expected,false);
+   if(finalReceipt.currentExecutionRevision!==expected.executionRevision)reconcileFail('READBACK_REVISION_CHANGED');
+   localGuard();return Object.freeze({state:closure?'bounded-closure-evidence':'current-receipt-evidence',...result,
+    submittedPreparationVerified:submittedKnown,closureEvidenceVerified:Boolean(closure),submittedClockFieldsVerified:closure?.submittedClockFieldsVerified===true});
+  }finally{active.delete(slot);}
+ }
+ return Object.freeze({enabled:true,reconcile});
+}

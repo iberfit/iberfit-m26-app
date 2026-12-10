@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildStagedOrdinaryPreparationCommand as build,verifyStagedOrdinaryPreparationReceipt,createStagedOrdinaryRecoveryCoordinator} from '../src/m26/workflows/ordinary-preparation-command.js';
+import {buildStagedOrdinaryPreparationCommand as build,verifyStagedOrdinaryPreparationReceipt,createStagedOrdinaryRecoveryCoordinator,createStagedOrdinaryReadOnlyRecovery} from '../src/m26/workflows/ordinary-preparation-command.js';
 import {buildProgressExecutionCommand} from '../src/m26/workflows/session-execution.js';
 import {client,session,execution,other,row,fixture} from './helpers/preparation-private-read-fixture.mjs';
 const op='60000000-0000-4000-8000-000000000091';
@@ -200,4 +200,92 @@ test('EX93C coordinator rejects original key lease retirement during network req
  const f=coordinatorFixture({journal,send:(_t,c)=>{current=false;return receiptFor(c);}});
  await assert.rejects(f.coordinator.submit(submitInput()),/KEY_RETIRED/);
  assert.deepEqual(f.calls,['baseline','send']);assert.equal(values.size,1);
+});
+
+
+function reconciliationFixture({pending,context,lookup,read,closure,lease}={}){
+ let stored=pending===undefined?build(options()):pending;
+ const calls=[];
+ const journal={capability:'encrypted-ordinary-command-journal-staged',
+  acquireDispatchLease:()=>({assertCurrent:lease??(()=>{})}),readPending:async()=>structuredClone(stored)};
+ const auth=()=>({userId:ackActor,projectRef:coordinatorProject,workspaceClientId:client,clientId:client,sessionId:session,role:'client',epoch:'auth-1',accessToken:'synthetic',authorized:true});
+ const receipt=(c,current=c.baseRevision+1)=>({kind:'verified-ordinary-receipt-lookup',operationId:c.operationId,actorUserId:ackActor,clientId:client,sessionId:session,
+ commandType:c.type,executionId:c.type==='SESION_INICIAR'?c.payload.executionId:c.entityId,executionRevision:c.type==='SESION_INICIAR'?1:c.baseRevision+1,
+ remoteRevision:c.baseRevision+1,currentExecutionRevision:current,fullExecutionVerified:false});
+ const transport={
+  ordinaryReceiptLookup:async(_token,i)=>{calls.push('receipt');return lookup?lookup(i,receipt):receipt(i.command);},
+  ordinaryPreparationPrivateRead:async(_token,s)=>{calls.push('read');return read?read(s):evidence([row],3);},
+  ordinaryClosureProof:async(_token,i)=>{calls.push('closure');return closure?closure(i,receipt):({...receipt(i.command),kind:'verified-ordinary-closure-evidence',
+   submittedResultsVerified:true,submittedSkippedSetsVerified:true,submittedEventsVerified:true,submittedFeedbackVerified:true,preparationReadValidated:true,
+   terminalStateVerified:true,closureSideEffectsVerified:true,submittedPreparationVerified:Object.hasOwn(i.command.payload,'preparationResults'),submittedClockFieldsVerified:false,journalRetirementAllowed:false});}};
+ const make=()=>createStagedOrdinaryReadOnlyRecovery({certificationVersion:1,projectRef:coordinatorProject,ownerId:ackActor,journal,transport,getAuthContext:context??auth});
+ return {recovery:make(),make,calls,journal,transport,auth,get:()=>structuredClone(stored),replace:v=>{stored=v;}};
+}
+test('EX93E read-only recovery defaults off and never exposes submit or delete',async()=>{
+ await assert.rejects(createStagedOrdinaryReadOnlyRecovery().reconcile(coordTarget),/NOT_CERTIFIED/);
+ const f=reconciliationFixture();
+ for(const k of ['submit','retry','clearPending','writePending','deletePending'])assert.equal(Object.hasOwn(f.recovery,k),false);
+ assert.throws(()=>createStagedOrdinaryReadOnlyRecovery({certificationVersion:1,projectRef:'pjhmrhejsoofmouedavw'}),/DEPENDENCIES_REQUIRED/);
+});
+test('EX93E missing journal on new device is inconclusive and never permits new submission',async()=>{
+ const f=reconciliationFixture({pending:null});
+ assert.deepEqual(await f.recovery.reconcile(coordTarget),{state:'local-record-unavailable',journalRetained:false,remoteStateKnown:false,maySubmit:false,journalRetirementAllowed:false});
+ assert.deepEqual(f.calls,[]);
+});
+test('EX93E restart uses original command only, independent read and final receipt; journal unchanged',async()=>{
+ const f=reconciliationFixture(),before=f.get();
+ const result=await f.make().reconcile(coordTarget);
+ assert.deepEqual(f.calls,['receipt','read','receipt']);
+ assert.equal(result.state,'current-receipt-evidence');assert.equal(result.submittedPreparationVerified,true);
+ assert.equal(result.fullExecutionVerified,false);assert.equal(result.maySubmit,false);assert.equal(result.journalRetirementAllowed,false);
+ assert.deepEqual(f.get(),before);
+});
+test('EX93E historical receipt never proves present results or permits retirement',async()=>{
+ const f=reconciliationFixture({lookup:(i,receipt)=>receipt(i.command,4)});
+ const result=await f.recovery.reconcile(coordTarget);
+ assert.equal(result.state,'historical-receipt-only');assert.equal(result.submittedPreparationVerified,false);
+ assert.equal(result.journalRetirementAllowed,false);assert.deepEqual(f.calls,['receipt']);
+});
+test('EX93E receipt denial or foreign actor does not retry, write or clear',async()=>{
+ for(const [lookup,pattern] of [[()=>{throw Error('synthetic private diagnostic');},/REMOTE_EVIDENCE_UNAVAILABLE/],[(i,r)=>({...r(i.command),actorUserId:client}),/EVIDENCE_INVALID/]]){
+  const f=reconciliationFixture({lookup}),before=f.get();await assert.rejects(f.recovery.reconcile(coordTarget),pattern);
+  assert.deepEqual(f.calls,['receipt']);assert.deepEqual(f.get(),before);
+ }
+});
+test('EX93E exact preparation and final revision required; a race between routes is rejected',async()=>{
+ for(const [read,pattern] of [[()=>evidence([{...row,reps:9}],3),/PREPARATION_MISMATCH/],[()=>evidence([row],4),/READBACK_REVISION_CHANGED/]]){
+  const f=reconciliationFixture({read});await assert.rejects(f.recovery.reconcile(coordTarget),pattern);assert.deepEqual(f.calls,['receipt','read']);
+ }
+ let n=0;const f=reconciliationFixture({lookup:(i,r)=>r(i.command,++n===1?3:4)});
+ await assert.rejects(f.recovery.reconcile(coordTarget),/READBACK_REVISION_CHANGED/);
+ assert.deepEqual(f.calls,['receipt','read','receipt']);
+});
+test('EX93E omitted preparation never counts as verified even with valid remote rows',async()=>{
+ const cmd=build(options({action:'pause',execution:local({status:'paused'}),evidence:evidence([row])}));
+ const f=reconciliationFixture({pending:cmd});
+ const result=await f.recovery.reconcile(coordTarget);
+ assert.equal(result.submittedPreparationVerified,false);assert.equal(result.journalRetirementAllowed,false);
+});
+test('EX93E closure proof bounded, does not retire even with all submitted rows verified',async()=>{
+ const cmd=build(options({action:'complete',execution:local({status:'completed',feedback:{sessionRpe:7,comment:'synthetic',pain:false}}),evidence:evidence([row])}));
+ const f=reconciliationFixture({pending:cmd});
+ const result=await f.recovery.reconcile(coordTarget);
+ assert.equal(result.state,'bounded-closure-evidence');assert.equal(result.closureEvidenceVerified,true);
+ assert.equal(result.submittedPreparationVerified,true);assert.equal(result.submittedClockFieldsVerified,false);
+ assert.equal(result.fullExecutionVerified,false);assert.equal(result.journalRetirementAllowed,false);
+ assert.deepEqual(f.calls,['receipt','read','closure','receipt']);
+});
+test('EX93E key retirement, token rotation and journal replacement reject late evidence',async()=>{
+ let live=true;const f=reconciliationFixture({lease:()=>{if(!live)throw Error('KEY_RETIRED');},lookup:(i,r)=>{live=false;return r(i.command);}});
+ await assert.rejects(f.recovery.reconcile(coordTarget),/KEY_RETIRED/);assert.deepEqual(f.calls,['receipt']);
+ let epoch='one';const auth=()=>({...f.auth(),epoch});const g=reconciliationFixture({context:auth,lookup:(i,r)=>{epoch='two';return r(i.command);}});
+ await assert.rejects(g.recovery.reconcile(coordTarget),/AUTH_CONTEXT_CHANGED/);assert.deepEqual(g.calls,['receipt']);
+ const h=reconciliationFixture({lookup:(i,r)=>{h.replace(null);return r(i.command);}});
+ await assert.rejects(h.recovery.reconcile(coordTarget),/JOURNAL_CHANGED/);assert.deepEqual(h.calls,['receipt']);
+});
+test('EX93E invalid target and cancelled request never consult the network',async()=>{
+ const f=reconciliationFixture();await assert.rejects(f.recovery.reconcile({...coordTarget,operationId:op}),/SCOPE_INVALID/);
+ const controller=new AbortController();controller.abort();
+ await assert.rejects(f.recovery.reconcile(coordTarget,{signal:controller.signal}),/CANCELLED/);
+ assert.deepEqual(f.calls,[]);
 });
