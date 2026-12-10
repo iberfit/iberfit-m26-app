@@ -26,7 +26,7 @@ BEGIN
  OR v_patch->>'id' IS DISTINCT FROM v_execution::text OR v_patch->>'clientId' IS DISTINCT FROM v_client::text
  OR v_patch->>'sessionId' IS DISTINCT FROM p_session_id::text
  OR v_patch->'revision' IS DISTINCT FROM to_jsonb(v_revision-1)
- OR v_patch->>'status' IS DISTINCT FROM CASE v_type WHEN 'EJECUCION_PAUSAR' THEN 'paused' ELSE 'active' END
+ OR v_patch->>'status' IS DISTINCT FROM (CASE v_type WHEN 'EJECUCION_PAUSAR' THEN 'paused' ELSE 'active' END)
  OR (v_patch ?| ARRAY['preparationResults','preparationSourceV1','occurrenceId'])
  OR ((v_prepared->'payload') ?| ARRAY['preparationResults','preparationWriteVersion'])
  OR jsonb_typeof(v_patch->'results') IS DISTINCT FROM 'object'
