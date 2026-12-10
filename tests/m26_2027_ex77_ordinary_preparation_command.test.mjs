@@ -328,3 +328,34 @@ test('EX94B invalid wire identities, appointment and revision fail before durabl
  }
  assert.equal(f.records.size,0);assert.deepEqual(f.calls,[]);
 });
+
+function transitionRecoveryFixture(action,change=x=>x){
+ const status={progress:'active',pause:'paused',resume:'active',cancel:'cancelled'}[action];
+ const cmd=build(options({action,execution:local({status,...(action==='cancel'?{cancellationReason:'synthetic'}:{})}),evidence:evidence([row])}));
+ const f=reconciliationFixture({pending:cmd});
+ const method={progress:'ordinaryProgressProof',pause:'ordinaryPauseResumeProof',resume:'ordinaryPauseResumeProof',cancel:'ordinaryCancellationProof'}[action];
+ const proof=async(_token,i)=>{
+  f.calls.push(method);assert.deepEqual(i.command,cmd);
+  const common={operationId:cmd.operationId,actorUserId:ackActor,clientId:client,sessionId:session,commandType:cmd.type,executionId:execution,executionRevision:3,remoteRevision:3,currentExecutionRevision:3,fullExecutionVerified:false,journalRetirementAllowed:false,submittedPreparationVerified:action==='progress',submittedClockFieldsVerified:true,preparationReadValidated:true};
+  return change(action==='progress'?{...common,kind:'verified-ordinary-progress-evidence',submittedSnapshotVerified:true,projectedFieldsVerified:true,activeLockVerified:true,transitionEventVerified:true}:action==='cancel'?{...common,kind:'verified-ordinary-cancellation-evidence',submittedPatchVerified:true,normalizedReasonVerified:true,terminalStateVerified:true,cancellationSideEffectsVerified:true,appointmentLinked:false}:{...common,kind:'verified-ordinary-pause-resume-evidence',submittedPatchVerified:true,activeLockVerified:true,transitionEventVerified:true});
+ };
+ for(const k of ['ordinaryProgressProof','ordinaryPauseResumeProof','ordinaryCancellationProof'])f.transport[k]=k===method?proof:async()=>{throw Error('wrong route');};
+ const make=()=>createStagedOrdinaryReadOnlyRecovery({certificationVersion:1,transitionProofCertificationVersion:1,projectRef:coordinatorProject,ownerId:ackActor,journal:f.journal,transport:f.transport,getAuthContext:f.auth});
+ return {...f,make,method,cmd};
+}
+test('EX94C5 bounded transition recovery uses exact journal, dedicated proof and final receipt; cancellation bypasses shared reader',async()=>{
+ for(const action of ['progress','pause','resume','cancel']){
+  const f=transitionRecoveryFixture(action),result=await f.make().reconcile(coordTarget);
+  assert.deepEqual(f.calls,action==='cancel'?['receipt',f.method,'receipt']:['receipt','read',f.method,'receipt']);
+  assert.equal(result.state,'bounded-transition-evidence');assert.equal(result.transitionEvidenceVerified,true);
+  assert.equal(result.maySubmit,false);assert.equal(result.journalRetirementAllowed,false);assert.deepEqual(f.get(),f.cmd);
+ }
+});
+test('EX94C5 refuses inconsistent proof and duplicate expected preparation before any lookup',async()=>{
+ const f=transitionRecoveryFixture('cancel',r=>({...r,journalRetirementAllowed:true}));await assert.rejects(f.make().reconcile(coordTarget),/EVIDENCE_INVALID/);assert.deepEqual(f.calls,['receipt',f.method]);assert.deepEqual(f.get(),f.cmd);
+ const g=transitionRecoveryFixture('progress'),bad=g.get();bad.payload.preparationResults=[row,row];g.replace(bad);
+ await assert.rejects(g.make().reconcile(coordTarget),/JOURNAL_INVALID/);assert.deepEqual(g.calls,[]);
+});
+test('EX94C5 transition opt-in requires every dedicated dependency, original mode remains unchanged',()=>{
+ const f=reconciliationFixture();assert.throws(()=>createStagedOrdinaryReadOnlyRecovery({certificationVersion:1,transitionProofCertificationVersion:1,projectRef:coordinatorProject,ownerId:ackActor,journal:f.journal,transport:f.transport,getAuthContext:f.auth}),/DEPENDENCIES_REQUIRED/);
+});

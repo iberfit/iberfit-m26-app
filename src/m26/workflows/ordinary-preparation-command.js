@@ -3,7 +3,8 @@
 // ACK alone or a locally fabricated enrollment. All existing builders stay closed.
 import {buildStartExecutionCommand,buildProgressExecutionCommand,buildExecutionCommand,buildPauseExecutionCommand,buildResumeExecutionCommand,buildCancelExecutionCommand} from './session-execution.js';
 import {ordinaryPreparationScope,ordinaryPreparationEnvelope,createOrdinaryPreparationReader} from './ordinary-preparation-reader.js';
-import {validatePreparationObservations,hasPreparationObservations} from './strength-preparation.js';
+import {ordinaryTransitionEvidenceContract,verifyOrdinaryTransitionEvidence} from './ordinary-transition-evidence.js';
+import {validatePreparationObservations,hasPreparationObservations,validPreparationObservation} from './strength-preparation.js';
 const fail=reason=>{throw Error('M26_PREPARATION_COMMAND_'+reason);};
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const positive=value=>Number.isSafeInteger(value)&&value>0;
@@ -115,8 +116,11 @@ function recoveryTarget(input){
  if(!uuidValue(input?.clientId)||!uuidValue(input?.sessionId))recoveryFail('SCOPE_INVALID');
  return Object.freeze({clientId:input.clientId,sessionId:input.sessionId});
 }
+function uniquePreparationRows(rows){
+ return Array.isArray(rows)&&rows.length<=4000&&rows.every(validPreparationObservation)&&new Set(rows.map(key)).size===rows.length;
+}
 function exactPreparationRows(expected,actual){
- if(!Array.isArray(expected)||expected.length!==actual.length)return false;
+ if(!uniquePreparationRows(expected)||!uniquePreparationRows(actual)||expected.length!==actual.length)return false;
  const byId=new Map(actual.map(row=>[key(row),row]));
  return expected.every(row=>{const found=byId.get(key(row));return found&&equal(row,found);});
 }
@@ -232,12 +236,14 @@ function reconciliationEvidence(raw,command,target,actor,expected,closure){
   typeof raw.submittedClockFieldsVerified!=='boolean'))reconcileFail('EVIDENCE_INVALID');
  return Object.freeze({...raw});
 }
-export function createStagedOrdinaryReadOnlyRecovery({certificationVersion=0,projectRef,ownerId,journal,transport,getAuthContext}={}){
+export function createStagedOrdinaryReadOnlyRecovery({certificationVersion=0,transitionProofCertificationVersion=0,projectRef,ownerId,journal,transport,getAuthContext}={}){
  if(certificationVersion!==1)return Object.freeze({enabled:false,reconcile:async()=>reconcileFail('NOT_CERTIFIED')});
  if(projectRef!==qaProject||!uuidValue(ownerId)||journal?.capability!=='encrypted-ordinary-command-journal-staged'||
   !['readPending','acquireDispatchLease'].every(k=>typeof journal[k]==='function')||
   !['ordinaryReceiptLookup','ordinaryClosureProof','ordinaryPreparationPrivateRead'].every(k=>typeof transport?.[k]==='function')||
   typeof getAuthContext!=='function')reconcileFail('DEPENDENCIES_REQUIRED');
+ if(![0,1].includes(transitionProofCertificationVersion)||(transitionProofCertificationVersion===1&&
+ !['ordinaryProgressProof','ordinaryPauseResumeProof','ordinaryCancellationProof'].every(k=>typeof transport[k]==='function')))reconcileFail('DEPENDENCIES_REQUIRED');
  const active=new Set();
  async function auth(target){
   const s=await getAuthContext();
@@ -264,6 +270,8 @@ export function createStagedOrdinaryReadOnlyRecovery({certificationVersion=0,pro
    const record=await journal.readPending(target);await guard();
    if(record===null)return Object.freeze({state:'local-record-unavailable',journalRetained:false,remoteStateKnown:false,maySubmit:false,journalRetirementAllowed:false});
    const command=structuredClone(record),fingerprint=JSON.stringify(command),expected=reconciliationExpected(command,target);
+   if(Object.hasOwn(command.payload,'preparationResults')&&!uniquePreparationRows(command.payload.preparationResults))reconcileFail('JOURNAL_INVALID');
+   const transition=transitionProofCertificationVersion===1?ordinaryTransitionEvidenceContract(command.type):null;
    async function unchanged(){
     const current=await journal.readPending(target);await guard();
     if(!current||JSON.stringify(current)!==fingerprint)reconcileFail('JOURNAL_CHANGED');
@@ -283,14 +291,22 @@ export function createStagedOrdinaryReadOnlyRecovery({certificationVersion=0,pro
    if(receipt.currentExecutionRevision!==expected.executionRevision){
     localGuard();return Object.freeze({state:'historical-receipt-only',...result,submittedPreparationVerified:false,closureEvidenceVerified:false});
    }
-   const scope=ordinaryPreparationScope({...target,executionId:expected.executionId});
-   const body=ordinaryPreparationEnvelope(await read('ordinaryPreparationPrivateRead',scope),scope).executionBody;
-   if(body.revision!==expected.executionRevision)reconcileFail('READBACK_REVISION_CHANGED');
-   // For start the intended preparation set is empty. For other transitions,
-   // omission is NOT a declaration that no preparation exists.
+   // Cancellation has its own terminal-only private server reader.
+   // Never ask the existing active/completed reader to certify cancelled data.
    const submitted=command.type==='SESION_INICIAR'?[]:command.payload.preparationResults;
    const submittedKnown=command.type==='SESION_INICIAR'||Object.hasOwn(command.payload,'preparationResults');
-   if(submittedKnown&&(!Array.isArray(submitted)||!exactPreparationRows(submitted,body.preparationResults)))reconcileFail('PREPARATION_MISMATCH');
+   if(transition?.method!=='ordinaryCancellationProof'){
+    const scope=ordinaryPreparationScope({...target,executionId:expected.executionId});
+    const body=ordinaryPreparationEnvelope(await read('ordinaryPreparationPrivateRead',scope),scope).executionBody;
+    if(body.revision!==expected.executionRevision)reconcileFail('READBACK_REVISION_CHANGED');
+    if(submittedKnown&&!exactPreparationRows(submitted,body.preparationResults))reconcileFail('PREPARATION_MISMATCH');
+   }
+   let transitionEvidence=null;
+   if(transition){
+    const response=await read(transition.method,lookupInput());
+    try{transitionEvidence=verifyOrdinaryTransitionEvidence(response,{command,sessionId:target.sessionId,actorUserId:before.userId});}
+    catch{reconcileFail('EVIDENCE_INVALID');}
+   }
    let closure=null;
    if(command.type==='EJECUCION_COMPLETAR'){
     closure=reconciliationEvidence(await read('ordinaryClosureProof',lookupInput()),command,target,before.userId,expected,true);
@@ -300,7 +316,12 @@ export function createStagedOrdinaryReadOnlyRecovery({certificationVersion=0,pro
    // A last independent lookup detects revision changes between read routes.
    const finalReceipt=reconciliationEvidence(await read('ordinaryReceiptLookup',lookupInput()),command,target,before.userId,expected,false);
    if(finalReceipt.currentExecutionRevision!==expected.executionRevision)reconcileFail('READBACK_REVISION_CHANGED');
-   localGuard();return Object.freeze({state:closure?'bounded-closure-evidence':'current-receipt-evidence',...result,
+   localGuard();
+   if(transitionEvidence)return Object.freeze({state:'bounded-transition-evidence',...result,
+    transitionEvidenceKind:transitionEvidence.kind,transitionEvidenceVerified:true,
+    submittedPreparationVerified:transitionEvidence.submittedPreparationVerified,closureEvidenceVerified:false,
+    submittedClockFieldsVerified:transitionEvidence.submittedClockFieldsVerified});
+   return Object.freeze({state:closure?'bounded-closure-evidence':'current-receipt-evidence',...result,
     submittedPreparationVerified:submittedKnown,closureEvidenceVerified:Boolean(closure),submittedClockFieldsVerified:closure?.submittedClockFieldsVerified===true});
   }finally{active.delete(slot);}
  }

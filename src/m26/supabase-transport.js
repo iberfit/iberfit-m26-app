@@ -1,3 +1,4 @@
+import {ordinaryTransitionEvidenceContract,verifyOrdinaryTransitionEvidence} from './workflows/ordinary-transition-evidence.js';
 import {verifyStagedOrdinaryPreparationReceipt} from './workflows/ordinary-preparation-command.js';
 import {ordinaryPreparationScope,ordinaryPreparationEnvelope} from './workflows/ordinary-preparation-reader.js';
 import {createPrivilegedHistoryAssembler,__u36HistoryInternals} from './domain/privileged-history-assembler.js';
@@ -182,10 +183,11 @@ const ordinaryClosureOptionalFields=['submittedPreparationVerified','submittedCl
 // Refuse non-JSON shapes before serialization, including toJSON, getters,
 // sparse arrays and custom prototypes. Bound depth/work before stringify.
 function validateOrdinaryLookupJson(root){
- const ancestors=new Set();let nodes=0;
+ const ancestors=new Set();let nodes=0,characters=0;
  function visit(value,depth){
   if(++nodes>40000||depth>64)ordinaryLookupFail();
-  if(value===null||typeof value==='boolean'||typeof value==='string')return;
+  if(value===null||typeof value==='boolean')return;
+  if(typeof value==='string'){characters+=value.length;if(characters>240000)ordinaryLookupFail();return;}
   if(typeof value==='number'&&Number.isFinite(value)&&!Object.is(value,-0))return;
   if(typeof value!=='object'||ancestors.has(value))ordinaryLookupFail();
   const array=Array.isArray(value),proto=Object.getPrototypeOf(value);
@@ -197,6 +199,7 @@ function validateOrdinaryLookupJson(root){
    if(array&&name==='length')continue;
    if(typeof name!=='string'||(array&&(!/^(?:0|[1-9][0-9]*)$/u.test(name)||Number(name)>=value.length))||
     /^(?:toJSON|__proto__|constructor|prototype|token|access[_-]?token|refresh[_-]?token|password|authorization|jwt|recovery[_-]?phrase|api[_-]?key)$/iu.test(name))ordinaryLookupFail();
+   characters+=name.length;if(characters>240000)ordinaryLookupFail();
    const descriptor=Object.getOwnPropertyDescriptor(value,name);
    if(!descriptor?.enumerable||!Object.hasOwn(descriptor,'value'))ordinaryLookupFail();
    visit(descriptor.value,depth+1);
@@ -206,6 +209,7 @@ function validateOrdinaryLookupJson(root){
  visit(root,0);
 }
 function ordinaryLookupInput(input,closure){
+ validateOrdinaryLookupJson(input);
  if(!ordinaryLookupObject(input)||Object.keys(input).length!==3||!['sessionId','actorUserId','command'].every(k=>Object.hasOwn(input,k)))ordinaryLookupFail();
  const {sessionId,actorUserId,command}=input;
  if(!ordinaryLookupId(sessionId)||!ordinaryLookupId(actorUserId)||!ordinaryLookupObject(command))ordinaryLookupFail();
@@ -299,6 +303,8 @@ export function resolveM26Runtime(raw, locationLike = globalThis.location) {
     ordinaryStartAdmissionCertificationEnabled:enabled&&raw?.ordinaryStartAdmissionCertificationEnabled===true
       &&canary===true&&qaOnly===true&&raw?.projectRef===M26_QA_PROJECT_REF
       &&raw?.url===M26_QA_SUPABASE_ORIGIN,
+    ordinaryTransitionRecoveryCertificationEnabled:enabled&&raw?.ordinaryTransitionRecoveryCertificationEnabled===true
+      &&canary===true&&qaOnly===true&&raw?.projectRef===M26_QA_PROJECT_REF&&raw?.url===M26_QA_SUPABASE_ORIGIN,
     ordinaryReconciliationCertificationEnabled:enabled&&raw?.ordinaryReconciliationCertificationEnabled===true
       &&canary===true&&qaOnly===true&&raw?.projectRef===M26_QA_PROJECT_REF
       &&raw?.url===M26_QA_SUPABASE_ORIGIN,
@@ -1291,6 +1297,26 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     if(jsonByteLength(raw)>4096)ordinaryLookupFail();
     return ordinaryLookupResponse(raw,expected,closure);
   }
+  async function ordinaryTransitionProof(method,token,input,{signal}={}){
+    requirePreparationReadCertification(runtime.ordinaryTransitionRecoveryCertificationEnabled,token,'M26_ORDINARY_TRANSITION_RECOVERY_NOT_RELEASED');
+    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+    const expected=ordinaryLookupInput(input,false),contract=ordinaryTransitionEvidenceContract(expected.command.type);
+    if(contract?.method!==method)ordinaryLookupFail();
+    let raw;
+    try{
+      raw=await request('/rest/v1/rpc/'+contract.rpc,{method:'POST',token,signal,
+        body:JSON.stringify({p_session_id:expected.sessionId,p_command:expected.command,p_version:1})});
+    }catch{
+      if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+      throw Error('M26_ORDINARY_RECONCILIATION_UNAVAILABLE');
+    }
+    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+    if(jsonByteLength(raw)>4096)ordinaryLookupFail();
+    return verifyOrdinaryTransitionEvidence(raw,expected);
+  }
+  const ordinaryProgressProof=(token,input,options)=>ordinaryTransitionProof('ordinaryProgressProof',token,input,options);
+  const ordinaryPauseResumeProof=(token,input,options)=>ordinaryTransitionProof('ordinaryPauseResumeProof',token,input,options);
+  const ordinaryCancellationProof=(token,input,options)=>ordinaryTransitionProof('ordinaryCancellationProof',token,input,options);
   async function ordinaryReceiptLookup(token,input,options){
     return ordinaryReconciliationRead(token,input,options,false);
   }
@@ -2814,6 +2840,9 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     ordinaryStartAdmission,
     ordinaryReceiptLookup,
     ordinaryClosureProof,
+    ordinaryProgressProof,
+    ordinaryPauseResumeProof,
+    ordinaryCancellationProof,
     occurrenceCommand,
     clientOnboardingPreflight,
     coachInviteClient,

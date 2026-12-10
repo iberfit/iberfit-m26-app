@@ -255,3 +255,34 @@ test('EX94B rejects duplicate, foreign actor, wrong appointment or revision, no 
  const f=startSetup(startAck(),{fetchImpl:async()=>({ok:false,status:403,headers:{get:()=> 'application/json'},json:async()=>({message:'synthetic private diagnostic'})})});
  await assert.rejects(f.transport.ordinaryStartAdmission('jwt',startInput()),{message:'M26_ORDINARY_START_UNCONFIRMED'});assert.equal(f.calls.length,1);
 });
+
+const transitionEnabled={ordinaryTransitionRecoveryCertificationEnabled:true};
+function transitionCase(type){
+ const input=lookupInput(),c=input.command;c.type=type;
+ if(type!=='EJECUCION_GUARDAR_PROGRESO'){c.payload={patch:{...c.payload.progressSnapshot,status:type==='EJECUCION_PAUSAR'?'paused':type==='EJECUCION_CANCELAR'?'cancelled':'active'}};}
+ const common={...lookupReply(input),journalRetirementAllowed:false,submittedPreparationVerified:type==='EJECUCION_GUARDAR_PROGRESO',submittedClockFieldsVerified:true,preparationReadValidated:true};
+ if(type==='EJECUCION_GUARDAR_PROGRESO')return {input,method:'ordinaryProgressProof',rpc:'iberfit_ordinary_progress_proof_v1',raw:{...common,kind:'verified-ordinary-progress-evidence',submittedSnapshotVerified:true,projectedFieldsVerified:true,activeLockVerified:true,transitionEventVerified:true}};
+ if(type==='EJECUCION_CANCELAR')return {input,method:'ordinaryCancellationProof',rpc:'iberfit_ordinary_cancellation_proof_v1',raw:{...common,kind:'verified-ordinary-cancellation-evidence',submittedPatchVerified:true,normalizedReasonVerified:true,terminalStateVerified:true,cancellationSideEffectsVerified:true,appointmentLinked:false}};
+ return {input,method:'ordinaryPauseResumeProof',rpc:'iberfit_ordinary_pause_resume_proof_v1',raw:{...common,kind:'verified-ordinary-pause-resume-evidence',submittedPatchVerified:true,activeLockVerified:true,transitionEventVerified:true}};
+}
+const transitionTypes=['EJECUCION_GUARDAR_PROGRESO','EJECUCION_PAUSAR','EJECUCION_REANUDAR','EJECUCION_CANCELAR'];
+const transitionSetup=(raw,extra={})=>reconciliationSetup(raw,{cfg:config(transitionEnabled),...extra});
+test('EX94C5 transition proof flag independent and only exact QA Canary',async()=>{
+ for(const cfg of [config(),config(reconciliationEnabled),config({ordinaryTransitionRecoveryCertificationEnabled:'true'}),config(transitionEnabled,'localhost'),config({...transitionEnabled,qaOnly:false,projectRef:M26_PRODUCTION_PROJECT_REF,url:M26_PRODUCTION_SUPABASE_ORIGIN},'app.iberfit.cl')]){
+  const {input,method,raw}=transitionCase(transitionTypes[0]),f=transitionSetup(raw,{cfg});await assert.rejects(f.transport[method]('jwt',input),/NOT_RELEASED/);assert.equal(f.calls.length,0);
+ }
+});
+test('EX94C5 exact four transition types, fixed RPC, authenticated bounded read only',async()=>{
+ for(const type of transitionTypes){const {input,method,rpc,raw}=transitionCase(type),f=transitionSetup(raw);assert.deepEqual(await f.transport[method]('jwt',input),raw);
+  assert.equal(f.calls.length,1);const [{url,opts}]=f.calls;assert.equal(url,M26_QA_SUPABASE_ORIGIN+'/rest/v1/rpc/'+rpc);assert.deepEqual(JSON.parse(opts.body),{p_session_id:session,p_command:input.command,p_version:1});assert.equal(opts.headers.authorization,'Bearer jwt');assert.equal(opts.cache,'no-store');}
+});
+test('EX94C5 invalid transition evidence never permits retirement or mismatched actor/revision',async()=>{
+ for(const type of transitionTypes)for(const mutate of [r=>r.journalRetirementAllowed=true,r=>r.fullExecutionVerified=true,r=>r.actorUserId=other,r=>r.currentExecutionRevision++,r=>r.submittedPreparationVerified=!r.submittedPreparationVerified,r=>r.extra='private']){
+  const {input,method,raw}=transitionCase(type);mutate(raw);const f=transitionSetup(raw);await assert.rejects(f.transport[method]('jwt',input),/INVALID/);assert.equal(f.calls.length,1);
+ }
+});
+test('EX94C5 outer accessors rejected without invocation on all reconciliation paths',async()=>{
+ let invoked=0;const input=lookupInput();Object.defineProperty(input,'command',{enumerable:true,get(){invoked++;return lookupInput().command;}});
+ const f=reconciliationSetup();await assert.rejects(f.transport.ordinaryReceiptLookup('jwt',input),/INVALID/);
+ const t=transitionSetup(transitionCase(transitionTypes[0]).raw);await assert.rejects(t.transport.ordinaryProgressProof('jwt',input),/INVALID/);assert.equal(invoked,0);assert.equal(f.calls.length+t.calls.length,0);
+});
