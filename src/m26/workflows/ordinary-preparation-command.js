@@ -325,6 +325,12 @@ export function createStagedOrdinaryStartCoordinator({certificationVersion=0,pro
   if(!receiptObject(input)||input.explicitStart!==true||Object.hasOwn(input,'action')||
    Object.keys(input).some(k=>!['explicitStart','execution','baseRevision','operationId','appointmentId'].includes(k)))recoveryFail('EXPLICIT_START_REQUIRED');
   const captured=structuredClone(input);
+  // The wire contract is lowercase UUIDs and safe positive revisions.
+  // Reject before claiming an irreversible pending slot, never rewrite IDs.
+  const wireId=x=>uuidValue(x)&&x===x.toLowerCase();
+  if(![ownerId,captured.operationId,captured.execution?.id,captured.execution?.clientId,captured.execution?.sessionId].every(wireId)||
+   !positive(captured.baseRevision)||captured.baseRevision===Number.MAX_SAFE_INTEGER||
+   (captured.appointmentId!=null&&!wireId(captured.appointmentId)))recoveryFail('START_INPUT_INVALID');
   return coordinator.submit({action:'start',execution:captured.execution,baseRevision:captured.baseRevision,operationId:captured.operationId,appointmentId:captured.appointmentId});
  }
  return Object.freeze({enabled:true,start,inspectPending:coordinator.inspectPending});

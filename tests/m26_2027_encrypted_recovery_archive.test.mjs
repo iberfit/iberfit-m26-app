@@ -277,3 +277,14 @@ test('EX93C previously staged slot is never overwritten or silently treated as e
  await assert.rejects(journal.writePending(ordinaryTarget,ordinaryStart()),/LEGACY_STAGED_RECORD/);
  assert.deepEqual([...store.data],before);
 });
+
+test('EX94B journal accepts canonical cliente role but still retires an existing lease on role change',async()=>{
+ const store=memory();let role='cliente';
+ const journal=ordinaryJournal(store,{getScope:()=>({...ordinaryContext(),role})});
+ const lease=journal.acquireDispatchLease(ordinaryTarget);
+ await journal.writePending(ordinaryTarget,ordinaryStart());
+ assert.deepEqual(await journal.readPending(ordinaryTarget),ordinaryStart());
+ role='client';assert.throws(()=>lease.assertCurrent(),/ACCESS_RETIRED/);
+ assert.deepEqual(await journal.readPending(ordinaryTarget),ordinaryStart());
+ role='admin';await assert.rejects(journal.readPending(ordinaryTarget),/ACCESS_RETIRED/);
+});

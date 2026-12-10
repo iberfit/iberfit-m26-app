@@ -289,7 +289,7 @@ export function createStagedOrdinaryCommandJournal({certificationVersion=0,owner
  function context(target){
   const s=getScope();
   if(s?.ownerId!==ownerId||s.projectRef!==projectRef||s.clientId!==target.clientId||s.sessionId!==target.sessionId||
-    !['client','coach'].includes(s.role)||!validId(s.epoch)||s.authorized!==true)journalFail('ACCESS_RETIRED');
+    !['client','cliente','coach'].includes(s.role)||!validId(s.epoch)||s.authorized!==true)journalFail('ACCESS_RETIRED');
   return {role:s.role,epoch:s.epoch};
  }
  function begin(input){

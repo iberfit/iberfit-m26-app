@@ -320,3 +320,11 @@ test('EX94B unknown admission outcome or readback mismatch retains original jour
   const prior=structuredClone(f.calls);await assert.rejects(f.make().start(explicitStart()),/RECOVERY_REQUIRED/);assert.deepEqual(f.calls,prior);
  }
 });
+
+test('EX94B invalid wire identities, appointment and revision fail before durable claim',async()=>{
+ const f=startCoordinatorFixture();
+ for(const patch of [{appointmentId:'invalid'},{appointmentId:''},{operationId:'AAAAAAAA-0000-4000-8000-000000000001'},{baseRevision:Number.MAX_SAFE_INTEGER},{execution:local({id:'AAAAAAAA-0000-4000-8000-000000000001',revision:0,preparationResults:[]})}]){
+  await assert.rejects(f.coordinator.start({...explicitStart(),...patch}),/START_INPUT_INVALID/);
+ }
+ assert.equal(f.records.size,0);assert.deepEqual(f.calls,[]);
+});
