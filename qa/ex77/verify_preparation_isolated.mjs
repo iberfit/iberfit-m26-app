@@ -64,7 +64,22 @@ try {
  }
  console.log('EX80_PHASE: ordinary inner writer with modeled persistence');
  sql('BEGIN;'+read('./ordinary-writer-probe.sql')+'ROLLBACK;');
+ const catalog=JSON.parse(read('./ex81-live-chain.json'));
+ for(const environment of ['qa','prod']){
+  console.log('EX81_PHASE: exact outer execution and mirror persistence '+environment);
+  const entries=catalog[environment];
+  if(entries.length!==13||new Set(entries.map(x=>x.name)).size!==13)throw Error('EX81_CATALOG_INCOMPLETE');
+  const install=entries.map(x=>{
+   if(sha(x.definition)!==x.sha256)throw Error('EX81_SOURCE_DRIFT:'+x.name);
+   // JSON escaping retains CRLF source bytes even across psql input processing.
+   return 'DO $ex81$ BEGIN EXECUTE ('+lit(JSON.stringify({definition:x.definition}))+"::jsonb->>'definition'); END $ex81$;";
+  }).join('\n');
+  const identities=entries.map(x=>x.schema+'.'+x.name+'('+x.arguments.split(', ').map(a=>a.slice(a.indexOf(' ')+1)).join(',')+')');
+  const attest=entries.map((x,i)=>assertSql(definitionMatches(identities[i],x.definition),'EX81_CATALOG_PIN_'+x.name)).join('\n');
+  const completion=read('./completion-validator-'+environment+'.sql.txt');
+  sql('BEGIN;'+read('./ex81-boundary-fixture.sql')+statements([completion]) +install+attest+"SELECT set_config('ex82.catalog_environment',"+lit(environment)+",true);"+read('./ex81-outer-writer-probe.sql')+'ROLLBACK;');
+ }
  console.log('EX77_PHASE: rollback');
  sql('BEGIN;'+statements(specs.map(([,s])=>s.rollback))+reader.rollback+specs.map(([fn,s])=>assertSql(definitionMatches(fn,s.rollback),'EX77_ROLLBACK')).join('\n')+assertSql(definitionMatches(legacy,readerSource)+" AND to_regprocedure("+lit(next)+") IS NULL",'EX77_READER_ROLLBACK')+'COMMIT;');
- console.log('EX77_ISOLATED_DDL_READER_ROLLBACK_PASS '+JSON.stringify({coreCases:probe.cases,compiledCandidates:3,scope:'synthetic rowtypes; dated writer transactions against both exact completion validators; ordinary inner writer with modeled persistence; real persistence/mirrors, outer wrappers, authorization, RLS and activation remain NO_GO'}));
+ console.log('EX77_ISOLATED_DDL_READER_ROLLBACK_PASS '+JSON.stringify({coreCases:probe.cases,compiledCandidates:3,scope:'synthetic rowtypes; dated writer transactions against both exact completion validators; ordinary inner and exact outer execution/persistence tested with modeled boundary functions; actual authorization, full dependencies, RLS and activation remain NO_GO'}));
 } finally {if(started)run(['rm','-f',name]);}
