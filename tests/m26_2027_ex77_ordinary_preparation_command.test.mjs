@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildStagedOrdinaryPreparationCommand as build,verifyStagedOrdinaryPreparationReceipt,createStagedOrdinaryRecoveryCoordinator,createStagedOrdinaryReadOnlyRecovery} from '../src/m26/workflows/ordinary-preparation-command.js';
+import {buildStagedOrdinaryPreparationCommand as build,verifyStagedOrdinaryPreparationReceipt,createStagedOrdinaryRecoveryCoordinator,createStagedOrdinaryReadOnlyRecovery,createStagedOrdinaryStartCoordinator} from '../src/m26/workflows/ordinary-preparation-command.js';
 import {buildProgressExecutionCommand} from '../src/m26/workflows/session-execution.js';
 import {client,session,execution,other,row,fixture} from './helpers/preparation-private-read-fixture.mjs';
 const op='60000000-0000-4000-8000-000000000091';
@@ -288,4 +288,35 @@ test('EX93E invalid target and cancelled request never consult the network',asyn
  const controller=new AbortController();controller.abort();
  await assert.rejects(f.recovery.reconcile(coordTarget,{signal:controller.signal}),/CANCELLED/);
  assert.deepEqual(f.calls,[]);
+});
+
+const explicitStart=()=>({explicitStart:true,execution:local({revision:0,preparationResults:[]}),baseRevision:7,operationId:op});
+function startCoordinatorFixture({send,read,context}={}){
+ const records=new Map(),calls=[];
+ const journal={capability:'encrypted-ordinary-command-journal-staged',acquireDispatchLease:()=>({assertCurrent:()=>{}}),
+  readPending:async t=>records.get(t.sessionId)??null,
+  writePending:async(t,c)=>{if(records.has(t.sessionId))return {verified:true,alreadyPresent:true};records.set(t.sessionId,structuredClone(c));calls.push('persist');return {verified:true,alreadyPresent:false};}};
+ const auth=()=>({userId:ackActor,projectRef:coordinatorProject,workspaceClientId:client,clientId:client,sessionId:session,role:'client',epoch:'auth-1',accessToken:'synthetic',authorized:true});
+ const transport={ordinaryStartAdmission:async(token,input)=>{calls.push('admit');assert.deepEqual(input.command,records.get(session));assert.equal(input.actorUserId,ackActor);assert.equal(input.sessionId,session);return send?send(input):receiptFor(input.command);},
+  ordinaryPreparationPrivateRead:async()=>{calls.push('read');return read?read():evidence([],1);},
+  ordinaryPreparationCommand:()=>{throw Error('generic fallback forbidden');}};
+ const make=()=>createStagedOrdinaryStartCoordinator({certificationVersion:1,projectRef:coordinatorProject,ownerId:ackActor,journal,transport,getAuthContext:context??auth});
+ return {coordinator:make(),make,records,calls};
+}
+test('EX94B coordinator defaults off, only explicit start, no generic transition or retry API',async()=>{
+ await assert.rejects(createStagedOrdinaryStartCoordinator().start(explicitStart()),/NOT_CERTIFIED/);
+ const f=startCoordinatorFixture();for(const key of ['submit','retry','clearPending','deletePending'])assert.equal(Object.hasOwn(f.coordinator,key),false);
+ for(const input of [{...explicitStart(),explicitStart:false},{...explicitStart(),action:'progress'},{...explicitStart(),extra:true}])await assert.rejects(f.coordinator.start(input),/EXPLICIT_START_REQUIRED/);
+ assert.deepEqual(f.calls,[]);
+});
+test('EX94B durable claim precedes admission and exact readback; second start rejected',async()=>{
+ const f=startCoordinatorFixture();const result=await f.coordinator.start(explicitStart());
+ assert.deepEqual(f.calls,['persist','admit','read']);assert.equal(result.executionRevision,1);assert.equal(result.journalRetained,true);assert.equal(result.fullExecutionVerified,false);
+ await assert.rejects(f.make().start(explicitStart()),/RECOVERY_REQUIRED/);assert.deepEqual(f.calls,['persist','admit','read']);
+});
+test('EX94B unknown admission outcome or readback mismatch retains original journal and never retries',async()=>{
+ for(const extra of [{send:()=>{throw Error('unconfirmed');}},{read:()=>evidence([],2)}]){
+  const f=startCoordinatorFixture(extra);await assert.rejects(f.coordinator.start(explicitStart()));assert.equal(f.records.size,1);
+  const prior=structuredClone(f.calls);await assert.rejects(f.make().start(explicitStart()),/RECOVERY_REQUIRED/);assert.deepEqual(f.calls,prior);
+ }
 });

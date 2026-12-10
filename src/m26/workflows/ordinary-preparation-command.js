@@ -306,3 +306,26 @@ export function createStagedOrdinaryReadOnlyRecovery({certificationVersion=0,pro
  }
  return Object.freeze({enabled:true,reconcile});
 }
+
+// EX94B: explicit first-start adapter only. Reuse the certified durable
+// coordinator, never expose its generic transition entry point. The server
+// atomically decides fresh admission; journal absence is not authorization.
+export function createStagedOrdinaryStartCoordinator({certificationVersion=0,projectRef,ownerId,journal,transport,getAuthContext}={}){
+ if(certificationVersion!==1)return Object.freeze({enabled:false,start:async()=>recoveryFail('NOT_CERTIFIED'),inspectPending:async()=>recoveryFail('NOT_CERTIFIED')});
+ if(typeof transport?.ordinaryStartAdmission!=='function'||typeof transport?.ordinaryPreparationPrivateRead!=='function')recoveryFail('DEPENDENCIES_REQUIRED');
+ const coordinator=createStagedOrdinaryRecoveryCoordinator({certificationVersion,projectRef,ownerId,journal,getAuthContext,
+  transport:{
+   ordinaryPreparationCommand:(token,command)=>{
+    if(command?.type!=='SESION_INICIAR'||command.entityType!=='session')recoveryFail('TRANSITION_UNSUPPORTED');
+    return transport.ordinaryStartAdmission(token,{sessionId:command.entityId,actorUserId:ownerId,command});
+   },
+   ordinaryPreparationPrivateRead:(token,scope)=>transport.ordinaryPreparationPrivateRead(token,scope),
+  }});
+ async function start(input){
+  if(!receiptObject(input)||input.explicitStart!==true||Object.hasOwn(input,'action')||
+   Object.keys(input).some(k=>!['explicitStart','execution','baseRevision','operationId','appointmentId'].includes(k)))recoveryFail('EXPLICIT_START_REQUIRED');
+  const captured=structuredClone(input);
+  return coordinator.submit({action:'start',execution:captured.execution,baseRevision:captured.baseRevision,operationId:captured.operationId,appointmentId:captured.appointmentId});
+ }
+ return Object.freeze({enabled:true,start,inspectPending:coordinator.inspectPending});
+}

@@ -223,3 +223,35 @@ test('EX93D lossy JSON objects, sparse arrays and accessors cannot change the pe
  }
  assert.equal(calls.length,0);
 });
+
+const startEnabled={ordinaryStartAdmissionCertificationEnabled:true};
+const startInput=()=>({sessionId:session,actorUserId:client,command:{type:'SESION_INICIAR',entityType:'session',entityId:session,clientId:client,operationId:other,baseRevision:7,payload:{executionId:execution,preparationWriteVersion:1,patch:{activeExecutionId:execution}}}});
+const startAck=(input=startInput())=>({kind:'ack',operationId:input.command.operationId,remoteRevision:8,duplicate:false,receipt:{operation_id:input.command.operationId,command_type:'SESION_INICIAR',entity_type:'session',entity_id:session,client_id:client,actor_user_id:client,base_revision:7,remote_revision:8,response:{executionId:execution,executionRevision:1,appointmentId:null}}});
+const startSetup=(raw=startAck(),extra={})=>setup({cfg:config(startEnabled),fetchImpl:async()=>({ok:true,status:200,headers:{get:()=> 'application/json'},json:async()=>raw}),...extra});
+test('EX94B first-start opt-in is independent, exact Canary only',async()=>{
+ for(const cfg of [config(),config(enabled),config(reconciliationEnabled),config({ordinaryStartAdmissionCertificationEnabled:'true'}),config(startEnabled,'localhost'),config({...startEnabled,qaOnly:false,projectRef:M26_PRODUCTION_PROJECT_REF,url:M26_PRODUCTION_SUPABASE_ORIGIN},'app.iberfit.cl')]){
+  const f=startSetup(startAck(),{cfg});await assert.rejects(f.transport.ordinaryStartAdmission('jwt',startInput()),/NOT_RELEASED/);assert.equal(f.calls.length,0);
+ }
+});
+test('EX94B exact dedicated authenticated POST, verified actor and distinct execution revision',async()=>{
+ const f=startSetup(),input=startInput(),prior=structuredClone(input);
+ assert.deepEqual(await f.transport.ordinaryStartAdmission('jwt',input),startAck());assert.deepEqual(input,prior);
+ assert.equal(f.calls.length,1);const [{url,opts}]=f.calls;
+ assert.equal(url,M26_QA_SUPABASE_ORIGIN+'/rest/v1/rpc/iberfit_ordinary_start_admission_v1');
+ assert.deepEqual(JSON.parse(opts.body),{p_session_id:session,p_command:input.command,p_version:1});
+ assert.equal(opts.headers.authorization,'Bearer jwt');assert.equal(opts.cache,'no-store');assert.equal(opts.redirect,'error');assert.equal(opts.credentials,'omit');
+});
+test('EX94B rejects nonstart, forged prescription, accessor, credentials and missing auth before network',async()=>{
+ const f=startSetup();for(const mutate of [i=>i.command.type='EJECUCION_GUARDAR_PROGRESO',i=>i.command.payload.patch.blocks=[],i=>i.command.payload.patch.activeExecutionId=other,i=>i.command.payload.appointmentId='bad',i=>i.command.payload.token='synthetic',i=>i.command.payload.large='x'.repeat(15001),i=>Object.defineProperty(i,'command',{enumerable:true,get(){throw Error('must not execute');}})]){
+  const input=startInput();mutate(input);await assert.rejects(f.transport.ordinaryStartAdmission('jwt',input),/INVALID/);
+ }
+ await assert.rejects(f.transport.ordinaryStartAdmission('',startInput()),/AUTH_REQUIRED/);
+ const ac=new AbortController();ac.abort();await assert.rejects(f.transport.ordinaryStartAdmission('jwt',startInput(),{signal:ac.signal}),/CANCELLED/);assert.equal(f.calls.length,0);
+});
+test('EX94B rejects duplicate, foreign actor, wrong appointment or revision, no replay or error echo',async()=>{
+ for(const mutate of [r=>r.duplicate=true,r=>r.receipt.actor_user_id=other,r=>r.receipt.response.appointmentId=other,r=>r.receipt.response.executionRevision=8,r=>r.remoteRevision=9,r=>r.kind='conflict']){
+  const raw=startAck();mutate(raw);const f=startSetup(raw);await assert.rejects(f.transport.ordinaryStartAdmission('jwt',startInput()),{message:'M26_ORDINARY_START_UNCONFIRMED'});assert.equal(f.calls.length,1);
+ }
+ const f=startSetup(startAck(),{fetchImpl:async()=>({ok:false,status:403,headers:{get:()=> 'application/json'},json:async()=>({message:'synthetic private diagnostic'})})});
+ await assert.rejects(f.transport.ordinaryStartAdmission('jwt',startInput()),{message:'M26_ORDINARY_START_UNCONFIRMED'});assert.equal(f.calls.length,1);
+});

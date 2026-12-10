@@ -1,3 +1,4 @@
+import {verifyStagedOrdinaryPreparationReceipt} from './workflows/ordinary-preparation-command.js';
 import {ordinaryPreparationScope,ordinaryPreparationEnvelope} from './workflows/ordinary-preparation-reader.js';
 import {createPrivilegedHistoryAssembler,__u36HistoryInternals} from './domain/privileged-history-assembler.js';
 import {verifyAppleExerciseStatus,appleExerciseConsentParams,verifyAppleExerciseConsentReceipt,appleExerciseImportParams,verifyAppleExerciseImportReceipt} from './wearables/v53-apple-authorization-contract.js';
@@ -60,6 +61,7 @@ const MAX_RESPONSE_BYTES=20_000_000;
 const OCCURRENCE_STAGED_RPC='iberfit_occurrence_api_u60_v1';
 const OCCURRENCE_PRIVATE_READ_RPC='iberfit_occurrence_detail_v1';
 const ORDINARY_PREPARATION_READ_RPC='iberfit_execution_preparation_read_v1';
+const ORDINARY_START_ADMISSION_RPC='iberfit_ordinary_start_admission_v1';
 const ORDINARY_RECEIPT_LOOKUP_RPC='iberfit_ordinary_preparation_receipt_lookup_v1';
 const ORDINARY_CLOSURE_PROOF_RPC='iberfit_ordinary_closure_proof_v1';
 const OCCURRENCE_PREPARATION_READ_RPC='iberfit_occurrence_preparation_read_v1';
@@ -293,6 +295,10 @@ export function resolveM26Runtime(raw, locationLike = globalThis.location) {
       &&canary===true&&qaOnly===true&&raw?.projectRef===M26_QA_PROJECT_REF
       &&raw?.url===M26_QA_SUPABASE_ORIGIN,
     // EX93D: read-only reconciliation is independent of enrollment reads and writes.
+    // EX94B: separate, default-closed, explicit first-start certification.
+    ordinaryStartAdmissionCertificationEnabled:enabled&&raw?.ordinaryStartAdmissionCertificationEnabled===true
+      &&canary===true&&qaOnly===true&&raw?.projectRef===M26_QA_PROJECT_REF
+      &&raw?.url===M26_QA_SUPABASE_ORIGIN,
     ordinaryReconciliationCertificationEnabled:enabled&&raw?.ordinaryReconciliationCertificationEnabled===true
       &&canary===true&&qaOnly===true&&raw?.projectRef===M26_QA_PROJECT_REF
       &&raw?.url===M26_QA_SUPABASE_ORIGIN,
@@ -1230,6 +1236,43 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
 
 
   // EX93D: distinct read-only RPCs. No execute/preflight fallback or retry.
+  // EX94B: a single dedicated start RPC; never generic execute or retry.
+  async function ordinaryStartAdmission(token,input,{signal}={}){
+    requirePreparationReadCertification(runtime.ordinaryStartAdmissionCertificationEnabled,token,'M26_ORDINARY_START_NOT_RELEASED');
+    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+    let expected;
+    try{
+      validateOrdinaryLookupJson(input);
+      expected=ordinaryLookupInput(input,false);
+      const c=expected.command,p=c.payload;
+      if(c.type!=='SESION_INICIAR'||Object.keys(c).some(k=>!['type','entityType','entityId','clientId','operationId','baseRevision','payload'].includes(k))
+        ||Object.keys(p).some(k=>!['executionId','appointmentId','patch','preparationWriteVersion'].includes(k))
+        ||(Object.hasOwn(p,'appointmentId')&&!ordinaryLookupId(p.appointmentId))
+        ||(Object.hasOwn(p,'patch')&&(!ordinaryLookupObject(p.patch)||Object.keys(p.patch).length!==1||p.patch.activeExecutionId!==p.executionId))
+        ||new TextEncoder().encode(JSON.stringify(c)).byteLength>15000)ordinaryLookupFail();
+    }catch{throw Error('M26_ORDINARY_START_INVALID');}
+    let raw;
+    try{
+      raw=await requestDirect('/rest/v1/rpc/'+ORDINARY_START_ADMISSION_RPC,{method:'POST',token,signal,
+        body:JSON.stringify({p_session_id:expected.sessionId,p_command:expected.command,p_version:1})});
+    }catch{
+      if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+      throw Error('M26_ORDINARY_START_UNCONFIRMED');
+    }
+    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+    try{
+      if(jsonByteLength(raw)>4096)ordinaryLookupFail();
+      const verified=verifyStagedOrdinaryPreparationReceipt({certificationVersion:1,command:expected.command,reply:raw,actorUserId:expected.actorUserId});
+      if(verified.duplicate!==false||raw.receipt.response.appointmentId!==(expected.command.payload.appointmentId??null))ordinaryLookupFail();
+      // Return only the fields required by the independent receipt verifier.
+      const rr=raw.receipt;
+      return Object.freeze({kind:'ack',operationId:verified.operationId,remoteRevision:verified.remoteRevision,duplicate:false,
+        receipt:Object.freeze({operation_id:rr.operation_id,command_type:rr.command_type,entity_type:rr.entity_type,entity_id:rr.entity_id,
+          client_id:rr.client_id,actor_user_id:rr.actor_user_id,base_revision:rr.base_revision,remote_revision:rr.remote_revision,
+          response:Object.freeze({executionId:verified.executionId,executionRevision:verified.executionRevision,appointmentId:rr.response.appointmentId})})});
+    }catch{throw Error('M26_ORDINARY_START_UNCONFIRMED');}
+  }
+
   async function ordinaryReconciliationRead(token,input,{signal}={},closure=false){
     requirePreparationReadCertification(runtime.ordinaryReconciliationCertificationEnabled,token,'M26_ORDINARY_RECONCILIATION_NOT_RELEASED');
     if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
@@ -2768,6 +2811,7 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     occurrencePrivateRead,
     occurrencePreparationPrivateRead,
     ordinaryPreparationPrivateRead,
+    ordinaryStartAdmission,
     ordinaryReceiptLookup,
     ordinaryClosureProof,
     occurrenceCommand,
