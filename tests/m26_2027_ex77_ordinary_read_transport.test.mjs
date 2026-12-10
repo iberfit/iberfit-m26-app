@@ -134,3 +134,81 @@ test('EX92A divergent values at the same observation identity cannot silently ov
  const result=await reader.readBaseline({execution:baselineLocal([row]),expectedRevision:3});
  assert.deepEqual(result.executionBody.preparationResults,[row]);
 });
+
+
+const reconciliationEnabled={ordinaryReconciliationCertificationEnabled:true};
+const lookupInput=()=>({sessionId:session,actorUserId:client,command:{
+ type:'EJECUCION_GUARDAR_PROGRESO',entityType:'session_execution',entityId:execution,clientId:client,
+ operationId:other,baseRevision:2,payload:{progressSnapshot:{id:execution,clientId:client,sessionId:session,revision:2,status:'active'},preparationWriteVersion:1,preparationResults:[row]}}});
+const closureInput=()=>{const input=lookupInput();const c=input.command;c.type='EJECUCION_COMPLETAR';c.payload.patch=c.payload.progressSnapshot;delete c.payload.progressSnapshot;return input;};
+const lookupReply=(input=lookupInput())=>({kind:'verified-ordinary-receipt-lookup',operationId:input.command.operationId,actorUserId:input.actorUserId,
+ clientId:client,sessionId:session,commandType:input.command.type,executionId:execution,executionRevision:3,remoteRevision:3,currentExecutionRevision:3,fullExecutionVerified:false});
+const closureReply=()=>({...lookupReply(closureInput()),kind:'verified-ordinary-closure-evidence',submittedResultsVerified:true,submittedSkippedSetsVerified:true,
+ submittedEventsVerified:true,submittedFeedbackVerified:true,preparationReadValidated:true,terminalStateVerified:true,closureSideEffectsVerified:true,
+ submittedPreparationVerified:false,submittedClockFieldsVerified:false,journalRetirementAllowed:false});
+const reconciliationSetup=(raw=lookupReply(),extra={})=>setup({cfg:config(reconciliationEnabled),fetchImpl:async()=>({ok:true,status:200,headers:{get:()=> 'application/json'},json:async()=>raw}),...extra});
+test('EX93D independent explicit flag, exact QA host and no production or localhost calls',async()=>{
+ for(const cfg of [config(),config(enabled),config({ordinaryReconciliationCertificationEnabled:'true'}),config(reconciliationEnabled,'localhost'),
+  config({...reconciliationEnabled,qaOnly:false,projectRef:M26_PRODUCTION_PROJECT_REF,url:M26_PRODUCTION_SUPABASE_ORIGIN},'app.iberfit.cl')]){
+  const {transport,calls}=reconciliationSetup(lookupReply(),{cfg});
+  await assert.rejects(transport.ordinaryReceiptLookup('jwt',lookupInput()),/NOT_RELEASED/);
+  await assert.rejects(transport.ordinaryClosureProof('jwt',closureInput()),/NOT_RELEASED/);
+  assert.equal(calls.length,0);
+ }
+});
+test('EX93D authenticated exact POST, no cache, redirect, or generic execute',async()=>{
+ const {transport,calls}=reconciliationSetup();const input=lookupInput(),prior=structuredClone(input);
+ const result=await transport.ordinaryReceiptLookup('jwt',input);
+ assert.deepEqual(result,lookupReply());assert.ok(Object.isFrozen(result));assert.deepEqual(input,prior);
+ assert.equal(calls.length,1);const [{url,opts}]=calls;
+ assert.equal(url,M26_QA_SUPABASE_ORIGIN+'/rest/v1/rpc/iberfit_ordinary_preparation_receipt_lookup_v1');
+ assert.deepEqual(JSON.parse(opts.body),{p_session_id:session,p_command:input.command,p_version:1});
+ assert.equal(opts.headers.authorization,'Bearer jwt');assert.equal(opts.cache,'no-store');assert.equal(opts.redirect,'error');
+ assert.equal(opts.credentials,'omit');assert.equal(opts.referrerPolicy,'no-referrer');
+});
+test('EX93D rejects foreign actor, changed identities/revisions and additional private response fields',async()=>{
+ for(const mutate of [r=>r.actorUserId=other,r=>r.operationId=client,r=>r.clientId=other,r=>r.sessionId=other,r=>r.executionId=other,
+  r=>r.commandType='EJECUCION_COMPLETAR',r=>r.remoteRevision=4,r=>r.executionRevision='3',r=>r.currentExecutionRevision=2,
+  r=>r.fullExecutionVerified=true,r=>r.receipt={payload:'private'}]){
+  const raw=lookupReply();mutate(raw);const {transport,calls}=reconciliationSetup(raw);
+  await assert.rejects(transport.ordinaryReceiptLookup('jwt',lookupInput()),/INVALID/);assert.equal(calls.length,1);
+ }
+ const {transport}=reconciliationSetup({...lookupReply(),currentExecutionRevision:4});
+ assert.equal((await transport.ordinaryReceiptLookup('jwt',lookupInput())).currentExecutionRevision,4);
+});
+test('EX93D closure proof requires exact current revision, bounded booleans and explicit non-retirement',async()=>{
+ const {transport,calls}=reconciliationSetup(closureReply());
+ assert.deepEqual(await transport.ordinaryClosureProof('jwt',closureInput()),closureReply());
+ assert.ok(calls[0].url.endsWith('/iberfit_ordinary_closure_proof_v1'));
+ for(const change of [r=>r.currentExecutionRevision=4,r=>r.journalRetirementAllowed=true,r=>r.submittedResultsVerified=false,
+  r=>r.submittedPreparationVerified='false',r=>r.feedback='private']){
+  const raw=closureReply();change(raw);const f=reconciliationSetup(raw);
+  await assert.rejects(f.transport.ordinaryClosureProof('jwt',closureInput()),/INVALID/);
+ }
+});
+test('EX93D invalid input, dated scope, credentials and cancellation rejected before network',async()=>{
+ const {transport,calls}=reconciliationSetup();
+ for(const mutate of [i=>i.actorUserId='bad',i=>i.sessionId=other,i=>i.command.payload.progressSnapshot.occurrenceId=other,
+  i=>i.command.payload.accessToken='synthetic',i=>i.command.payload.extra=undefined,i=>i.command.baseRevision=0,
+  i=>i.command.payload.large='x'.repeat(240001)]){
+  const input=lookupInput();mutate(input);await assert.rejects(transport.ordinaryReceiptLookup('jwt',input),/INVALID/);
+ }
+ await assert.rejects(transport.ordinaryReceiptLookup('',lookupInput()),/AUTH_REQUIRED/);
+ await assert.rejects(transport.ordinaryClosureProof('jwt',lookupInput()),/INVALID/);
+ const controller=new AbortController();controller.abort();
+ await assert.rejects(transport.ordinaryReceiptLookup('jwt',lookupInput(),{signal:controller.signal}),/CANCELLED/);
+ assert.equal(calls.length,0);
+});
+test('EX93D denial or late cancellation never retries or exposes server diagnostic',async()=>{
+ const denied=reconciliationSetup(lookupReply(),{fetchImpl:async()=>({ok:false,status:403,headers:{get:()=> 'application/json'},json:async()=>({message:'synthetic sensitive command'})})});
+ await assert.rejects(denied.transport.ordinaryReceiptLookup('jwt',lookupInput()),{message:'M26_ORDINARY_RECONCILIATION_UNAVAILABLE'});
+ assert.equal(denied.calls.length,1);
+ const controller=new AbortController();const cancelled=reconciliationSetup(lookupReply(),{fetchImpl:async()=>{controller.abort();return {ok:true,status:200,headers:{get:()=> 'application/json'},json:async()=>lookupReply()};}});
+ await assert.rejects(cancelled.transport.ordinaryReceiptLookup('jwt',lookupInput(),{signal:controller.signal}),/CANCELLED/);
+ assert.equal(cancelled.calls.length,1);
+});
+test('EX93D start receipt distinguishes session revision from new execution revision',async()=>{
+ const input=lookupInput();input.command={type:'SESION_INICIAR',entityType:'session',entityId:session,clientId:client,operationId:other,baseRevision:7,payload:{executionId:execution,preparationWriteVersion:1}};
+ const raw={...lookupReply(input),executionRevision:1,remoteRevision:8,currentExecutionRevision:1};
+ const {transport}=reconciliationSetup(raw);assert.deepEqual(await transport.ordinaryReceiptLookup('jwt',input),raw);
+});

@@ -60,6 +60,8 @@ const MAX_RESPONSE_BYTES=20_000_000;
 const OCCURRENCE_STAGED_RPC='iberfit_occurrence_api_u60_v1';
 const OCCURRENCE_PRIVATE_READ_RPC='iberfit_occurrence_detail_v1';
 const ORDINARY_PREPARATION_READ_RPC='iberfit_execution_preparation_read_v1';
+const ORDINARY_RECEIPT_LOOKUP_RPC='iberfit_ordinary_preparation_receipt_lookup_v1';
+const ORDINARY_CLOSURE_PROOF_RPC='iberfit_ordinary_closure_proof_v1';
 const OCCURRENCE_PREPARATION_READ_RPC='iberfit_occurrence_preparation_read_v1';
 const OCCURRENCE_ACTIONS=Object.freeze({
   OCURRENCIAS_CREAR_LOTE:'CREAR_LOTE',
@@ -166,6 +168,57 @@ export function scopeQaCoachHistoryCore(core,clientId=null){
   return {...core,data:{...core.data,clients}};
 }
 
+
+// EX93D wire contract only. The server owns authorization and hash checks.
+// A successful receipt lookup is never an instruction to resend or delete.
+const ordinaryLookupKinds=new Set(['SESION_INICIAR','EJECUCION_GUARDAR_PROGRESO','EJECUCION_COMPLETAR','EJECUCION_PAUSAR','EJECUCION_REANUDAR','EJECUCION_CANCELAR']);
+const ordinaryLookupId=x=>typeof x==='string'&&UUID_PATTERN.test(x)&&x===x.toLowerCase();
+const ordinaryLookupObject=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const ordinaryLookupFail=()=>{throw Error('M26_ORDINARY_RECONCILIATION_INVALID');};
+const ordinaryClosureTrueFields=['submittedResultsVerified','submittedSkippedSetsVerified','submittedEventsVerified','submittedFeedbackVerified','preparationReadValidated','terminalStateVerified','closureSideEffectsVerified'];
+const ordinaryClosureOptionalFields=['submittedPreparationVerified','submittedClockFieldsVerified'];
+function ordinaryLookupInput(input,closure){
+ if(!ordinaryLookupObject(input)||Object.keys(input).length!==3||!['sessionId','actorUserId','command'].every(k=>Object.hasOwn(input,k)))ordinaryLookupFail();
+ const {sessionId,actorUserId,command}=input;
+ if(!ordinaryLookupId(sessionId)||!ordinaryLookupId(actorUserId)||!ordinaryLookupObject(command))ordinaryLookupFail();
+ // Capture JSON exactly once, rejecting lossy conversions and credential
+ // fields rather than silently rewriting the original pending operation.
+ let encoded;
+ try{
+  encoded=JSON.stringify(command,(k,v)=>{
+   if(/^(?:token|access[_-]?token|refresh[_-]?token|password|authorization|jwt|recovery[_-]?phrase|api[_-]?key)$/iu.test(k)
+    ||v===undefined||typeof v==='function'||typeof v==='symbol'||(typeof v==='number'&&(!Number.isFinite(v)||Object.is(v,-0))))ordinaryLookupFail();
+   return v;
+  });
+ }catch{ordinaryLookupFail();}
+ if(typeof encoded!=='string'||typeof TextEncoder!=='function'||new TextEncoder().encode(encoded).byteLength>240000)ordinaryLookupFail();
+ const c=JSON.parse(encoded);
+ if(!ordinaryLookupKinds.has(c.type)||!['operationId','entityId','clientId'].every(k=>ordinaryLookupId(c[k]))||
+  !Number.isSafeInteger(c.baseRevision)||c.baseRevision<1||c.baseRevision===Number.MAX_SAFE_INTEGER||!ordinaryLookupObject(c.payload))ordinaryLookupFail();
+ const start=c.type==='SESION_INICIAR';
+ const snapshot=c.type==='EJECUCION_GUARDAR_PROGRESO'?c.payload.progressSnapshot:c.payload.patch;
+ if(start?(c.entityType!=='session'||c.entityId!==sessionId||!ordinaryLookupId(c.payload.executionId)||c.payload.preparationWriteVersion!==1):
+   (c.entityType!=='session_execution'||!ordinaryLookupObject(snapshot)||snapshot.id!==c.entityId||snapshot.sessionId!==sessionId||
+     snapshot.clientId!==c.clientId||snapshot.occurrenceId!=null||snapshot.revision!==c.baseRevision))ordinaryLookupFail();
+ if(closure&&c.type!=='EJECUCION_COMPLETAR')ordinaryLookupFail();
+ return {sessionId,actorUserId,command:c,executionId:start?c.payload.executionId:c.entityId,executionRevision:start?1:c.baseRevision+1};
+}
+function ordinaryLookupResponse(raw,expected,closure){
+ const base=['kind','operationId','actorUserId','clientId','sessionId','commandType','executionId','executionRevision','remoteRevision','currentExecutionRevision','fullExecutionVerified'];
+ const keys=closure?[...base,...ordinaryClosureTrueFields,...ordinaryClosureOptionalFields,'journalRetirementAllowed']:base;
+ const c=expected.command;
+ if(!ordinaryLookupObject(raw)||Object.keys(raw).length!==keys.length||!keys.every(k=>Object.hasOwn(raw,k))||
+  raw.kind!==(closure?'verified-ordinary-closure-evidence':'verified-ordinary-receipt-lookup')||
+  raw.operationId!==c.operationId||raw.actorUserId!==expected.actorUserId||raw.clientId!==c.clientId||
+  raw.sessionId!==expected.sessionId||raw.commandType!==c.type||raw.executionId!==expected.executionId||
+  raw.executionRevision!==expected.executionRevision||raw.remoteRevision!==c.baseRevision+1||
+  !Number.isSafeInteger(raw.currentExecutionRevision)||raw.currentExecutionRevision<expected.executionRevision||
+  raw.fullExecutionVerified!==false)ordinaryLookupFail();
+ if(closure&&(raw.currentExecutionRevision!==expected.executionRevision||raw.journalRetirementAllowed!==false||
+  !ordinaryClosureTrueFields.every(k=>raw[k]===true)||!ordinaryClosureOptionalFields.every(k=>typeof raw[k]==='boolean')))ordinaryLookupFail();
+ return Object.freeze({...raw});
+}
+
 function expectedRemoteProject(qaOnly){
   return qaOnly===true
     ?Object.freeze({projectRef:M26_QA_PROJECT_REF,origin:M26_QA_SUPABASE_ORIGIN,environment:'qa'})
@@ -210,6 +263,10 @@ export function resolveM26Runtime(raw, locationLike = globalThis.location) {
       &&canary===true&&qaOnly===true&&raw?.projectRef===M26_QA_PROJECT_REF
       &&raw?.url===M26_QA_SUPABASE_ORIGIN,
     ordinaryPreparationReadCertificationEnabled:enabled&&raw?.ordinaryPreparationReadCertificationEnabled===true
+      &&canary===true&&qaOnly===true&&raw?.projectRef===M26_QA_PROJECT_REF
+      &&raw?.url===M26_QA_SUPABASE_ORIGIN,
+    // EX93D: read-only reconciliation is independent of enrollment reads and writes.
+    ordinaryReconciliationCertificationEnabled:enabled&&raw?.ordinaryReconciliationCertificationEnabled===true
       &&canary===true&&qaOnly===true&&raw?.projectRef===M26_QA_PROJECT_REF
       &&raw?.url===M26_QA_SUPABASE_ORIGIN,
     environment:expected.environment,
@@ -1142,6 +1199,33 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     if(signal?.aborted)throw new Error('M26_REQUEST_CANCELLED');
     if(jsonByteLength(result)>524288)throw new Error('M26_ORDINARY_PREPARATION_RESPONSE_INVALID');
     return ordinaryPreparationEnvelope(result,scope);
+  }
+
+
+  // EX93D: distinct read-only RPCs. No execute/preflight fallback or retry.
+  async function ordinaryReconciliationRead(token,input,{signal}={},closure=false){
+    requirePreparationReadCertification(runtime.ordinaryReconciliationCertificationEnabled,token,'M26_ORDINARY_RECONCILIATION_NOT_RELEASED');
+    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+    const expected=ordinaryLookupInput(input,closure);
+    const path='/rest/v1/rpc/'+(closure?ORDINARY_CLOSURE_PROOF_RPC:ORDINARY_RECEIPT_LOOKUP_RPC);
+    let raw;
+    try{
+      raw=await request(path,{method:'POST',token,signal,
+        body:JSON.stringify({p_session_id:expected.sessionId,p_command:expected.command,p_version:1})});
+    }catch{
+      if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+      // Do not propagate backend error bodies that could echo private inputs.
+      throw Error('M26_ORDINARY_RECONCILIATION_UNAVAILABLE');
+    }
+    if(signal?.aborted)throw Error('M26_REQUEST_CANCELLED');
+    if(jsonByteLength(raw)>4096)ordinaryLookupFail();
+    return ordinaryLookupResponse(raw,expected,closure);
+  }
+  async function ordinaryReceiptLookup(token,input,options){
+    return ordinaryReconciliationRead(token,input,options,false);
+  }
+  async function ordinaryClosureProof(token,input,options){
+    return ordinaryReconciliationRead(token,input,options,true);
   }
 
   // Separate negotiated read. No probing, automatic retries or fallback.
@@ -2657,6 +2741,8 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     occurrencePrivateRead,
     occurrencePreparationPrivateRead,
     ordinaryPreparationPrivateRead,
+    ordinaryReceiptLookup,
+    ordinaryClosureProof,
     occurrenceCommand,
     clientOnboardingPreflight,
     coachInviteClient,
