@@ -31,6 +31,8 @@ on:
       - 'tests/m26_2027_ex77_ordinary_readback.test.mjs'
       - 'src/m26/workflows/ordinary-preparation-reader.js'
       - 'tests/m26_2027_ex77_ordinary_read_transport.test.mjs'
+      - 'src/m26/workflows/ordinary-preparation-command.js'
+      - 'tests/m26_2027_ex77_ordinary_preparation_command.test.mjs'
       - 'scripts/ex87_stage_revocation_transition.mjs'
   workflow_dispatch:
 permissions:
