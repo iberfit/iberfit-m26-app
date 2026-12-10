@@ -5,6 +5,14 @@ BEGIN
  WHERE has_function_privilege(r.role,'private.iberfit_finalize_execution_cancel_v26(jsonb)','EXECUTE')),'EX94 cancel finalizer private');
 END;
 $acl$;
+DO $proof_acl$
+BEGIN
+ PERFORM public.ex81_assert(NOT EXISTS(SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) r(role)
+ WHERE has_function_privilege(r.role,'public.iberfit_ordinary_cancellation_proof_v1(uuid,jsonb,integer)','EXECUTE')
+ OR has_function_privilege(r.role,'private.iberfit_cancelled_preparation_read_ex94_v1(uuid,uuid,uuid,integer)','EXECUTE')),'EX94C3 proof and internal reader closed');
+END;
+$proof_acl$;
+GRANT EXECUTE ON FUNCTION public.iberfit_ordinary_cancellation_proof_v1(uuid,jsonb,integer) TO authenticated;
 -- The original EX88 ordinary execution is active at revision 2.
 -- Test actual writer with no appointment, then synthetic linked appointment
 -- while paused, in independent savepoints. No data survives either scenario.
@@ -41,6 +49,12 @@ BEGIN
  PERFORM public.ex81_assert(ack->>'kind'='ack' AND ack->'duplicate'='false'::jsonb AND ack->'remoteRevision'=to_jsonb(base+1),'EX94 cancel canonical ACK');
  PERFORM public.ex81_assert((SELECT revision=base+1 AND execution_status='cierre_rechazado' AND summary->'preparationResults'=prev
  AND summary->>'closeReason'='synthetic cancellation' FROM public.session_executions WHERE id=e),'EX94 cancel persisted preparation and reason');
+ -- Real proof must refuse production and accept only the disposable QA marker.
+ BEGIN
+  PERFORM public.iberfit_ordinary_cancellation_proof_v1(s,cmd,1);
+  RAISE EXCEPTION 'EX94C3_PROD_ACCEPTED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM IS DISTINCT FROM 'EX93_QA_ONLY' THEN RAISE; END IF; END;
+ PERFORM set_config('ex94.cancel_command',cmd::text,true);
  evidence:=public.iberfit_execute_command_v26(cmd);
  PERFORM public.ex81_assert(evidence->>'kind'='ack' AND evidence->'duplicate'='true'::jsonb,'EX94 cancel exact replay');
 END;
@@ -64,6 +78,38 @@ BEGIN
   FROM public.domain_entities_v26 d JOIN public.appointments t ON t.id=d.entity_id WHERE d.entity_type='appointment' AND d.entity_id=a),'EX94 cancel linked appointment mirror');
   PERFORM public.ex81_assert((SELECT count(*)=1 FROM public.domain_events_v26 WHERE operation_id=o AND entity_type='appointment' AND phase='related_applied'),'EX94 cancel single appointment event');
  END IF;
+ -- Each matrix runs under the synthetic QA marker; role is checked in proof.
+ UPDATE public.iberfit_system_settings SET value='"QA"'::jsonb WHERE key='environment';
+ PERFORM set_config('ex77.actor','50000000-0000-4000-8000-000000000083',true);
+ DECLARE cmd jsonb:=current_setting('ex94.cancel_command')::jsonb; proof jsonb; scenario text;
+ BEGIN
+  proof:=public.iberfit_ordinary_cancellation_proof_v1(s,cmd,1);
+  PERFORM public.ex81_assert(proof->>'kind'='verified-ordinary-cancellation-evidence' AND proof->'appointmentLinked'=to_jsonb(linked)
+  AND proof->'submittedPreparationVerified'='false'::jsonb AND proof->'journalRetirementAllowed'='false'::jsonb
+  AND proof->'fullExecutionVerified'='false'::jsonb,'EX94C3 bounded cancellation proof');
+  FOREACH scenario IN ARRAY ARRAY['altered-command','foreign-actor','mirror','missing-event','old-lock','preparation-invalid'] LOOP
+   BEGIN
+    IF scenario='foreign-actor' THEN PERFORM set_config('ex77.actor','50000000-0000-4000-8000-000000000084',true);
+    ELSIF scenario='mirror' THEN UPDATE public.session_executions SET summary=summary||'{"drift":true}'::jsonb WHERE id=e;
+    ELSIF scenario='missing-event' THEN DELETE FROM public.domain_events_v26 WHERE operation_id=o AND entity_type='session' AND phase='related_applied';
+    ELSIF scenario='old-lock' THEN INSERT INTO public.active_execution_locks_v26(client_id,session_id,execution_id,acquired_by) VALUES(c,s,e,'50000000-0000-4000-8000-000000000083');
+    ELSIF scenario='preparation-invalid' THEN
+     UPDATE public.domain_entities_v26 SET body=jsonb_set(body,'{preparationResults,0,reps}','101'::jsonb) WHERE entity_type='session_execution' AND entity_id=e;
+     UPDATE public.session_executions SET summary=(SELECT body FROM public.domain_entities_v26 WHERE entity_type='session_execution' AND entity_id=e) WHERE id=e;
+    END IF;
+    BEGIN
+     PERFORM public.iberfit_ordinary_cancellation_proof_v1(s,CASE WHEN scenario='altered-command' THEN jsonb_set(cmd,'{reason}','"different"'::jsonb) ELSE cmd END,1);
+     RAISE EXCEPTION 'EX94C3_NEGATIVE_ACCEPTED:%',scenario;
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    RAISE EXCEPTION 'EX94C3_RESTORE' USING errcode='P0097';
+   EXCEPTION WHEN SQLSTATE 'P0097' THEN IF SQLERRM IS DISTINCT FROM 'EX94C3_RESTORE' THEN RAISE; END IF; END;
+  END LOOP;
+  -- A later activity belonging to the same client is not the cancelled lock.
+  INSERT INTO public.active_execution_locks_v26(client_id,session_id,execution_id,acquired_by)
+  VALUES(c,'20000000-0000-4000-8000-000000000099','40000000-0000-4000-8000-000000000099','50000000-0000-4000-8000-000000000083');
+  PERFORM public.ex81_assert(public.iberfit_ordinary_cancellation_proof_v1(s,cmd,1)=proof,'EX94C3 unrelated future lock does not invalidate cancellation');
+  DELETE FROM public.active_execution_locks_v26 WHERE client_id=c AND execution_id='40000000-0000-4000-8000-000000000099';
+ END;
 END;
 $persisted$;
 ROLLBACK TO SAVEPOINT ex94_cancel_unlinked;
@@ -130,6 +176,12 @@ BEGIN
  PERFORM public.ex81_assert(ack->>'kind'='ack' AND ack->'duplicate'='false'::jsonb AND ack->'remoteRevision'=to_jsonb(base+1),'EX94 cancel canonical ACK');
  PERFORM public.ex81_assert((SELECT revision=base+1 AND execution_status='cierre_rechazado' AND summary->'preparationResults'=prev
  AND summary->>'closeReason'='synthetic cancellation' FROM public.session_executions WHERE id=e),'EX94 cancel persisted preparation and reason');
+ -- Real proof must refuse production and accept only the disposable QA marker.
+ BEGIN
+  PERFORM public.iberfit_ordinary_cancellation_proof_v1(s,cmd,1);
+  RAISE EXCEPTION 'EX94C3_PROD_ACCEPTED';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM IS DISTINCT FROM 'EX93_QA_ONLY' THEN RAISE; END IF; END;
+ PERFORM set_config('ex94.cancel_command',cmd::text,true);
  evidence:=public.iberfit_execute_command_v26(cmd);
  PERFORM public.ex81_assert(evidence->>'kind'='ack' AND evidence->'duplicate'='true'::jsonb,'EX94 cancel exact replay');
 END;
@@ -153,6 +205,38 @@ BEGIN
   FROM public.domain_entities_v26 d JOIN public.appointments t ON t.id=d.entity_id WHERE d.entity_type='appointment' AND d.entity_id=a),'EX94 cancel linked appointment mirror');
   PERFORM public.ex81_assert((SELECT count(*)=1 FROM public.domain_events_v26 WHERE operation_id=o AND entity_type='appointment' AND phase='related_applied'),'EX94 cancel single appointment event');
  END IF;
+ -- Each matrix runs under the synthetic QA marker; role is checked in proof.
+ UPDATE public.iberfit_system_settings SET value='"QA"'::jsonb WHERE key='environment';
+ PERFORM set_config('ex77.actor','50000000-0000-4000-8000-000000000083',true);
+ DECLARE cmd jsonb:=current_setting('ex94.cancel_command')::jsonb; proof jsonb; scenario text;
+ BEGIN
+  proof:=public.iberfit_ordinary_cancellation_proof_v1(s,cmd,1);
+  PERFORM public.ex81_assert(proof->>'kind'='verified-ordinary-cancellation-evidence' AND proof->'appointmentLinked'=to_jsonb(linked)
+  AND proof->'submittedPreparationVerified'='false'::jsonb AND proof->'journalRetirementAllowed'='false'::jsonb
+  AND proof->'fullExecutionVerified'='false'::jsonb,'EX94C3 bounded cancellation proof');
+  FOREACH scenario IN ARRAY ARRAY['altered-command','foreign-actor','mirror','missing-event','old-lock','preparation-invalid'] LOOP
+   BEGIN
+    IF scenario='foreign-actor' THEN PERFORM set_config('ex77.actor','50000000-0000-4000-8000-000000000084',true);
+    ELSIF scenario='mirror' THEN UPDATE public.session_executions SET summary=summary||'{"drift":true}'::jsonb WHERE id=e;
+    ELSIF scenario='missing-event' THEN DELETE FROM public.domain_events_v26 WHERE operation_id=o AND entity_type='session' AND phase='related_applied';
+    ELSIF scenario='old-lock' THEN INSERT INTO public.active_execution_locks_v26(client_id,session_id,execution_id,acquired_by) VALUES(c,s,e,'50000000-0000-4000-8000-000000000083');
+    ELSIF scenario='preparation-invalid' THEN
+     UPDATE public.domain_entities_v26 SET body=jsonb_set(body,'{preparationResults,0,reps}','101'::jsonb) WHERE entity_type='session_execution' AND entity_id=e;
+     UPDATE public.session_executions SET summary=(SELECT body FROM public.domain_entities_v26 WHERE entity_type='session_execution' AND entity_id=e) WHERE id=e;
+    END IF;
+    BEGIN
+     PERFORM public.iberfit_ordinary_cancellation_proof_v1(s,CASE WHEN scenario='altered-command' THEN jsonb_set(cmd,'{reason}','"different"'::jsonb) ELSE cmd END,1);
+     RAISE EXCEPTION 'EX94C3_NEGATIVE_ACCEPTED:%',scenario;
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    RAISE EXCEPTION 'EX94C3_RESTORE' USING errcode='P0097';
+   EXCEPTION WHEN SQLSTATE 'P0097' THEN IF SQLERRM IS DISTINCT FROM 'EX94C3_RESTORE' THEN RAISE; END IF; END;
+  END LOOP;
+  -- A later activity belonging to the same client is not the cancelled lock.
+  INSERT INTO public.active_execution_locks_v26(client_id,session_id,execution_id,acquired_by)
+  VALUES(c,'20000000-0000-4000-8000-000000000099','40000000-0000-4000-8000-000000000099','50000000-0000-4000-8000-000000000083');
+  PERFORM public.ex81_assert(public.iberfit_ordinary_cancellation_proof_v1(s,cmd,1)=proof,'EX94C3 unrelated future lock does not invalidate cancellation');
+  DELETE FROM public.active_execution_locks_v26 WHERE client_id=c AND execution_id='40000000-0000-4000-8000-000000000099';
+ END;
 END;
 $persisted$;
 ROLLBACK TO SAVEPOINT ex94_cancel_linked;
