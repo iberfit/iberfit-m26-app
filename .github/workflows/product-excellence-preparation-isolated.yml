@@ -29,6 +29,8 @@ on:
       - 'src/m26/supabase-transport.js'
       - 'scripts/ex91_stage_ordinary_readback.mjs'
       - 'tests/m26_2027_ex77_ordinary_readback.test.mjs'
+      - 'src/m26/workflows/ordinary-preparation-reader.js'
+      - 'tests/m26_2027_ex77_ordinary_read_transport.test.mjs'
       - 'scripts/ex87_stage_revocation_transition.mjs'
   workflow_dispatch:
 permissions:

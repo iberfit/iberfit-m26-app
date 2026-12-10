@@ -1,0 +1,56 @@
+// EX91B: explicit, private evidence read; never settles local recovery or writes.
+import {preparationReadbackMatches} from './strength-preparation.js';
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const fail=reason=>{throw Error('M26_ORDINARY_PREPARATION_'+reason);};
+const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const exact=(x,keys)=>object(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const id=x=>typeof x==='string'&&UUID.test(x);
+export function ordinaryPreparationScope(query){
+ if(!exact(query,['clientId','sessionId','executionId'])||!Object.values(query).every(id))fail('FILTER_INVALID');
+ return Object.freeze({...query});
+}
+export function ordinaryPreparationEnvelope(raw,scope){
+ const b=raw?.executionBody;
+ if(!exact(raw,['kind','preparationContractVersion','executionBody'])
+  ||raw.kind!=='private-ordinary-preparation'||raw.preparationContractVersion!==1
+  ||!exact(b,['id','clientId','sessionId','revision','preparationResults'])
+  ||b.id!==scope.executionId||b.clientId!==scope.clientId||b.sessionId!==scope.sessionId
+  ||!Number.isSafeInteger(b.revision)||b.revision<1
+  ||!Array.isArray(b.preparationResults)||b.preparationResults.length>4000
+  ||!b.preparationResults.every(row=>exact(row,['blockId','exerciseId','number','reps','load'])))
+  fail('RESPONSE_INVALID');
+ return raw;
+}
+function actor(context,scope){
+ const role=context?.role;
+ if(!['client','cliente','coach'].includes(role)||!id(context?.userId)
+  ||typeof context?.accessToken!=='string'||!context.accessToken.trim())fail('AUTH_REQUIRED');
+ if(role!=='coach'&&context.clientId!==scope.clientId)fail('CLIENT_SCOPE_FORBIDDEN');
+ return {role,userId:context.userId,clientId:context.clientId??null,accessToken:context.accessToken};
+}
+function unchanged(before,after){
+ return Object.keys(before).every(key=>before[key]===after[key]);
+}
+export function createOrdinaryPreparationReader({enabled=false,transport,getAuthContext}={}){
+ if(enabled!==true)return Object.freeze({enabled:false,read:async()=>fail('NOT_ENABLED')});
+ if(typeof transport?.ordinaryPreparationPrivateRead!=='function'||typeof getAuthContext!=='function')fail('DEPENDENCIES_REQUIRED');
+ async function read({execution,expectedRevision,signal}={}){
+  if(signal?.aborted)fail('CANCELLED');
+  const scope=ordinaryPreparationScope({clientId:execution?.clientId,sessionId:execution?.sessionId,executionId:execution?.id});
+  // Copy before awaiting so a changed local draft cannot legitimize a response.
+  const original=structuredClone(execution);
+  if(!preparationReadbackMatches({execution:original,persisted:{...original,revision:expectedRevision},expectedRevision}))fail('LOCAL_EVIDENCE_INVALID');
+  const before=actor(await getAuthContext(),scope);
+  if(signal?.aborted)fail('CANCELLED');
+  const raw=await transport.ordinaryPreparationPrivateRead(before.accessToken,scope,{signal});
+  if(signal?.aborted)fail('CANCELLED');
+  const after=actor(await getAuthContext(),scope);
+  if(!unchanged(before,after))fail('AUTH_CONTEXT_CHANGED');
+  if(signal?.aborted)fail('CANCELLED');
+  const b=ordinaryPreparationEnvelope(raw,scope).executionBody;
+  if(!preparationReadbackMatches({execution:original,persisted:b,expectedRevision})
+   ||!preparationReadbackMatches({execution,persisted:b,expectedRevision}))fail('EVIDENCE_MISMATCH');
+  return Object.freeze({...b,preparationResults:Object.freeze(b.preparationResults.map(row=>Object.freeze({...row})))});
+ }
+ return Object.freeze({enabled:true,read});
+}
