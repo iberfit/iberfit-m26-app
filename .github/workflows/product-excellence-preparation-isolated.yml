@@ -17,6 +17,7 @@ on:
       - 'tests/m26_2027_ex77_preparation_certification.test.mjs'
       - 'tests/m26_2027_ex77_dated_writer_transactions.test.mjs'
       - 'tests/m26_2027_ex77_outer_writer_transactions.test.mjs'
+      - 'tests/m26_2027_ex77_concurrency.test.mjs'
   workflow_dispatch:
 permissions:
   contents: read
