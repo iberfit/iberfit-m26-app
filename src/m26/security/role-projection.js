@@ -23,7 +23,7 @@ function booleanField(record,...keys){const value=field(record,...keys);if(value
 function statusOf(record){return String(field(record,'status','estado')||'').trim().toLowerCase();}
 function isVisiblePublication(record){const explicit=booleanField(record,'visibleToClient','visible_to_client','clientVisible','client_visible','publishedToClient','published_to_client');const status=statusOf(record);if(explicit===false||PRIVATE_STATUSES.has(status))return false;if(PUBLIC_STATUSES.has(status))return true;return false;}
 function isVisibleGeneric(record){const explicit=booleanField(record,'visibleToClient','visible_to_client','clientVisible','client_visible');return explicit!==false;}
-function normalizedKey(key){return String(key||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_]/g,'').replaceAll('_','').toLowerCase();}
+function normalizedKey(key){const text=String(key||'');return /^[a-zA-Z0-9]+$/.test(text)?text.toLowerCase():text.normalize('NFD').replace(/[^a-zA-Z0-9]/g,'').toLowerCase();}
 function sensitiveKey(key){return SENSITIVE_CLIENT_KEYS.has(normalizedKey(key));}
 function safeClientValue(input,depth=0){
   if(input===undefined)return undefined;if(input===null)return null;
@@ -42,11 +42,7 @@ function base(record,key){
   assign(projected,'status',record,'status','estado');assign(projected,'revision',record,'revision');
   return projected;
 }
-function safeSessionBlocks(record){
-  const blocks=value(record,'blocks','bloques');if(!Array.isArray(blocks))return [];
-  return blocks.slice(0,120).map((block)=>{
-    const item={};
-    for(const [canonical,keys] of [
+const SESSION_BLOCK_FIELDS=Object.freeze([
       ['id',['id']],['type',['type','tipo']],['groupId',['groupId','group_id']],['exerciseId',['exerciseId','exercise_id']],
       ['name',['name','title','exerciseName','exercise_name']],['sets',['sets','series']],['reps',['reps','repetitions','repeticiones']],
       ['restSeconds',['restSeconds','rest_seconds','descanso']],['tempo',['tempo','ritmo']],['range',['range','rango']],
@@ -64,7 +60,12 @@ function safeSessionBlocks(record){
       ['intervalDistanceM',['intervalDistanceM']],['measurementProfile',['measurementProfile']],
       ['prescriptionNotes',['prescriptionNotes']],['progression',['progression']],
       ['rounds',['rounds','rondas']],
-    ])assign(item,canonical,block,...keys);
+    ]);
+function safeSessionBlocks(record){
+  const blocks=value(record,'blocks','bloques');if(!Array.isArray(blocks))return [];
+  return blocks.slice(0,120).map((block)=>{
+    const item={};
+    for(const [canonical,keys] of SESSION_BLOCK_FIELDS)assign(item,canonical,block,...keys);
     if(Array.isArray(block?.exerciseIds))item.exerciseIds=block.exerciseIds.slice(0,12).map(safeId).filter(Boolean);
     // Preserve only client-facing prescriptions for circuits, never arbitrary
     // Coach/private attributes nested in the original exercise payload.
@@ -79,13 +80,7 @@ function safeSessionBlocks(record){
     return item;
   });
 }
-function safeExecutionResults(record){
-  const input=value(record,'results','resultados');
-  // Historic execution collections use arrays. Current session execution
-  // commands persist a scoped object keyed by block/exercise/set. Project
-  // both as a bounded array of measured rows; never expose arbitrary keys.
-  const rows=Array.isArray(input)?input:input&&typeof input==='object'?Object.values(input):[];
-  const approved=[
+const EXECUTION_RESULT_FIELDS=Object.freeze([
     ['blockId',['blockId','block_id']],['exerciseId',['exerciseId','exercise_id']],
     ['setIndex',['setIndex','set_index']],['setNumber',['setNumber','set_number']],
     ['reps',['reps','repeticiones']],['seconds',['seconds','durationSeconds']],
@@ -101,11 +96,17 @@ function safeExecutionResults(record){
     ['recordedAt',['recordedAt','recorded_at']],
     ['completedAt',['completedAt','completed_at']],
     ['correctedAt',['correctedAt','corrected_at']],
-  ];
+ ]);
+function safeExecutionResults(record){
+  const input=value(record,'results','resultados');
+  // Historic execution collections use arrays. Current session execution
+  // commands persist a scoped object keyed by block/exercise/set. Project
+  // both as a bounded array of measured rows; never expose arbitrary keys.
+  const rows=Array.isArray(input)?input:input&&typeof input==='object'?Object.values(input):[];
   return rows.slice(0,1000).filter(row=>row&&typeof row==='object'&&!Array.isArray(row))
     .map(row=>{
       const item={};
-      for(const [canonical,keys] of approved)assign(item,canonical,row,...keys);
+      for(const [canonical,keys] of EXECUTION_RESULT_FIELDS)assign(item,canonical,row,...keys);
       for(const [key,allowed] of [['loadBasis',['total','per-hand','per-side','per-implement','assistance','bodyweight']],['side',['bilateral','left','right','alternating']],['loadUnit',['kg','lb']]]){
         if(allowed.includes(row[key]))item[key]=row[key];
       }
@@ -144,9 +145,7 @@ function projectPublication(key,record){
   }
   return out;
 }
-function projectGeneric(key,record){
-  const out=base(record,key);
-  const mappings={
+const GENERIC_FIELDS=Object.freeze({
     clients:[['lifecycleStatus',['lifecycleStatus','lifecycle_status']],['trainingServiceStatus',['trainingServiceStatus','training_service_status']],['name',['name','nombre']],['modality',['modality','modalidad']],['avatarUrl',['avatarUrl','avatar_url']]],
     clientProfiles:[
       ['birthDate',['birthDate','birth_date','fechaNacimiento','fecha_nacimiento']],
@@ -177,7 +176,7 @@ function projectGeneric(key,record){
     ],
     clientAccess:[['activatedAt',['activatedAt','activated_at']],['lastAccessAt',['lastAccessAt','last_access_at']]],
     iriAssessments:[['assessmentDate',['assessmentDate','assessment_date','evaluatedAt','evaluated_at']],['evaluatedAt',['evaluatedAt','evaluated_at']],['stepFinalHr',['stepFinalHr','step_final_hr']],['stepOneMinuteHr',['stepOneMinuteHr','step_one_minute_hr']],['pushUps',['pushUps','push_ups']],['chairStand30s',['chairStand30s','chair_stand_30s']],['bodyComposition',['bodyComposition','body_composition']],['strengthPatterns',['strengthPatterns','strength_patterns']]],
-    sessionExecutions:[['sessionId',['sessionId','session_id']],['appointmentId',['appointmentId','appointment_id']],['title',['title','sessionTitle','session_title']],['startedAt',['startedAt','started_at']],['completedAt',['completedAt','completed_at','remoteConfirmedAt','remote_confirmed_at','localClosedAt','local_closed_at']],['executionStatus',['executionStatus','execution_status']],['remoteConfirmedAt',['remoteConfirmedAt','remote_confirmed_at']],['localClosedAt',['localClosedAt','local_closed_at']],['updatedAt',['updatedAt','updated_at']],['currentBlockIndex',['currentBlockIndex','current_block_index']],['currentSetIndex',['currentSetIndex','current_set_index']],['results',['results','resultados']]],
+    sessionExecutions:[['sessionId',['sessionId','session_id']],['appointmentId',['appointmentId','appointment_id']],['title',['title','sessionTitle','session_title']],['startedAt',['startedAt','started_at']],['completedAt',['completedAt','completed_at','remoteConfirmedAt','remote_confirmed_at','localClosedAt','local_closed_at']],['executionStatus',['executionStatus','execution_status']],['remoteConfirmedAt',['remoteConfirmedAt','remote_confirmed_at']],['localClosedAt',['localClosedAt','local_closed_at']],['updatedAt',['updatedAt','updated_at']],['currentBlockIndex',['currentBlockIndex','current_block_index']],['currentSetIndex',['currentSetIndex','current_set_index']]],
     appointments:[['sessionId',['sessionId','session_id']],['title',['title','titulo','name','nombre']],['startAt',['startAt','start_at','scheduledAt','scheduled_at','date']],['endAt',['endAt','end_at']],['location',['location','ubicacion']],['modality',['modality','modalidad']],['visibleToClient',['visibleToClient','visible_to_client']],['confirmedByClientAt',['confirmedByClientAt','confirmed_by_client_at']],['clientResponse',['clientResponse','client_response']],['changeRequestedAt',['changeRequestedAt','change_requested_at']],['changeRequestReason',['changeRequestReason','change_request_reason']],['changeRequest',['changeRequest','change_request']]],
     checkins:[['createdAt',['createdAt','created_at','recordedAt','recorded_at']],['energy',['energy','energia']],['sleep',['sleep','sueno']],['stress',['stress','estres']],['pain',['pain','dolor']],['notes',['notes','notas']],['wearableSummary',['wearableSummary','wearable_summary']]],
     habits:[['title',['title','titulo','name','nombre']],['description',['description','descripcion']],['frequency',['frequency','frecuencia']],['createdAt',['createdAt','created_at']]],
@@ -185,8 +184,10 @@ function projectGeneric(key,record){
     wearableConnections:[['provider',['provider','proveedor']],['lastSyncedAt',['lastSyncedAt','last_synced_at']],['scopes',['scopes','permisos']],['quality',['quality','calidad']]],
     wearableDailySummaries:[['provider',['provider','proveedor']],['date',['date','fecha']],['steps',['steps','pasos']],['activeMinutes',['activeMinutes','active_minutes']],['sleepMinutes',['sleepMinutes','sleep_minutes']],['restingHeartRate',['restingHeartRate','resting_heart_rate']],['hrvMs',['hrvMs','hrv_ms']],['vfcMethod',['vfcMethod','vfc_method','hrvMethod','hrv_method']],['activeEnergyKcal',['activeEnergyKcal','active_energy_kcal']],['workoutMinutes',['workoutMinutes','workout_minutes']],['quality',['quality','calidad']],['sourceUpdatedAt',['sourceUpdatedAt','source_updated_at']]],
     m26Entities:[['entityType',['entityType','entity_type']],['title',['title','titulo','name','nombre']],['visibleToClient',['visibleToClient','visible_to_client']],['createdAt',['createdAt','created_at']],['updatedAt',['updatedAt','updated_at']]],
-  };
-  const list=mappings[key];if(!list)return null;
+});
+function projectGeneric(key,record){
+  const out=base(record,key);
+  const list=GENERIC_FIELDS[key];if(!list)return null;
   for(const [canonical,keys] of list)assign(out,canonical,record,...keys);
   if(key==='sessionExecutions'){
     out.results=safeExecutionResults(record);
@@ -250,8 +251,9 @@ export function projectCollectionsForRole(collections,user,collectionKeys=Object
   }
   return projected;
 }
-function revisionKeyBelongsToClient(key,clientId){const text=String(key||'');if(text===clientId)return true;const escaped=clientId.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return new RegExp(`(?:^|[:|/])${escaped}(?:$|[:|/])`).test(text);}
-export function projectRemoteRevisionsForRole(revisions,user){if(roleOf(user)!=='client')return structuredClone(revisions||{});const own=safeId(user?.clientId||user?.client_id);if(!own)return {};return Object.fromEntries(Object.entries(revisions||{}).filter(([key])=>revisionKeyBelongsToClient(key,own)).map(([key,val])=>[key,safeClientValue(val)]));}
+function revisionMatcher(clientId){const escaped=clientId.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');const pattern=new RegExp(`(?:^|[:|/])${escaped}(?:$|[:|/])`);return key=>{const text=String(key||'');return text===clientId||pattern.test(text);};}
+function revisionKeyBelongsToClient(key,clientId){return revisionMatcher(clientId)(key);}
+export function projectRemoteRevisionsForRole(revisions,user){if(roleOf(user)!=='client')return structuredClone(revisions||{});const own=safeId(user?.clientId||user?.client_id);if(!own)return {};const belongs=revisionMatcher(own);return Object.fromEntries(Object.entries(revisions||{}).filter(([key])=>belongs(key)).map(([key,val])=>[key,safeClientValue(val)]));}
 export function assertClientProjectionSafe(collections,user){
   if(roleOf(user)!=='client')return true;
   const own=safeId(user?.clientId||user?.client_id);if(!own)throw new Error('M26_CLIENT_IDENTITY_REQUIRED');
