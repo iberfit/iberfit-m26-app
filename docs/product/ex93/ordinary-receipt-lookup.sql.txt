@@ -1,0 +1,75 @@
+-- EX93A candidate only. No migration or hosted grant.
+CREATE FUNCTION public.iberfit_ordinary_preparation_receipt_lookup_v1(p_session_id uuid,p_command jsonb,p_version integer)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
+AS $ex93$
+DECLARE
+ v_actor uuid:=auth.uid(); v_client uuid; v_entity uuid; v_op uuid; v_execution uuid;
+ v_base bigint; v_type text; v_entity_type text; v_role text; v_prepared jsonb;
+ v_identity public.command_operation_identities_v26%rowtype;
+ v_receipt public.command_receipts_v26%rowtype;
+ v_domain public.domain_entities_v26%rowtype; v_typed public.session_executions%rowtype;
+ v_execution_revision bigint;
+BEGIN
+ IF v_actor IS NULL THEN RAISE EXCEPTION 'AUTH_REQUIRED' USING errcode='42501'; END IF;
+ IF p_version IS DISTINCT FROM 1 OR p_session_id IS NULL OR jsonb_typeof(p_command) IS DISTINCT FROM 'object'
+   OR octet_length(p_command::text)>262144 OR jsonb_typeof(p_command->'payload') IS DISTINCT FROM 'object'
+ THEN RAISE EXCEPTION 'EX93_LOOKUP_INVALID' USING errcode='22023'; END IF;
+ v_client:=(p_command->>'clientId')::uuid; v_entity:=(p_command->>'entityId')::uuid;
+ v_op:=(p_command->>'operationId')::uuid; v_base:=(p_command->>'baseRevision')::bigint;
+ v_type:=p_command->>'type'; v_entity_type:=p_command->>'entityType';
+ IF v_client IS NULL OR v_entity IS NULL OR v_op IS NULL OR v_base IS NULL OR v_base NOT BETWEEN 1 AND 9007199254740990
+ OR NOT coalesce((v_type='SESION_INICIAR' AND v_entity_type='session' AND v_entity=p_session_id
+    AND p_command#>'{payload,preparationWriteVersion}'='1'::jsonb)
+   OR (v_type IN ('EJECUCION_GUARDAR_PROGRESO','EJECUCION_COMPLETAR','EJECUCION_PAUSAR','EJECUCION_REANUDAR','EJECUCION_CANCELAR') AND v_entity_type='session_execution'),false)
+ THEN RAISE EXCEPTION 'EX93_LOOKUP_INVALID' USING errcode='22023'; END IF;
+ v_role:=public.iberfit_current_role_v26();
+ IF v_role IS NULL OR v_role NOT IN ('cliente','coach')
+ OR public.iberfit_can_access_client_v26(v_client) IS NOT TRUE
+ OR public.iberfit_canary_enabled_v26(v_client) IS NOT TRUE
+ THEN RAISE EXCEPTION 'CLIENT_ACCESS_DENIED' USING errcode='42501'; END IF;
+ -- The production writer hashes this normalized JSONB. Do not call the
+ -- identity guard (even with claim=false): it can accept legacy MD5 evidence.
+ v_prepared:=public.iberfit_prepare_command_rc30_v26(private.iberfit_apply_registry_conflict_policy_v26(p_command));
+ SELECT * INTO v_identity FROM public.command_operation_identities_v26 WHERE operation_id=v_op;
+ SELECT * INTO v_receipt FROM public.command_receipts_v26 WHERE operation_id=v_op;
+ IF v_identity.operation_id IS NULL OR v_receipt.operation_id IS NULL
+ OR v_identity.command_hash IS DISTINCT FROM encode(extensions.digest(v_prepared::text,'sha256'),'hex')
+ OR v_identity.command_type IS DISTINCT FROM v_type OR v_identity.entity_type IS DISTINCT FROM v_entity_type
+ OR v_identity.entity_id IS DISTINCT FROM v_entity OR v_identity.client_id IS DISTINCT FROM v_client
+ OR v_identity.actor_user_id IS DISTINCT FROM v_actor OR v_identity.base_revision IS DISTINCT FROM v_base
+ OR v_receipt.command_type IS DISTINCT FROM v_type OR v_receipt.entity_type IS DISTINCT FROM v_entity_type
+ OR v_receipt.entity_id IS DISTINCT FROM v_entity OR v_receipt.client_id IS DISTINCT FROM v_client
+ OR v_receipt.actor_user_id IS DISTINCT FROM v_actor OR v_receipt.base_revision IS DISTINCT FROM v_base
+ OR v_receipt.remote_revision IS DISTINCT FROM v_base+1
+ THEN RAISE EXCEPTION 'EX93_RECEIPT_UNVERIFIED' USING errcode='42501'; END IF;
+ IF v_type='SESION_INICIAR' THEN
+  v_execution:=(p_command#>>'{payload,executionId}')::uuid;
+  v_execution_revision:=1;
+  IF v_execution IS NULL OR v_receipt.response->>'executionId' IS DISTINCT FROM v_execution::text
+     OR v_receipt.response->'executionRevision' IS DISTINCT FROM '1'::jsonb
+  THEN RAISE EXCEPTION 'EX93_RECEIPT_UNVERIFIED' USING errcode='42501'; END IF;
+ ELSE
+  v_execution:=v_entity; v_execution_revision:=v_receipt.remote_revision;
+ END IF;
+ -- Verify current ordinary scope and enrollment; a newer execution revision
+ -- is not proof of the old payload or a reason to retire any local journal.
+ SELECT * INTO v_typed FROM public.session_executions WHERE id=v_execution AND client_id=v_client AND session_id=p_session_id AND occurrence_id IS NULL;
+ SELECT * INTO v_domain FROM public.domain_entities_v26 WHERE entity_type='session_execution' AND entity_id=v_execution AND client_id=v_client;
+ IF v_typed.id IS NULL OR v_domain.entity_id IS NULL OR v_domain.body IS DISTINCT FROM v_typed.summary
+ OR v_domain.revision IS DISTINCT FROM v_typed.revision OR v_domain.revision IS NULL OR v_domain.revision<v_execution_revision
+ OR v_domain.body->>'id' IS DISTINCT FROM v_execution::text OR v_domain.body->>'clientId' IS DISTINCT FROM v_client::text
+ OR v_domain.body->>'sessionId' IS DISTINCT FROM p_session_id::text OR v_domain.body->>'occurrenceId' IS NOT NULL
+ OR v_domain.body#>'{preparationSourceV1,version}' IS DISTINCT FROM '1'::jsonb
+ OR v_domain.body#>>'{preparationSourceV1,executionId}' IS DISTINCT FROM v_execution::text
+ OR v_domain.body#>>'{preparationSourceV1,clientId}' IS DISTINCT FROM v_client::text
+ OR v_domain.body#>>'{preparationSourceV1,sessionId}' IS DISTINCT FROM p_session_id::text
+ THEN RAISE EXCEPTION 'EX93_RECEIPT_UNVERIFIED' USING errcode='42501'; END IF;
+ RETURN jsonb_build_object('kind','verified-ordinary-receipt-lookup','operationId',v_op,
+  'actorUserId',v_actor,'clientId',v_client,'sessionId',p_session_id,'commandType',v_type,
+  'executionId',v_execution,'executionRevision',v_execution_revision,'remoteRevision',v_receipt.remote_revision,
+  'currentExecutionRevision',v_domain.revision,'fullExecutionVerified',false);
+EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+ RAISE EXCEPTION 'EX93_LOOKUP_INVALID' USING errcode='22023';
+END;
+$ex93$;
+REVOKE ALL ON FUNCTION public.iberfit_ordinary_preparation_receipt_lookup_v1(uuid,jsonb,integer) FROM PUBLIC,anon,authenticated,service_role;
