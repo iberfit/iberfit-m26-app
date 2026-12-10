@@ -1,0 +1,21 @@
+-- Staged candidate only. Execute creation and revocation in ONE transaction.
+-- No grant to any API role. The isolated probe alone enables authenticated.
+CREATE FUNCTION public.iberfit_occurrence_preparation_read_v1(
+ p_client_id uuid,p_occurrence_id uuid,p_version integer
+) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
+AS $ex90$
+BEGIN
+ IF auth.uid() IS NULL THEN
+  RAISE EXCEPTION 'AUTH_REQUIRED' USING errcode='42501';
+ END IF;
+ IF p_version IS DISTINCT FROM 1 OR p_client_id IS NULL OR p_occurrence_id IS NULL THEN
+  RAISE EXCEPTION 'EX90_READ_CONTRACT_INVALID' USING errcode='22023';
+ END IF;
+ -- The exact private reader owns authorization, scope, immutable source,
+ -- typed mirror, validation and bounded response. Do not grant it directly.
+ RETURN private.iberfit_u60_occurrence_preparation_detail_v1(p_client_id,p_occurrence_id);
+END;
+$ex90$;
+REVOKE ALL ON FUNCTION public.iberfit_occurrence_preparation_read_v1(uuid,uuid,integer)
+ FROM PUBLIC,anon,authenticated,service_role;

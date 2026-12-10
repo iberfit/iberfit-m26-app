@@ -58,6 +58,7 @@ function isQaAuthorizedEmail(email){const normalized=String(email||'').trim().to
 const MAX_RESPONSE_BYTES=20_000_000;
 const OCCURRENCE_STAGED_RPC='iberfit_occurrence_api_u60_v1';
 const OCCURRENCE_PRIVATE_READ_RPC='iberfit_occurrence_detail_v1';
+const OCCURRENCE_PREPARATION_READ_RPC='iberfit_occurrence_preparation_read_v1';
 const OCCURRENCE_ACTIONS=Object.freeze({
   OCURRENCIAS_CREAR_LOTE:'CREAR_LOTE',
   OCURRENCIA_CONFIRMAR:'TRANSICION',
@@ -201,6 +202,11 @@ export function resolveM26Runtime(raw, locationLike = globalThis.location) {
       &&qaOnly===false&&canary===false&&host==='app.iberfit.cl'
       &&raw?.projectRef===M26_PRODUCTION_PROJECT_REF
       &&raw?.url===M26_PRODUCTION_SUPABASE_ORIGIN,
+    // EX90: explicit QA certification only, never production or localhost.
+    // This is not authorization; the server must independently grant access.
+    preparationReadCertificationEnabled:enabled&&raw?.preparationReadCertificationEnabled===true
+      &&canary===true&&qaOnly===true&&raw?.projectRef===M26_QA_PROJECT_REF
+      &&raw?.url===M26_QA_SUPABASE_ORIGIN,
     environment:expected.environment,
     version:String(raw?.version||'26.0.0').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,80)||'26.0.0',
     rpc: Object.freeze({
@@ -1079,26 +1085,60 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     return Object.freeze({...result,occurrences:Object.freeze(result.occurrences)});
   }
 
+  // Shared query and scope validation; release and version remain route-specific.
+  function validateOccurrenceReadQuery(query,errorCode){
+    if(!query||typeof query!=='object'||Array.isArray(query)
+      ||Object.keys(query).length!==2
+      ||Object.keys(query).some(key=>!['clientId','occurrenceId'].includes(key))
+      ||typeof query.clientId!=='string'||!UUID_PATTERN.test(query.clientId)
+      ||typeof query.occurrenceId!=='string'||!UUID_PATTERN.test(query.occurrenceId))
+      throw new Error(errorCode);
+  }
+
+  function validateOccurrenceReadScope(result,query,errorCode){
+    if(!result||typeof result!=='object'||Array.isArray(result)
+      ||result.kind!=='private-occurrence'
+      ||String(result.occurrence?.id||'').toLowerCase()!==query.occurrenceId.toLowerCase()
+      ||String(result.occurrence?.clientId||'').toLowerCase()!==query.clientId.toLowerCase())
+      throw new Error(errorCode);
+  }
+
   // U60 opt-in QA, or explicitly staged production UX AFTER protected rollout.
   // Never fall back to legacy; the SQL RPC independently checks owner/RLS.
   async function occurrencePrivateRead(token,query){
     if(runtime.qaOnly!==true&&runtime.datedTrainingProductionReleased!==true)
       throw new Error('M26_OCCURRENCE_PRIVATE_READ_NOT_RELEASED');
-    if(!query||typeof query!=='object'||Array.isArray(query)
-      ||Object.keys(query).length!==2
-      ||Object.keys(query).some(key=>!['clientId','occurrenceId'].includes(key))
-      ||!UUID_PATTERN.test(String(query.clientId||''))
-      ||!UUID_PATTERN.test(String(query.occurrenceId||'')))
-      throw new Error('M26_OCCURRENCE_PRIVATE_READ_FILTER_INVALID');
+    validateOccurrenceReadQuery(query,'M26_OCCURRENCE_PRIVATE_READ_FILTER_INVALID');
     const result=await request('/rest/v1/rpc/'+OCCURRENCE_PRIVATE_READ_RPC,{
       method:'POST',token,
       body:JSON.stringify({p_client_id:query.clientId,p_occurrence_id:query.occurrenceId}),
     });
-    if(!result||typeof result!=='object'||Array.isArray(result)
-      ||result.kind!=='private-occurrence'
-      ||String(result.occurrence?.id||'').toLowerCase()!==query.occurrenceId.toLowerCase()
-      ||String(result.occurrence?.clientId||'').toLowerCase()!==query.clientId.toLowerCase())
-      throw new Error('M26_OCCURRENCE_PRIVATE_READ_RESPONSE_INVALID');
+    validateOccurrenceReadScope(result,query,'M26_OCCURRENCE_PRIVATE_READ_RESPONSE_INVALID');
+    return result;
+  }
+
+  // Separate negotiated read. No probing, automatic retries or fallback.
+  async function occurrencePreparationPrivateRead(token,query,{signal}={}){
+    if(runtime.preparationReadCertificationEnabled!==true||runtime.qaOnly!==true
+      ||runtime.canary!==true||runtime.host!=='m26-canary.iberfit.cl'
+      ||runtime.projectRef!==M26_QA_PROJECT_REF||runtime.url!==M26_QA_SUPABASE_ORIGIN)
+      throw new Error('M26_PREPARATION_READ_NOT_RELEASED');
+    if(typeof token!=='string'||!token.trim()||/[\u0000-\u001f\u007f]/u.test(token))
+      throw new Error('M26_AUTH_REQUIRED');
+    validateOccurrenceReadQuery(query,'M26_PREPARATION_READ_FILTER_INVALID');
+    const result=await request('/rest/v1/rpc/'+OCCURRENCE_PREPARATION_READ_RPC,{
+      method:'POST',token,signal,
+      body:JSON.stringify({p_client_id:query.clientId,p_occurrence_id:query.occurrenceId,p_version:1}),
+    });
+    validateOccurrenceReadScope(result,query,'M26_PREPARATION_READ_RESPONSE_INVALID');
+    if(result.preparationContractVersion!==1
+      ||!Object.hasOwn(result,'executionBody')
+      ||(result.executionBody!==null&&(!result.executionBody||typeof result.executionBody!=='object'
+        ||Array.isArray(result.executionBody)||!Array.isArray(result.executionBody.preparationResults)))
+      ||jsonByteLength(result)>2097152)
+      throw new Error('M26_PREPARATION_READ_RESPONSE_INVALID');
+    // The existing occurrence-private-reader performs full scope, snapshot,
+    // clock and observation validation before accepting this response.
     return result;
   }
 
@@ -2593,6 +2633,7 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     readExistingExecution,
     occurrenceCalendar,
     occurrencePrivateRead,
+    occurrencePreparationPrivateRead,
     occurrenceCommand,
     clientOnboardingPreflight,
     coachInviteClient,

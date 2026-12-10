@@ -3,10 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createOccurrencePrivateReader} from '../src/m26/workflows/occurrence-private-reader.js';
 import {stagePreparationReader,transformReviewedReader} from '../scripts/ex44_stage_preparation_reader.mjs';
-const [client,session,occurrence,execution,other]=[1,2,3,4,5].map(n=>`10000000-0000-4000-8000-00000000010${n}`);
+import {client,occurrence,other,row,fixture} from './helpers/preparation-private-read-fixture.mjs';
 const actor={role:'cliente',userId:client,clientId:client,accessToken:'synthetic'};
-const row={blockId:'b',exerciseId:'squat',number:1,reps:10,load:'20 kg'};
-function fixture(){const p={clientId:client,sessionId:session,queue:[{blockId:'b',exerciseId:'squat',prescription:{measurementProfile:'strength',plannedWarmupMinutes:'5',prescriptionNotes:'Series de aproximación: 10 × 20 kg.'}}],blocks:[{id:'b'}]};return {kind:'private-occurrence',preparationContractVersion:1,occurrence:{id:occurrence,clientId:client,sessionId:session,appointmentId:null,localDate:'2026-12-09',timeZone:'America/Santiago',status:'completada',revision:3,executionId:execution},prescriptionSnapshot:p,executionBody:{id:execution,clientId:client,sessionId:session,occurrenceId:occurrence,revision:3,status:'completada',sourceSnapshot:structuredClone(p),queue:structuredClone(p.queue),preparationResults:[{...row}]}};}
 const scope={clientId:client,occurrenceId:occurrence};
 const create=(raw=fixture(),extra={})=>createOccurrencePrivateReader({enabled:true,preparationReadVersion:1,transport:{occurrencePreparationPrivateRead:async()=>raw},getAuthContext:async()=>actor,...extra});
 test('explicit new private route returns only validated cloned preparation observations',async()=>{const raw=fixture();let calls=0;const reader=create(raw,{transport:{occurrencePrivateRead:async()=>assert.fail('legacy route'),occurrencePreparationPrivateRead:async(token,q)=>{assert.equal(token,'synthetic');assert.deepEqual(q,scope);calls++;return raw;}}});const r=await reader.read(scope);assert.equal(calls,1);assert.equal(r.preparationContractVersion,1);assert.deepEqual(r.executionBody.preparationResults,[row]);raw.executionBody.preparationResults[0].reps=6;assert.equal(r.executionBody.preparationResults[0].reps,10);});

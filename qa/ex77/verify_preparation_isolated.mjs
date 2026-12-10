@@ -89,8 +89,9 @@ try {
   // Clone only the synthetic baseline; commit fixture data to allow independent connections.
   console.log('EX88_PHASE: actual gateway authorization and RLS '+environment);
   const variant=environment==='prod'?'prod-hardened':'qa';
-  sql('BEGIN;'+read('./ex81-boundary-fixture.sql')+statements([completion])+install+attest+read('./ex83-concurrency-fixture.sql')+read('./ex88-writer-authorization-fixture.sql')+buildAuthorizationCatalog(authorization,{variant,sha,assertSql,definitionMatches})+(environment==='prod'?buildRevocationTransition(authorization,{fixture:true}):'')+installWriterGateway(writerGateway,{sha,assertSql,definitionMatches})+read('./ex88-writer-authorization-probe.sql')+'ROLLBACK;');
+  sql('BEGIN;'+read('./ex81-boundary-fixture.sql')+statements([completion])+install+attest+read('./ex83-concurrency-fixture.sql')+read('./ex88-writer-authorization-fixture.sql')+buildAuthorizationCatalog(authorization,{variant,sha,assertSql,definitionMatches})+(environment==='prod'?buildRevocationTransition(authorization,{fixture:true}):'')+installWriterGateway(writerGateway,{sha,assertSql,definitionMatches})+read('./ex88-writer-authorization-probe.sql')+read('../../docs/product/ex90/dated-preparation-read-gateway.sql.txt')+read('./ex90-dated-read-gateway-probe.sql')+assertSql("to_regprocedure('public.iberfit_occurrence_preparation_read_v1(uuid,uuid,integer)') IS NULL",'EX90_GATEWAY_ROLLBACK')+'ROLLBACK;');
   console.log('EX88_WRITER_AUTHORIZATION_PASS '+environment);
+  console.log('EX90_DATED_READ_GATEWAY_PASS '+environment);
   const concurrencyDb='iberfit_ex83_'+environment;
   sql('CREATE DATABASE '+concurrencyDb+' TEMPLATE '+db+';','postgres');
   try{
