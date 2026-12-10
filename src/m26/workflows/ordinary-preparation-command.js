@@ -123,7 +123,7 @@ function exactPreparationRows(expected,actual){
 export function createStagedOrdinaryRecoveryCoordinator({certificationVersion=0,projectRef,ownerId,journal,transport,getAuthContext}={}){
  if(certificationVersion!==1)return Object.freeze({enabled:false,submit:async()=>recoveryFail('NOT_CERTIFIED'),inspectPending:async()=>recoveryFail('NOT_CERTIFIED')});
  if(projectRef!==qaProject||!uuidValue(ownerId)||journal?.capability!=='encrypted-ordinary-command-journal-staged'||
-  !['readPending','writePending'].every(k=>typeof journal[k]==='function')||
+  !['readPending','writePending','acquireDispatchLease'].every(k=>typeof journal[k]==='function')||
   !['ordinaryPreparationCommand','ordinaryPreparationPrivateRead'].every(k=>typeof transport?.[k]==='function')||
   typeof getAuthContext!=='function')recoveryFail('DEPENDENCIES_REQUIRED');
  const active=new Set();
@@ -136,18 +136,21 @@ export function createStagedOrdinaryRecoveryCoordinator({certificationVersion=0,
    (s.role!=='coach'&&s.clientId!==target.clientId))recoveryFail('AUTH_CONTEXT_INVALID');
   return {userId:s.userId,role:s.role,epoch:s.epoch,accessToken:s.accessToken,clientId:s.clientId??null};
  }
- async function guarded(target,before){
+ async function guarded(target,before,lease){
+  lease.assertCurrent();
   const current=await auth(target);
+  lease.assertCurrent();
   if(Object.keys(before).some(k=>before[k]!==current[k]))recoveryFail('AUTH_CONTEXT_CHANGED');
   return current;
  }
- async function pendingMatches(target,command,before){
-  const persisted=await journal.readPending(target);await guarded(target,before);
+ async function pendingMatches(target,command,before,lease){
+  const persisted=await journal.readPending(target);await guarded(target,before,lease);
   if(!persisted||JSON.stringify(persisted)!==JSON.stringify(command))recoveryFail('JOURNAL_UNVERIFIED');
  }
  async function inspectPending(input){
-  const target=recoveryTarget(input),before=await auth(target);
-  const pending=await journal.readPending(target);await guarded(target,before);
+  const target=recoveryTarget(input),lease=journal.acquireDispatchLease(target),before=await auth(target);
+  lease.assertCurrent();
+  const pending=await journal.readPending(target);await guarded(target,before,lease);
   return Object.freeze({state:pending?'recovery-required':'no-local-record',journalRetained:Boolean(pending),remoteStateKnown:false});
  }
  async function submit(input={}){
@@ -159,31 +162,34 @@ export function createStagedOrdinaryRecoveryCoordinator({certificationVersion=0,
   if(active.has(scope))recoveryFail('IN_FLIGHT');
   active.add(scope);
   try{
-   const before=await auth(target);
-   const pending=await journal.readPending(target);await guarded(target,before);
+   const lease=journal.acquireDispatchLease(target),before=await auth(target);
+   lease.assertCurrent();
+   const pending=await journal.readPending(target);await guarded(target,before,lease);
    if(pending)recoveryFail('RECOVERY_REQUIRED');
-   const reader=createOrdinaryPreparationReader({enabled:true,transport,getAuthContext:()=>guarded(target,before)});
+   const reader=createOrdinaryPreparationReader({enabled:true,transport,getAuthContext:()=>guarded(target,before,lease)});
    const evidence=captured.action==='start'?undefined:await reader.readBaseline({execution,expectedRevision:captured.baseRevision});
-   await guarded(target,before);
+   await guarded(target,before,lease);
    const command=buildStagedOrdinaryPreparationCommand({certificationVersion:1,action:captured.action,
     execution,baseRevision:captured.baseRevision,operationId:captured.operationId,appointmentId:captured.appointmentId,evidence});
    const expected=structuredClone(execution.preparationResults??[]);
-   const written=await journal.writePending(target,command);await guarded(target,before);
+   const written=await journal.writePending(target,command);await guarded(target,before,lease);
    if(written?.verified!==true||written.alreadyPresent!==false)recoveryFail('RECOVERY_REQUIRED');
-   await pendingMatches(target,command,before);
-   const dispatch=await guarded(target,before);
+   await pendingMatches(target,command,before,lease);
+   const dispatch=await guarded(target,before,lease);
    // Exactly one first dispatch by the durable insertion winner; retain on
    // errors, non-ACK, duplicate or later reads. No resend/retirement method.
-   const reply=await transport.ordinaryPreparationCommand(dispatch.accessToken,structuredClone(command));await guarded(target,before);
+   lease.assertCurrent();
+   const reply=await transport.ordinaryPreparationCommand(dispatch.accessToken,structuredClone(command));await guarded(target,before,lease);
    const ack=verifyStagedOrdinaryPreparationReceipt({certificationVersion:1,command,reply,actorUserId:before.userId});
    if(ack.duplicate)recoveryFail('DUPLICATE_REQUIRES_RECONCILIATION');
    const readScope=ordinaryPreparationScope({...target,executionId:ack.executionId});
-   const latest=await guarded(target,before);
-   const raw=await transport.ordinaryPreparationPrivateRead(latest.accessToken,readScope);await guarded(target,before);
+   const latest=await guarded(target,before,lease);
+   lease.assertCurrent();
+   const raw=await transport.ordinaryPreparationPrivateRead(latest.accessToken,readScope);await guarded(target,before,lease);
    const body=ordinaryPreparationEnvelope(raw,readScope).executionBody;
    if(body.revision!==ack.executionRevision||!validatePreparationObservations({...execution,preparationResults:body.preparationResults})||
     !exactPreparationRows(expected,body.preparationResults))recoveryFail('READBACK_MISMATCH');
-   await pendingMatches(target,command,before);
+   await pendingMatches(target,command,before,lease);
    // This is evidence of preparation rows only, never a complete workout
    // confirmation. No journal clearing, automatic retry or live UI mounting.
    return Object.freeze({state:'preparation-evidence-verified',operationId:ack.operationId,

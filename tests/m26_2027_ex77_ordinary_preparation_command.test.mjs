@@ -118,7 +118,7 @@ const coordinatorProject='gjztkdwfmunnzhtvxrsu';
 function coordinatorFixture({journal,context,send,read}={}){
  const values=new Map(),calls=[];
  const store=journal??{capability:'encrypted-ordinary-command-journal-staged',
-  readPending:async t=>values.get(t.sessionId)??null,
+  acquireDispatchLease:()=>({assertCurrent:()=>{}}),readPending:async t=>values.get(t.sessionId)??null,
   writePending:async(t,c)=>{if(values.has(t.sessionId))return {verified:true,alreadyPresent:true};values.set(t.sessionId,structuredClone(c));return {verified:true,alreadyPresent:false};}};
  const auth=()=>({userId:ackActor,projectRef:coordinatorProject,workspaceClientId:client,clientId:client,sessionId:session,role:'client',epoch:'auth-1',accessToken:'synthetic',authorized:true});
  let dispatched=false;
@@ -180,7 +180,7 @@ test('EX92D auth epoch changes during remote operation suppress success and pres
  assert.deepEqual(f.calls,['baseline','send']);assert.equal(f.values.size,1);
 });
 test('EX92D missing durable readback prevents dispatch and empty local record never proves remote absence',async()=>{
- const journal={capability:'encrypted-ordinary-command-journal-staged',readPending:async()=>null,writePending:async()=>({verified:true,alreadyPresent:false})};
+ const journal={capability:'encrypted-ordinary-command-journal-staged',acquireDispatchLease:()=>({assertCurrent:()=>{}}),readPending:async()=>null,writePending:async()=>({verified:true,alreadyPresent:false})};
  const f=coordinatorFixture({journal});await assert.rejects(f.coordinator.submit(submitInput()),/JOURNAL_UNVERIFIED/);
  assert.deepEqual(f.calls,['baseline']);
  assert.deepEqual(await f.coordinator.inspectPending(coordTarget),{state:'no-local-record',journalRetained:false,remoteStateKnown:false});
@@ -189,4 +189,15 @@ test('EX92D start uses exact new execution revision and independently verifies e
  const f=coordinatorFixture({read:()=>evidence([],1)});
  const result=await f.coordinator.submit({action:'start',execution:local({revision:0,preparationResults:[]}),baseRevision:7,operationId:op});
  assert.deepEqual(f.calls,['send','readback']);assert.equal(result.executionRevision,1);assert.equal(f.values.size,1);
+});
+
+
+test('EX93C coordinator rejects original key lease retirement during network request',async()=>{
+ let current=true;const values=new Map();
+ const journal={capability:'encrypted-ordinary-command-journal-staged',
+  acquireDispatchLease:()=>({assertCurrent:()=>{if(!current)throw Error('EX92C_KEY_RETIRED');}}),
+  readPending:async t=>values.get(t.sessionId)??null,writePending:async(t,c)=>{values.set(t.sessionId,structuredClone(c));return {verified:true,alreadyPresent:false};}};
+ const f=coordinatorFixture({journal,send:(_t,c)=>{current=false;return receiptFor(c);}});
+ await assert.rejects(f.coordinator.submit(submitInput()),/KEY_RETIRED/);
+ assert.deepEqual(f.calls,['baseline','send']);assert.equal(values.size,1);
 });

@@ -273,12 +273,19 @@ function validateOrdinaryJournalCommand(command,target){
  }
  rejectJournalCredentials(command);
 }
+// EX93C replaces the unmounted EX92C per-session layout before any activation.
+// A single owner/project ciphertext makes inventory and CAS updates atomic.
+// Legacy staged slot keys are never deleted or silently imported.
+const ordinaryManifestScope=(ownerId,projectRef)=>['IBERFIT','EX93C','ordinary-manifest','v1',projectRef,ownerId].join('|');
+const ordinarySlot=target=>target.clientId+'|'+target.sessionId;
+const ordinaryEntryLimit=32;
 export function createStagedOrdinaryCommandJournal({certificationVersion=0,ownerId,projectRef,store,vault,getScope,cryptoImpl=globalThis.crypto}={}){
  if(certificationVersion!==1)return Object.freeze({enabled:false,readPending:async()=>journalFail('NOT_CERTIFIED'),writePending:async()=>journalFail('NOT_CERTIFIED')});
  if(!journalId(ownerId)||typeof projectRef!=='string'||!PROJECT.test(projectRef)||
-   store?.capability!=='persistent-owner-isolated-atomic'||!['get','putIfAbsent'].every(k=>typeof store[k]==='function')||
+   store?.capability!=='persistent-owner-isolated-atomic'||!['get','putIfAbsent','replaceIfEqual'].every(k=>typeof store[k]==='function')||
    typeof vault?.acquireRecoveryLease!=='function'||typeof getScope!=='function'||
    !cryptoImpl?.subtle?.digest||!cryptoImpl?.subtle?.encrypt||!cryptoImpl?.subtle?.decrypt||!cryptoImpl?.getRandomValues)journalFail('DEPENDENCIES_REQUIRED');
+ const scope=ordinaryManifestScope(ownerId,projectRef),aad=encoder.encode(scope);
  function context(target){
   const s=getScope();
   if(s?.ownerId!==ownerId||s.projectRef!==projectRef||s.clientId!==target.clientId||s.sessionId!==target.sessionId||
@@ -297,13 +304,20 @@ export function createStagedOrdinaryCommandJournal({certificationVersion=0,owner
    if(lease.isCurrent?.()!==true)journalFail('KEY_RETIRED');
   };
   guard();
-  const scope=['IBERFIT','EX92C','ordinary-command','v1',projectRef,ownerId,target.clientId,target.sessionId].join('|');
-  return {target,scope,aad:encoder.encode(scope),lease,guard};
+  return {target,lease,guard};
+ }
+ async function locate(state){
+  const name=await archiveLocation(cryptoImpl,scope);state.guard();
+  const legacyScope=['IBERFIT','EX92C','ordinary-command','v1',projectRef,ownerId,state.target.clientId,state.target.sessionId].join('|');
+  const legacyName=await archiveLocation(cryptoImpl,legacyScope);state.guard();
+  const legacy=await store.get(legacyName);state.guard();
+  if(legacy!=null)journalFail('LEGACY_STAGED_RECORD');
+  return name;
  }
  async function readRecord(name,state){
-  const {target,scope,aad,lease,guard}=state;
+  const {lease,guard}=state;
   const tag=await store.get(name);guard();
-  if(tag==null)return null;
+  if(tag==null)return {tag:null,entries:[]};
   if(typeof tag!=='string'||tag.length>MAX_BYTES*2)journalFail('CIPHERTEXT_INVALID');
   let wrapper;try{wrapper=JSON.parse(tag);}catch{journalFail('CIPHERTEXT_INVALID');}
   if(wrapper?.v!==1)journalFail('CIPHERTEXT_INVALID');
@@ -313,36 +327,78 @@ export function createStagedOrdinaryCommandJournal({certificationVersion=0,owner
   guard();
   if(plain.byteLength>MAX_BYTES)journalFail('CAPACITY_EXCEEDED');
   let record;try{record=JSON.parse(decoder.decode(plain));}catch{journalFail('RECORD_INVALID');}
-  if(record?.v!==1||record.scope!==scope)journalFail('RECORD_INVALID');
-  validateOrdinaryJournalCommand(record.command,target);
-  return {tag,command:record.command};
+  if(record?.v!==1||record.scope!==scope||!Array.isArray(record.entries)||record.entries.length<1||record.entries.length>ordinaryEntryLimit)journalFail('RECORD_INVALID');
+  const seen=new Set(),operations=new Set();
+  for(const entry of record.entries){
+   if(!journalId(entry?.clientId)||!journalId(entry?.sessionId)||seen.has(ordinarySlot(entry)))journalFail('RECORD_INVALID');
+   validateOrdinaryJournalCommand(entry.command,entry);
+   if(operations.has(entry.command.operationId))journalFail('RECORD_INVALID');
+   seen.add(ordinarySlot(entry));operations.add(entry.command.operationId);
+  }
+  return {tag,entries:record.entries};
  }
  async function readPending(target){
-  const state=begin(target),name=await archiveLocation(cryptoImpl,state.scope);state.guard();
+  const state=begin(target),name=await locate(state);state.guard();
   const record=await readRecord(name,state);state.guard();
-  return record===null?null:structuredClone(record.command);
+  const entry=record.entries.find(e=>ordinarySlot(e)===ordinarySlot(state.target));
+  return entry?structuredClone(entry.command):null;
  }
  async function writePending(target,command){
   const state=begin(target);
   jsonData(command);validateOrdinaryJournalCommand(command,state.target);
-  const plain=encoder.encode(JSON.stringify({v:1,scope:state.scope,command}));
-  if(plain.byteLength>MAX_BYTES)journalFail('CAPACITY_EXCEEDED');
-  const captured=JSON.parse(decoder.decode(plain)).command;
-  validateOrdinaryJournalCommand(captured,state.target);
-  const name=await archiveLocation(cryptoImpl,state.scope);state.guard();
+  const captured=JSON.parse(JSON.stringify(command));validateOrdinaryJournalCommand(captured,state.target);
+  const name=await locate(state);state.guard();
   const prior=await readRecord(name,state);state.guard();
-  if(prior!==null){
-   if(JSON.stringify(prior.command)!==JSON.stringify(captured))journalFail('PENDING_CONFLICT');
+  const existing=prior.entries.find(e=>ordinarySlot(e)===ordinarySlot(state.target));
+  if(existing){
+   if(JSON.stringify(existing.command)!==JSON.stringify(captured))journalFail('PENDING_CONFLICT');
    return Object.freeze({verified:true,alreadyPresent:true});
   }
+  if(prior.entries.some(e=>e.command.operationId===captured.operationId))journalFail('PENDING_CONFLICT');
+  if(prior.entries.length>=ordinaryEntryLimit)journalFail('CAPACITY_EXCEEDED');
+  const entries=[...prior.entries,{...state.target,command:captured}];
+  const plain=encoder.encode(JSON.stringify({v:1,scope,entries}));
+  if(plain.byteLength>MAX_BYTES)journalFail('CAPACITY_EXCEEDED');
   const iv=cryptoImpl.getRandomValues(new Uint8Array(12));
-  const encrypted=await cryptoImpl.subtle.encrypt({name:'AES-GCM',iv,additionalData:state.aad},state.lease.key,plain);state.guard();
+  const encrypted=await cryptoImpl.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},state.lease.key,plain);state.guard();
   const tag=JSON.stringify({v:1,iv:b64(iv),data:b64(encrypted)});
-  const won=await store.putIfAbsent(name,tag);state.guard();
+  const won=prior.tag===null?await store.putIfAbsent(name,tag):await store.replaceIfEqual(name,prior.tag,tag);state.guard();
   if(won!==true)journalFail('PENDING_CONFLICT');
   const confirmed=await readRecord(name,state);state.guard();
-  if(confirmed?.tag!==tag||JSON.stringify(confirmed.command)!==JSON.stringify(captured))journalFail('PERSISTENCE_UNVERIFIED');
+  if(confirmed.tag!==tag||JSON.stringify(confirmed.entries)!==JSON.stringify(entries))journalFail('PERSISTENCE_UNVERIFIED');
   return Object.freeze({verified:true,alreadyPresent:false});
  }
- return Object.freeze({enabled:true,capability:'encrypted-ordinary-command-journal-staged',readPending,writePending});
+ // Synchronous guard captures the original key generation across the entire
+ // coordinator operation, including network boundaries. No key is exposed.
+ function acquireDispatchLease(target){
+  const state=begin(target);
+  return Object.freeze({assertCurrent:state.guard});
+ }
+ return Object.freeze({enabled:true,capability:'encrypted-ordinary-command-journal-staged',readPending,writePending,acquireDispatchLease});
+}
+
+// Locked privacy inspection sees only the owner/project ciphertext presence.
+// No session/Client enumeration, no decryption, no key derivation, no deletion.
+// Unknown legacy test slots and browser eviction make absence inconclusive.
+export function createStagedOrdinaryJournalPrivacy({ownerId,projectRef,store,getOwnerScope,cryptoImpl=globalThis.crypto}={}){
+ if(!journalId(ownerId)||typeof projectRef!=='string'||!PROJECT.test(projectRef)||
+   store?.capability!=='persistent-owner-isolated-atomic'||typeof store.get!=='function'||
+   typeof getOwnerScope!=='function'||!cryptoImpl?.subtle?.digest)journalFail('PRIVACY_DEPENDENCIES_REQUIRED');
+ function current(){
+  const s=getOwnerScope();
+  if(s?.ownerId!==ownerId||s.projectRef!==projectRef||!validId(s.epoch)||s.authorized!==true)journalFail('ACCESS_RETIRED');
+  return s.epoch;
+ }
+ async function inspectPending(){
+  const epoch=current(),name=await archiveLocation(cryptoImpl,ordinaryManifestScope(ownerId,projectRef));
+  if(current()!==epoch)journalFail('ACCESS_RETIRED');
+  const tag=await store.get(name);
+  if(current()!==epoch)journalFail('ACCESS_RETIRED');
+  if(tag!=null&&(typeof tag!=='string'||tag.length>MAX_BYTES*2))journalFail('CIPHERTEXT_INVALID');
+  return Object.freeze({present:tag!=null,countKnown:false});
+ }
+ // Even explicit generic device cleanup is not permitted to erase unresolved
+ // commands until a separate reviewed retirement/export flow is certified.
+ async function clearOwner(){current();return false;}
+ return Object.freeze({inspectPending,clearOwner});
 }
