@@ -3,6 +3,7 @@ import {execFileSync,spawn} from 'node:child_process';
 import {certifyConcurrentPreparation} from './ex83-concurrency.mjs';
 import {buildAuthorizationCatalog} from './ex84-authorization.mjs';
 import {buildRevocationTransition} from '../../scripts/ex87_stage_revocation_transition.mjs';
+import {installWriterGateway} from './ex88-writer-authorization.mjs';
 import {readFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {stageDatedPreparation} from '../../scripts/ex43_stage_dated_preparation.mjs';
@@ -70,6 +71,8 @@ try {
  console.log('EX80_PHASE: ordinary inner writer with modeled persistence');
  sql('BEGIN;'+read('./ordinary-writer-probe.sql')+'ROLLBACK;');
  const catalog=JSON.parse(read('./ex81-live-chain.json'));
+ const authorization=JSON.parse(read('./ex84-authorization-catalog.json'));
+ const writerGateway=JSON.parse(read('./ex88-writer-gateway-catalog.json'));
  for(const environment of ['qa','prod']){
   console.log('EX81_PHASE: exact outer execution and mirror persistence '+environment);
   const entries=catalog[environment];
@@ -84,6 +87,10 @@ try {
   const completion=read('./completion-validator-'+environment+'.sql.txt');
   sql('BEGIN;'+read('./ex81-boundary-fixture.sql')+statements([completion]) +install+attest+"SELECT set_config('ex82.catalog_environment',"+lit(environment)+",true);"+read('./ex81-outer-writer-probe.sql')+'ROLLBACK;');
   // Clone only the synthetic baseline; commit fixture data to allow independent connections.
+  console.log('EX88_PHASE: actual gateway authorization and RLS '+environment);
+  const variant=environment==='prod'?'prod-hardened':'qa';
+  sql('BEGIN;'+read('./ex81-boundary-fixture.sql')+statements([completion])+install+attest+read('./ex83-concurrency-fixture.sql')+read('./ex88-writer-authorization-fixture.sql')+buildAuthorizationCatalog(authorization,{variant,sha,assertSql,definitionMatches})+(environment==='prod'?buildRevocationTransition(authorization,{fixture:true}):'')+installWriterGateway(writerGateway,{sha,assertSql,definitionMatches})+read('./ex88-writer-authorization-probe.sql')+'ROLLBACK;');
+  console.log('EX88_WRITER_AUTHORIZATION_PASS '+environment);
   const concurrencyDb='iberfit_ex83_'+environment;
   sql('CREATE DATABASE '+concurrencyDb+' TEMPLATE '+db+';','postgres');
   try{
@@ -92,7 +99,6 @@ try {
   }finally{sql('DROP DATABASE '+concurrencyDb+' WITH (FORCE);','postgres');}
 
  }
- const authorization=JSON.parse(read('./ex84-authorization-catalog.json'));
  for(const variant of ['qa','prod','prod-hardened']){
   console.log('EX84_PHASE: actual RLS and authorization predicates '+variant);
   const apply=variant==='prod-hardened'?buildRevocationTransition(authorization,{fixture:true}):'';
@@ -104,5 +110,5 @@ try {
  }
  console.log('EX77_PHASE: rollback');
  sql('BEGIN;'+statements(specs.map(([,s])=>s.rollback))+reader.rollback+specs.map(([fn,s])=>assertSql(definitionMatches(fn,s.rollback),'EX77_ROLLBACK')).join('\n')+assertSql(definitionMatches(legacy,readerSource)+" AND to_regprocedure("+lit(next)+") IS NULL",'EX77_READER_ROLLBACK')+'COMMIT;');
- console.log('EX77_ISOLATED_DDL_READER_ROLLBACK_PASS '+JSON.stringify({coreCases:probe.cases,compiledCandidates:3,scope:'synthetic rowtypes; dated writer transactions against both exact completion validators; ordinary inner and exact outer execution/persistence tested with modeled boundary functions; independent connections and observed advisory contention; actual authorization, full dependencies, RLS and activation remain NO_GO'}));
+ console.log('EX77_ISOLATED_DDL_READER_ROLLBACK_PASS '+JSON.stringify({coreCases:probe.cases,compiledCandidates:3,scope:'synthetic rowtypes; dated writer transactions against both exact completion validators; ordinary inner and exact outer execution/persistence tested with modeled boundary functions; independent connections and observed advisory contention; actual authorization/RLS predicates integrated into selected writer paths; hosted authentication, full dependencies and activation remain NO_GO'}));
 } finally {if(started)run(['rm','-f',name]);}
