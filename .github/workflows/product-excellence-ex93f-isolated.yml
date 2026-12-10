@@ -1,0 +1,78 @@
+name: IBERFIT EX93F isolated certification
+on:
+  push:
+    branches:
+      - test/ex93f-isolated-certification
+permissions:
+  contents: read
+concurrency:
+  group: ex93f-isolated-certification
+  cancel-in-progress: true
+jobs:
+  native-node:
+    if: github.ref == 'refs/heads/test/ex93f-isolated-certification'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Real Node modules and WebCrypto
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex93f-node
+          node --test tests/m26_2027_encrypted_recovery_archive.test.mjs tests/m26_2027_ex77_ordinary_preparation_command.test.mjs tests/m26_2027_ex77_ordinary_read_transport.test.mjs tests/m26_universal_occurrence_owner_key.test.mjs 2>&1 | tee /tmp/ex93f-node/node.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex93f-node-${{ github.sha }}
+          path: /tmp/ex93f-node/
+  native-browser:
+    if: github.ref == 'refs/heads/test/ex93f-isolated-certification'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated test browser
+        run: |
+          python -m pip install --only-binary :all: playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Native IndexedDB and WebCrypto across tabs and reload
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex93f-browser
+          python qa/ex93/verify_ordinary_journal_browser.py 2>&1 | tee /tmp/ex93f-browser/browser.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex93f-browser-${{ github.sha }}
+          path: /tmp/ex93f-browser/
+  isolated-pg17:
+    if: github.ref == 'refs/heads/test/ex93f-isolated-certification'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact reviewed SQL on disposable networkless PostgreSQL
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex93f-pg
+          node qa/ex77/verify_preparation_isolated.mjs 2>&1 | tee /tmp/ex93f-pg/postgres.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex93f-pg-${{ github.sha }}
+          path: /tmp/ex93f-pg/
