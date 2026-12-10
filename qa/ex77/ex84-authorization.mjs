@@ -3,14 +3,14 @@ const quote=s=>"'"+String(s).replaceAll("'","''")+"'";
 const identifier=s=>'"'+s.replaceAll('"','""')+'"';
 const signature=x=>x.schema+'.'+x.name+'('+x.args.split(', ').filter(Boolean).map(a=>a.slice(a.indexOf(' ')+1)).join(',')+')';
 export function buildAuthorizationCatalog(catalog,{variant,sha,assertSql,definitionMatches}){
- const entries=catalog[variant==='prod-hardened'?'qa':variant];
+ const entries=catalog[variant==='prod-hardened'?'prod':variant];
  if(!entries||entries.length!==9||catalog.tables.length!==10)throw Error('EX84_CATALOG_INCOMPLETE');
  const ordered=[...entries].sort((a,b)=>(a.schema==='private'?0:1)-(b.schema==='private'?0:1)||(['iberfit_current_role_v26','iberfit_can_access_client_v26','iberfit_canary_enabled_v26'].indexOf(a.name)+1)-(['iberfit_current_role_v26','iberfit_can_access_client_v26','iberfit_canary_enabled_v26'].indexOf(b.name)+1));
  // SQL-language function bodies require their dependencies to exist at creation.
  // private.is_assigned_coach follows private.iberfit_role in captured alphabetical order.
  const definitions=ordered.map(x=>{
   if(sha(x.definition)!==x.sha256)throw Error('EX84_SOURCE_DRIFT:'+x.name);
-  return 'DO $ex84$ BEGIN EXECUTE ('+quote(JSON.stringify({definition:x.definition}))+"::jsonb->>'definition'); END $ex84$;"+'REVOKE ALL ON FUNCTION '+signature(x)+' FROM PUBLIC,anon,authenticated;'+(x.authenticated?'GRANT EXECUTE ON FUNCTION '+signature(x)+' TO authenticated;':'')+(x.anon?'GRANT EXECUTE ON FUNCTION '+signature(x)+' TO anon;':'');
+  return 'DO $ex84$ BEGIN EXECUTE ('+quote(JSON.stringify({definition:x.definition}))+"::jsonb->>'definition'); END $ex84$;"+'REVOKE ALL ON FUNCTION '+signature(x)+' FROM PUBLIC,anon,authenticated,service_role;'+(x.authenticated?'GRANT EXECUTE ON FUNCTION '+signature(x)+' TO authenticated;':'')+(x.anon?'GRANT EXECUTE ON FUNCTION '+signature(x)+' TO anon;':'')+(x.name==='iberfit_canary_enabled_v26'?'GRANT EXECUTE ON FUNCTION '+signature(x)+' TO service_role;':'');
  }).join('\n');
  const attest=entries.map(x=>assertSql(definitionMatches(signature(x),x.definition)+" AND has_function_privilege('anon',"+quote(signature(x))+",'EXECUTE')="+x.anon+" AND has_function_privilege('authenticated',"+quote(signature(x))+",'EXECUTE')="+x.authenticated,'EX84_CATALOG_PIN_'+x.schema+'_'+x.name)).join('\n');
  const policies=catalog.tables.map(t=>{
