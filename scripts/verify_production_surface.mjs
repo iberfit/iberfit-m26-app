@@ -320,6 +320,7 @@ async function main(){
     attempts:Number(process.env.M26_VERIFY_DEEP_ATTEMPTS||2),
     delayMs:Number(process.env.M26_VERIFY_DEEP_DELAY_MS||1500),
     timeoutMs:Number(process.env.M26_VERIFY_TIMEOUT_MS||DEFAULT_TIMEOUT_MS),
+    onRetry:({attempt,totalAttempts,code})=>console.warn(`PROD_DEEP_VERIFY_RETRY:${attempt}/${totalAttempts}:${code}`),
   });
   console.log(JSON.stringify({...result,deepModuleGraph:deep},null,2));
 }

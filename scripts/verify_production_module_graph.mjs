@@ -242,6 +242,7 @@ export async function verifyProductionModuleGraph({
   timeoutMs=DEFAULT_TIMEOUT_MS,
   fetchImpl=globalThis.fetch,
   sleepImpl=(ms)=>new Promise(resolve=>setTimeout(resolve,ms)),
+  onRetry=()=>{},
 }){
   const origin=exactOrigin(baseUrl);
   const sha=required(sourceSha,'PROD_DEEP_SOURCE_SHA_MISSING');
@@ -261,8 +262,11 @@ export async function verifyProductionModuleGraph({
     sleepImpl,
   });
 
+  const limit=Number(attempts);
+  const wait=Number(delayMs);
+  if(!Number.isSafeInteger(limit)||limit<1||limit>30||!Number.isSafeInteger(wait)||wait<1||wait>10000)fail('PROD_DEEP_RETRY_POLICY_INVALID');
   let lastError;
-  for(let attempt=1;attempt<=Number(attempts||1);attempt+=1){
+  for(let attempt=1;attempt<=limit;attempt+=1){
     try{
       const paths={
         version:'/m26/version.json',
@@ -325,8 +329,9 @@ export async function verifyProductionModuleGraph({
       });
     }catch(error){
       lastError=error;
-      if(attempt>=Number(attempts||1))break;
-      await sleepImpl(delayMs);
+      if(attempt>=limit)break;
+      onRetry({attempt,totalAttempts:limit,code:error?.code||error?.message||'PROD_DEEP_UNKNOWN_FAILURE'});
+      await sleepImpl(wait);
     }
   }
   throw lastError||new Error('PROD_DEEP_UNKNOWN_FAILURE');

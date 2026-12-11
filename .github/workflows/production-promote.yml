@@ -618,6 +618,8 @@ jobs:
           M26_VERIFY_QA_PROJECT_REF="$QA_SUPABASE_REF" \
           M26_VERIFY_ATTEMPTS='30' \
           M26_VERIFY_DELAY_MS='4000' \
+          M26_VERIFY_DEEP_ATTEMPTS='15' \
+          M26_VERIFY_DEEP_DELAY_MS='4000' \
           node scripts/verify_production_surface.mjs
 
       - name: Verify live Android credential association

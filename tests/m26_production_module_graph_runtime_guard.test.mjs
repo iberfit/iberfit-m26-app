@@ -93,7 +93,7 @@ const application=()=>import('/src/m26/app/application.js');
     return new Response(body,{status:200,headers});
   };
 
-  const result=await verifyProductionModuleGraph({
+  const options={
     baseUrl:'https://preview.iberfit-m26-production.pages.dev',
     sourceSha:SOURCE_SHA,
     sourceBranch:SOURCE_BRANCH,
@@ -105,9 +105,29 @@ const application=()=>import('/src/m26/app/application.js');
     timeoutMs:1000,
     fetchImpl,
     sleepImpl:async()=>{}
-  });
+  };
+  const result=await verifyProductionModuleGraph(options);
 
   assert.equal(result.ok,true);
   assert.equal(result.sourceSha,SOURCE_SHA);
   assert.equal(result.version,versionId);
+
+  // During Pages cutover a new module may temporarily resolve to an old HTML fallback.
+  // Do not accept it: the entire graph must subsequently pass on the exact release.
+  const stalePath='/src/m26/app/session-vault.js';
+  const staleResponse=()=>new Response(html,{status:200,headers:{'content-type':'text/html'}});
+  const retries=[],sleeps=[];
+  let failures=0;
+  const recover=await verifyProductionModuleGraph({...options,attempts:4,
+    fetchImpl:async url=>{
+      if(new URL(url).pathname===stalePath&&failures++<2)return staleResponse();
+      return fetchImpl(url);
+    },onRetry:x=>retries.push(x),sleepImpl:async ms=>sleeps.push(ms)});
+  assert.equal(recover.ok,true);
+  assert.equal(recover.sourceSha,SOURCE_SHA);
+  assert.deepEqual(retries.map(x=>x.code),Array(2).fill('PROD_DEEP_JS_MIME_INVALID:'+stalePath));
+  assert.deepEqual(sleeps,[1,1]);
+  await assert.rejects(verifyProductionModuleGraph({...options,attempts:3,
+    fetchImpl:async url=>new URL(url).pathname===stalePath?staleResponse():fetchImpl(url)}),
+    /PROD_DEEP_JS_MIME_INVALID/);
 });
