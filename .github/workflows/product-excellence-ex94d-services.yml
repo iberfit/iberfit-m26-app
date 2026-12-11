@@ -23,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/ex94d-services
-          node scripts/run_node_tests_offline.mjs --test tests/m26_client_completed_history_store_free.test.mjs tests/m26_client_history_demand_controller_free.test.mjs tests/m42_private_client_avatar_controller.test.mjs tests/m26_notification_preferences_hydration_readonly.test.mjs tests/iberfit_signature_360_communication_identity_contract.test.mjs tests/m26_auth_hydration_owner_lease.test.mjs tests/m26_universal_m43_qa_retention_v10.test.mjs 2>&1 | tee /tmp/ex94d-services/node.txt
+          node scripts/run_node_tests_offline.mjs --test tests/m26_client_completed_history_store_free.test.mjs tests/m26_client_history_demand_controller_free.test.mjs tests/m42_private_client_avatar_controller.test.mjs tests/m26_notification_preferences_hydration_readonly.test.mjs tests/iberfit_signature_360_communication_identity_contract.test.mjs tests/m26_auth_hydration_owner_lease.test.mjs tests/m26_universal_m43_qa_retention_v10.test.mjs tests/m26_universal_m43_qa_retention_v11.test.mjs 2>&1 | tee /tmp/ex94d-services/node.txt
           node scripts/generate_rc58_app_shell.mjs --check
       - uses: actions/upload-artifact@v4
         if: always()
