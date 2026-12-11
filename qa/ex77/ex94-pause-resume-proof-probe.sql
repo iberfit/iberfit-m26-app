@@ -1,3 +1,5 @@
+-- Diagnostic wire capture only: the transaction drops receipt lookup and restores reader ACL.
+GRANT EXECUTE ON FUNCTION public.iberfit_ordinary_preparation_receipt_lookup_v1(uuid,jsonb,integer),public.iberfit_execution_preparation_read_v1(uuid,uuid,uuid,integer) TO authenticated;
 -- EX88 original enrolled execution at revision 2. Model only the two
 -- registry rows from the command catalog and canonical transition table.
 -- The actual writer/authorization chain is not replaced.
@@ -77,6 +79,7 @@ BEGIN
  PERFORM public.ex81_assert(NOT EXISTS(SELECT 1 FROM public.command_operation_identities_v26 WHERE operation_id IN ('60000000-0000-4000-8000-000000000894','60000000-0000-4000-8000-000000000895')),'EX94C rollback no identity');
 END;
 $restored$;
+REVOKE EXECUTE ON FUNCTION public.iberfit_execution_preparation_read_v1(uuid,uuid,uuid,integer) FROM authenticated;
 DROP FUNCTION public.iberfit_ordinary_pause_resume_proof_v1(uuid,jsonb,integer);
 DROP FUNCTION public.iberfit_ordinary_preparation_receipt_lookup_v1(uuid,jsonb,integer);
 DELETE FROM public.domain_transitions_v26 WHERE entity_type='session_execution' AND event_name IN ('PAUSAR','REANUDAR');

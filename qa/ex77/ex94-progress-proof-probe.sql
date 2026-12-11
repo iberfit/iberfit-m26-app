@@ -1,3 +1,5 @@
+-- Diagnostic wire capture only: the transaction drops receipt lookup and restores reader ACL.
+GRANT EXECUTE ON FUNCTION public.iberfit_ordinary_preparation_receipt_lookup_v1(uuid,jsonb,integer),public.iberfit_execution_preparation_read_v1(uuid,uuid,uuid,integer) TO authenticated;
 -- Use the already enrolled EX88 execution at revision 2, then roll back.
 DO $acl$
 BEGIN
@@ -83,5 +85,6 @@ BEGIN
  PERFORM public.ex81_assert(NOT EXISTS(SELECT 1 FROM public.command_receipts_v26 WHERE operation_id IN ('60000000-0000-4000-8000-000000000901','60000000-0000-4000-8000-000000000902')),'EX94 progress no retained receipt');
 END;
 $restore$;
+REVOKE EXECUTE ON FUNCTION public.iberfit_execution_preparation_read_v1(uuid,uuid,uuid,integer) FROM authenticated;
 DROP FUNCTION public.iberfit_ordinary_progress_proof_v1(uuid,jsonb,integer);
 DROP FUNCTION public.iberfit_ordinary_preparation_receipt_lookup_v1(uuid,jsonb,integer);
