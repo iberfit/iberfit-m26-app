@@ -239,3 +239,166 @@ export function createProtectedRecoveryReview({ownerId,projectRef,store,getScope
   }
   return Object.freeze({review,cancel,destroy,status:()=>disposed?'retired':active?'busy':'locked'});
 }
+
+
+// EX92C · staged ordinary command journal. Reuse EX34 crypto primitives,
+// U60 owner lease and U45 atomic store. One slot per owner/project/client/
+// session (NOT execution): a new execution ID cannot bypass pending start.
+// No network, automatic replay, retirement or runtime activation.
+const ORDINARY_TRANSITIONS=new Set(['EJECUCION_GUARDAR_PROGRESO','EJECUCION_COMPLETAR','EJECUCION_PAUSAR','EJECUCION_REANUDAR','EJECUCION_CANCELAR']);
+const journalFail=reason=>{throw new Error('EX92C_'+reason);};
+const journalId=v=>typeof v==='string'&&UUID.test(v);
+const journalObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+function rejectJournalCredentials(value){
+ if(!value||typeof value!=='object')return;
+ for(const [name,entry] of Object.entries(value)){
+  if(/^(?:token|access[_-]?token|refresh[_-]?token|password|authorization|jwt|recovery[_-]?phrase|api[_-]?key)$/iu.test(name))journalFail('CREDENTIAL_FIELD');
+  rejectJournalCredentials(entry);
+ }
+}
+function validateOrdinaryJournalCommand(command,target){
+ if(!journalObject(command)||!journalId(command.operationId)||command.clientId!==target.clientId||
+   !Number.isSafeInteger(command.baseRevision)||command.baseRevision<1||command.baseRevision===Number.MAX_SAFE_INTEGER||
+   !journalObject(command.payload))journalFail('COMMAND_INVALID');
+ const start=command.type==='SESION_INICIAR';
+ const p=command.payload;
+ if(start){
+  if(command.entityType!=='session'||command.entityId!==target.sessionId||!journalId(p.executionId)||
+    p.preparationWriteVersion!==1||p.patch?.activeExecutionId!==p.executionId)journalFail('COMMAND_SCOPE_MISMATCH');
+ }else{
+  const snapshot=command.type==='EJECUCION_GUARDAR_PROGRESO'?p.progressSnapshot:p.patch;
+  if(!ORDINARY_TRANSITIONS.has(command.type)||command.entityType!=='session_execution'||!journalId(command.entityId)||
+    snapshot?.id!==command.entityId||snapshot.clientId!==target.clientId||snapshot.sessionId!==target.sessionId||
+    snapshot.occurrenceId!=null||snapshot.revision!==command.baseRevision)journalFail('COMMAND_SCOPE_MISMATCH');
+ }
+ rejectJournalCredentials(command);
+}
+// EX93C replaces the unmounted EX92C per-session layout before any activation.
+// A single owner/project ciphertext makes inventory and CAS updates atomic.
+// Legacy staged slot keys are never deleted or silently imported.
+const ordinaryManifestScope=(ownerId,projectRef)=>['IBERFIT','EX93C','ordinary-manifest','v1',projectRef,ownerId].join('|');
+const ordinarySlot=target=>target.clientId+'|'+target.sessionId;
+const ordinaryEntryLimit=32;
+export function createStagedOrdinaryCommandJournal({certificationVersion=0,ownerId,projectRef,store,vault,getScope,cryptoImpl=globalThis.crypto}={}){
+ if(certificationVersion!==1)return Object.freeze({enabled:false,readPending:async()=>journalFail('NOT_CERTIFIED'),writePending:async()=>journalFail('NOT_CERTIFIED')});
+ if(!journalId(ownerId)||typeof projectRef!=='string'||!PROJECT.test(projectRef)||
+   store?.capability!=='persistent-owner-isolated-atomic'||!['get','putIfAbsent','replaceIfEqual'].every(k=>typeof store[k]==='function')||
+   typeof vault?.acquireRecoveryLease!=='function'||typeof getScope!=='function'||
+   !cryptoImpl?.subtle?.digest||!cryptoImpl?.subtle?.encrypt||!cryptoImpl?.subtle?.decrypt||!cryptoImpl?.getRandomValues)journalFail('DEPENDENCIES_REQUIRED');
+ const scope=ordinaryManifestScope(ownerId,projectRef),aad=encoder.encode(scope);
+ function context(target){
+  const s=getScope();
+  if(s?.ownerId!==ownerId||s.projectRef!==projectRef||s.clientId!==target.clientId||s.sessionId!==target.sessionId||
+    !['client','cliente','coach'].includes(s.role)||!validId(s.epoch)||s.authorized!==true)journalFail('ACCESS_RETIRED');
+  return {role:s.role,epoch:s.epoch};
+ }
+ function begin(input){
+  if(!journalId(input?.clientId)||!journalId(input?.sessionId))journalFail('SCOPE_INVALID');
+  const target=Object.freeze({clientId:input.clientId,sessionId:input.sessionId});
+  const before=context(target),lease=vault.acquireRecoveryLease({ownerId,projectRef});
+  if(lease?.key?.algorithm?.name!=='AES-GCM'||lease.key.algorithm.length!==256||lease.key.extractable!==false||
+    !lease.key.usages?.includes('encrypt')||!lease.key.usages?.includes('decrypt'))journalFail('KEY_INVALID');
+  const guard=()=>{
+   const after=context(target);
+   if(before.role!==after.role||before.epoch!==after.epoch)journalFail('ACCESS_RETIRED');
+   if(lease.isCurrent?.()!==true)journalFail('KEY_RETIRED');
+  };
+  guard();
+  return {target,lease,guard};
+ }
+ async function locate(state){
+  const name=await archiveLocation(cryptoImpl,scope);state.guard();
+  const legacyScope=['IBERFIT','EX92C','ordinary-command','v1',projectRef,ownerId,state.target.clientId,state.target.sessionId].join('|');
+  const legacyName=await archiveLocation(cryptoImpl,legacyScope);state.guard();
+  const legacy=await store.get(legacyName);state.guard();
+  if(legacy!=null)journalFail('LEGACY_STAGED_RECORD');
+  return name;
+ }
+ async function readRecord(name,state){
+  const {lease,guard}=state;
+  const tag=await store.get(name);guard();
+  if(tag==null)return {tag:null,entries:[]};
+  if(typeof tag!=='string'||tag.length>MAX_BYTES*2)journalFail('CIPHERTEXT_INVALID');
+  let wrapper;try{wrapper=JSON.parse(tag);}catch{journalFail('CIPHERTEXT_INVALID');}
+  if(wrapper?.v!==1)journalFail('CIPHERTEXT_INVALID');
+  const iv=unb64(wrapper.iv),cipher=unb64(wrapper.data);
+  if(iv.length!==12||cipher.length<16)journalFail('CIPHERTEXT_INVALID');
+  let plain;try{plain=await cryptoImpl.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad},lease.key,cipher);}catch{journalFail('AUTHENTICATION_FAILED');}
+  guard();
+  if(plain.byteLength>MAX_BYTES)journalFail('CAPACITY_EXCEEDED');
+  let record;try{record=JSON.parse(decoder.decode(plain));}catch{journalFail('RECORD_INVALID');}
+  if(record?.v!==1||record.scope!==scope||!Array.isArray(record.entries)||record.entries.length<1||record.entries.length>ordinaryEntryLimit)journalFail('RECORD_INVALID');
+  const seen=new Set(),operations=new Set();
+  for(const entry of record.entries){
+   if(!journalId(entry?.clientId)||!journalId(entry?.sessionId)||seen.has(ordinarySlot(entry)))journalFail('RECORD_INVALID');
+   validateOrdinaryJournalCommand(entry.command,entry);
+   if(operations.has(entry.command.operationId))journalFail('RECORD_INVALID');
+   seen.add(ordinarySlot(entry));operations.add(entry.command.operationId);
+  }
+  return {tag,entries:record.entries};
+ }
+ async function readPending(target){
+  const state=begin(target),name=await locate(state);state.guard();
+  const record=await readRecord(name,state);state.guard();
+  const entry=record.entries.find(e=>ordinarySlot(e)===ordinarySlot(state.target));
+  return entry?structuredClone(entry.command):null;
+ }
+ async function writePending(target,command){
+  const state=begin(target);
+  jsonData(command);validateOrdinaryJournalCommand(command,state.target);
+  const captured=JSON.parse(JSON.stringify(command));validateOrdinaryJournalCommand(captured,state.target);
+  const name=await locate(state);state.guard();
+  const prior=await readRecord(name,state);state.guard();
+  const existing=prior.entries.find(e=>ordinarySlot(e)===ordinarySlot(state.target));
+  if(existing){
+   if(JSON.stringify(existing.command)!==JSON.stringify(captured))journalFail('PENDING_CONFLICT');
+   return Object.freeze({verified:true,alreadyPresent:true});
+  }
+  if(prior.entries.some(e=>e.command.operationId===captured.operationId))journalFail('PENDING_CONFLICT');
+  if(prior.entries.length>=ordinaryEntryLimit)journalFail('CAPACITY_EXCEEDED');
+  const entries=[...prior.entries,{...state.target,command:captured}];
+  const plain=encoder.encode(JSON.stringify({v:1,scope,entries}));
+  if(plain.byteLength>MAX_BYTES)journalFail('CAPACITY_EXCEEDED');
+  const iv=cryptoImpl.getRandomValues(new Uint8Array(12));
+  const encrypted=await cryptoImpl.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},state.lease.key,plain);state.guard();
+  const tag=JSON.stringify({v:1,iv:b64(iv),data:b64(encrypted)});
+  const won=prior.tag===null?await store.putIfAbsent(name,tag):await store.replaceIfEqual(name,prior.tag,tag);state.guard();
+  if(won!==true)journalFail('PENDING_CONFLICT');
+  const confirmed=await readRecord(name,state);state.guard();
+  if(confirmed.tag!==tag||JSON.stringify(confirmed.entries)!==JSON.stringify(entries))journalFail('PERSISTENCE_UNVERIFIED');
+  return Object.freeze({verified:true,alreadyPresent:false});
+ }
+ // Synchronous guard captures the original key generation across the entire
+ // coordinator operation, including network boundaries. No key is exposed.
+ function acquireDispatchLease(target){
+  const state=begin(target);
+  return Object.freeze({assertCurrent:state.guard});
+ }
+ return Object.freeze({enabled:true,capability:'encrypted-ordinary-command-journal-staged',readPending,writePending,acquireDispatchLease});
+}
+
+// Locked privacy inspection sees only the owner/project ciphertext presence.
+// No session/Client enumeration, no decryption, no key derivation, no deletion.
+// Unknown legacy test slots and browser eviction make absence inconclusive.
+export function createStagedOrdinaryJournalPrivacy({ownerId,projectRef,store,getOwnerScope,cryptoImpl=globalThis.crypto}={}){
+ if(!journalId(ownerId)||typeof projectRef!=='string'||!PROJECT.test(projectRef)||
+   store?.capability!=='persistent-owner-isolated-atomic'||typeof store.get!=='function'||
+   typeof getOwnerScope!=='function'||!cryptoImpl?.subtle?.digest)journalFail('PRIVACY_DEPENDENCIES_REQUIRED');
+ function current(){
+  const s=getOwnerScope();
+  if(s?.ownerId!==ownerId||s.projectRef!==projectRef||!validId(s.epoch)||s.authorized!==true)journalFail('ACCESS_RETIRED');
+  return s.epoch;
+ }
+ async function inspectPending(){
+  const epoch=current(),name=await archiveLocation(cryptoImpl,ordinaryManifestScope(ownerId,projectRef));
+  if(current()!==epoch)journalFail('ACCESS_RETIRED');
+  const tag=await store.get(name);
+  if(current()!==epoch)journalFail('ACCESS_RETIRED');
+  if(tag!=null&&(typeof tag!=='string'||tag.length>MAX_BYTES*2))journalFail('CIPHERTEXT_INVALID');
+  return Object.freeze({present:tag!=null,countKnown:false});
+ }
+ // Even explicit generic device cleanup is not permitted to erase unresolved
+ // commands until a separate reviewed retirement/export flow is certified.
+ async function clearOwner(){current();return false;}
+ return Object.freeze({inspectPending,clearOwner});
+}

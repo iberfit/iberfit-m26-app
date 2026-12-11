@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
 import {inspectOwnerDeviceData,clearOwnerDeviceData,ownerDeviceClearPrompt} from '../src/m26/privacy/device-data.js';
-import {createEncryptedRecoveryArchive,createEncryptedRecoveryArchivePrivacy,createProtectedRecoveryReview} from '../src/m26/workflows/encrypted-recovery-archive.js';
+import {createEncryptedRecoveryArchive,createEncryptedRecoveryArchivePrivacy,createProtectedRecoveryReview,createStagedOrdinaryCommandJournal,createStagedOrdinaryJournalPrivacy} from '../src/m26/workflows/encrypted-recovery-archive.js';
 import {createOccurrenceOwnerKeyVault} from '../src/m26/workflows/occurrence-owner-key.js';
 import {createExecutionSnapshot,createMemoryExecutionRecoveryStore} from '../src/m26/workflows/session-recovery.js';
 const ownerId='10000000-0000-4000-8000-000000000001',other='10000000-0000-4000-8000-000000000002';
@@ -144,4 +144,147 @@ test('EX36 client can review only currently authorized sessions; distinct sessio
 test('EX36 tampered ciphertext is unavailable, never an empty or successful review',async()=>{
   const {store,archive}=setup();await save(archive);const [[key,tag]]=[...store.data];const cipher=JSON.parse(tag);cipher.data=(cipher.data[0]==='A'?'B':'A')+cipher.data.slice(1);store.data.set(key,JSON.stringify(cipher));
   const before=[...store.data];const {reviewer}=reviewFixture(store);await assert.rejects(reviewer.review(phrase),/REVIEW_UNAVAILABLE/);assert.deepEqual([...store.data],before);assert.equal(reviewer.status(),'locked');
+});
+
+
+const ordinaryTarget={clientId:'10000000-0000-4000-8000-000000000101',sessionId:'10000000-0000-4000-8000-000000000102'};
+const ordinaryExec='10000000-0000-4000-8000-000000000103';
+const ordinaryOp='10000000-0000-4000-8000-000000000104';
+const ordinaryStart=()=>({type:'SESION_INICIAR',entityType:'session',entityId:ordinaryTarget.sessionId,clientId:ordinaryTarget.clientId,baseRevision:7,operationId:ordinaryOp,payload:{executionId:ordinaryExec,preparationWriteVersion:1,patch:{activeExecutionId:ordinaryExec}}});
+const ordinaryProgress=()=>({type:'EJECUCION_GUARDAR_PROGRESO',entityType:'session_execution',entityId:ordinaryExec,clientId:ordinaryTarget.clientId,baseRevision:2,operationId:ordinaryOp,payload:{progressSnapshot:{id:ordinaryExec,...ordinaryTarget,revision:2,status:'active'},preparationWriteVersion:1,preparationResults:[{blockId:'b',exerciseId:'squat',number:1,reps:10,load:'20 kg'}]}});
+const ordinaryContext=()=>({ownerId,projectRef,...ordinaryTarget,role:'client',epoch:'auth-1',authorized:true});
+function ordinaryJournal(store,options={}){
+ return createStagedOrdinaryCommandJournal({certificationVersion:1,ownerId,projectRef,store,vault,getScope:ordinaryContext,cryptoImpl:webcrypto,...options});
+}
+test('EX92C default off and no clear/send operation exposed',async()=>{
+ const off=createStagedOrdinaryCommandJournal();assert.equal(off.enabled,false);
+ await assert.rejects(off.writePending(ordinaryTarget,ordinaryStart()),/NOT_CERTIFIED/);
+ const journal=ordinaryJournal(memory());
+ for(const name of ['clearPending','deletePending','send','retry'])assert.equal(Object.hasOwn(journal,name),false);
+});
+test('EX92C exact encrypted pending command survives restart and identical reinsert is idempotent',async()=>{
+ const store=memory(),one=ordinaryJournal(store),command=ordinaryProgress();
+ assert.deepEqual(await one.writePending(ordinaryTarget,command),{verified:true,alreadyPresent:false});
+ const [[key,raw]]=[...store.data];assert.match(key,/^m26:occurrence:v1:[a-f0-9]{64}$/u);
+ for(const value of [key,raw])for(const secret of [ownerId,ordinaryTarget.clientId,ordinaryTarget.sessionId,ordinaryExec,ordinaryOp,'squat','20 kg'])assert.equal(value.includes(secret),false);
+ const fresh=makeVault();await fresh.unlock(phrase);
+ const next=ordinaryJournal(store,{vault:fresh});assert.deepEqual(await next.readPending(ordinaryTarget),command);
+ assert.deepEqual(await next.writePending(ordinaryTarget,command),{verified:true,alreadyPresent:true});
+ assert.equal(store.data.get(key),raw);fresh.destroy();
+});
+test('EX92C a new execution ID or changed payload cannot evade a pending session slot',async()=>{
+ const store=memory(),journal=ordinaryJournal(store);await journal.writePending(ordinaryTarget,ordinaryStart());
+ const changed=ordinaryStart();changed.payload.executionId=other;changed.payload.patch.activeExecutionId=other;changed.operationId=other;
+ await assert.rejects(journal.writePending(ordinaryTarget,changed),/PENDING_CONFLICT/);
+ await assert.rejects(journal.writePending(ordinaryTarget,ordinaryProgress()),/PENDING_CONFLICT/);
+ assert.deepEqual(await journal.readPending(ordinaryTarget),ordinaryStart());
+});
+test('EX92C concurrent initial writes retain exactly one winner',async()=>{
+ const store=memory(),a=ordinaryJournal(store),b=ordinaryJournal(store);sameObservation(store);
+ const result=await Promise.allSettled([a.writePending(ordinaryTarget,ordinaryStart()),b.writePending(ordinaryTarget,ordinaryProgress())]);
+ assert.equal(result.filter(r=>r.status==='fulfilled').length,1);
+ assert.equal(result.filter(r=>r.status==='rejected'&&/PENDING_CONFLICT/.test(r.reason.message)).length,1);
+ assert.equal(store.data.size,1);assert.ok([ordinaryStart().type,ordinaryProgress().type].includes((await a.readPending(ordinaryTarget)).type));
+});
+test('EX92C rejects wrong scope, dated execution, credential fields, and non-JSON before any write',async()=>{
+ const store=memory(),journal=ordinaryJournal(store);
+ for(const mutate of [c=>c.clientId=other,c=>c.payload.progressSnapshot.sessionId=other,c=>c.payload.progressSnapshot.occurrenceId=other,c=>c.payload.progressSnapshot.revision=3,c=>c.payload.accessToken='synthetic',c=>c.payload.extra=undefined]){
+  const c=ordinaryProgress();mutate(c);await assert.rejects(journal.writePending(ordinaryTarget,c),/COMMAND_INVALID|COMMAND_SCOPE_MISMATCH|CREDENTIAL_FIELD|SNAPSHOT_NOT_JSON/);
+ }
+ assert.equal(store.data.size,0);
+});
+test('EX92C captures caller input before asynchronous storage and fences authorization epoch',async()=>{
+ const store=memory(),journal=ordinaryJournal(store);const target={...ordinaryTarget},c=ordinaryProgress(),expected=structuredClone(c);
+ const pending=journal.writePending(target,c);target.sessionId=other;c.payload.preparationResults[0].reps=99;
+ await pending;assert.deepEqual(await journal.readPending(ordinaryTarget),expected);
+ let epoch='auth-1';const changed=ordinaryJournal(store,{getScope:()=>({...ordinaryContext(),epoch})});
+ const get=store.get;store.get=async k=>{const v=await get(k);epoch='auth-2';return v;};
+ await assert.rejects(changed.readPending(ordinaryTarget),/ACCESS_RETIRED/);
+});
+test('EX92C owner lock after atomic commit cannot claim success; record remains recoverable',async()=>{
+ const store=memory(),v=makeVault();await v.unlock(phrase);const journal=ordinaryJournal(store,{vault:v});
+ const put=store.putIfAbsent;store.putIfAbsent=async(k,cipher)=>{const won=await put(k,cipher);v.lock();return won;};
+ await assert.rejects(journal.writePending(ordinaryTarget,ordinaryStart()),/KEY_RETIRED/);
+ await v.unlock(phrase);assert.deepEqual(await journal.readPending(ordinaryTarget),ordinaryStart());v.destroy();
+});
+test('EX92C wrong key and tampering never replace ciphertext; false durability fails',async()=>{
+ const store=memory(),journal=ordinaryJournal(store);await journal.writePending(ordinaryTarget,ordinaryStart());
+ const bad=makeVault();await bad.unlock('another synthetic recovery phrase only');
+ await assert.rejects(ordinaryJournal(store,{vault:bad}).readPending(ordinaryTarget),/AUTHENTICATION_FAILED/);bad.destroy();
+ const [key,raw]=[...store.data][0],wrapper=JSON.parse(raw);wrapper.data=(wrapper.data[0]==='A'?'B':'A')+wrapper.data.slice(1);
+ const tampered=JSON.stringify(wrapper);store.data.set(key,tampered);
+ await assert.rejects(journal.writePending(ordinaryTarget,ordinaryStart()),/AUTHENTICATION_FAILED/);assert.equal(store.data.get(key),tampered);
+ const fake=memory();fake.putIfAbsent=async()=>true;await assert.rejects(ordinaryJournal(fake).writePending(ordinaryTarget,ordinaryStart()),/PERSISTENCE_UNVERIFIED/);
+});
+
+
+test('EX93C manifest preserves multiple sessions and prevents operation ID reuse',async()=>{
+ const store=memory(),journal=ordinaryJournal(store,{getScope:()=>scope});
+ let scope=ordinaryContext();await journal.writePending(ordinaryTarget,ordinaryStart());
+ const second={...ordinaryTarget,sessionId:other};scope={...scope,...second};
+ const cmd=ordinaryStart();cmd.entityId=other;
+ await assert.rejects(journal.writePending(second,cmd),/PENDING_CONFLICT/);
+ cmd.operationId=ordinaryExec;await journal.writePending(second,cmd);
+ assert.equal(store.data.size,1);assert.deepEqual(await journal.readPending(second),cmd);
+ scope=ordinaryContext();assert.deepEqual(await journal.readPending(ordinaryTarget),ordinaryStart());
+});
+test('EX93C owner privacy sees ciphertext without key; generic cleanup preserves pending data',async()=>{
+ const store=memory(),journal=ordinaryJournal(store);const scope=()=>({ownerId,projectRef,epoch:'auth-1',authorized:true});
+ const privacy=createStagedOrdinaryJournalPrivacy({ownerId,projectRef,store,getOwnerScope:scope,cryptoImpl:webcrypto});
+ assert.deepEqual(await privacy.inspectPending(),{present:false,countKnown:false});
+ await journal.writePending(ordinaryTarget,ordinaryStart());
+ const before=[...store.data];assert.deepEqual(await privacy.inspectPending(),{present:true,countKnown:false});
+ assert.equal(await privacy.clearOwner(),false);assert.deepEqual([...store.data],before);
+});
+test('EX93C owner privacy epoch change during inspection rejects stale result',async()=>{
+ const store=memory();let epoch='one';
+ const privacy=createStagedOrdinaryJournalPrivacy({ownerId,projectRef,store,getOwnerScope:()=>({ownerId,projectRef,epoch,authorized:true}),cryptoImpl:webcrypto});
+ const read=store.get;store.get=async k=>{const value=await read(k);epoch='two';return value;};
+ await assert.rejects(privacy.inspectPending(),/ACCESS_RETIRED/);
+});
+test('EX93C dispatch lease fences lock and same-phrase re-unlock',async()=>{
+ const store=memory(),v=makeVault();await v.unlock(phrase);
+ const journal=ordinaryJournal(store,{vault:v});const lease=journal.acquireDispatchLease(ordinaryTarget);
+ lease.assertCurrent();v.lock();await v.unlock(phrase);
+ assert.throws(()=>lease.assertCurrent(),/KEY_RETIRED/);journal.acquireDispatchLease(ordinaryTarget).assertCurrent();v.destroy();
+});
+
+
+test('EX93C privacy blocks all generic cleanup before any other store is cleared',async()=>{
+ const calls=[];const opts=privacyTargets();
+ for(const name of ['operations','drafts','recovery','telemetry','wearables','sessionTemplates','productivity']){
+  opts[name]={...opts[name],clearOwner:async()=>{calls.push(name);return true;}};
+ }
+ opts.clearPreferences=async()=>{calls.push('preferences');return true;};
+ for(const present of [false,true]){
+  const ordinaryJournal={inspectPending:async()=>({present,countKnown:false}),clearOwner:async()=>false};
+  const summary=await inspectOwnerDeviceData({...opts,ordinaryJournal});
+  assert.equal(summary.inspectionComplete,false);
+  assert.ok(summary.inspectionFailures.some(x=>x.code==='M26_DEVICE_ORDINARY_JOURNAL_COUNT_UNKNOWN'));
+  const result=await clearOwnerDeviceData({...opts,ordinaryJournal});
+  assert.equal(result.ok,false);assert.equal(result.attempted,1);assert.deepEqual(result.cleared,[]);
+  assert.deepEqual(calls,[]);
+ }
+});
+test('EX93C previously staged slot is never overwritten or silently treated as empty',async()=>{
+ const store=memory(),journal=ordinaryJournal(store);
+ const scope=['IBERFIT','EX92C','ordinary-command','v1',projectRef,ownerId,ordinaryTarget.clientId,ordinaryTarget.sessionId].join('|');
+ const bytes=new Uint8Array(await webcrypto.subtle.digest('SHA-256',new TextEncoder().encode(scope)));
+ const key='m26:occurrence:v1:'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ store.data.set(key,'synthetic legacy ciphertext placeholder');
+ const before=[...store.data];
+ await assert.rejects(journal.readPending(ordinaryTarget),/LEGACY_STAGED_RECORD/);
+ await assert.rejects(journal.writePending(ordinaryTarget,ordinaryStart()),/LEGACY_STAGED_RECORD/);
+ assert.deepEqual([...store.data],before);
+});
+
+test('EX94B journal accepts canonical cliente role but still retires an existing lease on role change',async()=>{
+ const store=memory();let role='cliente';
+ const journal=ordinaryJournal(store,{getScope:()=>({...ordinaryContext(),role})});
+ const lease=journal.acquireDispatchLease(ordinaryTarget);
+ await journal.writePending(ordinaryTarget,ordinaryStart());
+ assert.deepEqual(await journal.readPending(ordinaryTarget),ordinaryStart());
+ role='client';assert.throws(()=>lease.assertCurrent(),/ACCESS_RETIRED/);
+ assert.deepEqual(await journal.readPending(ordinaryTarget),ordinaryStart());
+ role='admin';await assert.rejects(journal.readPending(ordinaryTarget),/ACCESS_RETIRED/);
 });

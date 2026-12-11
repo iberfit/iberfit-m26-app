@@ -42,6 +42,11 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
     return clone(state);
   }
 
+  // Keep each service's existing defensive copy, without cloning unrelated
+  // training, health and historic collections on every interaction.
+  function getCommunicationSnapshot(){return clone(state.communication);}
+  function getAdminSnapshot(){return clone(state.admin);}
+
   // Rendering is not an authorization boundary. The normal getState() API
   // still defensively clones on every call. Coach's verified U38 archive
   // needs a distinct isolated snapshot for presentation: copying tens of MB
@@ -112,6 +117,21 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
       role:String(identity.role||''),
       clientId:String(identity.clientId||'')||null,
     }):null});
+  }
+
+  // The demand controller only compares the current owner, hydration and
+  // last ACK. Never clone the completed training archive for this decision.
+  // Exact defensive ACK copy preserves the existing freshness fingerprint.
+  function getClientHistoryDemandSnapshot(){
+    return Object.freeze({
+      ...getSessionActorSnapshot(),
+      activeArea:state.activeArea||'',
+      hydration:Object.freeze({
+        status:state.hydration?.status,
+        confirmedAt:state.hydration?.confirmedAt,
+      }),
+      lastAck:clone(state.lastAck??null),
+    });
   }
 
   // Navigation intents need only the current actor and selected workspace.
@@ -325,5 +345,5 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
     return ()=>selectionListeners.delete(listener);
   }
 
-  return Object.freeze({ setHydrationFast, hydrateFast, getState, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getWorkspaceScopeSnapshot, getDatedTrainingSnapshot, getSessionReviewScopeSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
+  return Object.freeze({ setHydrationFast, hydrateFast, getState, getCommunicationSnapshot, getAdminSnapshot, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getClientHistoryDemandSnapshot, getWorkspaceScopeSnapshot, getDatedTrainingSnapshot, getSessionReviewScopeSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
 }

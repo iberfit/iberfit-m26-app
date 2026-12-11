@@ -1,0 +1,110 @@
+name: IBERFIT EX94D scoped service snapshots
+on:
+  push:
+    branches: [test/ex94d-scoped-service-snapshots]
+permissions:
+  contents: read
+concurrency:
+  group: ex94d-scoped-service-snapshots
+  cancel-in-progress: true
+jobs:
+  native-node:
+    if: github.ref == 'refs/heads/test/ex94d-scoped-service-snapshots'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Focused offline service and history contracts
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex94d-services
+          node scripts/run_node_tests_offline.mjs --test tests/m26_client_completed_history_store_free.test.mjs tests/m26_client_history_demand_controller_free.test.mjs tests/m42_private_client_avatar_controller.test.mjs tests/m26_notification_preferences_hydration_readonly.test.mjs tests/iberfit_signature_360_communication_identity_contract.test.mjs tests/m26_auth_hydration_owner_lease.test.mjs tests/m26_universal_m43_qa_retention_v10.test.mjs tests/m26_universal_m43_qa_retention_v11.test.mjs 2>&1 | tee /tmp/ex94d-services/node.txt
+          node scripts/generate_rc58_app_shell.mjs --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex94d-services-${{ github.sha }}
+          path: /tmp/ex94d-services/
+          retention-days: 14
+  full-regression:
+    if: github.ref == 'refs/heads/test/ex94d-scoped-service-snapshots'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Full offline validation with compact diagnostic index
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex94d-services-full
+          npm ci --ignore-scripts
+          if npm run validate:rc74-4 >/tmp/ex94d-services-full/validation.txt 2>&1; then
+            grep -E '^# (tests|pass|fail|cancelled|skipped) |RC74_4_.*PASS' /tmp/ex94d-services-full/validation.txt | tail -25 || true
+          else
+            for file in recovery/RC74_4_*_FAILURE.txt; do
+              if [ -f "$file" ]; then
+                head -n 7 "$file"
+                cp "$file" /tmp/ex94d-services-full/
+              fi
+            done
+            grep -E '^not ok |^# (tests|pass|fail|cancelled|skipped) |Error: RC74_4_' /tmp/ex94d-services-full/validation.txt | tail -40 || true
+            tail -20 /tmp/ex94d-services-full/validation.txt
+            exit 1
+          fi
+          node scripts/generate_rc58_app_shell.mjs --check
+          node scripts/check_utf8_mojibake.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex94d-services-full-${{ github.sha }}
+          path: |
+            /tmp/ex94d-services-full/
+            recovery/RC74_4_PHASE_B_LOCAL_VALIDATION.json
+            recovery/RC74_4_*_FAILURE.txt
+          retention-days: 14
+  pg-wire:
+    if: github.ref == 'refs/heads/test/ex94d-scoped-service-snapshots'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact PostgreSQL responses through actual transport and coordinator
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex94c6
+          node qa/ex77/verify_preparation_isolated.mjs 2>&1 | tee /tmp/ex94c6/postgres.txt
+          node qa/ex94/verify-sql-wire-composition.mjs /tmp/ex94c6/postgres.txt | tee /tmp/ex94c6/wire.txt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned native Chromium
+        run: |
+          python -m pip install --only-binary :all: playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Exact SQL wire with native encrypted journal and reload
+        run: |
+          set -euo pipefail
+          python qa/ex93/verify_ordinary_transition_wire_browser.py /tmp/ex94c6/postgres.txt 2>&1 | tee /tmp/ex94c6/native-wire.txt
+          python qa/ex93/verify_ordinary_journal_browser.py 2>&1 | tee /tmp/ex94c6/native-journal.txt
+          python qa/ex93/verify_ordinary_start_browser.py 2>&1 | tee /tmp/ex94c6/native-start.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex94d-consolidated-pg-wire-${{ github.sha }}
+          path: /tmp/ex94c6/
+          retention-days: 14

@@ -1,0 +1,62 @@
+-- EX94C: bounded read-only evidence; not a writer or journal retirement.
+CREATE FUNCTION public.iberfit_ordinary_pause_resume_proof_v1(p_session_id uuid,p_command jsonb,p_version integer)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
+AS $ex94c$
+DECLARE
+ v_lookup jsonb; v_prepared jsonb; v_patch jsonb; v_body jsonb; v_rows jsonb;
+ v_type text:=p_command->>'type'; v_client uuid; v_execution uuid; v_operation uuid;
+ v_actor uuid:=auth.uid(); v_revision bigint; v_from text; v_to text;
+BEGIN
+ IF v_type IS NULL OR v_type NOT IN ('EJECUCION_PAUSAR','EJECUCION_REANUDAR')
+ THEN RAISE EXCEPTION 'EX94C_TRANSITION_REQUIRED' USING errcode='22023'; END IF;
+ -- Inherits QA-only, authenticated current access, exact SHA256 receipt,
+ -- enrolled ordinary identity, typed/canonical mirror from EX93A.
+ v_lookup:=public.iberfit_ordinary_preparation_receipt_lookup_v1(p_session_id,p_command,p_version);
+ IF v_lookup->'currentExecutionRevision' IS DISTINCT FROM v_lookup->'executionRevision'
+ THEN RAISE EXCEPTION 'EX94C_REVISION_SUPERSEDED' USING errcode='42501'; END IF;
+ v_client:=(v_lookup->>'clientId')::uuid; v_execution:=(v_lookup->>'executionId')::uuid;
+ v_operation:=(v_lookup->>'operationId')::uuid; v_revision:=(v_lookup->>'executionRevision')::bigint;
+ v_from:=CASE v_type WHEN 'EJECUCION_PAUSAR' THEN 'en_curso' ELSE 'pausada' END;
+ v_to:=CASE v_type WHEN 'EJECUCION_PAUSAR' THEN 'pausada' ELSE 'en_curso' END;
+ v_prepared:=public.iberfit_prepare_command_rc30_v26(private.iberfit_apply_registry_conflict_policy_v26(p_command));
+ v_patch:=v_prepared#>'{payload,patch}';
+ SELECT body INTO STRICT v_body FROM public.domain_entities_v26
+ WHERE entity_type='session_execution' AND entity_id=v_execution AND client_id=v_client AND revision=v_revision AND status=v_to;
+ IF jsonb_typeof(v_patch) IS DISTINCT FROM 'object'
+ OR v_patch->>'id' IS DISTINCT FROM v_execution::text OR v_patch->>'clientId' IS DISTINCT FROM v_client::text
+ OR v_patch->>'sessionId' IS DISTINCT FROM p_session_id::text
+ OR v_patch->'revision' IS DISTINCT FROM to_jsonb(v_revision-1)
+ OR v_patch->>'status' IS DISTINCT FROM (CASE v_type WHEN 'EJECUCION_PAUSAR' THEN 'paused' ELSE 'active' END)
+ OR (v_patch ?| ARRAY['preparationResults','preparationSourceV1','occurrenceId'])
+ OR ((v_prepared->'payload') ?| ARRAY['preparationResults','preparationWriteVersion'])
+ OR jsonb_typeof(v_patch->'results') IS DISTINCT FROM 'object'
+ OR jsonb_typeof(v_patch->'events') IS DISTINCT FROM 'array'
+ OR jsonb_typeof(v_patch->'accumulatedActiveMs') IS DISTINCT FROM 'number'
+ OR (v_patch->>'accumulatedActiveMs')::numeric NOT BETWEEN 0 AND 604800000
+ OR (CASE WHEN v_type='EJECUCION_PAUSAR' THEN
+       v_patch->'activeSince' IS DISTINCT FROM 'null'::jsonb OR v_patch->'restUntil' IS DISTINCT FROM 'null'::jsonb
+     ELSE jsonb_typeof(v_patch->'activeSince') IS DISTINCT FROM 'string' OR nullif(v_patch->>'activeSince','') IS NULL END)
+ OR EXISTS(SELECT 1 FROM jsonb_each(v_patch) p(key,value)
+     WHERE p.key NOT IN ('id','clientId','revision','status','updatedAt') AND v_body->p.key IS DISTINCT FROM p.value)
+ THEN RAISE EXCEPTION 'EX94C_PATCH_UNVERIFIED' USING errcode='42501'; END IF;
+ -- Validate the persisted preparation independently, without claiming
+ -- equality to unsubmitted local observations or real elapsed time.
+ v_rows:=public.iberfit_execution_preparation_read_v1(v_client,p_session_id,v_execution,1);
+ IF v_rows#>'{executionBody,revision}' IS DISTINCT FROM to_jsonb(v_revision)
+ THEN RAISE EXCEPTION 'EX94C_PREPARATION_UNVERIFIED' USING errcode='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.domain_entities_v26 WHERE entity_type='session' AND entity_id=p_session_id
+    AND client_id=v_client AND status='en_curso' AND body->>'activeExecutionId'=v_execution::text)
+ OR (SELECT count(*) FROM public.active_execution_locks_v26 WHERE client_id=v_client AND session_id=p_session_id AND execution_id=v_execution)<>1
+ OR (SELECT count(*) FROM public.domain_events_v26 WHERE operation_id=v_operation AND entity_type='session_execution'
+    AND entity_id=v_execution AND client_id=v_client AND actor_user_id=v_actor AND command_type=v_type
+    AND phase='applied' AND from_status=v_from AND to_status=v_to AND base_revision=v_revision-1 AND remote_revision=v_revision)<>1
+ THEN RAISE EXCEPTION 'EX94C_TRANSITION_UNVERIFIED' USING errcode='42501'; END IF;
+ RETURN v_lookup||jsonb_build_object('kind','verified-ordinary-pause-resume-evidence',
+    'submittedPatchVerified',true,'preparationReadValidated',true,'activeLockVerified',true,
+    'transitionEventVerified',true,'submittedClockFieldsVerified',true,
+    'submittedPreparationVerified',false,'fullExecutionVerified',false,'journalRetirementAllowed',false);
+EXCEPTION WHEN no_data_found THEN RAISE EXCEPTION 'EX94C_TRANSITION_UNVERIFIED' USING errcode='42501';
+ WHEN invalid_text_representation OR numeric_value_out_of_range THEN RAISE EXCEPTION 'EX94C_INVALID' USING errcode='22023';
+END;
+$ex94c$;
+REVOKE ALL ON FUNCTION public.iberfit_ordinary_pause_resume_proof_v1(uuid,jsonb,integer) FROM PUBLIC,anon,authenticated,service_role;

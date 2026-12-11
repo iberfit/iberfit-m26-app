@@ -1819,8 +1819,8 @@ export async function createM26Application({root=document.querySelector('#app'),
       getRefreshOwner:()=>hydrationLeaseFor(session),
     });
     const service=createEngagementCommandService({commandBus,installedRegistry:installed,getRole:()=>store.getSessionActorSnapshot().identity?.role,isOnline:()=>navigator.onLine!==false});
-    adminService=createAdminCommandService({transport:adminTransport,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},getAdminState:()=>store.getState().admin,getSessionLease:()=>store.getSessionActorSnapshot().identity?.role==='admin'?hydrationLeaseFor(session):null,isOnline:()=>navigator.onLine!==false,refreshState:hydrate,onRefreshError:(error)=>reportDiagnostic('admin-refresh-after-ack',error)});
-    communicationService=createCommunicationService({transport:communicationTransport,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},getState:()=>store.getState().communication,getIdentity:()=>store.getState().identity,getRole:()=>store.getSessionActorSnapshot().identity?.role,isOnline:()=>navigator.onLine!==false,refreshState:hydrate});
+    adminService=createAdminCommandService({transport:adminTransport,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},getAdminState:()=>store.getAdminSnapshot(),getSessionLease:()=>store.getSessionActorSnapshot().identity?.role==='admin'?hydrationLeaseFor(session):null,isOnline:()=>navigator.onLine!==false,refreshState:hydrate,onRefreshError:(error)=>reportDiagnostic('admin-refresh-after-ack',error)});
+    communicationService=createCommunicationService({transport:communicationTransport,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},getState:()=>store.getCommunicationSnapshot(),getIdentity:()=>store.getSessionActorSnapshot().identity,getRole:()=>store.getSessionActorSnapshot().identity?.role,isOnline:()=>navigator.onLine!==false,refreshState:hydrate});
     qaStage('rc64-setup-services-ready');
     recoveryStore=createExecutionRecoveryStore({ownerId});
     const scopedRecoveryStore=recoveryStore;
@@ -1909,7 +1909,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       },
     });
     mediaExperience=createExerciseVideoExperienceController({root});
-    avatarController=createClientAvatarController({root,runtime,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},getIdentity:()=>store.getState().identity||{}});
+    avatarController=createClientAvatarController({root,runtime,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},getIdentity:()=>store.getSessionActorSnapshot().identity||{}});
     // Independent, demand-only professional measurements. Each request is
     // fenced to the authenticated session lease AND selected expediente.
     function professionalFollowupSession(){
@@ -2047,7 +2047,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       assertCurrent();await hydrate({reason:'client-created'});assertCurrent();return verified;
     }});
     const documentConsentApi=createDocumentConsentApi({transport,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},getScope:()=>{
-      const identity=store.getState().identity;
+      const identity=store.getSessionActorSnapshot().identity;
       return identity?.role==='client'&&identity.id===ownerId&&session?.user?.id===ownerId&&identity.clientId
         ?{ownerId,clientId:identity.clientId,lease:hydrationLeaseFor(session)}:null;
     }});

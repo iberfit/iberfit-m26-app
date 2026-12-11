@@ -1,0 +1,33 @@
+name: IBERFIT EX94C5 transition recovery transport
+on:
+  push:
+    branches: [test/ex94c-transition-recovery-transport]
+permissions:
+  contents: read
+concurrency:
+  group: ex94c5-transition-recovery
+  cancel-in-progress: true
+jobs:
+  native-node:
+    if: github.ref == 'refs/heads/test/ex94c-transition-recovery-transport'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline transition transport and recovery regression
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex94c5
+          node scripts/run_node_tests_offline.mjs --test tests/m26_2027_ex77_ordinary_read_transport.test.mjs tests/m26_2027_ex77_ordinary_preparation_command.test.mjs tests/m26_2027_encrypted_recovery_archive.test.mjs tests/m26_universal_occurrence_owner_key.test.mjs 2>&1 | tee /tmp/ex94c5/node.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex94c5-node-${{ github.sha }}
+          path: /tmp/ex94c5/
+          retention-days: 14

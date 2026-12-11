@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {createCanonicalStore} from '../src/m26/canonical-store.js';
+import {createProductionState} from '../src/m26/production-state.js';
 import {createCommunicationService} from '../src/m26/communication/service.js';
 
 function buildService({identity=()=>({id:'member-a',role:'client'}),token=async()=> 'qa-token',onUpsert=async()=>({ok:true})}={}){
@@ -62,8 +64,34 @@ test('Signature360: communication command keeps slice and account ownership sepa
 
 test('Signature360: application wiring does not substitute the communication slice for login identity',()=>{
   const source=fs.readFileSync(new URL('../src/m26/app/application.js',import.meta.url),'utf8');
-  assert.match(source,/getState:\(\)=>store\.getState\(\)\.communication,getIdentity:\(\)=>store\.getState\(\)\.identity,getRole:/);
+  assert.match(source,/getState:\(\)=>store\.getCommunicationSnapshot\(\),getIdentity:\(\)=>store\.getSessionActorSnapshot\(\)\.identity,getRole:/);
   const service=fs.readFileSync(new URL('../src/m26/communication/service.js',import.meta.url),'utf8');
   assert.doesNotMatch(service,/getState\(\)\?\.identity\?\.id/);
   assert.doesNotMatch(service,/const identityScope=String\(state\?\.identity\?\.id/);
+});
+
+test('Signature360: real scoped store preserves actor separation and fences logout during token resolution',async()=>{
+  const store=createCanonicalStore(createProductionState({
+    identity:{id:'member-a',role:'client',clientId:'client-a'},
+    communication:{available:true,threads:[],messages:[],notifications:[],revision:1},
+  }));
+  const calls=[];
+  let issueToken;
+  const service=createCommunicationService({
+    transport:{async notificationPreferencesUpsert(bearer,preferences){calls.push({bearer,preferences});return {ok:true};}},
+    getToken:()=>new Promise(resolve=>{issueToken=resolve;}),
+    getState:()=>store.getCommunicationSnapshot(),
+    getIdentity:()=>store.getSessionActorSnapshot().identity,
+    getRole:()=>store.getSessionActorSnapshot().identity?.role,
+    isOnline:()=>true,refreshState:async()=>{},
+  });
+  assert.equal(store.getCommunicationSnapshot().identity,undefined);
+  assert.equal(store.getSessionActorSnapshot().identity.id,'member-a');
+  const pending=service.notificationPreferences.update({sessionReminders:true});
+  store.reset();
+  issueToken('qa-token');
+  await assert.rejects(pending,/M45_COMMUNICATION_ACTOR_CHANGED/);
+  assert.equal(calls.length,0);
+  await assert.rejects(service.notificationPreferences.update({sessionReminders:true}),/M45_COMMUNICATION_ACTOR_REQUIRED|M45_COMMUNICATION_ROLE_REQUIRED/);
+  assert.equal(calls.length,0);
 });

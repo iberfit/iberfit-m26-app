@@ -14,7 +14,7 @@ const page=(section='session')=>({schema:'iberfit.client.completed-history.page.
     updatedAt:'2026-10-31T02:59:00+00:00',body:{id:entityId,clientId:id,status:'completada',blocks:[]}}],
   hasMore:false,nextCursor:null});
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-function harness(){
+function harness({lightweight=false}={}){
   let current=state(),calls=0,release,rejectRequest,incorporated=0,pendingSection='session';
   const listeners=new Map(),route={node:null,prepend(element){this.node=element;}};
   const doc={createElement(){
@@ -36,7 +36,9 @@ function harness(){
     calls++;pendingSection=params.p_section;
     return new Promise((resolve,reject)=>{release=resolve;rejectRequest=reject;});
   }};
-  const store={getState:()=>current,incorporateClientCompletedHistory(){incorporated++;}};
+  let fullReads=0,contextReads=0;
+  const store={getState:()=>{fullReads++;return current;},incorporateClientCompletedHistory(){incorporated++;}};
+  if(lightweight)store.getClientHistoryDemandSnapshot=()=>{contextReads++;return structuredClone(current);};
   const ctrl=createClientHistoryDemandController({root,store,transport,enabled:true,
     getToken:async()=>'token',getOwner:()=>owner,isOnline:()=>true});
   const shell=area=>{current.activeArea=area;
@@ -48,7 +50,7 @@ function harness(){
     root.dispatch('click',{target:{closest:()=>button},preventDefault(){}});
   };
   return {ctrl,root,route,store,shell,click,resolve:()=>release?.(page(pendingSection)),reject:()=>rejectRequest?.(new Error('NETWORK_FAIL')),
-    get calls(){return calls;},get incorporated(){return incorporated;},
+    get calls(){return calls;},get incorporated(){return incorporated;},get fullReads(){return fullReads;},get contextReads(){return contextReads;},
     setRole(role){current.identity.role=role;},
     setConfirmedAt(value){current.hydration.confirmedAt=value;}};
 }
@@ -142,4 +144,17 @@ test('on-demand Client historical archive never opens with a red top banner',()=
  assert.match(source,/status==='loading'\?'polite':'off'/u);
  assert.match(source,/if\(explicit!==true\)/u,'lazy history must remain user-driven');
  assert.doesNotMatch(source,/route\.prepend\(node\);\s*\}\s*node\.textContent/u);
+});
+
+test('EX94D history demand never clones the canonical archive on mount, render, click, recovery or destruction',async()=>{
+ const h=harness({lightweight:true});h.ctrl.mount();
+ for(const area of ['hoy','sesion','planificacion','progreso','sesion'])h.shell(area);
+ assert.equal(h.calls,0);h.click();await tick();h.resolve();await tick();h.resolve();await tick();
+ assert.equal(h.incorporated,1);assert.equal(h.calls,2);h.shell('progreso');h.ctrl.destroy();
+ assert.equal(h.fullReads,0);assert.ok(h.contextReads>0);
+});
+test('EX94D lightweight context rejects obsolete hydration, no implicit refetch',async()=>{
+ const h=harness({lightweight:true});h.ctrl.mount();h.click();await tick();h.resolve();await tick();
+ h.setConfirmedAt('2026-12-10T00:00:00Z');h.resolve();await tick();
+ assert.equal(h.incorporated,0);assert.equal(h.ctrl.status(),'error');assert.equal(h.calls,2);assert.equal(h.fullReads,0);h.ctrl.destroy();
 });

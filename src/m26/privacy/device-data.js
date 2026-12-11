@@ -39,6 +39,7 @@ export async function inspectOwnerDeviceData({
   wearables,
   sessionTemplates,
   encryptedRecovery,
+  ordinaryJournal,
 }={}){
   const failures=[];
 
@@ -72,6 +73,12 @@ export async function inspectOwnerDeviceData({
       ()=>encryptedRecovery?.inspectPending?.()??Promise.reject(new Error('M26_DEVICE_ENCRYPTED_RECOVERY_INSPECT_UNAVAILABLE')),
       null,failures,value=>typeof value?.present==='boolean'&&value.countKnown===!value.present);
     if(pending?.present)failures.push(Object.freeze({source:'encryptedRecovery',code:'M26_DEVICE_ENCRYPTED_RECOVERY_COUNT_UNKNOWN'}));
+  }
+  if(ordinaryJournal!==undefined){
+    const pending=await inspect('ordinaryJournal',
+      ()=>ordinaryJournal?.inspectPending?.()??Promise.reject(new Error('M26_DEVICE_ORDINARY_JOURNAL_INSPECT_UNAVAILABLE')),
+      null,failures,value=>typeof value?.present==='boolean'&&value.countKnown===false);
+    if(pending)failures.push(Object.freeze({source:'ordinaryJournal',code:'M26_DEVICE_ORDINARY_JOURNAL_COUNT_UNKNOWN'}));
   }
   const telemetrySummary=await inspect(
     'telemetry',
@@ -184,6 +191,7 @@ export async function clearOwnerDeviceData({
   productivity,
   clearPreferences,
   encryptedRecovery,
+  ordinaryJournal,
 }={}){
   const cleared=[];
   const failures=[];
@@ -201,13 +209,19 @@ export async function clearOwnerDeviceData({
 
   if(encryptedRecovery!==undefined)targets.push(['encryptedRecovery',availableMethod(encryptedRecovery,'clearOwner')]);
 
+  // Do not partially erase other recovery data when ordinary journal safety
+  // is unresolved. A staged adapter always refuses generic destructive cleanup.
+  if(ordinaryJournal!==undefined){
+    await clearTarget('ordinaryJournal',availableMethod(ordinaryJournal,'clearOwner'),cleared,failures);
+    if(failures.length)return Object.freeze({ok:false,attempted:1,cleared:Object.freeze(cleared),failures:Object.freeze(failures)});
+  }
   for(const [name,fn] of targets){
     await clearTarget(name,fn,cleared,failures);
   }
 
   return Object.freeze({
     ok:failures.length===0,
-    attempted:targets.length,
+    attempted:targets.length+(ordinaryJournal!==undefined?1:0),
     cleared:Object.freeze(cleared),
     failures:Object.freeze(failures),
   });

@@ -21,18 +21,22 @@ export function createClientHistoryDemandController({
   if(!root||typeof store?.getState!=='function'||typeof transport?.clientCompletedHistoryPage!=='function'
      ||typeof getToken!=='function'||typeof getOwner!=='function')
     throw new Error('M26_FREE_HISTORY_CONTROLLER_DEPENDENCIES_REQUIRED');
+  // Production canonical store provides a bounded projection. The fallback
+  // preserves older hosts and test adapters without altering their API.
+  const readContext=()=>typeof store.getClientHistoryDemandSnapshot==='function'
+    ?store.getClientHistoryDemandSnapshot():store.getState();
   const loader=createClientCompletedHistoryLoader({
-    transport,getToken,getOwner,getClientId:()=>String(store.getState().identity?.clientId||''),
+    transport,getToken,getOwner,getClientId:()=>String(readContext().identity?.clientId||''),
     isOnline,
   });
   let mounted=false,status='idle',loadedKey='',failedKey='',failureCode='',request=null;
-  let activeArea=String(store.getState().activeArea||'');
+  let activeArea=String(readContext().activeArea||'');
   function cancelPending(){
     if(request){loader.cancel();request=null;}
   }
   function notice(){
     const previous=root.querySelector?.('[data-m26-free-history-status]');
-    if(!canOfferClientHistory(store.getState(),activeArea,enabled)||status==='ready'){
+    if(status==='ready'||!HISTORY_AREAS.has(activeArea)||!canOfferClientHistory(readContext(),activeArea,enabled)){
       previous?.remove?.();return;
     }
     const route=root.querySelector?.('.m26-route');
@@ -75,9 +79,11 @@ export function createClientHistoryDemandController({
   }
   async function loadOnce(operation,{clientId,identityId,confirmedAt,lastAck}){
     const {owner,key,area}=operation;
-    const current=()=>request===operation&&activeArea===area
-      &&canOfferClientHistory(store.getState(),activeArea,enabled)
-      &&getOwner()===owner&&fingerprint(store.getState())===key;
+    const current=()=>{
+      if(request!==operation||activeArea!==area||getOwner()!==owner)return false;
+      const state=readContext();
+      return canOfferClientHistory(state,activeArea,enabled)&&fingerprint(state)===key;
+    };
     try{
       // Both canonical sections must be complete before an atomic Client store commit.
       // This is exclusively user-triggered; no execution-history prefetch on route entry.
@@ -111,7 +117,7 @@ export function createClientHistoryDemandController({
     }
   }
   function maybeLoad(area,{explicit=false}={}){
-    const state=store.getState();
+    const state=readContext();
     if(!canOfferClientHistory(state,area,enabled)){
       cancelPending();status='idle';failedKey='';notice();return;
     }
@@ -149,7 +155,7 @@ export function createClientHistoryDemandController({
     const action=event.target?.closest?.('[data-m26-free-history-open], [data-m26-free-history-retry]');
     if(!action)return;
     event.preventDefault();
-    const state=store.getState();
+    const state=readContext();
     if(!canOfferClientHistory(state,activeArea,enabled))return;
     failedKey='';status='idle';
     maybeLoad(activeArea,{explicit:true}); // The ONLY load trigger.
