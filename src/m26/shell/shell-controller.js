@@ -587,7 +587,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     // Same-route state refreshes still preserve the reader's disclosure state.
     const previousRole=String(root.querySelector?.('.m26-shell')?.getAttribute?.('data-m26-role')||'');
     const previousArea=String(root.querySelector?.('[data-m26-area][aria-current="page"]')?.getAttribute?.('data-m26-area')||'');
-    const workspaceScope=JSON.stringify([state.identity?.id||'',viewModel.identity?.role||'',area,state.selectedClientId||'']);
+    const workspaceScope=JSON.stringify([state?.identity?.id||'',viewModel.identity?.role||'',area,state?.selectedClientId||'']);
     const sameWorkspace=renderedWorkspaceScope===workspaceScope;
     const active=root.ownerDocument?.activeElement;
     const focusedMore=active?.closest?.('details.m26-client-bottom-nav-more');
@@ -611,8 +611,8 @@ export function createShellController({ root, store, renderRoute = () => '', get
     closeCoachCommandPalette(root.ownerDocument,{restoreFocus:false});
     root.innerHTML = markup;
     lastMarkup=markup;
-    renderedWorkspaceScope=workspaceScope;
     restoreDisclosureContinuity(disclosureSnapshot);
+    renderedWorkspaceScope=workspaceScope;
     markQaShellStage('dom-committed',area,Date.now()-shellStartedAt);
     syncAdaptiveLayout();
     enhanceCoachActionCenter({root,shellVm:viewModel,state,coachCockpit:getCoachCockpit()});
@@ -1206,6 +1206,11 @@ export function createShellController({ root, store, renderRoute = () => '', get
     }
   }
 
+  function onClientMoreKeyCapture(event){
+    // Own only the dock's four navigation keys, before other route handlers
+    // can consume them. Escape, Tab and all unrelated shortcuts remain native.
+    if(handleClientMoreNavigationKey(event))event.stopPropagation?.();
+  }
   function onKeyDown(event){
     if(handleClientMoreNavigationKey(event))return;
     if(event?.key!=='Escape')return;
@@ -1282,6 +1287,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     adaptiveWindow=root.ownerDocument?.defaultView||globalThis.window||null;
     root.addEventListener('click', onRoleChoiceClick, true);
     root.addEventListener('click', onClick);
+    root.addEventListener('keydown',onClientMoreKeyCapture,true);
     root.addEventListener('keydown',onKeyDown);
     root.addEventListener('change', onChange);
     root.addEventListener('input',onInputActivity);
@@ -1335,6 +1341,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     markTextEntryActive(null);
     root.removeEventListener('click', onRoleChoiceClick, true);
     root.removeEventListener('click', onClick);
+    root.removeEventListener('keydown',onClientMoreKeyCapture,true);
     root.removeEventListener('keydown',onKeyDown);
     root.removeEventListener('change', onChange);
     root.removeEventListener('input',onInputActivity);
