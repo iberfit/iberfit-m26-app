@@ -16,9 +16,12 @@ function view(state){return createRouteViewModel(createShellViewModel(state),sta
 test('HX19 ended service: real route guard permits Reports and rejects new training surfaces',()=>{
   const state=fixture([],'hoy');
   assert.equal(resolveM26Route(state,'informes').allowed,true);
-  for(const area of ['sesion','planificacion','progreso','actividad','retos','inteligencia']){
+  for(const area of ['sesion','planificacion','progreso','actividad','retos']){
     const decision=resolveM26Route(state,area);assert.equal(decision.allowed,false);assert.equal(decision.area,'informes');assert.equal(decision.reason,'M26_TRAINING_SERVICE_REQUIRED');
   }
+  // Role authorization precedes service authorization. Inteligencia is Coach-only.
+  const professionalOnly=resolveM26Route(state,'inteligencia');
+  assert.equal(professionalOnly.allowed,false);assert.equal(professionalOnly.area,'hoy');assert.equal(professionalOnly.reason,'M26_ROUTE_FORBIDDEN');
   const hoy=renderHoyRoute(view(state));assert.match(hoy,/Tu historial de entrenamiento/);assert.match(hoy,/data-m26-area="informes"/);assert.doesNotMatch(hoy,/start-published-session/);
 });
 test('HX19 real Reports view-model and renderer expose only confirmed owner history after service ends',()=>{
