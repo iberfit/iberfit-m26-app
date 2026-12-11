@@ -489,7 +489,7 @@ test('Client Settings guidance stays within the scrollable route and cannot lift
 
 test('Client context guide releases Más touch targets without silently dismissing advice',()=>{
   const guide=read('src/m26/onboarding/client-contextual-guide.js');
-  const navigation=guide.match(/if\(event\.target\?\.closest\?\.\('\.m26-client-bottom-nav-more > summary'\)\)\{([\s\S]*?)\n    \}/u);
+  const navigation=guide.match(/if\(event\.target\?\.closest\?\.\('\.m26-client-bottom-nav-more > summary,\[data-guidance-key\]'\)\)\{([\s\S]*?)\n    \}/u);
   assert.ok(navigation,'Opening Más must dismiss the currently displayed non-modal guide');
   assert.match(navigation[1],/if\(dialog\)close\(\{restoreFocus:false\}\)/u);
   assert.doesNotMatch(navigation[1],/markSeen|markDismissed|preventDefault|stopPropagation/u,
