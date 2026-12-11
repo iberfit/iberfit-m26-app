@@ -346,3 +346,60 @@ test('UX01 active challenge keeps its route without competing with the primary w
   assert.match(html,/data-m26-area="retos">Ver reto/u);
   assert.doesNotMatch(html,/class="m26-primary-action" data-m26-area="retos">Ver reto/u);
 });
+
+
+// HX02 · Service-aware home and early recovery disclosure.
+test('HX02 IRI-only and ended Home never offer guarded training destinations even with cached data',()=>{
+  for(const status of ['none','ended']){
+    const html=renderHoyRoute(vm({
+      clientNavigationAreas:['hoy','informes','mensajes','ajustes'],
+      clients:[{id:'c1',name:'Cliente QA',trainingServiceStatus:status,serviceActive:false,iri:{confirmed:true}}],
+      clientDayContext:{wellbeing:{status:'missing'},movement:{},training:{}},
+      wearables:{productionNativeReady:true},
+      rc39:{sessionProjections:[{id:'s1',clientId:'c1',visible:true,canClientStart:true}]},
+      challengePreview:{id:'challenge-qa',title:'Reto de prueba'},
+    }));
+    assert.match(html,/data-client-home-training-state="without-training"/u);
+    assert.match(html,/class="m26-today-action is-primary" data-m26-area="informes"/u);
+    assert.doesNotMatch(html,/data-m26-area="(?:actividad|progreso|sesion|planificacion|retos|inteligencia)"|data-workflow-action="start-published-session"/u);
+    assert.doesNotMatch(html,/data-prod-connected360-feed|data-m26-client-day-context|data-client-wearable-activation|data-m26-client-health/u);
+    assert.match(html,/>Informes<\/button>/u);
+    if(status==='ended')assert.match(html,/Entrenamiento finalizado/u);
+    else assert.match(html,/Diagnóstico IRI/u);
+  }
+});
+test('HX02 restricted navigation wins over incomplete home model',()=>{
+  const html=renderHoyRoute(vm({clientNavigationAreas:['hoy','informes','ajustes']}));
+  assert.match(html,/class="m26-today-action is-primary" data-m26-area="informes"/u);
+  assert.doesNotMatch(html,/data-m26-area="(?:actividad|progreso|sesion|planificacion|retos)"/u);
+});
+test('HX02 active and paused preserve daily context and pause cannot start training',()=>{
+  for(const status of ['active','paused']){
+    const html=renderHoyRoute(vm({
+      clientNavigationAreas:['hoy','informes','ajustes','sesion','planificacion','actividad','progreso','retos'],
+      clients:[{id:'c1',name:'Cliente QA',trainingServiceStatus:status,iri:{confirmed:true}}],
+      clientDayContext:{wellbeing:{status:'missing'},movement:{},training:{}},
+      wearables:{},
+    }));
+    assert.match(html,/data-m26-client-day-context/u);
+    assert.match(html,/data-prod-connected360-feed="compact"/u);
+    assert.match(html,/data-m26-client-health/u);
+    assert.equal((html.match(/class="m26-today-action is-primary"/gu)||[]).length,1);
+    if(status==='paused'){
+      assert.match(html,/data-client-home-training-state="paused"/u);
+      assert.doesNotMatch(html,/data-workflow-action="start-published-session"/u);
+    }
+  }
+});
+test('HX02 synchronization disclosure precedes secondary daily context and remains unique',()=>{
+  assert.doesNotMatch(renderHoyRoute(vm()),/data-m26-client-sync-disclosure/u);
+  for(const operations of [{pending:1},{conflicts:1},{rejected:1}]){
+    const html=renderHoyRoute(vm({operations,clientDayContext:{wellbeing:{},movement:{},training:{}}}));
+    const disclosure=html.indexOf('data-m26-client-sync-disclosure');
+    const primary=html.indexOf('class="m26-today-action is-primary"');
+    const context=html.indexOf('data-m26-client-day-context');
+    assert.ok(primary>=0&&disclosure>primary&&context>disclosure);
+    assert.equal((html.match(/data-m26-client-sync-disclosure/gu)||[]).length,1);
+    assert.match(html,/data-m26-area="ajustes">Consultar sincronización<\/button>/u);
+  }
+});

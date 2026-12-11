@@ -1,0 +1,6 @@
+# HX01–HX02 · First increment after EX103
+Base b5718c373033789f1c6339fc22d1aa3a57ef8c78; master issue #1510; continuity #1260.
+
+The canonical shell filters training destinations for IRI-only and ended services; route-guard.js returns M26_TRAINING_SERVICE_REQUIRED. Hoy independently rendered day context, device feed, health and activation even when trainingSurface=false; ended CTA pointed to a forbidden session route. The real VM projects clientNavigationAreas. Respect it alongside explicit status, preserve active and paused history. Ended service points to existing reports (no new data access or record deletion). Dedicated ended-service read-only history requires separately validated authorization/product policy. Move the existing synchronization disclosure ahead of secondary metrics, without changing operation semantics.
+
+Four regression tests cover IRI/ended, incomplete model, active/paused and recovery order. Existing baseline tests include m26_client_home_daily_v1, m26_signature_b2_client_journey_macro, m26_life360_client_day_next_action and authenticated-visual-evidence.spec.mjs. CI and real geometry/task measurements pending; no human usability or physical acceptance claimed. No extra UI layer, requests, database, storage or dependency. M44 offsite transfer pending. No production mutation.

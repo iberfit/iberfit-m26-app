@@ -5,6 +5,9 @@ import {iberfitExtraSurfaceTranslate} from './i18n-surface-extra.js';
 // Static, deterministic surface catalogue. Spanish is the canonical source text;
 // EN/FR/PT values are committed with the application and never generated at runtime.
 const ROWS=Object.freeze([
+// HX02: truthful service-ended destination.
+["El servicio de entrenamiento ha finalizado. Puedes consultar los informes que el equipo haya publicado.","Your training service has ended. You can view reports published by the team.","Votre service d’entraînement est terminé. Vous pouvez consulter les rapports publiés par l’équipe.","O teu serviço de treino terminou. Podes consultar os relatórios publicados pela equipa."],
+["Consulta tus informes publicados","View your published reports","Consultez vos rapports publiés","Consulta os teus relatórios publicados"],
   // EX65 professional recovery messages (canonical Spanish).
   ["Comprobar guardados pendientes", "Check pending saves", "Vérifier les enregistrements en attente", "Verificar gravações pendentes"],
   ["Se han comprobado guardados en una revisión posterior que conserva los datos originales.", "Saves were verified in a later revision that retains the original data.", "Des enregistrements ont été vérifiés dans une révision ultérieure qui conserve les données d’origine.", "Foram verificadas gravações numa revisão posterior que preserva os dados originais."],

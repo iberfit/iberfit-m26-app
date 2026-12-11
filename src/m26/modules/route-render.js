@@ -691,8 +691,11 @@ function renderClientPublishedStructure(projection,expectedClientId){
 
 function renderClientHoyRoute(vm) {
   const client=vm.clients?.[0]||null;
-  const trainingSurface=hasTrainingSurface(vm.serviceKind);
-  const serviceActive=trainingSurface&&client?.serviceActive!==false;
+  // The home must not offer routes the service-scoped shell rejects.
+  const trainingSurface=hasTrainingSurface(vm.serviceKind)&&vm.serviceKind!=='iri'&&
+    !['none','ended'].includes(client?.trainingServiceStatus)&&
+    (!Array.isArray(vm.clientNavigationAreas)||vm.clientNavigationAreas.includes('sesion'));
+  const serviceActive=trainingSurface&&client?.serviceActive!==false&&client?.trainingServiceStatus!=='paused';
   const name=client?.name||'IBERFIT';
   const communicationAvailable=vm?.clientGuide?.communicationAvailable!==false;
   const owner=String(client?.id||'').trim();
@@ -825,11 +828,11 @@ function renderClientHoyRoute(vm) {
   let primary;
   if(!trainingSurface&&client?.trainingServiceStatus==='ended'){
     primary={
-      area:'sesion',
+      area:'informes',
       eyebrow:'Entrenamiento finalizado',
-      title:'Tu historial de entrenamiento',
-      detail:'El servicio ha finalizado, pero tus sesiones anteriores permanecen disponibles para consulta.',
-      markup:'<button type="button" class="m26-today-action is-primary" data-m26-area="sesion"><span aria-hidden="true">↗</span><strong>Ver mis sesiones</strong><small>Consulta tu historial sin iniciar sesiones nuevas.</small></button>',
+      title:'Tus informes IBERFIT',
+      detail:'El servicio de entrenamiento ha finalizado. Puedes consultar los informes que el equipo haya publicado.',
+      markup:'<button type="button" class="m26-today-action is-primary" data-m26-area="informes"><span aria-hidden="true">↗</span><strong>Ver mis informes</strong><small>Consulta tus informes publicados</small></button>',
     };
   }else if(!trainingSurface){
     const iriReady=client?.iri?.confirmed===true;
@@ -1009,12 +1012,13 @@ function renderClientHoyRoute(vm) {
       </section>
     </section>
 
-    ${renderClientTodayActivity()}
+    ${trainingSurface?renderClientTodayActivity():''}
     ${trainingSurface?renderClientWeekRail(upcoming,vm.rc39?.generatedAt||new Date()):''}
     ${clientCompass}
     </section>
+    ${clientOperationDisclosure(vm.operations||{})}
     ${trainingSurface?renderAthleticClientEvidence(vm.clientProgressSummary):''}
-    ${renderClientDayContext(vm.clientDayContext,{heroArea:primary.area})}
+    ${trainingSurface?renderClientDayContext(vm.clientDayContext,{heroArea:primary.area}):''}
 
     ${trainingSurface?`<section class="m26-client-home-glance" aria-label="Tu contexto de hoy">
       ${nextAppointment?`<button type="button" data-m26-area="planificacion" aria-label="Ver próxima cita en tu plan">
@@ -1034,8 +1038,8 @@ function renderClientHoyRoute(vm) {
       ${iriGlanceMarkup}
     </section>`:nextAppointment?`<section class="m26-client-home-glance" aria-label="Tu contexto de hoy"><div class="m26-client-home-appointment"><span>Próxima cita</span><strong>${escapeHtml(nextAppointment.dateLabel||'Por confirmar')}</strong><small>${escapeHtml(nextAppointment.title||'Tu cita IBERFIT')}</small></div></section>`:''}
 
-    ${renderClientTodayHealth(vm.wearables)}
-    ${healthActivationMarkup}
+    ${trainingSurface?renderClientTodayHealth(vm.wearables):''}
+    ${trainingSurface?healthActivationMarkup:''}
     ${trainingSurface?`<details class="m26-client-home-method-disclosure"><summary>Tu proceso de entrenamiento</summary>${renderClientTrainingJourney({planReady,projections,serviceActive,runnable,standaloneGuided,choiceRequired,first28:vm.clientFirst28})}</details>`:''}
 
     <details class="m26-client-home-secondary-disclosure">
@@ -1054,7 +1058,6 @@ function renderClientHoyRoute(vm) {
     ${trainingSurface?challengePreviewMarkup:''}
 
     ${nextActionMarkup}
-    ${clientOperationDisclosure(vm.operations||{})}
 
     ${agendaItems.length?`<section class="m26-panel m26-client-home-agenda">
       <div class="m26-panel-heading">
