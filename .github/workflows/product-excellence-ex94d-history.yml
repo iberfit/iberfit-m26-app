@@ -30,3 +30,44 @@ jobs:
           name: ex94d-node-${{ github.sha }}
           path: /tmp/ex94d/
           retention-days: 14
+  full-regression:
+    if: github.ref == 'refs/heads/test/ex94d-client-history-lightweight'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Full offline validation with compact diagnostic index
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex94d-full
+          npm ci --ignore-scripts
+          if npm run validate:rc74-4 >/tmp/ex94d-full/validation.txt 2>&1; then
+            grep -E '^# (tests|pass|fail|cancelled|skipped) |RC74_4_.*PASS' /tmp/ex94d-full/validation.txt | tail -25 || true
+          else
+            for file in recovery/RC74_4_*_FAILURE.txt; do
+              if [ -f "$file" ]; then
+                head -n 7 "$file"
+                cp "$file" /tmp/ex94d-full/
+              fi
+            done
+            grep -E '^not ok |^# (tests|pass|fail|cancelled|skipped) |Error: RC74_4_' /tmp/ex94d-full/validation.txt | tail -40 || true
+            tail -20 /tmp/ex94d-full/validation.txt
+            exit 1
+          fi
+          node scripts/generate_rc58_app_shell.mjs --check
+          node scripts/check_utf8_mojibake.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex94d-full-${{ github.sha }}
+          path: |
+            /tmp/ex94d-full/
+            recovery/RC74_4_PHASE_B_LOCAL_VALIDATION.json
+            recovery/RC74_4_*_FAILURE.txt
+          retention-days: 14
