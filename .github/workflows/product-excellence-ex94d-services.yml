@@ -1,0 +1,33 @@
+name: IBERFIT EX94D scoped service snapshots
+on:
+  push:
+    branches: [test/ex94d-scoped-service-snapshots]
+permissions:
+  contents: read
+concurrency:
+  group: ex94d-scoped-service-snapshots
+  cancel-in-progress: true
+jobs:
+  native-node:
+    if: github.ref == 'refs/heads/test/ex94d-scoped-service-snapshots'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Focused offline service and history contracts
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex94d-services
+          node scripts/run_node_tests_offline.mjs --test tests/m26_client_completed_history_store_free.test.mjs tests/m26_client_history_demand_controller_free.test.mjs tests/m42_private_client_avatar_controller.test.mjs tests/m26_notification_preferences_hydration_readonly.test.mjs tests/m26_auth_hydration_owner_lease.test.mjs 2>&1 | tee /tmp/ex94d-services/node.txt
+          node scripts/generate_rc58_app_shell.mjs --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex94d-services-${{ github.sha }}
+          path: /tmp/ex94d-services/
+          retention-days: 14
