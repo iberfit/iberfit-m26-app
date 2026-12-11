@@ -43,6 +43,8 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.domain_entities_v26 WHERE entity_type='session' AND entity_id=p_session_id AND client_id=v_client
  AND status='en_curso' AND body->>'activeExecutionId'=v_execution::text)
  OR (SELECT count(*) FROM public.active_execution_locks_v26 WHERE client_id=v_client AND session_id=p_session_id AND execution_id=v_execution)<>1
+ OR (SELECT count(*) FROM public.domain_events_v26 WHERE operation_id=v_op AND phase='applied')<>1
+ OR EXISTS(SELECT 1 FROM public.domain_events_v26 WHERE operation_id=v_op AND phase='related_applied')
  OR (SELECT count(*) FROM public.domain_events_v26 WHERE operation_id=v_op AND entity_type='session_execution'
  AND entity_id=v_execution AND client_id=v_client AND actor_user_id=v_actor AND command_type='EJECUCION_GUARDAR_PROGRESO'
  AND phase='applied' AND from_status=v_status AND to_status=v_status AND base_revision=v_revision-1 AND remote_revision=v_revision)<>1

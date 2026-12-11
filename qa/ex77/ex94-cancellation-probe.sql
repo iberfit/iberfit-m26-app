@@ -105,6 +105,25 @@ BEGIN
     RAISE EXCEPTION 'EX94C3_RESTORE' USING errcode='P0097';
    EXCEPTION WHEN SQLSTATE 'P0097' THEN IF SQLERRM IS DISTINCT FROM 'EX94C3_RESTORE' THEN RAISE; END IF; END;
   END LOOP;
+  -- Inject an extra divergent event while keeping every expected row intact.
+  -- Each corruption is rolled back in its own subtransaction.
+  FOREACH scenario IN ARRAY ARRAY['applied','related_applied'] LOOP
+   BEGIN
+    INSERT INTO public.domain_events_v26(operation_id,command_type,entity_type,entity_id,client_id,actor_user_id,actor_role,phase,from_status,to_status,base_revision,remote_revision,reason,details)
+    SELECT operation_id,command_type,entity_type,'40000000-0000-4000-8000-000000000099'::uuid,client_id,actor_user_id,actor_role,phase,from_status,to_status,base_revision,remote_revision,reason,details
+    FROM public.domain_events_v26 WHERE operation_id=o AND phase=scenario AND entity_type=CASE WHEN scenario='applied' THEN 'session_execution' ELSE 'session' END;
+    BEGIN
+     PERFORM public.iberfit_ordinary_cancellation_proof_v1(s,cmd,1);
+     RAISE EXCEPTION 'EX94C3_EXTRA_EVENT_ACCEPTED:%',scenario;
+    EXCEPTION WHEN insufficient_privilege THEN
+     IF SQLERRM IS DISTINCT FROM 'EX94_CANCEL_EVENT_CARDINALITY' THEN RAISE; END IF;
+    END;
+    RAISE EXCEPTION 'EX94C3_EVENT_RESTORE' USING errcode='P0098';
+   EXCEPTION WHEN SQLSTATE 'P0098' THEN
+    IF SQLERRM IS DISTINCT FROM 'EX94C3_EVENT_RESTORE' THEN RAISE; END IF;
+   END;
+  END LOOP;
+  PERFORM public.ex81_assert(public.iberfit_ordinary_cancellation_proof_v1(s,cmd,1)=proof,'EX94C3 extra event rollback');
   -- A later activity belonging to the same client is not the cancelled lock.
   INSERT INTO public.active_execution_locks_v26(client_id,session_id,execution_id,acquired_by)
   VALUES(c,'20000000-0000-4000-8000-000000000099','40000000-0000-4000-8000-000000000099','50000000-0000-4000-8000-000000000083');
@@ -233,6 +252,25 @@ BEGIN
     RAISE EXCEPTION 'EX94C3_RESTORE' USING errcode='P0097';
    EXCEPTION WHEN SQLSTATE 'P0097' THEN IF SQLERRM IS DISTINCT FROM 'EX94C3_RESTORE' THEN RAISE; END IF; END;
   END LOOP;
+  -- Inject an extra divergent event while keeping every expected row intact.
+  -- Each corruption is rolled back in its own subtransaction.
+  FOREACH scenario IN ARRAY ARRAY['applied','related_applied'] LOOP
+   BEGIN
+    INSERT INTO public.domain_events_v26(operation_id,command_type,entity_type,entity_id,client_id,actor_user_id,actor_role,phase,from_status,to_status,base_revision,remote_revision,reason,details)
+    SELECT operation_id,command_type,entity_type,'40000000-0000-4000-8000-000000000099'::uuid,client_id,actor_user_id,actor_role,phase,from_status,to_status,base_revision,remote_revision,reason,details
+    FROM public.domain_events_v26 WHERE operation_id=o AND phase=scenario AND entity_type=CASE WHEN scenario='applied' THEN 'session_execution' ELSE 'session' END;
+    BEGIN
+     PERFORM public.iberfit_ordinary_cancellation_proof_v1(s,cmd,1);
+     RAISE EXCEPTION 'EX94C3_EXTRA_EVENT_ACCEPTED:%',scenario;
+    EXCEPTION WHEN insufficient_privilege THEN
+     IF SQLERRM IS DISTINCT FROM 'EX94_CANCEL_EVENT_CARDINALITY' THEN RAISE; END IF;
+    END;
+    RAISE EXCEPTION 'EX94C3_EVENT_RESTORE' USING errcode='P0098';
+   EXCEPTION WHEN SQLSTATE 'P0098' THEN
+    IF SQLERRM IS DISTINCT FROM 'EX94C3_EVENT_RESTORE' THEN RAISE; END IF;
+   END;
+  END LOOP;
+  PERFORM public.ex81_assert(public.iberfit_ordinary_cancellation_proof_v1(s,cmd,1)=proof,'EX94C3 extra event rollback');
   -- A later activity belonging to the same client is not the cancelled lock.
   INSERT INTO public.active_execution_locks_v26(client_id,session_id,execution_id,acquired_by)
   VALUES(c,'20000000-0000-4000-8000-000000000099','40000000-0000-4000-8000-000000000099','50000000-0000-4000-8000-000000000083');

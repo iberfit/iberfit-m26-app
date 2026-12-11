@@ -55,7 +55,7 @@ DECLARE c constant uuid:='10000000-0000-4000-8000-000000000083'; s constant uuid
 BEGIN
  PERFORM set_config('ex77.actor','50000000-0000-4000-8000-000000000083',true);
  proof:=public.iberfit_ordinary_progress_proof_v1(s,cmd,1);
- FOREACH scenario IN ARRAY ARRAY['foreign','command','mirror','projection','snapshot','lock','event','environment'] LOOP
+ FOREACH scenario IN ARRAY ARRAY['foreign','command','mirror','projection','snapshot','lock','event','extra-applied','extra-related','environment'] LOOP
   BEGIN
    IF scenario='foreign' THEN PERFORM set_config('ex77.actor','50000000-0000-4000-8000-000000000084',true);
    ELSIF scenario='mirror' THEN UPDATE public.session_executions SET summary=summary||'{"drift":true}'::jsonb WHERE id=e;
@@ -65,6 +65,11 @@ BEGIN
     UPDATE public.session_executions SET summary=(SELECT body FROM public.domain_entities_v26 WHERE entity_type='session_execution' AND entity_id=e) WHERE id=e;
    ELSIF scenario='lock' THEN DELETE FROM public.active_execution_locks_v26 WHERE execution_id=e;
    ELSIF scenario='event' THEN DELETE FROM public.domain_events_v26 WHERE operation_id=op AND phase='applied';
+   ELSIF scenario IN ('extra-applied','extra-related') THEN
+    INSERT INTO public.domain_events_v26(operation_id,command_type,entity_type,entity_id,client_id,actor_user_id,actor_role,phase,from_status,to_status,base_revision,remote_revision,reason,details)
+    SELECT operation_id,command_type,entity_type,'40000000-0000-4000-8000-000000000099'::uuid,client_id,actor_user_id,actor_role,
+    CASE WHEN scenario='extra-applied' THEN 'applied' ELSE 'related_applied' END,from_status,to_status,base_revision,remote_revision,reason,details
+    FROM public.domain_events_v26 WHERE operation_id=op AND phase='applied' LIMIT 1;
    ELSIF scenario='environment' THEN UPDATE public.iberfit_system_settings SET value='"PRODUCTION"'::jsonb WHERE key='environment';
    END IF;
    BEGIN

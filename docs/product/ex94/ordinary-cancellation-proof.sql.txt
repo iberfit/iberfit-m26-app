@@ -67,6 +67,12 @@ BEGIN
  AND details->>'executionId'=v_execution::text AND reason=v_reason)<>1
  THEN RAISE EXCEPTION 'EX94_CANCEL_SIDE_EFFECT_UNVERIFIED' USING errcode='42501'; END IF;
  v_appointment_id:=(v_body->>'appointmentId')::uuid;
+ -- Matching rows alone are insufficient: reject extra divergent applied events
+ -- under the same operation, including a second entity or actor.
+ IF (SELECT count(*) FROM public.domain_events_v26 WHERE operation_id=v_operation AND phase='applied')<>1
+ OR (SELECT count(*) FROM public.domain_events_v26 WHERE operation_id=v_operation AND phase='related_applied')
+    <>(CASE WHEN v_appointment_id IS NULL THEN 1 ELSE 2 END)
+ THEN RAISE EXCEPTION 'EX94_CANCEL_EVENT_CARDINALITY' USING errcode='42501'; END IF;
  IF v_appointment_id IS NOT NULL THEN
   SELECT * INTO STRICT v_appointment FROM public.domain_entities_v26 WHERE entity_type='appointment' AND entity_id=v_appointment_id AND client_id=v_client;
   IF v_appointment.status IS DISTINCT FROM 'cancelada' OR v_appointment.body->>'status' IS DISTINCT FROM 'cancelada'

@@ -72,3 +72,26 @@ jobs:
             recovery/RC74_4_PHASE_B_LOCAL_VALIDATION.json
             recovery/RC74_4_*_FAILURE.txt
           retention-days: 14
+  pg-wire:
+    if: github.ref == 'refs/heads/test/ex94d-scoped-service-snapshots'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact PostgreSQL responses through actual transport and coordinator
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex94c6
+          node qa/ex77/verify_preparation_isolated.mjs 2>&1 | tee /tmp/ex94c6/postgres.txt
+          node qa/ex94/verify-sql-wire-composition.mjs /tmp/ex94c6/postgres.txt | tee /tmp/ex94c6/wire.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex94d-consolidated-pg-wire-${{ github.sha }}
+          path: /tmp/ex94c6/
+          retention-days: 14
