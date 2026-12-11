@@ -417,6 +417,9 @@ function clientGuideSuppressed(root){
     root?.querySelector?.('[data-session-live-v3],[data-session-live-state],[data-session-touch-focus]')
   );
 }
+function clientGuideCompetingSurface(doc){
+  return Boolean(doc?.querySelector?.('[data-m26-guided-tour],[data-m26-connected360-invitation],[data-guidance-popover],dialog[open],details.m26-client-bottom-nav-more[open]'));
+}
 function positionPresence(node,targetNode,scope,{arriving=false}={}){
   if(!node||!targetNode)return false;
   try{
@@ -555,6 +558,8 @@ export function createClientContextualGuideController({
     for(const tip of clientContextualGuideTipsForArea(current)){
       const node=target(root,tip);
       if(!node)continue;
+      // Automatic guidance follows the user's viewport; it never pulls them to another section.
+      if(!force&&!isVisibleInViewport(node,scope))continue;
       if((tip.excludeSelectors||[]).some((selector)=>root?.querySelector?.(selector)))continue;
       if(!tipAvailableInState(tip,node,state,{force}))continue;
       return tip;
@@ -573,7 +578,9 @@ export function createClientContextualGuideController({
   }
   function show(ctx,tip,{force=false}={}){
     const node=target(root,tip);
-    if(!ctx||!tip||!node)return false;
+    if(!ctx||!tip||!node||clientGuideSuppressed(root)||clientGuideCompetingSurface(doc))return false;
+    // Recheck geometry at the point of presentation; automatic hints may be deferred.
+    if(!force&&!isVisibleInViewport(node,scope))return false;
     const state=stateWithLegacy(ctx);
     if(!tipAvailableInState(tip,node,state,{force}))return false;
     ensureStyle(doc);
@@ -583,7 +590,7 @@ export function createClientContextualGuideController({
     previousFocus=force?doc?.activeElement||null:null;
     node.classList?.add?.('m26-client-context-guide-target');
     node.setAttribute?.('data-m26-client-context-guide-target-active','true');
-    if(!isVisibleInViewport(node,scope)){
+    if(force&&!isVisibleInViewport(node,scope)){
       try{node.scrollIntoView?.({block:'center',inline:'nearest',behavior:reduced(scope)?'auto':'smooth'});}catch{}
     }
     presence=presence||ensurePresence(doc);
@@ -592,8 +599,14 @@ export function createClientContextualGuideController({
     dialog=doc?.querySelector?.('[data-m26-client-context-guide]')||null;
     schedulePosition();
     if(force){
+      const openedDialog=dialog;
+      const openerFocus=doc?.activeElement;
       queueMicrotask(()=>{
-        try{dialog?.querySelector?.('[data-m26-client-context-guide-ack],[data-m26-client-context-guide-action]')?.focus?.({preventScroll:true});}catch{}
+        // A newer dialog, route, identity or explicit focus choice wins.
+        if(!mounted||!openedDialog||dialog!==openedDialog||openedDialog.isConnected===false||context()?.key!==ctx.key)return;
+        const active=doc?.activeElement;
+        if(active&&active!==openerFocus&&active!==doc?.body)return;
+        try{openedDialog.querySelector?.('[data-m26-client-context-guide-ack],[data-m26-client-context-guide-action]')?.focus?.({preventScroll:true});}catch{}
       });
     }
     return Boolean(dialog);
@@ -639,6 +652,7 @@ export function createClientContextualGuideController({
     }
     const current=area(root)||'hoy';
     decorate(current);
+    if(clientGuideCompetingSurface(doc)){close({restoreFocus:false});return;}
     const next=eligibleTip(ctx,current);
     const resolvedTarget=dialog&&activeTip?target(root,activeTip):null;
     const changingArea=Boolean(dialog&&activeTip?.area!==current);
@@ -678,7 +692,7 @@ export function createClientContextualGuideController({
     // layouts the current tip can otherwise occlude the opened Más menu and
     // trap a user's next touch on an unrelated route. Keep the tip eligible
     // when its original area is revisited; do not silently mark it as read.
-    if(event.target?.closest?.('.m26-client-bottom-nav-more > summary')){
+    if(event.target?.closest?.('.m26-client-bottom-nav-more > summary,[data-guidance-key]')){
       if(dialog)close({restoreFocus:false});
       return;
     }
@@ -714,6 +728,9 @@ export function createClientContextualGuideController({
     }
   }
   function key(event){
+    if(dialog&&['ArrowDown','ArrowUp'].includes(event?.key)&&event.target?.closest?.('details.m26-client-bottom-nav-more[open] > summary')){
+      close({restoreFocus:false});return;
+    }
     if(event?.key!=='Escape'||!dialog)return;
     event.preventDefault?.();
     const ctx=context();

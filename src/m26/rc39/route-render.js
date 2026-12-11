@@ -1,6 +1,6 @@
 import {appointmentReplanSource} from '../workflows/agenda-workflow.js';
 import {prioritizeClientSessionItems} from './client-session-priority.js';
-import {civilDateInTimeZone,parseCivilDate,reportCivilDate,parseDateValue} from '../domain/civil-date.js';
+import {parseCivilDate,reportCivilDate,parseDateValue} from '../domain/civil-date.js';
 import {normalizeAppointmentStatus} from '../domain/appointment.js';
 import {appointmentCalendarEvent,googleCalendarUrl} from './calendar.js';
 import {renderCompletedSessionHistory} from './completed-session-history.js';
@@ -415,13 +415,17 @@ export function clientPlanningCalendarModel(items=[],now=new Date()){
     if(!dates.has(day))dates.set(day,[]);
     dates.get(day).push(item);
   }
-  const today=civilDateInTimeZone(now);
+  const today=reportCivilDate(now);
   const calendarDays=[...dates.keys()].filter(key=>key!=='unscheduled').sort((a,b)=>a<b?-1:a>b?1:0);
   const primaryDay=(today&&dates.has(today)?today:null)
     ||calendarDays.find(key=>today&&key>=today)
     ||(dates.has('unscheduled')?'unscheduled':null)
     ||calendarDays[calendarDays.length-1]||null;
-  const navigationDays=dates.has('unscheduled')?[...calendarDays,'unscheduled']:calendarDays;
+  // Preserve the chronological calendar index, but put the actionable reading
+  // order first. Previous published dates are not proof of completed sessions.
+  const upcoming=today?calendarDays.filter(key=>key>=today):[];
+  const previous=calendarDays.filter(key=>!today||key<today).reverse();
+  const navigationDays=[...upcoming,...(dates.has('unscheduled')?['unscheduled']:[]),...previous];
   return {dates,today,calendarDays,navigationDays,primaryDay,
     useCalendar:calendarDays.length>1||(calendarDays.length>0&&dates.has('unscheduled'))||clientHasDatedRepeats(items)};
 }
@@ -436,7 +440,9 @@ function renderClientDatedPlanning(items,options){
       return `<a href="#m26-plan-day-${escape(key)}" data-rc39-date-target="${escape(key)}" ${key===today?'data-rc39-today="true"':''} ${key===primaryDay?`aria-current="${key===today?'date':'location'}"`:''}><strong>${escape(label)}</strong><small>${escape(dayItems.length)} ${dayItems.length===1?'sesión':'sesiones'}</small>${previous?'<small>Fecha anterior</small>':''}</a>`;
     }).join('')}</div>
   </nav>`:'';
-  const groups=[...dates.entries()].sort(([a],[b])=>a==='unscheduled'?1:b==='unscheduled'?-1:a.localeCompare(b)).map(([key,dayItems])=>{
+  // The DOM order matches the date navigation and starts at the useful dates.
+  const groups=navigationDays.map(key=>{
+    const dayItems=dates.get(key)||[];
     const dated=key!=='unscheduled';
     const label=dated
       ?key===today?'Hoy':new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long',...(today&&key.slice(0,4)!==today.slice(0,4)?{year:'numeric'}:{})}).format(new Date(key+'T12:00:00Z'))
@@ -480,8 +486,12 @@ export function clientPlanningFocusModel(items=[],{serviceActive=true,contractMo
   const actionable=item=>serviceActive!==false&&clientSessionActionable(item)&&
     experienceFor(item,'client',contractModality).clientLiveWorkout;
   const ordered=prioritizeClientPublishedSessions(items,{serviceActive,contractModality});
-  const item=ordered.find(actionable)||null;
-  return Object.freeze({kind:serviceActive===false?'paused':item?(clientCanResumeProjection(item)?'resume':'ready'):'review',item});
+  const available=ordered.filter(actionable);
+  const item=available[0]||null;
+  // Repeated dates of one prescription remain separate choices; duplicate
+  // projections of the same appointment do not create extra choices.
+  const choiceCount=new Set(available.map(row=>JSON.stringify([row.id,row.appointmentId||null]))).size;
+  return Object.freeze({kind:serviceActive===false?'paused':item?(clientCanResumeProjection(item)?'resume':'ready'):'review',item,choiceCount});
 }
 function renderClientPlanning(vm){
   const items=vm.rc39?.planningItems||[];
@@ -508,6 +518,8 @@ function renderClientPlanning(vm){
   const nearestAppointment=clientAppointments[0]||null;
   const focus=focusModel.kind==='resume'
     ?`<section class="m26-signature-task-focus is-ready" data-signature-planning-focus="resume" aria-label="Siguiente acción de entrenamiento"><div><p class="m26-eyebrow">Entrenamiento en curso</p><h3>${escape(focusModel.item.title)}</h3><p>Recupera el entrenamiento que ya habías iniciado y revisa su estado antes de continuar.</p></div><button type="button" class="m26-primary-action" data-m26-area="sesion">Recuperar entrenamiento</button></section>`
+    :focusModel.kind==='ready'&&focusModel.choiceCount>1
+      ?'<section class="m26-signature-task-focus is-ready" data-signature-planning-focus="choose" aria-label="Siguiente acción de entrenamiento"><div><p class="m26-eyebrow">Listo para ti</p><h3>Entrenamientos disponibles</h3><p>Elige la sesión que quieres realizar.</p></div><button type="button" class="m26-primary-action" data-m26-area="sesion">Elegir entrenamiento</button></section>'
     :focusModel.kind==='ready'
       ?`<section class="m26-signature-task-focus is-ready" data-signature-planning-focus="ready" aria-label="Siguiente acción de entrenamiento"><div><p class="m26-eyebrow">Listo para ti</p><h3>${escape(focusModel.item.title)}</h3><p>Tu Coach ha publicado una sesión que puedes revisar y realizar en la aplicación.</p></div><button type="button" class="m26-primary-action" data-m26-area="sesion">Ver entrenamiento</button></section>`
     :focusModel.kind==='paused'
@@ -532,7 +544,7 @@ function renderClientPlanning(vm){
     <div class="m30-planning-overview-copy">
       <p class="m26-eyebrow">Tu planificación de un vistazo</p>
       <h3>${hasPublished?escape(sessionCountLabel):'Planificación pendiente'}</h3>
-      <p>${hasPublished?'Cada sesión mantiene su modalidad real, permisos de ejecución y contexto. IBERFIT no convierte una sesión supervisada en autónoma.':'Aún no hay sesiones publicadas en tu plan. Cuando tu Coach las publique, aparecerán aquí.'}</p>
+      <p>${hasPublished?'Consulta qué sesiones dirige tu Coach y cuáles puedes realizar en la aplicación. Revisa la fecha y el estado de cada entrenamiento.':'Aún no hay sesiones publicadas en tu plan. Cuando tu Coach las publique, aparecerán aquí.'}</p>
       ${hasPublished?'':`<div class="m30-planning-pending-actions"><button type="button" data-m26-area="actividad">Registrar cómo estoy</button><button type="button" data-m26-area="progreso">Ver mi evolución</button></div>`}
       ${completedHistory?'<div class="m26-inline-actions"><a class="m26-rc39-button" href="#m26-planning-completed">Ver entrenamientos realizados</a></div>':''}
     </div>
@@ -754,7 +766,7 @@ function renderCoachAgendaSections(appointments,renderCard,now){
     const body='<div class="m26-agenda-section-cards">'+group.items.map(appointment=>renderCard(appointment)).join('')+'</div>';
     return group.key==='history'
       ?'<details class="m26-agenda-section" data-coach-agenda-group="history"><summary>'+title+'</summary>'+body+'</details>'
-      :'<section class="m26-agenda-section" data-coach-agenda-group="'+escape(group.key)+'"><h3>'+title+'</h3>'+body+'</section>';
+      :'<section class="m26-agenda-section" data-coach-agenda-group="'+escape(group.key)+'"'+(group.key==='pending'?' id="m26-coach-agenda-pending" tabindex="-1"':'')+'><h3>'+title+'</h3>'+body+'</section>';
   }).join('');
 }
 
@@ -767,8 +779,9 @@ function renderAgenda(vm){
     ?(vm.rc39?.planningItems||[]):(vm.rc39?.sessionProjections||[]);
   const appointments=vm.rc39?.appointments||[];
 
-  const proposedCount=appointments.filter((item)=>
-    ['propuesta','pendiente','proposal','pending'].includes(agendaAppointmentStatus(item))
+  const proposedCount=appointments.filter((item)=>role==='coach'
+    ?['propuesta','pendiente'].includes(normalizeAppointmentStatus(item?.status))
+    :['propuesta','pendiente','proposal','pending'].includes(agendaAppointmentStatus(item))
   ).length;
   const confirmationOpen=Number(vm.rc39?.confirmationOpen||0);
   const changeRequests=Number(vm.rc39?.changeRequests||0);
@@ -833,7 +846,9 @@ function renderAgenda(vm){
           <span><small>Con entrenamiento</small><strong>${escape(linkedCount)}</strong></span>
         </div>
         <div class="m26-inline-actions">
-          <a class="m26-primary-action" href="#m26-agenda-proposal-form">Nueva propuesta</a>
+          ${role==='coach'&&proposedCount>0
+            ?'<a class="m26-primary-action" href="#m26-coach-agenda-pending">Revisar propuestas</a><a class="m26-rc39-button" href="#m26-agenda-proposal-form">Nueva propuesta</a>'
+            :'<a class="m26-primary-action" href="#m26-agenda-proposal-form">Nueva propuesta</a>'}
         </div>
       </section>`
     :'';

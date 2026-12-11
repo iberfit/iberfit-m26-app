@@ -22,17 +22,31 @@ export function succeedAction(state,message='Acción completada'){state.status='
 export function pendActionSync(state,message='Guardado en este dispositivo · pendiente de sincronización'){state.status='pending';state.message=message;return state;}
 export function markActionOffline(state,message='Sin conexión · vuelve a intentarlo cuando recuperes internet'){state.status='offline';state.message=message;return state;}
 export function failAction(state,error,{retryable=true}={}){state.status=retryable?'retry':'error';state.message=String(error?.message||error||'No fue posible completar la acción');return state;}
+// The most recent invocation owns presentation state; all operations still
+// settle normally and return their own result. This is not cancellation or
+// a substitute for operation-level idempotency/authorization.
+const latestActionInvocation=new WeakMap();
 export async function runAction(state,action){
   beginAction(state);
+  const invocation={attempt:state.attempt};
+  latestActionInvocation.set(state,invocation);
+  const ownsPresentation=()=>latestActionInvocation.get(state)===invocation&&
+    Object.is(state.attempt,invocation.attempt)&&state.status==='loading';
   try{
     const value=await action();
-    if(value?.queued)pendActionSync(state);
-    else succeedAction(state);
+    if(ownsPresentation()){
+      if(value?.queued)pendActionSync(state);
+      else succeedAction(state);
+    }
     return {ok:true,value,state};
   }catch(error){
-    if(isOfflineError(error))markActionOffline(state);
-    else failAction(state,error,{retryable:![400,401,403,409,422].includes(Number(error?.status))});
+    if(ownsPresentation()){
+      if(isOfflineError(error))markActionOffline(state);
+      else failAction(state,error,{retryable:![400,401,403,409,422].includes(Number(error?.status))});
+    }
     return {ok:false,error,state};
+  }finally{
+    if(latestActionInvocation.get(state)===invocation)latestActionInvocation.delete(state);
   }
 }
 export function renderActionState(state={status:'idle',message:''}){

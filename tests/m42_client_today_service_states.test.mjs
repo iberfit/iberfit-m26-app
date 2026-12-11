@@ -79,7 +79,9 @@ test('M42 ended training retains historical sessions but does not offer a new wo
     clients:[{name:'Cliente',serviceActive:false,trainingServiceStatus:'ended',iri:{confirmed:true}}]
   }));
   assert.match(html,/Tu historial de entrenamiento/);
-  assert.match(html,/data-m26-area="sesion"/);
+  // Ended service routes reject Sesiones. History is available read-only in Informes.
+  assert.match(html,/class="m26-today-action is-primary" data-m26-area="informes"/);
+  assert.doesNotMatch(html,/data-m26-area="(?:sesion|planificacion|progreso|actividad|retos|inteligencia)"/);
   assert.doesNotMatch(html,/start-published-session/);
   assert.doesNotMatch(html,/Tu evaluación inicial es independiente/);
 });

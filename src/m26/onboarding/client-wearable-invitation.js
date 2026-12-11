@@ -1,5 +1,6 @@
 import {clientGuidedWelcomeLegacySeed,clientGuidedWelcomeScopeKey,normalizeClientGuidedWelcomeState} from './client-guided-welcome.js';
 import {providerReadiness} from '../wearables/contracts.js';
+import {hasTrainingService} from '../domain/training-service.js';
 import {zeroCostProviderReadiness} from '../wearables/free-policy.js';
 import {iberfitSurfaceTranslate} from '../ui/i18n-surface.js';
 import {getIberfitLanguage} from '../ui/i18n.js';
@@ -186,12 +187,19 @@ export function createClientWearableInvitationController({root,identityProvider=
   function guideIsActive(){
     return root?.getAttribute?.('data-m26-guided-tour-open')==='true'
       ||Boolean(doc?.querySelector?.('[data-m26-client-guided-welcome]'))
-      ||Boolean(doc?.querySelector?.('[data-m26-guided-tour]'))
+      ||Boolean(doc?.querySelector?.('[data-m26-guided-tour],[data-m26-client-context-guide],[data-guidance-popover],dialog[open]'))
       ||Boolean(root.querySelector?.('[data-session-live-v3],[data-session-live-state],[data-session-touch-focus]'));
   }
   function render(){
     scheduled=false;if(!mounted)return;
     const ctx=identity();if(!ctx){close();return;}
+    // Align the invitation with the canonical service boundary. Do not record an
+    // opt-out or request permission merely because a service is not available.
+    let snapshot=null;try{snapshot=stateProvider?.()||null;}catch{}
+    const owner=clean(snapshot?.identity?.clientId);
+    const recordForOwner=owner&&Array.isArray(snapshot?.collections?.clients)
+      ?snapshot.collections.clients.find(item=>clean(item?.id)===owner):null;
+    if(recordForOwner&&!hasTrainingService(recordForOwner)){close();return;}
     // The first-run prompt cannot race the post-login native controller mount.
     if(ctx.native&&!nativeHealthReady()){close();return;}
     // A pending Android permission ceremony is not a verified connection.
@@ -205,7 +213,7 @@ export function createClientWearableInvitationController({root,identityProvider=
       write(ctx.key,ctx.native||['never','in-progress','paused'].includes(welcome)?'pending':'suppressed');
       state=record(ctx.key);
     }
-    let connections=[];try{connections=stateProvider?.()?.collections?.wearableConnections||[];}catch{}
+    const connections=snapshot?.collections?.wearableConnections||[];
     const capabilities=connected360Capabilities(scope);
     const decision=connected360InvitationDecision({role:ctx.role,userId:ctx.userId,recorded:state,guideStatus:welcome,connections,capabilities});
     const campaignKey=recoveryCampaignKey({role:ctx.role,userId:ctx.userId});

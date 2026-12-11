@@ -11,6 +11,7 @@ import {createCommunicationRouteViewModel} from '../communication/view-model.js'
 import {createAdminRouteViewModel} from '../admin/view-model.js';
 import {adminClientContextBaseArea} from '../admin/navigation.js';
 import {augmentRc39ViewModel} from '../rc39/view-model.js';
+import {projectEndedClientTrainingHistory} from '../rc39/completed-session-history.js';
 import {
   clientsOverview, clientHealthSummary, todayOverview, upcomingAppointments, domainValue, domainDate, domainStatus, recordsForClient, } from './domain-selectors.js';
 import {
@@ -1099,6 +1100,7 @@ if (area === 'clientes') {
             )
       ),
       reportCounts: publicationCounts(reports),
+      endedTrainingHistory:role==='client'?projectEndedClientTrainingHistory(state,clientId):null,
       latestIri: clone(iri),
       iriDiagnosis: compactIriDiagnosis(iri),
     });

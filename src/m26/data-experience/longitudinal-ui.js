@@ -216,20 +216,21 @@ function fallbackTable(metric,meta){
     :[];
 
   if(!points.length){
-    return '<p class="m26-empty-copy">Sin días con datos en este periodo.</p>';
+    return '<p class="m26-empty-copy" data-m26-period-table tabindex="-1">Sin días con datos en este periodo.</p>';
   }
 
-  return `<details class="m26-data-fallback"><summary>Ver datos del gráfico</summary><div class="m26-data-table-wrap"><table><thead><tr><th>Fecha</th><th>${escapeHtml(meta.label)}</th><th>Calidad</th></tr></thead><tbody>${points.map((point)=>`<tr><td>${escapeHtml(point.date)}</td><td>${escapeHtml(valueText(point.value,meta.unit,1))}</td><td>${escapeHtml(point.quality||'—')}</td></tr>`).join('')}</tbody></table></div></details>`;
+  return `<details class="m26-data-fallback" data-m26-period-table><summary>Ver datos del gráfico</summary><div class="m26-data-table-wrap" role="region" tabindex="0" aria-label="${escapeHtml(meta.label)}"><table><thead><tr><th scope="col">Fecha</th><th scope="col">${escapeHtml(meta.label)}</th><th scope="col">Calidad</th></tr></thead><tbody>${points.map((point)=>`<tr><td>${escapeHtml(point.date)}</td><td>${escapeHtml(valueText(point.value,meta.unit,1))}</td><td>${escapeHtml(point.quality||'—')}</td></tr>`).join('')}</tbody></table></div></details>`;
 }
 
 const EVOLUTION_PERIOD_DAYS=Object.freeze([7,28,90,365]);
 // The selected reading is a presentation of one authorized window, not a
 // forecast, a clinical score, or an extrapolation of incomplete records.
 export function evolutionPeriodReading(metric,days,unit=''){
-  const observed=Number.isInteger(metric?.daysWithData)&&metric.daysWithData>=0&&metric.daysWithData<=days
+  const validPeriod=Number.isSafeInteger(days)&&days>0;
+  const observed=validPeriod&&Number.isSafeInteger(metric?.daysWithData)&&metric.daysWithData>=0&&metric.daysWithData<=days
     ?metric.daysWithData:null;
   const hasData=observed!==null&&observed>0;
-  const coverageRatio=observed===null||!Number.isInteger(days)||days<=0?null:observed/days;
+  const coverageRatio=observed===null?null:observed/days;
   const coverage=coverageRatio===null?'—':percent(coverageRatio);
   const comparable=hasData&&metric?.comparable!==false;
   return {
@@ -241,6 +242,13 @@ export function evolutionPeriodReading(metric,days,unit=''){
     dates:metric?.startDate&&metric?.endDate?metric.startDate+' – '+metric.endDate:'—',
     context:observed===null?'Cobertura no disponible.':!hasData?'Sin días con datos en este periodo.':!comparable?'Método no comparable en este periodo.':'La media corresponde solo a los días con datos.'
   };
+}
+export function evolutionPeriodStatus(metric,days){
+  const reading=evolutionPeriodReading(metric,days);
+  if(!Number.isSafeInteger(days)||days<=0)return 'Cobertura no disponible.';
+  const count=reading.coverageRatio===null?null:metric.daysWithData;
+  return 'Ventana del gráfico: '+days+' días · '+(count===null?'Cobertura no disponible.':count+
+    (count===1?' día con dato':' días con dato')+', '+percent(reading.coverageRatio)+' de cobertura.');
 }
 function renderPeriodReading(metric,days,unit){
   const reading=evolutionPeriodReading(metric,days,unit);
@@ -308,6 +316,7 @@ function metricCard(aggregate,key,role){
   });
 
   const clientSummary=`
+    <p class="m26-data-footnote">Comparación de referencia · independiente del periodo del gráfico.</p>
     <details class="m26-period-reference"><summary>Comparativa de referencia · 28 días</summary><p><strong>Rango 28 días:</strong> ${escapeHtml(d28?.comparable===false?'—':rangeText(d28,meta.unit))}</p></details>
     <p>${escapeHtml(changeCopy(comparison,meta.unit))}</p>
     <p class="m26-data-next-step"><small>${escapeHtml(metricNextStepCopy(comparison,key))}</small></p>
@@ -325,6 +334,7 @@ function metricCard(aggregate,key,role){
       <span><small>Rango 90 días</small><strong>${escapeHtml(rangeText(d90,meta.unit))}</strong></span>
       <span><small>Días con dato</small><strong>${escapeHtml(dataDaysText(d90))}</strong></span>
     </div>
+    <p class="m26-data-footnote">Comparación y tendencia de referencia · independientes del periodo del gráfico.</p>
     <p>${escapeHtml(changeCopy(comparison,meta.unit))}</p>
     <p>${escapeHtml(trendCopy(trend,meta.unit))}</p>
     <p>${escapeHtml(providerCopy(metric))} ${escapeHtml(vfcMethodCopy(metric))}</p>
@@ -332,7 +342,7 @@ function metricCard(aggregate,key,role){
 
   const defaultPeriod=professional?90:28;
   const referenceCompatible=evolutionReferenceCompatible(metric,d28);
-  return `<article class="m26-panel m26-data-metric-card" data-metric="${escapeHtml(key)}" data-m26-period-series="${periodSeriesForMetric(aggregate,key)}" data-m26-current-period="${defaultPeriod}"><div class="m26-panel-heading"><div><p class="m26-eyebrow">${professional?'Comparativa longitudinal':'Evolución'}</p><div class="m26-guidance-inline"><h3>${escapeHtml(meta.label)}</h3>${metricGuidance}</div></div><span class="m26-chip" data-m26-visible-period-chip>${professional?'90 días':'28 días'}</span></div>${renderPeriodReading(metric,defaultPeriod,meta.unit)}<div data-m26-period-trust data-trust-role="${escapeHtml(role)}" data-trust-source="${escapeHtml(aggregate?.dataTrust?.wearableSourceCollection||'longitudinal')}">${trustStrip}</div>${professional?coachSummary:clientSummary}<m26-echart role="group" class="m26-echart" data-label="${escapeHtml(meta.label)}" data-unit="${escapeHtml(meta.unit)}" data-points="${chartPayload(metric.points)}" data-calendar-start="${escapeHtml(metric.startDate)}" data-calendar-end="${escapeHtml(metric.endDate)}"${references}${referenceCompatible?'':' data-reference-suppressed="true"'} aria-label="${escapeHtml(`${meta.label}, evolución de ${professional?'90':'28'} días${referenceCompatible&&finite(d28?.average)!==null?' con media de 28 días':''}${referenceCompatible&&professional&&comparison?.comparable?' y baseline previo':''}`)}"></m26-echart><p class="m26-data-next-step"><small>Los huecos del gráfico representan días sin registro, no valores cero.</small></p><p class="m26-data-next-step" data-m26-visible-period-label role="status">Ventana del gráfico: ${defaultPeriod} días · ${escapeHtml(dataDaysText(metric))} días con dato.</p>${fallbackTable(metric,meta)}</article>`;
+  return `<article class="m26-panel m26-data-metric-card" data-metric="${escapeHtml(key)}" data-m26-period-series="${periodSeriesForMetric(aggregate,key)}" data-m26-current-period="${defaultPeriod}"><div class="m26-panel-heading"><div><p class="m26-eyebrow">${professional?'Comparativa longitudinal':'Evolución'}</p><div class="m26-guidance-inline"><h3>${escapeHtml(meta.label)}</h3>${metricGuidance}</div></div><span class="m26-chip" data-m26-visible-period-chip>${professional?'90 días':'28 días'}</span></div>${renderPeriodReading(metric,defaultPeriod,meta.unit)}<div data-m26-period-trust data-trust-role="${escapeHtml(role)}" data-trust-source="${escapeHtml(aggregate?.dataTrust?.wearableSourceCollection||'longitudinal')}">${trustStrip}</div>${professional?coachSummary:clientSummary}<m26-echart role="group" class="m26-echart" data-label="${escapeHtml(meta.label)}" data-unit="${escapeHtml(meta.unit)}" data-points="${chartPayload(metric.points)}" data-calendar-start="${escapeHtml(metric.startDate)}" data-calendar-end="${escapeHtml(metric.endDate)}"${references}${referenceCompatible?'':' data-reference-suppressed="true"'} aria-label="${escapeHtml(`${meta.label}, evolución de ${professional?'90':'28'} días${referenceCompatible&&finite(d28?.average)!==null?' con media de 28 días':''}${referenceCompatible&&professional&&comparison?.comparable?' y baseline previo':''}`)}"></m26-echart><p class="m26-data-next-step"><small>Los huecos del gráfico representan días sin registro, no valores cero.</small></p><p class="m26-data-next-step" data-m26-visible-period-label role="status">${escapeHtml(evolutionPeriodStatus(metric,defaultPeriod))}</p>${fallbackTable(metric,meta)}</article>`;
 }
 
 function adherencePanel(aggregate,role){
@@ -373,7 +383,7 @@ export function applyEvolutionMetricSelection(cards,requested=''){
       :(valid[0]||null);
   for(const card of items){
     const show=chosen==='all'||card.dataset?.metric===chosen;
-    card.hidden=!show;
+    if(card.hidden!==!show)card.hidden=!show;
   }
   return chosen;
 }
@@ -381,19 +391,26 @@ export function applyEvolutionMetricSelection(cards,requested=''){
 function renderSelectedPeriodTable(card,points,label,unit){
   const doc=card?.ownerDocument||globalThis.document;
   if(typeof doc?.createElement!=='function')return;
-  const old=card.querySelector?.('.m26-data-fallback,.m26-empty-copy');
+  // Only the metric's own fallback, not nested empty messages in trust or guidance.
+  const old=card.querySelector?.(':scope > [data-m26-period-table]');
   if(!old)return;
   if(old.tagName==='DETAILS'&&card.dataset)card.dataset.periodTableWasOpen=String(old.open===true);
   if(!points.length){
+    if(old.tagName!=='DETAILS')return;
+    const hadFocus=old.contains?.(doc.activeElement);
     const empty=doc.createElement('p');
     empty.className='m26-empty-copy';
+    empty.setAttribute('data-m26-period-table','');
+    empty.tabIndex=-1;
     empty.textContent='Sin días con datos en este periodo.';
     old.replaceWith(empty);
+    if(hadFocus)empty.focus?.({preventScroll:true});
     return;
   }
   const existing=old.tagName==='DETAILS'?old:null;
   const details=existing||doc.createElement('details');
   details.className='m26-data-fallback';
+  details.setAttribute('data-m26-period-table','');
   if(!existing){
     details.open=card.dataset?.periodTableWasOpen==='true';
     const summary=doc.createElement('summary');
@@ -402,11 +419,15 @@ function renderSelectedPeriodTable(card,points,label,unit){
   }
   const wrap=doc.createElement('div');
   wrap.className='m26-data-table-wrap';
+  wrap.setAttribute('role','region');
+  wrap.setAttribute('aria-label',label);
+  wrap.tabIndex=0;
   const table=doc.createElement('table');
   const thead=doc.createElement('thead');
   const header=doc.createElement('tr');
   for(const name of ['Fecha',label,'Calidad']){
     const th=doc.createElement('th');
+    th.scope='col';
     th.textContent=name;
     header.appendChild(th);
   }
@@ -425,9 +446,16 @@ function renderSelectedPeriodTable(card,points,label,unit){
   table.appendChild(tbody);
   wrap.appendChild(table);
   const previousWrap=existing?.querySelector('.m26-data-table-wrap');
-  if(previousWrap)previousWrap.replaceWith(wrap);
-  else details.appendChild(wrap);
+  const focusedInTable=previousWrap?.contains?.(doc.activeElement);
+  const focusedEmpty=!existing&&old===doc.activeElement;
+  if(previousWrap){
+    const scrollLeft=previousWrap.scrollLeft;
+    previousWrap.replaceWith(wrap);
+    wrap.scrollLeft=scrollLeft;
+  }else details.appendChild(wrap);
   if(!existing)old.replaceWith(details);
+  if(focusedInTable)wrap.focus?.({preventScroll:true});
+  else if(focusedEmpty)details.querySelector?.('summary')?.focus?.({preventScroll:true});
 }
 export function applyEvolutionPeriodSelection(cards,requested){
   const days=Number(requested);
@@ -474,10 +502,7 @@ export function applyEvolutionPeriodSelection(cards,requested){
       String(chart.getAttribute('data-unit')||''));
     const status=card.querySelector?.('[data-m26-visible-period-label]');
     if(status){
-      const total=Number.isSafeInteger(snapshot.daysWithData)&&snapshot.daysWithData>=0&&snapshot.daysWithData<=chosen?snapshot.daysWithData:null;
-      const coverage=total===null?null:total/chosen;
-      status.textContent='Ventana del gráfico: '+chosen+' días · '+(total===null?'Cobertura no disponible.':total+
-        (total===1?' día con dato':' días con dato')+', '+percent(coverage)+' de cobertura.');
+      status.textContent=evolutionPeriodStatus(snapshot,chosen);
     }
     refreshPeriodReading(card,snapshot,chosen,String(chart.getAttribute('data-unit')||''));
     const trustHost=card.querySelector?.('[data-m26-period-trust]');

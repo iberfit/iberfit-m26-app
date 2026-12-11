@@ -28,6 +28,40 @@ function coachActionText(key,params={}){
   return iberfitDomainTranslate(key,{params});
 }
 
+// Keyboard support for the existing Client dock menu; native Tab and Escape
+// remain available. Never invoke a destination merely by moving focus.
+function clientMoreMenuItems(disclosure){
+  return [...(disclosure?.querySelectorAll?.('.m26-client-bottom-nav-menu [role="menuitem"]')||[])]
+    .filter(item=>!item.disabled&&item.getAttribute?.('aria-disabled')!=='true'&&!item.closest?.('[hidden]'));
+}
+function handleClientMoreNavigationKey(event){
+  if(event?.defaultPrevented||event?.altKey||event?.ctrlKey||event?.metaKey||event?.shiftKey)return false;
+  const key=event?.key;
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(key))return false;
+  const disclosure=event.target?.closest?.('details.m26-client-bottom-nav-more');
+  if(!disclosure)return false;
+  const summary=disclosure.querySelector?.(':scope > summary');
+  const fromSummary=Boolean(event.target?.closest?.('details.m26-client-bottom-nav-more > summary'));
+  const items=clientMoreMenuItems(disclosure);
+  const current=event.target?.closest?.('[role="menuitem"]');
+  const index=items.indexOf(current);
+  if(!items.length||(!fromSummary&&index<0))return false;
+  if(fromSummary){
+    if(!summary||!['ArrowDown','ArrowUp'].includes(key))return false;
+    disclosure.open=true;
+    disclosure.setAttribute?.('open','');
+    summary.setAttribute?.('aria-expanded','true');
+  }else if(!disclosure.open&&!disclosure.hasAttribute?.('open'))return false;
+  const last=items.length-1;
+  const next=fromSummary?(key==='ArrowUp'?last:0):key==='Home'?0:key==='End'?last:
+    key==='ArrowDown'?(index+1)%items.length:(index+last)%items.length;
+  event.preventDefault?.();
+  items[next].focus?.({preventScroll:true});
+  // The opened menu can scroll on compact screens; keep the focused row visible.
+  items[next].scrollIntoView?.({block:'nearest',inline:'nearest'});
+  return true;
+}
+
 function roleScopedArea(state,area){
   const value=String(area||'').trim();
   return String(state?.identity?.role||'').trim().toLowerCase()==='admin'
@@ -188,6 +222,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
   let needsFreshState=false;
   let generation=0;
   let touchRouteTicket=0;
+  let cancelPendingCoachActionFocus=null;
   let lastMarkup='';
   let adaptiveWindow=null;
   let interactionPointerTarget=null;
@@ -745,7 +780,9 @@ export function createShellController({ root, store, renderRoute = () => '', get
 
   function reconcileRouteRender(area){
     const expected=String(area||'');
+    const version=generation,ticket=touchRouteTicket;
     queueMicrotask(()=>{
+      if(version!==generation||ticket!==touchRouteTicket||!unsubscribe)return;
       // Skip an expensive, full-history state clone when the route changed
       // again or its authenticated DOM is already on the intended area.
       const active=store.getNavigationSnapshot?.()?.activeArea;
@@ -760,7 +797,9 @@ export function createShellController({ root, store, renderRoute = () => '', get
   }
 
   function focusMain(){
+    const version=generation,ticket=touchRouteTicket;
     queueMicrotask(()=>{
+      if(version!==generation||ticket!==touchRouteTicket||!unsubscribe)return;
       const main=root.querySelector?.('#m26-main');
       if(!main)return;
       // Coach U38 may hold a 45-page immutable archive. Native focus with
@@ -794,26 +833,32 @@ export function createShellController({ root, store, renderRoute = () => '', get
     if(!safe)return false;
     const target=root.querySelector?.(COACH_ACTION_FOCUS_TARGETS[safe]);
     if(!target)return false;
-    try{target.scrollIntoView?.({behavior:'smooth',block:'start'});}catch{target.scrollIntoView?.();}
+    const reducedMotion=root.ownerDocument?.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true;
+    try{target.scrollIntoView?.({behavior:reducedMotion?'instant':'smooth',block:'start'});}catch{target.scrollIntoView?.();}
     try{target.focus?.({preventScroll:true});}catch{target.focus?.();}
     return true;
   }
   function scheduleCoachActionTargetFocus(key){
     const safe=normalizedCoachActionFocus(key);
     if(!safe)return null;
+    cancelPendingCoachActionFocus?.();
+    const version=generation,ticket=touchRouteTicket;
     let active=true;
+    const cancel=()=>{
+      if(!active)return;
+      active=false;
+      root.removeEventListener?.('m26:shell-rendered',onRendered);
+      if(cancelPendingCoachActionFocus===cancel)cancelPendingCoachActionFocus=null;
+    };
     const onRendered=()=>{
       if(!active)return;
-      active=false;
-      root.removeEventListener?.('m26:shell-rendered',onRendered);
+      cancel();
+      if(version!==generation||ticket!==touchRouteTicket||!unsubscribe)return;
       if(!focusCoachActionTarget(safe))focusMain();
     };
+    cancelPendingCoachActionFocus=cancel;
     root.addEventListener?.('m26:shell-rendered',onRendered,{once:true});
-    return ()=>{
-      if(!active)return;
-      active=false;
-      root.removeEventListener?.('m26:shell-rendered',onRendered);
-    };
+    return cancel;
   }
 
   function markClientSwitchBusy(source){
@@ -957,6 +1002,11 @@ export function createShellController({ root, store, renderRoute = () => '', get
         if(next)details.setAttribute?.('open','');
         else details.removeAttribute?.('open');
         clientMoreSummary.setAttribute?.('aria-expanded',next?'true':'false');
+        if(next&&event.detail===0){
+          const first=clientMoreMenuItems(details)[0];
+          first?.focus?.({preventScroll:true});
+          first?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+        }
         return;
       }
     }
@@ -1137,6 +1187,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
   }
 
   function onKeyDown(event){
+    if(handleClientMoreNavigationKey(event))return;
     if(event?.key!=='Escape')return;
     const disclosure=root.querySelector?.('details.m26-mobile-more[open],details.m26-client-bottom-nav-more[open]');
     if(!disclosure)return;
@@ -1255,6 +1306,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     queuedState=null;
     needsFreshState=false;
     pendingI18nContinuitySnapshot=null;
+    cancelPendingCoachActionFocus?.();
     clearInteractionReleaseTimer();
     interactionPointerTarget=null;
     interactionPointerId=null;

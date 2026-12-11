@@ -216,7 +216,7 @@ function updateServiceIntent(form){
   return iriEntry;
 }
 
-function setStep(form,step,{focus=false}={}){
+function setStep(form,step,{focus=false,focusTitle=false}={}){
   const next=clampStep(step);
   form.dataset.clientCurrentStep=String(next);
   for(const panel of form.querySelectorAll?.('[data-client-step]')||[]){
@@ -232,8 +232,13 @@ function setStep(form,step,{focus=false}={}){
   }
   const current=form.querySelector?.(`[data-client-step="${next}"]`);
   if(current&&focus){
-    const target=focusFirstNeededControl(current,{requiredOnly:true});
-    if(!target)current.querySelector?.('h4,[data-client-step-title]')?.focus?.();
+    const title=current.querySelector?.('[data-client-step-title],h4');
+    // Reviewing an earlier step should not summon the soft keyboard.
+    if(focusTitle&&typeof title?.focus==='function')title.focus();
+    else {
+      const target=focusFirstNeededControl(current,{requiredOnly:true});
+      if(!target)title?.focus?.();
+    }
   }
   updateReview(form);
   return next;
@@ -269,7 +274,9 @@ function writeDraft(storage,key,form){
   let saved=false;
   try{if(key&&typeof storage?.setItem==='function'){storage.setItem(key,JSON.stringify(payload));saved=true;}}catch{}
   const status=form.querySelector?.('[data-client-draft-status]');
-  if(status)status.textContent=saved?'Borrador guardado automáticamente':'No se pudo guardar el borrador. Conserva esta pantalla para no perder los datos.';
+  const message=saved?'Borrador guardado automáticamente':'No se pudo guardar el borrador. Conserva esta pantalla para no perder los datos.';
+  // Avoid repeating the same live-region announcement after every keystroke.
+  if(status&&status.textContent!==message)status.textContent=message;
   return saved?payload:null;
 }
 
@@ -398,14 +405,14 @@ export function createClientCreateWizard({
       return;
     }
     if(prevButton){
-      setStep(form,current-1,{focus:true});
+      setStep(form,current-1,{focus:true,focusTitle:true});
       save(form);
       return;
     }
     if(jumpButton){
       const target=clampStep(jumpButton.getAttribute('data-client-wizard-jump'));
       if(target>current)return;
-      setStep(form,target,{focus:true});
+      setStep(form,target,{focus:true,focusTitle:true});
       save(form);
       return;
     }

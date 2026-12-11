@@ -1361,6 +1361,43 @@
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-session-live-heading{flex-wrap:wrap}
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-session-live-actions>*{max-width:100%}
 }
+/* HX14 · Guided execution: stable hierarchy in both operational roles.
+ * Preserve the existing commands, DOM order, timer and sync status. */
+.m26-shell:is([data-m26-role="client"],[data-m26-role="coach"]) .m26-workspace .m26-session-live-v3 :is(.m26-session-live-primary,.m26-session-live-context,.m26-session-live-heading,.m26-session-live-heading>div,.m26-session-rest-countdown,.m26-session-rest-time){
+  min-inline-size:0;max-inline-size:100%;
+}
+.m26-shell:is([data-m26-role="client"],[data-m26-role="coach"]) .m26-workspace .m26-session-live-v3 .m26-session-live-heading{
+  flex-wrap:wrap;
+}
+.m26-shell:is([data-m26-role="client"],[data-m26-role="coach"]) .m26-workspace .m26-session-live-v3 :is(.m26-session-live-heading h2,.m26-session-live-heading h3,.m26-session-up-next strong,.m26-session-rest-guidance){
+  overflow-wrap:anywhere;
+}
+.m26-shell:is([data-m26-role="client"],[data-m26-role="coach"]) .m26-workspace .m26-session-live-v3 :is(.m26-session-live-actions,.m26-session-live-quick-actions) button{
+  box-sizing:border-box;min-inline-size:0;max-inline-size:100%;min-block-size:44px;
+  white-space:normal;overflow-wrap:anywhere;touch-action:manipulation;
+}
+.m26-shell:is([data-m26-role="client"],[data-m26-role="coach"]) .m26-workspace .m26-session-live-v3 .m26-session-rest-time{
+  flex-wrap:wrap;font-variant-numeric:tabular-nums;
+}
+@media(max-width:640px){
+  .m26-shell:is([data-m26-role="client"],[data-m26-role="coach"]) .m26-workspace .m26-session-live-v3 [data-session-rest-focus] .m26-session-live-actions{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;
+  }
+  .m26-shell:is([data-m26-role="client"],[data-m26-role="coach"]) .m26-workspace .m26-session-live-v3 [data-session-rest-focus] .m26-session-live-actions>button{
+    grid-column:1/-1;inline-size:100%;
+  }
+  .m26-shell:is([data-m26-role="client"],[data-m26-role="coach"]) .m26-workspace .m26-session-live-v3 [data-session-rest-focus] .m26-session-live-actions>button:is([data-session-action="rest-minus"],[data-session-action="rest-plus"]){
+    grid-column:auto;
+  }
+  .m26-shell:is([data-m26-role="client"],[data-m26-role="coach"]) .m26-workspace .m26-session-live-v3 :is([data-session-rest-focus],[data-session-live-entry]) button:is([data-session-action="next"],[data-session-action="complete-set"]){
+    min-block-size:52px;min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;
+  }
+}
+@media(forced-colors:active){
+  .m26-shell:is([data-m26-role="client"],[data-m26-role="coach"]) .m26-workspace .m26-session-live-v3 :is(.m26-session-live-actions,.m26-session-live-quick-actions) button:focus-visible{
+    outline:2px solid Highlight;outline-offset:2px;
+  }
+}
 @media(prefers-reduced-motion:reduce){
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3 .m26-client-home-primary-zone .m26-today-action.is-primary,
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3 .m26-client-home-glance>button{transition:none}
@@ -2603,7 +2640,7 @@
    min-height:76px;padding:.45rem .2rem;
  }
  .m26-shell[data-m26-role="admin"] .m26-workspace .m26-admin-user360 .m26-admin-user-directory-tools{
-   gap:.45rem;
+   gap:.45rem;grid-template-columns:minmax(0,1fr);
  }
 }
 @media(forced-colors:active){
@@ -2848,7 +2885,7 @@
   color:var(--stitch-text);letter-spacing:-.035em;text-wrap:balance;overflow-wrap:anywhere;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-status>p{
-  margin:0;color:var(--stitch-muted);font-size:.875rem;line-height:1.55;
+  margin:0;color:var(--stitch-muted);font-size:clamp(.9375rem,1.4vw,1rem);line-height:1.6;max-inline-size:56ch;overflow-wrap:anywhere;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-primary-zone .m26-today-action.is-primary{
   min-height:52px;min-inline-size:0;border-radius:.75rem;grid-template-columns:auto minmax(0,1fr);
@@ -2960,7 +2997,7 @@
   font-size:1rem;color:var(--stitch-text);
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-compass-actions button small{
-  font-size:.8125rem;line-height:1.5;color:var(--stitch-muted);
+  font-size:.875rem;line-height:1.5;color:var(--stitch-muted);
   overflow-wrap:break-word;
 }
 @media(hover:hover) and (pointer:fine){
@@ -2992,7 +3029,7 @@
   display:grid;gap:.3rem;min-inline-size:0;padding-inline:.15rem;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-home-compass-heading small{
-  color:var(--stitch-muted);font-size:.8rem;line-height:1.5;
+  color:var(--stitch-muted);font-size:.875rem;line-height:1.5;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-home-compass-actions button{
   touch-action:manipulation;overflow-wrap:anywhere;
@@ -3614,6 +3651,20 @@
   -webkit-overflow-scrolling:touch;
   overscroll-behavior-inline:contain;
 }
+/* HX13: native, keyboard-accessible evidence tables in the metric card. */
+.m26-shell[data-m26-role] .m26-main [data-m26-period-table] > summary{
+  min-block-size:44px;box-sizing:border-box;align-content:center;
+  overflow-wrap:anywhere;cursor:pointer;
+}
+.m26-shell[data-m26-role] .m26-main [data-m26-period-table] .m26-data-table-wrap[tabindex="0"]{
+  box-sizing:border-box;scroll-padding-inline:.5rem;
+}
+.m26-shell[data-m26-role] .m26-main :is([data-m26-period-table] > summary,[data-m26-period-table] .m26-data-table-wrap,[data-m26-period-table][tabindex="-1"]):focus-visible{
+  outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:-2px;
+}
+@media(forced-colors:active){
+  .m26-shell[data-m26-role] .m26-main :is([data-m26-period-table] > summary,[data-m26-period-table] .m26-data-table-wrap,[data-m26-period-table][tabindex="-1"]):focus-visible{outline-color:Highlight}
+}
 .m26-shell[data-m26-role] .m26-main :is(
   .m26-empty,.m26-admin-empty,.m26-notice
 ){
@@ -3905,7 +3956,7 @@
  >div{min-inline-size:0}
  .m26-list-card-actions{
   display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:.65rem;
-  button{flex:0 0 auto;min-inline-size:max-content;max-inline-size:100%;min-block-size:44px;padding-inline:1rem;overflow-wrap:normal;word-break:normal}
+  button{flex:0 1 auto;box-sizing:border-box;min-inline-size:44px;max-inline-size:100%;min-block-size:44px;padding-inline:1rem;white-space:normal;overflow-wrap:anywhere;word-break:normal}
  }
 }
 /* SIGNATURE U110 · Admin factual tables: columns inspectable on touch */
@@ -3932,6 +3983,8 @@
 }
 .m26-shell[data-m26-role="admin"] .m26-main .m26-admin-table[role="region"] > table :is(th,td){
   min-inline-size:8.25rem;
+  max-inline-size:24rem;
+  overflow-wrap:anywhere;
 }
 .m26-shell[data-m26-role="admin"] .m26-main .m26-admin-table[role="region"] > table :is(th,td):first-child{
   min-inline-size:10rem;
@@ -4518,6 +4571,23 @@
 @media(max-width:900px){.m26-shell[data-m26-role="coach"] .m26-main .m26-builder-workbench-grid{grid-template-columns:minmax(0,1fr)}}
 .m26-shell[data-m26-role="admin"] .m26-workspace .m26-admin-route :is(.m26-admin-priority,.m26-admin-empty){background:var(--s360-emerald-raised)}
 .m26-shell[data-m26-role="admin"] .m26-workspace .m26-admin-route .m26-admin-priority{background:var(--s360-emerald-raised)}
+/* HX17 · Admin: incident hierarchy and readable resolution controls. */
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-operation-item{
+ min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;line-height:1.5;
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-operation-item :is(.m26-admin-operation-top,.m26-admin-operation-meta){
+ display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:.5rem .8rem;min-inline-size:0;
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-operation-item .m26-admin-operation-title{flex:1 1 14rem;min-inline-size:0}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-operation-item .m26-admin-operation-title h3{line-height:1.25;overflow-wrap:anywhere}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-operation-item :is(.m26-admin-operation-priority,.m26-admin-operation-meta>span){max-inline-size:100%;min-inline-size:0;white-space:normal;overflow-wrap:anywhere}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-operation-resolve>summary{
+ box-sizing:border-box;min-block-size:44px;padding-block:.6rem;cursor:pointer;line-height:1.5;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-operation-resolve>summary small{display:block;line-height:1.5}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-operation-resolve :is(input,button){box-sizing:border-box;min-inline-size:0;max-inline-size:100%;min-block-size:44px}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-operation-resolve button{white-space:normal;overflow-wrap:anywhere}
+
 @media(min-width:641px){
   .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick:has(>button:nth-child(2):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
 }
@@ -4525,7 +4595,8 @@
 .m26-shell[data-m26-role] .m26-main .m26-crm-workspace{display:grid;grid-template-columns:minmax(12rem,.65fr) minmax(0,1.8fr);gap:1rem;align-items:start}
 .m26-crm-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(12rem,1fr);gap:1rem;padding:1rem;border:1px solid var(--iberfit-color-border);border-radius:.8rem;background:var(--iberfit-color-surface-base)}
 .m26-crm-toolbar label{display:grid;gap:.4rem;font-size:.8rem}
-.m26-crm-toolbar input,.m26-crm-toolbar select{width:100%;min-height:44px;box-sizing:border-box}
+.m26-crm-toolbar input,.m26-crm-toolbar select{width:100%;min-height:44px;min-inline-size:0;max-inline-size:100%;box-sizing:border-box}
+.m26-crm-toolbar label{min-inline-size:0;overflow-wrap:anywhere}
 .m26-crm-directory{display:grid;gap:.5rem;padding:1rem;border:1px solid var(--iberfit-color-border);border-radius:.9rem;background:var(--iberfit-color-surface-base)}
 .m26-crm-directory h2{font-size:1rem;margin:0 0 .4rem}.m26-crm-directory h2 span{font-variant-numeric:tabular-nums;color:var(--iberfit-color-gold-300)}
 .m26-crm-person{display:flex;align-items:center;gap:.65rem;text-align:left;width:100%;min-width:0;min-height:64px;padding:.65rem;border:1px solid var(--iberfit-color-border);border-radius:.65rem;background:transparent;color:inherit}
@@ -4560,14 +4631,19 @@
 .m26-shell[data-m26-role="coach"] .m26-main .m26-coach-home-quick{grid-template-columns:repeat(3,minmax(0,1fr))}
 .m26-shell[data-m26-role="coach"] .m26-main .m26-coach-home-quick button{display:flex;align-items:center;justify-content:flex-start;gap:.8rem;min-height:60px;text-align:left}
 .m26-shell[data-m26-role="coach"] .m26-main .m26-client-directory-route{display:grid;gap:.8rem}
-.m26-shell[data-m26-role="coach"] .m26-main .m26-client-controls{display:grid;grid-template-columns:minmax(12rem,2fr) repeat(4,minmax(0,1fr));align-items:end;gap:.6rem}
+.m26-shell[data-m26-role="coach"] .m26-main .m26-client-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));align-items:end;gap:.75rem}
+.m26-shell[data-m26-role="coach"] .m26-main .m26-client-controls>label{min-inline-size:0;overflow-wrap:anywhere}
+.m26-shell[data-m26-role="coach"] .m26-main .m26-client-controls>label:has([data-client-search]){grid-column:1/-1}
+.m26-shell[data-m26-role="coach"] .m26-main .m26-client-controls :is(input,select,button){box-sizing:border-box;min-inline-size:0;max-inline-size:100%;min-block-size:44px}
+.m26-shell[data-m26-role="coach"] .m26-main .m26-client-controls :is(input,select){inline-size:100%}
+.m26-shell[data-m26-role="coach"] .m26-main .m26-client-controls>label[hidden]{display:none}
 .m26-client-controls>button{grid-column:1/-1;justify-self:start;min-height:44px}
 .m26-directory-results>.m26-empty{padding:2.5rem 1rem;text-align:center}
 .m26-shell[data-m26-role="client"] .m26-main .m26-client-home-feature{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);align-items:stretch;gap:1rem}
 .m26-shell[data-m26-role="client"] .m26-main .m26-client-home-primary-zone{display:grid;align-content:center;gap:1rem;padding:1.4rem;border:1px solid var(--iberfit-color-border-strong);border-radius:1.2rem;background:var(--s360-emerald-deep)}
 @media(max-width:1100px){
- .m26-shell[data-m26-role="coach"] .m26-main .m26-client-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
- .m26-client-controls>label:first-child{grid-column:1/-1}
+ .m26-shell[data-m26-role="coach"] .m26-main .m26-client-controls{grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))}
+ .m26-shell[data-m26-role="coach"] .m26-main .m26-client-controls>label:first-child{grid-column:1/-1}
  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command{grid-template-columns:minmax(0,1fr)}
  .m26-crm-actions{grid-template-columns:minmax(0,1fr)}
 }
@@ -4785,6 +4861,24 @@
 ){
  color:var(--iberfit-color-forest-900);
 }
+/* HX17 · Coach: glanceable facts, no hidden data or new counters. */
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance>span{
+ display:grid;align-content:start;gap:.3rem;min-inline-size:0;overflow-wrap:anywhere;line-height:1.45;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance>span>strong{
+ font-variant-numeric:tabular-nums lining-nums;font-size:clamp(1rem,2vw,1.25rem);line-height:1.25;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-actions{
+ display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;min-inline-size:0;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-actions>button{
+ box-sizing:border-box;min-inline-size:0;max-inline-size:100%;min-block-size:48px;white-space:normal;overflow-wrap:anywhere;
+}
+@media(max-width:390px){
+ .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance{grid-template-columns:minmax(0,1fr)}
+ .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-actions>button{inline-size:100%}
+}
+
 .m26-shell[data-m26-role="coach"] .m26-main :is(
  .m26-session-builder-v2,.m26-planning-workbench-v2,
  .m26-session-live-v3,.m26-client-directory-route
@@ -4976,8 +5070,9 @@
   margin:.25rem 0;line-height:1.5;max-width:65ch;
 }
 .m26-shell[data-m26-role="client"] .m26-main .m26-planning-publication-grid .m26-client-content-details>summary{
-  min-block-size:44px;display:flex;align-items:center;gap:.4rem;
+  min-block-size:48px;display:flex;align-items:center;gap:.4rem;
   font-weight:650;cursor:pointer;touch-action:manipulation;
+  overflow-wrap:anywhere;
 }
 .m26-shell[data-m26-role="client"] .m26-main .m26-planning-publication-grid .m26-client-content-details>summary::before{
   content:"+";font-size:1.15em;color:var(--iberfit-color-gold-300);
@@ -5105,21 +5200,24 @@
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-greeting h2{
  font-family:var(--iberfit-font-family-editorial,Georgia,serif);
  font-size:clamp(2rem,4.2vw,3.4rem);
- font-weight:500;line-height:1.08;letter-spacing:-.035em;text-wrap:balance;
+ font-weight:500;line-height:1.12;letter-spacing:-.035em;text-wrap:balance;
+ min-inline-size:0;overflow-wrap:anywhere;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3 .m26-client-home-greeting p{
  max-inline-size:56ch;line-height:1.6;
 }
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-copy h2{
  font-family:var(--iberfit-font-family-ui,system-ui,sans-serif);
- font-weight:620;font-size:clamp(1.7rem,2.7vw,2.5rem);line-height:1.15;letter-spacing:-.032em;
+ font-weight:620;font-size:clamp(1.7rem,2.7vw,2.5rem);line-height:1.2;letter-spacing:-.032em;
+ min-inline-size:0;overflow-wrap:anywhere;text-wrap:balance;
 }
 .m26-shell[data-m26-role="admin"] .m26-workspace .m26-main .m26-admin-hero :is(h1,h2){
  font-family:var(--iberfit-font-family-ui,system-ui,sans-serif);
- font-weight:650;font-size:clamp(1.65rem,2.6vw,2.45rem);line-height:1.14;letter-spacing:-.03em;
+ font-weight:650;font-size:clamp(1.65rem,2.6vw,2.45rem);line-height:1.2;letter-spacing:-.03em;
+ min-inline-size:0;overflow-wrap:anywhere;text-wrap:balance;
 }
 .m26-shell[data-m26-role="client"] .m26-main .m26-route-intro :is(h2,h3){
- text-wrap:balance;line-height:1.2;
+ text-wrap:balance;line-height:1.25;overflow-wrap:anywhere;
 }
 .m26-shell[data-m26-role] .m26-main :is(.m26-route-intro,.m26-admin-hero)>div{
  min-inline-size:0;
