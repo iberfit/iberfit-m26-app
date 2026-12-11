@@ -245,6 +245,11 @@ export function createClientWearableInvitationController({root,identityProvider=
     }
     // Non-modal: no focus theft, no forced permission prompt and no overlay over the app.
   }
+  function yieldToExplicitHelp(){
+    // Only yield the passive surface. Never interrupt a permission ceremony
+    // or persist a dismissal on the user's behalf.
+    if(!busy&&!pendingNativeKey&&!nativeRequestKey)close();
+  }
   function refresh(){if(!mounted||scheduled)return;scheduled=true;queueMicrotask(render);}
   function openDevicePickerWhenReady(){
     const picker=root.querySelector?.('[data-m26-device-link-picker]');
@@ -402,6 +407,7 @@ export function createClientWearableInvitationController({root,identityProvider=
       if(mounted)return;mounted=true;
       doc?.addEventListener?.('click',click);doc?.addEventListener?.('keydown',keydown);
       root.addEventListener?.('m26:client-guided-welcome-completed',refresh);
+      root.addEventListener?.('m26:client-context-guide-requested',yieldToExplicitHelp);
       root.addEventListener?.('m26:native-wearables-ready',refresh);
       root.addEventListener?.('m26:connected360-native-permission-outcome',onNativePermissionOutcome);
       scope?.addEventListener?.('pageshow',onPageShow);refresh();
@@ -413,6 +419,7 @@ export function createClientWearableInvitationController({root,identityProvider=
       earlyNativeOutcome=null;nativePermissionRetry=false;
       doc?.removeEventListener?.('click',click);doc?.removeEventListener?.('keydown',keydown);
       root.removeEventListener?.('m26:client-guided-welcome-completed',refresh);
+      root.removeEventListener?.('m26:client-context-guide-requested',yieldToExplicitHelp);
       root.removeEventListener?.('m26:native-wearables-ready',refresh);
       root.removeEventListener?.('m26:connected360-native-permission-outcome',onNativePermissionOutcome);
       scope?.removeEventListener?.('pageshow',onPageShow);

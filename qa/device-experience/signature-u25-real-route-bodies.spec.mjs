@@ -90,13 +90,15 @@ for(const role of ['client','coach','admin']){
           selection.selectNodeContents(el);
           const lines=[...selection.getClientRects()].filter(r=>r.width>0&&r.height>0);
           return {width:rect.width,height:rect.height,text:el.textContent.trim(),lines:lines.length,
-            computedBreak:getComputedStyle(el).overflowWrap};
+            computedBreak:getComputedStyle(el).overflowWrap,wordBreak:getComputedStyle(el).wordBreak,overflow:el.scrollWidth>el.clientWidth+1};
         });
         expect(geometry.text.length).toBeGreaterThan(5);
         expect(geometry.width,'Coach action keeps a usable horizontal touch target').toBeGreaterThanOrEqual(110);
         expect(geometry.height).toBeGreaterThanOrEqual(44);
         expect(geometry.lines,'Coach action does not split into stacked letters').toBeLessThanOrEqual(2);
-        expect(geometry.computedBreak).toBe('normal');
+        expect(['normal','anywhere']).toContain(geometry.computedBreak);
+        expect(geometry.wordBreak).toBe('normal');
+        expect(geometry.overflow).toBe(false);
       }
 
       // U94: real calendar date semantics must survive all device widths

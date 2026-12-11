@@ -224,6 +224,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
   let touchRouteTicket=0;
   let cancelPendingCoachActionFocus=null;
   let lastMarkup='';
+  let renderedWorkspaceScope=null;
   let adaptiveWindow=null;
   let interactionPointerTarget=null;
   let interactionPointerId=null;
@@ -586,7 +587,14 @@ export function createShellController({ root, store, renderRoute = () => '', get
     // Same-route state refreshes still preserve the reader's disclosure state.
     const previousRole=String(root.querySelector?.('.m26-shell')?.getAttribute?.('data-m26-role')||'');
     const previousArea=String(root.querySelector?.('[data-m26-area][aria-current="page"]')?.getAttribute?.('data-m26-area')||'');
-    const includeMobileMore=previousRole===String(viewModel.identity?.role||'')&&previousArea===String(viewModel.activeArea||'');
+    const workspaceScope=JSON.stringify([state.identity?.id||'',viewModel.identity?.role||'',area,state.selectedClientId||'']);
+    const sameWorkspace=renderedWorkspaceScope===workspaceScope;
+    const active=root.ownerDocument?.activeElement;
+    const focusedMore=active?.closest?.('details.m26-client-bottom-nav-more');
+    const focusedMoreKey=sameWorkspace&&focusedMore&&root.contains?.(focusedMore)
+      ?active.matches?.('summary')?'summary':active.hasAttribute?.('data-m26-client-context-guide-open')?'guide':active.getAttribute?.('data-m26-area')||null
+      :null;
+    const includeMobileMore=previousRole===String(viewModel.identity?.role||'')&&previousArea===String(viewModel.activeArea||'')&&sameWorkspace;
     if(!includeMobileMore){
       const oldMobileMore=root.querySelector?.('details.m26-mobile-more[open]');
       if(oldMobileMore)setMobileMoreOpen(oldMobileMore,false);
@@ -603,6 +611,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     closeCoachCommandPalette(root.ownerDocument,{restoreFocus:false});
     root.innerHTML = markup;
     lastMarkup=markup;
+    renderedWorkspaceScope=workspaceScope;
     restoreDisclosureContinuity(disclosureSnapshot);
     markQaShellStage('dom-committed',area,Date.now()-shellStartedAt);
     syncAdaptiveLayout();
@@ -615,6 +624,17 @@ export function createShellController({ root, store, renderRoute = () => '', get
     enhanceExerciseHistoryWindow({root,viewModel});
     revalidatePendingSessionEntry(root,{state,now:new Date(),buildContext:buildAdaptiveSessionContext,buildDecision:buildSessionEntryDecision});
     clearClientSwitchBusy();
+    // The old DOM can be replaced by a same-route background refresh while
+    // the user navigates the disclosure. Restore only that exact focus.
+    if(focusedMoreKey){
+      const more=root.querySelector?.('details.m26-client-bottom-nav-more');
+      const summary=more?.querySelector?.(':scope > summary');
+      const destination=focusedMoreKey==='summary'?summary:
+        more?.open?clientMoreMenuItems(more).find(item=>focusedMoreKey==='guide'
+          ?item.hasAttribute?.('data-m26-client-context-guide-open')
+          :item.getAttribute?.('data-m26-area')===focusedMoreKey):null;
+      (destination||summary)?.focus?.({preventScroll:true});
+    }
     markQaShellStage('enhancements-complete',area,Date.now()-shellStartedAt);
     root.dispatchEvent(new CustomEvent('m26:shell-rendered',{bubbles:false,detail:{role:viewModel.identity?.role||'',area:viewModel.activeArea||''}}));
     // QA-only elapsed timing: distinguish synchronous event-listener load
@@ -1337,6 +1357,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     unsubscribe=null;
     teardownSessionFocus({root});
     lastMarkup='';
+    renderedWorkspaceScope=null;
     clearClientSwitchBusy();
   }
 

@@ -685,6 +685,16 @@ export function createClientContextualGuideController({
     destination.click?.();
     return true;
   }
+  function requestExplicitTip(ctx,tip){
+    if(!ctx||!tip||clientGuideSuppressed(root))return false;
+    // Explicit help takes precedence over a passive device invitation, not
+    // over a modal, ongoing workout or welcome journey. No consent is changed.
+    if(!doc?.querySelector?.('[data-m26-guided-tour],[data-guidance-popover],dialog[open]')){
+      const EventCtor=scope?.CustomEvent||globalThis.CustomEvent;
+      if(typeof EventCtor==='function')root.dispatchEvent?.(new EventCtor('m26:client-context-guide-requested'));
+    }
+    return show(ctx,tip,{force:true});
+  }
   function click(event){
     const ctx=context();
     if(!ctx)return;
@@ -707,7 +717,7 @@ export function createClientContextualGuideController({
       }
       const current=area(root)||'hoy';
       const tip=eligibleTip(ctx,current,{force:true});
-      if(tip)show(ctx,tip,{force:true});
+      if(tip)requestExplicitTip(ctx,tip);
       return;
     }
     if(event.target?.closest?.('[data-m26-client-context-guide-action]')){
@@ -757,7 +767,7 @@ export function createClientContextualGuideController({
       const ctx=context();
       const current=area(root)||'hoy';
       const tip=ctx?eligibleTip(ctx,current,{force:true}):null;
-      return tip?show(ctx,tip,{force:true}):false;
+      return tip?requestExplicitTip(ctx,tip):false;
     },
     destroy(){
       if(!mounted)return;
