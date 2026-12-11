@@ -89,6 +89,19 @@ jobs:
           mkdir -p /tmp/ex94c6
           node qa/ex77/verify_preparation_isolated.mjs 2>&1 | tee /tmp/ex94c6/postgres.txt
           node qa/ex94/verify-sql-wire-composition.mjs /tmp/ex94c6/postgres.txt | tee /tmp/ex94c6/wire.txt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned native Chromium
+        run: |
+          python -m pip install --only-binary :all: playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Exact SQL wire with native encrypted journal and reload
+        run: |
+          set -euo pipefail
+          python qa/ex93/verify_ordinary_transition_wire_browser.py /tmp/ex94c6/postgres.txt 2>&1 | tee /tmp/ex94c6/native-wire.txt
+          python qa/ex93/verify_ordinary_journal_browser.py 2>&1 | tee /tmp/ex94c6/native-journal.txt
+          python qa/ex93/verify_ordinary_start_browser.py 2>&1 | tee /tmp/ex94c6/native-start.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
