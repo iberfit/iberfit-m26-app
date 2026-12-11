@@ -114,6 +114,21 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
     }):null});
   }
 
+  // The demand controller only compares the current owner, hydration and
+  // last ACK. Never clone the completed training archive for this decision.
+  // Exact defensive ACK copy preserves the existing freshness fingerprint.
+  function getClientHistoryDemandSnapshot(){
+    return Object.freeze({
+      ...getSessionActorSnapshot(),
+      activeArea:state.activeArea||'',
+      hydration:Object.freeze({
+        status:state.hydration?.status,
+        confirmedAt:state.hydration?.confirmedAt,
+      }),
+      lastAck:clone(state.lastAck??null),
+    });
+  }
+
   // Navigation intents need only the current actor and selected workspace.
   // Return primitive fields and a defensive actor projection, not history.
   function getWorkspaceScopeSnapshot(){
@@ -325,5 +340,5 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
     return ()=>selectionListeners.delete(listener);
   }
 
-  return Object.freeze({ setHydrationFast, hydrateFast, getState, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getWorkspaceScopeSnapshot, getDatedTrainingSnapshot, getSessionReviewScopeSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
+  return Object.freeze({ setHydrationFast, hydrateFast, getState, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getClientHistoryDemandSnapshot, getWorkspaceScopeSnapshot, getDatedTrainingSnapshot, getSessionReviewScopeSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
 }

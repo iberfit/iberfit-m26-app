@@ -1,0 +1,32 @@
+name: IBERFIT EX94D lightweight client history context
+on:
+  push:
+    branches: [test/ex94d-client-history-lightweight]
+permissions:
+  contents: read
+concurrency:
+  group: ex94d-client-history-lightweight
+  cancel-in-progress: true
+jobs:
+  native-node:
+    if: github.ref == 'refs/heads/test/ex94d-client-history-lightweight'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: History and owner context regression
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ex94d
+          node scripts/run_node_tests_offline.mjs --test tests/m26_client_history_demand_controller_free.test.mjs tests/m26_client_completed_history_store_free.test.mjs tests/m26_client_completed_history_loader_free.test.mjs tests/m26_client_completed_history_merge_free.test.mjs tests/m26_client_completed_history_pager_free.test.mjs tests/m26_free_history_application_qa_optin.test.mjs tests/m26_free_history_retry_no_polling.test.mjs tests/m26_auth_hydration_owner_lease.test.mjs 2>&1 | tee /tmp/ex94d/node.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ex94d-node-${{ github.sha }}
+          path: /tmp/ex94d/
+          retention-days: 14
