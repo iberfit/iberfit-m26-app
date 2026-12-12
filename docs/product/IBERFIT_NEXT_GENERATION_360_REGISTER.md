@@ -44,3 +44,8 @@ Custodia independiente M44 pendiente; no afirmar recuperación total de platafor
 
 ## NG01A · primer incremento
 Corrección del cálculo local CLS: máximo de ventanas de desplazamiento, separación <1s y duración <5s; excluir entradas con interacción reciente, inválidas o fuera de orden, mantener memoria O(1) y sin transporte. Referencia: https://web.dev/articles/cls . No cambia interfaz, almacenamiento, backend ni datos. No es una implementación completa de Web Vitals de campo (BFCache/visibilidad y agregación siguen pendientes). Pruebas deterministas añadidas; estado CI pendiente hasta certificar. 
+
+### Evidencia NG01A (Node 22.16.0, copias de blobs verificadas)
+- Base `896261a524a6`: módulo `fe92fd4b3f190673270f3d92d7aa1452e449397c`; 1/7 pasa, 6/7 fallan al aplicar la nueva suite.
+- Candidato `a402aa4e6d7976821c247f06196a42501041ad56`: módulo `eb696daa882aa1813b038ac97ad0c750b3e016f1`, dependencia `78e3a8e47c0e8c2f5398c921321f04d9b093673c`, suite `e05c06f1322c39976cd406f7d868d1771626b587`. Los tres hashes locales coinciden exactamente con GitHub. Resultado 7/7, 0 fallos, 0 omitidas. Se corrigió también el redondeo, que antes limitaba precisión a cuatro decimales incluso solicitando seis.
+- La red del contenedor no permite clonar el repositorio. Validación local limitada a la suite y dependencias verificadas, no regresión completa ni CI. Sin PR todavía, sin cambios en Canary/PROD. Próximo frente: revisar significado y procedencia de las decisiones de preparación Coach y su comportamiento ante datos ausentes o caducados, sin modificar prescripción.
