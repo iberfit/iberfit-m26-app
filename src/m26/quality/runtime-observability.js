@@ -58,6 +58,9 @@ export function createQualityRuntimeObservability({
   let fcpMs=null;
   let lcpMs=null;
   let cls=0;
+  let clsWindowStart=null;
+  let clsLastAt=-1;
+  let clsWindowValue=0;
   let interactionLatencyMaxMs=null;
   let longFrameCount=0;
   let longFrameMaxMs=null;
@@ -178,8 +181,19 @@ export function createQualityRuntimeObservability({
     observe('layout-shift',(entries)=>{
       for(const entry of entries){
         if(entry?.hadRecentInput===true)continue;
-        const value=finite(entry?.value);
-        if(value!==null&&value>=0)cls=rounded(cls+value,6);
+        const value=entry?.value;
+        const at=entry?.startTime;
+        if(!Number.isFinite(value)||value<0||!Number.isFinite(at)||at<0)continue;
+        // PerformanceObserver delivers entries in chronological order. Ignore
+        // malformed or stale entries rather than merging unrelated windows.
+        if(at<clsLastAt)continue;
+        if(clsWindowStart===null||at-clsLastAt>=1000||at-clsWindowStart>=5000){
+          clsWindowStart=at;
+          clsWindowValue=0;
+        }
+        clsLastAt=at;
+        clsWindowValue+=value;
+        cls=Math.max(cls,clsWindowValue);
       }
     });
 
@@ -226,7 +240,7 @@ export function createQualityRuntimeObservability({
       metrics:{
         fcpMs,
         lcpMs,
-        cls,
+        cls:rounded(cls,6),
         interactionLatencyMaxMs,
         interactionLatencyLabel:'candidate-not-inp',
         longFrameCount,

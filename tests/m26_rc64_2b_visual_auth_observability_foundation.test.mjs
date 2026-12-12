@@ -112,9 +112,9 @@ test('RC64.2B1 field-local observability captures vitals long frames and sanitiz
     {startTime:845.678},
   ]);
   observers.get('layout-shift')?.emit([
-    {value:0.01,hadRecentInput:false},
-    {value:null,hadRecentInput:false},
-    {value:0.02,hadRecentInput:true},
+    {value:0.01,startTime:100,hadRecentInput:false},
+    {value:null,startTime:200,hadRecentInput:false},
+    {value:0.02,startTime:300,hadRecentInput:true},
   ]);
   observers.get('event')?.emit([
     {interactionId:0,duration:999},
