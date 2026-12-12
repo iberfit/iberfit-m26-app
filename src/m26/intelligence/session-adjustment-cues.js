@@ -16,10 +16,31 @@ function isAdverseTrend(row){
 function score(value){
   return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=10?value:null;
 }
+// A civil date or timezone-less timestamp does not establish a 72-hour
+// interval. Reject Date.parse's permissive calendar rollover as well.
+function preciseInstant(value){
+  if(typeof value!=='string')return NaN;
+  const match=/^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u.exec(value);
+  if(!match)return NaN;
+  const day=new Date(match[1]+'T00:00:00Z');
+  if(!Number.isFinite(day.getTime())||day.toISOString().slice(0,10)!==match[1])return NaN;
+  return Date.parse(value);
+}
 function recentTime(when,now,hours){
-  if(typeof when!=='string'||!when.trim())return false;
-  const at=Date.parse(when);
+  const at=preciseInstant(when);
   return Number.isFinite(at)&&Number.isFinite(now)&&at<=now&&now-at<=hours*3600000;
+}
+function comparableAdverseTrends(comparison){
+  // The canonical preparer compares exactly four confirmed check-ins and
+  // at most five distinct metrics. Never manufacture that provenance.
+  if(comparison?.available!==true||comparison.checkins!==4||
+    !Number.isInteger(comparison.compared)||comparison.compared<1||comparison.compared>ADVERSE_TRENDS.size||
+    !Array.isArray(comparison.signals)||comparison.signals.length>comparison.compared)return [];
+  const occurrences=new Map();
+  for(const row of comparison.signals){
+    if(ADVERSE_TRENDS.has(row?.key))occurrences.set(row.key,(occurrences.get(row.key)||0)+1);
+  }
+  return comparison.signals.filter(row=>occurrences.get(row?.key)===1&&isAdverseTrend(row));
 }
 function entry(kind,title,detail,source){
   return Object.freeze({kind,title,detail,source});
@@ -30,7 +51,7 @@ export function buildCoachSessionReviewCues(prep){
     automaticChange:false,coachReviewRequired:true,
   });
   if(prep?.kind!=='next-session-preparation'||prep?.safety?.coachConfirmationRequired!==true)return noEvidence();
-  const now=Date.parse(prep.generatedAt);
+  const now=preciseInstant(prep.generatedAt);
   if(!Number.isFinite(now))return noEvidence();
   const items=[];
   const recent=recentTime(prep.progress?.latestCheckinAt,now,MAX_CHECKIN_AGE_HOURS);
@@ -52,10 +73,7 @@ export function buildCoachSessionReviewCues(prep){
       'Confirmar con la persona cómo se encuentra; si procede, valorar menos exigencia, más descanso o una variante antes de prescribir cualquier cambio.',
       'Percepción voluntaria confirmada: '+factors.map(([label,value])=>label+' '+value+'/10').join(' · ')));
   }
-  const signals=recent&&prep.wellbeingShift?.available===true
-    ?(Array.isArray(prep.wellbeingShift.signals)?prep.wellbeingShift.signals:[])
-      .filter(isAdverseTrend)
-    :[];
+  const signals=recent?comparableAdverseTrends(prep.wellbeingShift):[];
   if(signals.length){
     items.push(entry('trend','Cambio respecto a registros anteriores',
       'Contrastar el cambio de bienestar con el Cliente. Revisar intensidad, volumen o recuperación solo después de escuchar su contexto.',
