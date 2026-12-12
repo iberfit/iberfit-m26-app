@@ -509,6 +509,9 @@ function nextSessionPreparation(execution,catalog,mediaMap,role){
     role,
     compact:true,
     fallback:false,
+    // During recovery the next movement may be inspected without mounting video.
+    enableViewer:true,
+    selectable:false,
   });
   const planned=next.prescription||{};
   const target=nextSessionTargetSummary(planned,exercise);
@@ -1039,7 +1042,7 @@ export function sessionBuilderReviewReadiness(draft,catalog){
     has('title')?'Indica un título válido para la sesión.':
     has('durationMinutes')?'La duración debe estar entre 10 y 240 minutos.':
     has('deliveryModality')?'Elige si la sesión es presencial o guiada en la aplicación.':
-    has('blocks')?'Añade ejercicios a la sesión antes de revisar.':
+    has('blocks')?'La sesión admite hasta 100 bloques. Reduce el número de bloques antes de revisar.':
     has('group')?'Completa el grupo de entrenamiento o ciérralo para corregirlo.':
     has('rounds')?'Revisa las rondas de los grupos.':
     has('exercise')?'Hay un ejercicio que ya no está disponible en la biblioteca.':
@@ -1049,7 +1052,7 @@ export function sessionBuilderReviewReadiness(draft,catalog){
     'Revisa los datos de la sesión antes de continuar.';
   const globalError=['clientId','title','durationMinutes','deliveryModality','blocks'].some(has);
   const targetBlockId=globalError?null:firstInvalidBuilderBlockId(draft,errors);
-  return {ready:false,reason:guidance,next:has('blocks')?'library':null,
+  return {ready:false,reason:guidance,next:null,
     ...(targetBlockId?{targetBlockId}:{})};
 }
 export function renderStrengthBulkEditor(draft,catalog,role){
@@ -1893,8 +1896,8 @@ export function renderReadyWorkoutRoadmap({execution,session,catalog,role='clien
   const kicker=coach?'Preparación profesional':'Antes de comenzar';
   const count=items.length+' '+(items.length===1?'paso previsto':'pasos previstos');
   const note=coach
-    ?'Prescripción, no ejecución. Confirma Inicio para comenzar y registra únicamente el trabajo realmente realizado.'
-    :'Objetivos planificados, no resultados. El entrenamiento comienza únicamente al pulsar Inicio.';
+    ?'Prescripción, no ejecución. Pulsa «Comenzar entrenamiento» y registra únicamente el trabajo realmente realizado.'
+    :'Objetivos planificados, no resultados. Para empezar, pulsa «Comenzar entrenamiento».';
   return '<section class="m26-session-ready-roadmap" data-signature-ready-playback="'+e(kind)+'" data-ready-step-count="'+e(items.length)+'" aria-label="Vista previa de la sesión">'+
     '<div class="m26-ready-roadmap-header"><div><p class="m26-eyebrow">'+e(kicker)+'</p><h3>'+e(title)+'</h3>'+
     '<span class="m26-ready-roadmap-count">'+e(count)+'</span></div>'+
@@ -2115,7 +2118,12 @@ export function renderGuidedExecution({execution,session,catalog,actionState,med
   }
 
   const step=currentStep(execution,session);
-  if(!step)return '<section class="m26-panel"><h2>Sesión finalizada</h2></section>';
+  if(!step)return `<section class="m26-panel m26-session-live-hero" data-session-step-unavailable>
+    ${professionalClientContext}${state}${sync}
+    <h2>No se ha podido mostrar el paso actual</h2>
+    <p>Guarda y vuelve a abrir la sesión. Si el problema continúa, revisa el estado de sincronización.</p>
+    <div class="m26-session-live-actions"><button type="button" class="m26-primary-action" data-session-action="exit-session">Guardar y salir</button></div>
+  </section>`;
 
   const ex=catalog.get(step.exerciseId)||step.exercise||{};
 const planned=step.prescription||{};
@@ -2334,7 +2342,7 @@ const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerci
         ${restNextCue}
         ${state}
         <div class="m26-session-live-actions">
-          ${restActive?'<button type="button" data-session-action="rest-minus">−15 s</button><button type="button" data-session-action="rest-plus">+15 s</button>':''}
+          ${restActive?'<button type="button" data-session-action="rest-minus" aria-label="Reducir el descanso 15 segundos">−15 s</button><button type="button" data-session-action="rest-plus" aria-label="Añadir 15 segundos de descanso">+15 s</button>':''}
           ${coachExtraSetReady?'<button type="button" class="m26-session-fast-action m26-session-extra-set-action" data-session-action="extra-set-now" aria-label="Añadir una serie extra y continuar directamente con ella">+ 1 serie y seguir</button>':''}${coachExtraGroupRoundReady?'<button type="button" class="m26-session-fast-action m26-session-extra-set-action" data-session-action="extra-group-round-now" aria-label="Añadir una ronda extra al bloque y continuar directamente con ella">+ 1 ronda y seguir</button>':''}
           <button type="button" class="m26-primary-action" data-session-action="next">${restActive?'Continuar ahora':e(nextCopy.label)}</button>
         </div>
@@ -2413,7 +2421,7 @@ const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerci
 
     <div class="m26-session-live-workbench is-${restActive?'rest':'active'}">
       ${clientMotion}
-      <main class="m26-session-live-primary" aria-label="Registro de la serie actual">
+      <main class="m26-session-live-primary" aria-label="${recorded?(restActive?'Descanso activo':'Serie registrada'):'Registro de la serie actual'}">
         ${setPanel}
         ${isCoach?currentExerciseHistory:''}
       </main>

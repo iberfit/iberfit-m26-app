@@ -254,7 +254,8 @@ test('UX03B independent prescriptions use civil dates and keep undated sessions 
   const model=clientPlanningCalendarModel(items,now);
   assert.equal(model.useCalendar,true);
   assert.equal(model.primaryDay,'2026-12-07');
-  assert.deepEqual(model.navigationDays,['2026-12-06','2026-12-07','2026-12-08','unscheduled']);
+  assert.deepEqual(model.calendarDays,['2026-12-06','2026-12-07','2026-12-08']);
+  assert.deepEqual(model.navigationDays,['2026-12-07','2026-12-08','unscheduled','2026-12-06']);
   const html=renderRc39Route({...view(items),rc39:{planningItems:items,generatedAt:now}});
   assert.match(html,/data-rc39-date-target="unscheduled"/u);
   assert.match(html,/data-rc39-date-target="2026-12-07"[^>]*aria-current="date"/u);
@@ -286,6 +287,7 @@ test('UX03B Planning exposes only the existing confirmed execution history, even
 test('Mastery calendar keeps ISO civil days chronological across month and year boundaries',()=>{
  const items=[{startAt:'2027-01-01'},{startAt:null},{startAt:'2026-12-31'},{startAt:'2026-12-02'},{startAt:'2026-12-10'}];
  const model=clientPlanningCalendarModel(items,'2026-12-07T14:00:00Z');
- assert.deepEqual(model.navigationDays,['2026-12-02','2026-12-10','2026-12-31','2027-01-01','unscheduled']);
+ assert.deepEqual(model.calendarDays,['2026-12-02','2026-12-10','2026-12-31','2027-01-01']);
+ assert.deepEqual(model.navigationDays,['2026-12-10','2026-12-31','2027-01-01','unscheduled','2026-12-02']);
  assert.equal(model.primaryDay,'2026-12-10');
 });

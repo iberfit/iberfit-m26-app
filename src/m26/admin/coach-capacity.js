@@ -1,4 +1,5 @@
 import {civilDateInTimeZone,parseCivilDate,parseDateValue} from '../domain/civil-date.js';
+import {normalizeAppointmentStatus} from '../domain/appointment.js';
 
 // Existing V26 availability table is empty in QA and PROD at introduction.
 // Define Sunday=0 explicitly; do not reinterpret historical rows silently.
@@ -87,10 +88,11 @@ function explicitInstant(value){
  if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/u.test(value)||!parseCivilDate(value.slice(0,10)))return null;
  const at=Date.parse(value);return Number.isFinite(at)?at:null;
 }
+// Reuse canonical appointment aliases; never promote pending, rescheduled or
+// no-show records into booked/completed time by inference.
 const statusKind=status=>({
- confirmada:'booked',confirmed:'booked',completada:'completed',completed:'completed',
- propuesta:'proposed',proposed:'proposed',cancelada:'cancelled',cancelled:'cancelled',canceled:'cancelled'
-})[String(status??'').toLowerCase()]||null;
+ confirmada:'booked',realizada:'completed',propuesta:'proposed',cancelada:'cancelled'
+})[normalizeAppointmentStatus(status)]||null;
 // Capacity is nominal recurring hours; occupancy is explicitly attributed
 // agenda time, not a count of clients, not attendance or workload, not an
 // assertion that all appointments were returned by the current projection.

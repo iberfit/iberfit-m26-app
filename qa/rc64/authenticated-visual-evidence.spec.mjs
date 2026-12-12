@@ -589,7 +589,24 @@ test('authenticated visual evidence uses Client-only QA plus privileged Coach ga
               await expect(more).toHaveAttribute('aria-expanded','true');
               const moreItems=page.locator('.m26-client-bottom-nav-menu [role="menuitem"]');
               await more.press('ArrowDown');
-              await expect(moreItems.first()).toBeFocused();
+              try{
+                await expect(moreItems.first()).toBeFocused();
+              }catch(error){
+                const diagnostic=await more.evaluate(summary=>{
+                  const details=summary.closest('details'),active=document.activeElement;
+                  const menu=details?.querySelector('[role="menu"]');
+                  const first=menu?.querySelector('[role="menuitem"]');
+                  return {summaryFocused:active===summary,firstFocused:active===first,
+                    activeTag:active?.tagName||null,activeRole:active?.getAttribute('role')||null,
+                    open:Boolean(details?.open),summaryTabIndex:summary.tabIndex,
+                    firstTabIndex:first?.tabIndex??null,firstInert:Boolean(first?.closest('[inert]')),
+                    firstHidden:Boolean(first?.closest('[hidden]')),
+                    firstVisible:Boolean(first?.getClientRects().length),
+                    menuScrollTop:menu?.scrollTop??null};
+                });
+                console.log('QA_CLIENT_MORE_FOCUS:'+JSON.stringify(diagnostic));
+                throw error;
+              }
               await page.keyboard.press('End');
               await expect(moreItems.last()).toBeFocused();
               await page.keyboard.press('Escape');

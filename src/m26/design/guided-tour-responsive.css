@@ -94,3 +94,52 @@
     scroll-padding-block:.5rem;
   }
 }
+
+/* HX2027 Signature · a single outer scroll owner on extremely short guides.
+ * At 480px and above, the compact grid keeps copy scrollable and actions visible;
+ * its outer overflow remains a fallback for exceptionally large text.
+ * Preserve the measured dock reservation, position, hidden state and handlers. */
+@media (max-width:690px) and (max-height:479px),
+       (min-width:691px) and (max-width:900px) and (max-height:650px){
+  .m26-client-context-guide:not([hidden]),
+  .m26-client-guided-welcome:not([hidden]){
+    grid-template-rows:auto auto auto;
+    align-content:start;
+  }
+  .m26-client-context-guide:not([hidden]) .m26-client-context-guide-copy,
+  .m26-client-guided-welcome:not([hidden]) .m26-client-guided-welcome-copy{
+    overflow:visible;
+    overflow-wrap:anywhere;
+    min-inline-size:0;
+    max-block-size:none;
+  }
+}
+@media (max-width:900px){
+  .m26-client-context-guide:not([hidden]) .m26-client-context-guide-actions,
+  .m26-client-guided-welcome:not([hidden]) .m26-client-guided-welcome-actions{
+    display:flex;
+    flex-wrap:wrap;
+    min-inline-size:0;
+  }
+  .m26-client-context-guide:not([hidden]) .m26-client-context-guide-actions>button,
+  .m26-client-guided-welcome:not([hidden]) .m26-client-guided-welcome-actions>button{
+    box-sizing:border-box;
+    min-block-size:44px;
+    min-inline-size:44px;
+    max-inline-size:100%;
+    white-space:normal;
+    overflow-wrap:anywhere;
+    scroll-margin-block:.5rem;
+  }
+  .m26-client-context-guide:not([hidden]) :is(button,a):focus-visible,
+  .m26-client-guided-welcome:not([hidden]) :is(button,a):focus-visible{
+    outline:2px solid var(--iberfit-color-focus,#D7BA7C);
+    outline-offset:-3px;
+  }
+}
+@media (max-width:900px) and (forced-colors:active){
+  .m26-client-context-guide:not([hidden]) :is(button,a):focus-visible,
+  .m26-client-guided-welcome:not([hidden]) :is(button,a):focus-visible{
+    outline-color:Highlight;
+  }
+}

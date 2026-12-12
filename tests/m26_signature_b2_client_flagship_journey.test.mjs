@@ -96,5 +96,9 @@ test('B2 presentation flags cannot authorize backend writes or session execution
   assert.match(added,/data-client-session-state/u);
   assert.match(added,/data-client-sessions-brief/u);
   assert.match(source,/data-client-session-card-state/u);
-  assert.doesNotMatch(cssB2,/data-workflow-action|data-session-action=/u);
+  assert.doesNotMatch(cssB2,/data-workflow-action/u);
+  // HX14 only styles four existing execution buttons; selectors do not grant actions.
+  const actionSelectors=[...cssB2.matchAll(/\[data-session-action="([^"]+)"\]/gu)].map(match=>match[1]).sort();
+  assert.deepEqual(actionSelectors,['complete-set','next','rest-minus','rest-plus']);
+  assert.doesNotMatch(cssB2.replace(/\[data-session-action="(?:complete-set|next|rest-minus|rest-plus)"\]/gu,''),/data-session-action/u);
 });

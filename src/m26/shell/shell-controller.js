@@ -28,6 +28,40 @@ function coachActionText(key,params={}){
   return iberfitDomainTranslate(key,{params});
 }
 
+// Keyboard support for the existing Client dock menu; native Tab and Escape
+// remain available. Never invoke a destination merely by moving focus.
+function clientMoreMenuItems(disclosure){
+  return [...(disclosure?.querySelectorAll?.('.m26-client-bottom-nav-menu [role="menuitem"]')||[])]
+    .filter(item=>!item.disabled&&item.getAttribute?.('aria-disabled')!=='true'&&!item.closest?.('[hidden]'));
+}
+function handleClientMoreNavigationKey(event){
+  if(event?.defaultPrevented||event?.altKey||event?.ctrlKey||event?.metaKey||event?.shiftKey)return false;
+  const key=event?.key;
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(key))return false;
+  const disclosure=event.target?.closest?.('details.m26-client-bottom-nav-more');
+  if(!disclosure)return false;
+  const summary=disclosure.querySelector?.(':scope > summary');
+  const fromSummary=Boolean(event.target?.closest?.('details.m26-client-bottom-nav-more > summary'));
+  const items=clientMoreMenuItems(disclosure);
+  const current=event.target?.closest?.('[role="menuitem"]');
+  const index=items.indexOf(current);
+  if(!items.length||(!fromSummary&&index<0))return false;
+  if(fromSummary){
+    if(!summary||!['ArrowDown','ArrowUp'].includes(key))return false;
+    disclosure.open=true;
+    disclosure.setAttribute?.('open','');
+    summary.setAttribute?.('aria-expanded','true');
+  }else if(!disclosure.open&&!disclosure.hasAttribute?.('open'))return false;
+  const last=items.length-1;
+  const next=fromSummary?(key==='ArrowUp'?last:0):key==='Home'?0:key==='End'?last:
+    key==='ArrowDown'?(index+1)%items.length:(index+last)%items.length;
+  event.preventDefault?.();
+  items[next].focus?.({preventScroll:true});
+  // The opened menu can scroll on compact screens; keep the focused row visible.
+  items[next].scrollIntoView?.({block:'nearest',inline:'nearest'});
+  return true;
+}
+
 function roleScopedArea(state,area){
   const value=String(area||'').trim();
   return String(state?.identity?.role||'').trim().toLowerCase()==='admin'
@@ -188,7 +222,9 @@ export function createShellController({ root, store, renderRoute = () => '', get
   let needsFreshState=false;
   let generation=0;
   let touchRouteTicket=0;
+  let cancelPendingCoachActionFocus=null;
   let lastMarkup='';
+  let renderedWorkspaceScope=null;
   let adaptiveWindow=null;
   let interactionPointerTarget=null;
   let interactionPointerId=null;
@@ -551,7 +587,14 @@ export function createShellController({ root, store, renderRoute = () => '', get
     // Same-route state refreshes still preserve the reader's disclosure state.
     const previousRole=String(root.querySelector?.('.m26-shell')?.getAttribute?.('data-m26-role')||'');
     const previousArea=String(root.querySelector?.('[data-m26-area][aria-current="page"]')?.getAttribute?.('data-m26-area')||'');
-    const includeMobileMore=previousRole===String(viewModel.identity?.role||'')&&previousArea===String(viewModel.activeArea||'');
+    const workspaceScope=JSON.stringify([state?.identity?.id||'',viewModel.identity?.role||'',area,state?.selectedClientId||'']);
+    const sameWorkspace=renderedWorkspaceScope===workspaceScope;
+    const active=root.ownerDocument?.activeElement;
+    const focusedMore=active?.closest?.('details.m26-client-bottom-nav-more');
+    const focusedMoreKey=sameWorkspace&&focusedMore&&root.contains?.(focusedMore)
+      ?active.matches?.('summary')?'summary':active.hasAttribute?.('data-m26-client-context-guide-open')?'guide':active.getAttribute?.('data-m26-area')||null
+      :null;
+    const includeMobileMore=previousRole===String(viewModel.identity?.role||'')&&previousArea===String(viewModel.activeArea||'')&&sameWorkspace;
     if(!includeMobileMore){
       const oldMobileMore=root.querySelector?.('details.m26-mobile-more[open]');
       if(oldMobileMore)setMobileMoreOpen(oldMobileMore,false);
@@ -569,6 +612,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     root.innerHTML = markup;
     lastMarkup=markup;
     restoreDisclosureContinuity(disclosureSnapshot);
+    renderedWorkspaceScope=workspaceScope;
     markQaShellStage('dom-committed',area,Date.now()-shellStartedAt);
     syncAdaptiveLayout();
     enhanceCoachActionCenter({root,shellVm:viewModel,state,coachCockpit:getCoachCockpit()});
@@ -580,6 +624,17 @@ export function createShellController({ root, store, renderRoute = () => '', get
     enhanceExerciseHistoryWindow({root,viewModel});
     revalidatePendingSessionEntry(root,{state,now:new Date(),buildContext:buildAdaptiveSessionContext,buildDecision:buildSessionEntryDecision});
     clearClientSwitchBusy();
+    // The old DOM can be replaced by a same-route background refresh while
+    // the user navigates the disclosure. Restore only that exact focus.
+    if(focusedMoreKey){
+      const more=root.querySelector?.('details.m26-client-bottom-nav-more');
+      const summary=more?.querySelector?.(':scope > summary');
+      const destination=focusedMoreKey==='summary'?summary:
+        more?.open?clientMoreMenuItems(more).find(item=>focusedMoreKey==='guide'
+          ?item.hasAttribute?.('data-m26-client-context-guide-open')
+          :item.getAttribute?.('data-m26-area')===focusedMoreKey):null;
+      (destination||summary)?.focus?.({preventScroll:true});
+    }
     markQaShellStage('enhancements-complete',area,Date.now()-shellStartedAt);
     root.dispatchEvent(new CustomEvent('m26:shell-rendered',{bubbles:false,detail:{role:viewModel.identity?.role||'',area:viewModel.activeArea||''}}));
     // QA-only elapsed timing: distinguish synchronous event-listener load
@@ -745,7 +800,9 @@ export function createShellController({ root, store, renderRoute = () => '', get
 
   function reconcileRouteRender(area){
     const expected=String(area||'');
+    const version=generation,ticket=touchRouteTicket;
     queueMicrotask(()=>{
+      if(version!==generation||ticket!==touchRouteTicket||!unsubscribe)return;
       // Skip an expensive, full-history state clone when the route changed
       // again or its authenticated DOM is already on the intended area.
       const active=store.getNavigationSnapshot?.()?.activeArea;
@@ -760,7 +817,9 @@ export function createShellController({ root, store, renderRoute = () => '', get
   }
 
   function focusMain(){
+    const version=generation,ticket=touchRouteTicket;
     queueMicrotask(()=>{
+      if(version!==generation||ticket!==touchRouteTicket||!unsubscribe)return;
       const main=root.querySelector?.('#m26-main');
       if(!main)return;
       // Coach U38 may hold a 45-page immutable archive. Native focus with
@@ -794,26 +853,32 @@ export function createShellController({ root, store, renderRoute = () => '', get
     if(!safe)return false;
     const target=root.querySelector?.(COACH_ACTION_FOCUS_TARGETS[safe]);
     if(!target)return false;
-    try{target.scrollIntoView?.({behavior:'smooth',block:'start'});}catch{target.scrollIntoView?.();}
+    const reducedMotion=root.ownerDocument?.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true;
+    try{target.scrollIntoView?.({behavior:reducedMotion?'instant':'smooth',block:'start'});}catch{target.scrollIntoView?.();}
     try{target.focus?.({preventScroll:true});}catch{target.focus?.();}
     return true;
   }
   function scheduleCoachActionTargetFocus(key){
     const safe=normalizedCoachActionFocus(key);
     if(!safe)return null;
+    cancelPendingCoachActionFocus?.();
+    const version=generation,ticket=touchRouteTicket;
     let active=true;
+    const cancel=()=>{
+      if(!active)return;
+      active=false;
+      root.removeEventListener?.('m26:shell-rendered',onRendered);
+      if(cancelPendingCoachActionFocus===cancel)cancelPendingCoachActionFocus=null;
+    };
     const onRendered=()=>{
       if(!active)return;
-      active=false;
-      root.removeEventListener?.('m26:shell-rendered',onRendered);
+      cancel();
+      if(version!==generation||ticket!==touchRouteTicket||!unsubscribe)return;
       if(!focusCoachActionTarget(safe))focusMain();
     };
+    cancelPendingCoachActionFocus=cancel;
     root.addEventListener?.('m26:shell-rendered',onRendered,{once:true});
-    return ()=>{
-      if(!active)return;
-      active=false;
-      root.removeEventListener?.('m26:shell-rendered',onRendered);
-    };
+    return cancel;
   }
 
   function markClientSwitchBusy(source){
@@ -957,6 +1022,11 @@ export function createShellController({ root, store, renderRoute = () => '', get
         if(next)details.setAttribute?.('open','');
         else details.removeAttribute?.('open');
         clientMoreSummary.setAttribute?.('aria-expanded',next?'true':'false');
+        if(next&&event.detail===0){
+          const first=clientMoreMenuItems(details)[0];
+          first?.focus?.({preventScroll:true});
+          first?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+        }
         return;
       }
     }
@@ -1136,7 +1206,13 @@ export function createShellController({ root, store, renderRoute = () => '', get
     }
   }
 
+  function onClientMoreKeyCapture(event){
+    // Own only the dock's four navigation keys, before other route handlers
+    // can consume them. Escape, Tab and all unrelated shortcuts remain native.
+    if(handleClientMoreNavigationKey(event))event.stopPropagation?.();
+  }
   function onKeyDown(event){
+    if(handleClientMoreNavigationKey(event))return;
     if(event?.key!=='Escape')return;
     const disclosure=root.querySelector?.('details.m26-mobile-more[open],details.m26-client-bottom-nav-more[open]');
     if(!disclosure)return;
@@ -1211,6 +1287,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     adaptiveWindow=root.ownerDocument?.defaultView||globalThis.window||null;
     root.addEventListener('click', onRoleChoiceClick, true);
     root.addEventListener('click', onClick);
+    root.addEventListener('keydown',onClientMoreKeyCapture,true);
     root.addEventListener('keydown',onKeyDown);
     root.addEventListener('change', onChange);
     root.addEventListener('input',onInputActivity);
@@ -1255,6 +1332,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     queuedState=null;
     needsFreshState=false;
     pendingI18nContinuitySnapshot=null;
+    cancelPendingCoachActionFocus?.();
     clearInteractionReleaseTimer();
     interactionPointerTarget=null;
     interactionPointerId=null;
@@ -1263,6 +1341,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     markTextEntryActive(null);
     root.removeEventListener('click', onRoleChoiceClick, true);
     root.removeEventListener('click', onClick);
+    root.removeEventListener('keydown',onClientMoreKeyCapture,true);
     root.removeEventListener('keydown',onKeyDown);
     root.removeEventListener('change', onChange);
     root.removeEventListener('input',onInputActivity);
@@ -1285,6 +1364,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     unsubscribe=null;
     teardownSessionFocus({root});
     lastMarkup='';
+    renderedWorkspaceScope=null;
     clearClientSwitchBusy();
   }
 

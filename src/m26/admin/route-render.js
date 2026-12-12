@@ -145,7 +145,7 @@ function coach360Card(coach={},canManageAvailability=false){
   return `<details class="m26-admin-coach360" data-admin-coach-id="${e(coach.coachId||coach.id||'')}">
     <summary>
       <span class="m26-admin-coach360-avatar" aria-hidden="true">${e(initial)}</span>
-      <span class="m26-admin-coach360-identity"><span class="m26-eyebrow">Coach IBERFIT</span><strong>${e(coach.name||'Coach')}</strong><small>${e(coach.email||'Perfil profesional')}</small></span>
+      <span class="m26-admin-coach360-identity"><span class="m26-eyebrow">Coach IBERFIT</span><strong>${e(coach.name||'Coach')}</strong><small>${e(coach.email||'Perfil profesional')}</small>${weekly?`<small data-admin-coach-load-preview="weekly"><span>Ocupación semanal</span> · ${e(weekly.value)}</small>`:evidence.basis==='legacy'?`<small data-admin-coach-load-preview="legacy"><span>Carga anterior</span> · ${e(evidence.percent)}%</small>`:''}</span>
       <span class="m26-admin-coach360-summary-metric"><strong>${e(coach.clientCount||0)}</strong><small>clientes</small></span>
       <span class="m26-admin-coach360-summary-metric"><strong>${e(coach.upcomingCount||0)}</strong><small>próximas</small></span>
       <span class="m26-admin-coach360-open">Ver perfil</span>
@@ -554,7 +554,7 @@ function clientCreateWizardForm(vm={}){
         <h4 data-client-create-heading>Crear cliente</h4>
         <p data-client-create-intro>Completa el expediente por etapas. Puedes volver atrás y el borrador se conserva de forma temporal durante esta sesión de IBERFIT.</p>
       </div>
-      <span data-client-draft-status class="m26-client-draft-status">Borrador temporal listo</span>
+      <span data-client-draft-status class="m26-client-draft-status" role="status" aria-atomic="true">Borrador temporal listo</span>
     </header>
     <nav class="m26-client-create-progress" aria-label="Pasos del alta">
       <span data-client-step-indicator="1" aria-current="step"><b>1</b><em>Datos</em></span>

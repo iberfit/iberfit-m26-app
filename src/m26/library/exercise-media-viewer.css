@@ -72,6 +72,7 @@ m26-exercise-media-viewer{display:block;min-width:0}
   font-family:var(--iberfit-font-family-editorial);
   font-size:clamp(1.25rem,2vw,1.7rem);
   line-height:1.15;
+  overflow-wrap:anywhere;
 }
 
 .m26-exercise-media-viewer-description{
@@ -121,14 +122,14 @@ m26-exercise-media-viewer{display:block;min-width:0}
   display:block;
   width:100%;
   height:auto;
-  max-height:calc(100dvh - 11rem);
+  max-height:max(12rem,calc(100dvh - 11rem));
   aspect-ratio:4/5;
   border:1px solid color-mix(in srgb,var(--iberfit-color-border-strong) 78%,transparent);
   border-radius:var(--iberfit-radius-lg);
   background:color-mix(in srgb,var(--iberfit-color-canvas) 88%,black);
   object-fit:contain;
   box-shadow:var(--iberfit-shadow-subtle);
-  touch-action:pinch-zoom;
+  touch-action:pan-y pinch-zoom;
 }
 
 .m26-exercise-media-viewer-frame figcaption{
@@ -149,7 +150,20 @@ m26-exercise-media-viewer{display:block;min-width:0}
   text-align:center;
 }
 
-.m26-exercise-media-viewer-error[hidden],.m26-exercise-media-viewer-image[hidden]{display:none}
+.m26-exercise-media-viewer-error[hidden],.m26-exercise-media-viewer-image[hidden],.m26-exercise-media-viewer-retry[hidden]{display:none}
+
+.m26-exercise-media-viewer-retry{
+  min-block-size:44px;min-inline-size:44px;max-inline-size:100%;
+  justify-self:center;padding:.65rem 1rem;white-space:normal;overflow-wrap:anywhere;
+  border:1px solid var(--iberfit-color-border-strong);border-radius:var(--iberfit-radius-md);
+  color:var(--iberfit-color-text-primary);background:var(--iberfit-color-surface-base);
+  font:inherit;cursor:pointer;touch-action:manipulation;
+}
+.m26-exercise-media-viewer-retry[aria-disabled="true"]{cursor:wait}
+.m26-exercise-media-viewer-retry:focus-visible{outline:2px solid var(--iberfit-color-focus);outline-offset:3px}
+@media(forced-colors:active){
+  .m26-exercise-media-viewer-retry:focus-visible{outline-color:Highlight}
+}
 
 @media(max-width:719px){
   .iberfit-dialog.m26-exercise-media-viewer-dialog{
@@ -186,8 +200,16 @@ m26-exercise-media-viewer{display:block;min-width:0}
   }
 
   .m26-exercise-media-viewer-image{
-    max-height:calc(100dvh - 8rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height:max(12rem,calc(100dvh - 8rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
   }
+}
+
+/* On short viewports, the entire viewer scrolls, including long titles.
+ * Avoid nested scrolling and keep the close control and every image reachable. */
+@media(max-height:480px){
+  .iberfit-dialog.m26-exercise-media-viewer-dialog{overflow-y:auto;overscroll-behavior:contain}
+  .m26-exercise-media-viewer-shell{display:block;min-height:0;max-height:none}
+  .m26-exercise-media-viewer-body{overflow:visible;scrollbar-gutter:auto}
 }
 
 @media(prefers-reduced-motion:reduce){

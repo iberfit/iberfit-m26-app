@@ -13,7 +13,8 @@ test('Client with no active sessions may still view confirmed completed workout 
  assert.match(rendered,/data-m43-completed-session/);
  assert.match(rendered,/Sesiones realizadas/);
  assert.match(rendered,/Completada/);
- assert.match(rendered,/1 registros/);
+ assert.match(rendered,/>1 registro<\/span>/);
+ assert.doesNotMatch(rendered,/>1 registros<\/span>/);
  assert.match(rendered,/Esfuerzo percibido 7\/10/);
  assert.doesNotMatch(rendered,/start-published-session/);
  assert.doesNotMatch(rendered,/NEVER_EXPOSE_PRIVATE_NOTE/);

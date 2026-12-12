@@ -5,6 +5,7 @@ import {areaAllowedForRole} from '../shell/navigation.js';
 import {buildCoachFollowUpPlan} from '../engagement/adherence-engine.js';
 import {renderAdminRoute} from '../admin/route-render.js';
 import {renderRc39Route} from '../rc39/route-render.js';
+import {renderCompletedSessionHistory} from '../rc39/completed-session-history.js';
 import {sessionHasExecutableBlocks,sessionReadyToStart,actorCanExecuteSession,sessionIdOf,clientIdOf} from '../rc39/session-policy.js';
 import {IBERFIT_UI_LOCALE,castilianEntityLabel,castilianOperationDetail,castilianPlatformLabel,castilianSourceLabel,castilianStatusLabel} from '../ui/castellano.js';
 import {formatIberfitDate,reportCivilDate} from '../domain/civil-date.js';
@@ -691,8 +692,11 @@ function renderClientPublishedStructure(projection,expectedClientId){
 
 function renderClientHoyRoute(vm) {
   const client=vm.clients?.[0]||null;
-  const trainingSurface=hasTrainingSurface(vm.serviceKind);
-  const serviceActive=trainingSurface&&client?.serviceActive!==false;
+  // The home must not offer routes the service-scoped shell rejects.
+  const trainingSurface=hasTrainingSurface(vm.serviceKind)&&vm.serviceKind!=='iri'&&
+    !['none','ended'].includes(client?.trainingServiceStatus)&&
+    (!Array.isArray(vm.clientNavigationAreas)||vm.clientNavigationAreas.includes('sesion'));
+  const serviceActive=trainingSurface&&client?.serviceActive!==false&&client?.trainingServiceStatus!=='paused';
   const name=client?.name||'IBERFIT';
   const communicationAvailable=vm?.clientGuide?.communicationAvailable!==false;
   const owner=String(client?.id||'').trim();
@@ -825,11 +829,11 @@ function renderClientHoyRoute(vm) {
   let primary;
   if(!trainingSurface&&client?.trainingServiceStatus==='ended'){
     primary={
-      area:'sesion',
+      area:'informes',
       eyebrow:'Entrenamiento finalizado',
       title:'Tu historial de entrenamiento',
-      detail:'El servicio ha finalizado, pero tus sesiones anteriores permanecen disponibles para consulta.',
-      markup:'<button type="button" class="m26-today-action is-primary" data-m26-area="sesion"><span aria-hidden="true">↗</span><strong>Ver mis sesiones</strong><small>Consulta tu historial sin iniciar sesiones nuevas.</small></button>',
+      detail:'El servicio de entrenamiento ha finalizado. En Informes puedes consultar tu historial disponible y los documentos publicados.',
+      markup:'<button type="button" class="m26-today-action is-primary" data-m26-area="informes"><span aria-hidden="true">↗</span><strong>Ver historial e informes</strong><small>Consulta los registros disponibles</small></button>',
     };
   }else if(!trainingSurface){
     const iriReady=client?.iri?.confirmed===true;
@@ -1009,12 +1013,13 @@ function renderClientHoyRoute(vm) {
       </section>
     </section>
 
-    ${renderClientTodayActivity()}
+    ${trainingSurface?renderClientTodayActivity():''}
     ${trainingSurface?renderClientWeekRail(upcoming,vm.rc39?.generatedAt||new Date()):''}
     ${clientCompass}
     </section>
+    ${clientOperationDisclosure(vm.operations||{})}
     ${trainingSurface?renderAthleticClientEvidence(vm.clientProgressSummary):''}
-    ${renderClientDayContext(vm.clientDayContext,{heroArea:primary.area})}
+    ${trainingSurface?renderClientDayContext(vm.clientDayContext,{heroArea:primary.area}):''}
 
     ${trainingSurface?`<section class="m26-client-home-glance" aria-label="Tu contexto de hoy">
       ${nextAppointment?`<button type="button" data-m26-area="planificacion" aria-label="Ver próxima cita en tu plan">
@@ -1034,8 +1039,8 @@ function renderClientHoyRoute(vm) {
       ${iriGlanceMarkup}
     </section>`:nextAppointment?`<section class="m26-client-home-glance" aria-label="Tu contexto de hoy"><div class="m26-client-home-appointment"><span>Próxima cita</span><strong>${escapeHtml(nextAppointment.dateLabel||'Por confirmar')}</strong><small>${escapeHtml(nextAppointment.title||'Tu cita IBERFIT')}</small></div></section>`:''}
 
-    ${renderClientTodayHealth(vm.wearables)}
-    ${healthActivationMarkup}
+    ${trainingSurface?renderClientTodayHealth(vm.wearables):''}
+    ${trainingSurface?healthActivationMarkup:''}
     ${trainingSurface?`<details class="m26-client-home-method-disclosure"><summary>Tu proceso de entrenamiento</summary>${renderClientTrainingJourney({planReady,projections,serviceActive,runnable,standaloneGuided,choiceRequired,first28:vm.clientFirst28})}</details>`:''}
 
     <details class="m26-client-home-secondary-disclosure">
@@ -1054,7 +1059,6 @@ function renderClientHoyRoute(vm) {
     ${trainingSurface?challengePreviewMarkup:''}
 
     ${nextActionMarkup}
-    ${clientOperationDisclosure(vm.operations||{})}
 
     ${agendaItems.length?`<section class="m26-panel m26-client-home-agenda">
       <div class="m26-panel-heading">
@@ -5141,6 +5145,10 @@ export function orderClientReports(items=[]){
 export function renderReportsRoute(vm){
   const isClient=vm.role==='client';
   const reports=isClient?orderClientReports(vm.reports):vm.reports;
+  const endedHistory=isClient&&Array.isArray(vm.endedTrainingHistory)
+    ?renderCompletedSessionHistory({executions:vm.endedTrainingHistory},{hideEmpty:true})||
+      '<section class="m26-panel m26-rc39-history" aria-label="Historial de entrenamientos"><div class="m26-panel-heading"><div><h3>Historial de entrenamientos</h3><p>No hay sesiones confirmadas disponibles en esta vista.</p></div></div></section>'
+    :'';
   const iriId=vm.latestIri?.id||'';
   const confirmedIriId=vm.iriDiagnosis?.confirmed===true?String(vm.iriDiagnosis.assessmentId||iriId||''):'';
   const diagnosis=confirmedIriId?vm.iriDiagnosis:null;
@@ -5154,7 +5162,7 @@ export function renderReportsRoute(vm){
     return `<div class="m26-route" data-iri-baseline-only="true"><section class="m26-route-intro"><div><p class="m26-eyebrow">Diagnóstico IRI</p><h2>Documentos del diagnóstico inicial</h2><p>El diagnóstico confirmado está disponible. Los informes de evolución requieren verificar primero el historial del cliente.</p></div></section>${iriDocuments||pending}</div>`;
   }
   const editor=vm.canManage&&hasTrainingSurface(vm.serviceKind)?`<form class="m26-panel m26-panel-soft m26-report-editor" data-workflow-form="report-approval" data-guided-required-form><div class="m26-panel-heading"><div><p class="m26-eyebrow">Edición profesional</p><h2>Preparar informe IBERFIT</h2><p>Los informes de entrenamiento se preparan desde sesiones confirmadas, sin depender del IRI inicial. Vista previa y borrador privado antes de publicar.</p></div>${badge('Formato A4 premium','neutral')}</div><input type="hidden" name="assessmentId" value="${escapeHtml(confirmedIriId)}"><input type="hidden" name="reportType" value=""><input type="hidden" name="premiumEvidenceSignature" value=""><input type="hidden" name="entityId" value="">${!confirmedIriId?'<div class="m26-notice" role="status"><strong>Evolución sin IRI inicial</strong><p>Puedes preparar, guardar y previsualizar un informe de entrenamiento. La aprobación se habilita al seleccionar un formato compatible con evidencia confirmada. La entrega al cliente siempre requiere una publicación posterior y expresa.</p></div>':''}<label class="m26-report-draft-picker">Borradores guardados<select data-report-draft-choice aria-label="Elegir borrador de informe"><option value="">Preparar un informe nuevo</option></select></label><div class="m26-field-grid"><label class="m26-wide">Título<input name="title" maxlength="140" value="Informe de evolución IBERFIT" required></label><label>Inicio del periodo<input type="date" name="periodStart" required></label><label>Fin del periodo<input type="date" name="periodEnd" required></label><label class="m26-wide">Resumen del periodo<textarea name="summary" maxlength="2500" required></textarea></label><label class="m26-wide">Conclusiones<textarea name="conclusions" maxlength="2500" required></textarea></label><label class="m26-wide">Recomendaciones y próximos pasos<textarea name="recommendations" maxlength="2500" required></textarea></label></div><section class="m26-report-preview" aria-label="Criterios de revisión del informe"><p class="m26-eyebrow">Revisión previa</p><h3>Comprobación editorial</h3><p>Confirma que el texto distingue datos objetivos, interpretación profesional y próximos pasos; evita diagnósticos y afirmaciones no respaldadas.</p><label><input type="checkbox" name="reviewAccepted" required> He revisado íntegramente el contenido y confirmo que está listo para aprobación interna.</label></section><p class="m26-field-help" data-guided-required-progress aria-live="polite"></p><div class="m26-inline-actions"><button type="button" data-workflow-action="save-report-draft">Guardar borrador</button><label class="m26-premium-coach-comment"><span>Comentario del coach</span><textarea name="coachComment" maxlength="2500" placeholder="Interpretación profesional, contexto o próximos pasos que quieras dejar registrados."></textarea></label><button type="submit" class="m26-primary-action" data-workflow-action="approve-report" ${confirmedIriId?'':'disabled aria-disabled="true" title="Selecciona primero un informe de entrenamiento con evidencia confirmada"'}>Aprobar informe interno</button></div>${workflowStatus('report')}</form>`:'';
-  return `<div class="m26-route"><section class="m26-route-intro"><div><p class="m26-eyebrow">Documentación</p><h2>${isClient?'Tus informes IBERFIT':'Informes y publicación'}</h2><p>${isClient?'Consulta tus informes de entrenamiento y, por separado, tu diagnóstico inicial y su documento de bioimpedancia.':'Los documentos del IRI se generan desde la evaluación confirmada. Los informes de evolución mantienen un ciclo separado de aprobación y publicación.'}</p></div>${badge(countLabel(vm.reports.length,'informe','informes'),'neutral')}</section>${clientDiagnosis}${iriDocuments}<section class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Seguimiento</p><h2>Informes de evolución</h2>${isClient?'<p>Los informes con periodo confirmado aparecen del más reciente al más antiguo.</p>':''}</div></div>${publicationList(reports,'report',isClient?'Aún no hay informes disponibles':'Sin informes de evolución preparados',{clientView:isClient})}</section>${editor}${!editor?workflowStatus('report'):''}</div>`;
+  return `<div class="m26-route"><section class="m26-route-intro"><div><p class="m26-eyebrow">Documentación</p><h2>${isClient?'Tus informes IBERFIT':'Informes y publicación'}</h2><p>${isClient?'Consulta tus informes de entrenamiento y, por separado, tu diagnóstico inicial y su documento de bioimpedancia.':'Los documentos del IRI se generan desde la evaluación confirmada. Los informes de evolución mantienen un ciclo separado de aprobación y publicación.'}</p></div>${badge(countLabel(vm.reports.length,'informe','informes'),'neutral')}</section>${endedHistory}${clientDiagnosis}${iriDocuments}<section class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Seguimiento</p><h2>Informes de evolución</h2>${isClient?'<p>Los informes con periodo confirmado aparecen del más reciente al más antiguo.</p>':''}</div></div>${publicationList(reports,'report',isClient?'Aún no hay informes disponibles':'Sin informes de evolución preparados',{clientView:isClient})}</section>${editor}${!editor?workflowStatus('report'):''}</div>`;
 }
 export function renderIntelligenceRoute(vm){
   if(lacksTrainingSurface(vm.serviceKind)){
@@ -5479,7 +5487,7 @@ export function renderLibraryRoute(vm){
   const credit=vm.mediaMap?renderExerciseMediaCredit():'';
   const canCreate=['coach','admin'].includes(String(vm.role||''));
   const creation=canCreate?`<details class="m26-panel m26-panel-soft m26-library-create-disclosure" data-exercise-create-panel><summary class="m26-library-create-trigger"><span><small>Catálogo IBERFIT</small><strong>Crear ejercicio personalizado</strong></span><span class="m26-library-create-open">Abrir o cerrar</span></summary><div class="m26-library-create-body"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Catálogo IBERFIT</p><h2>Crear ejercicio personalizado</h2><p>Añádelo una sola vez al catálogo canónico. Quedará disponible inmediatamente para planificar sesiones y pendiente de revisión profesional.</p></div>${badge('Coach · Admin','neutral')}</div><form data-exercise-create-form data-guided-required-form><div class="m26-field-grid"><label>Nombre del ejercicio<input name="nameEs" required minlength="2" maxlength="160" autocomplete="off" spellcheck="false"></label><label>Patrón<select name="pattern" required><option value="">Selecciona</option><option value="sentadilla">Sentadilla</option><option value="bisagra">Bisagra</option><option value="empuje horizontal">Empuje horizontal</option><option value="empuje vertical">Empuje vertical</option><option value="tracción horizontal">Tracción horizontal</option><option value="tracción vertical">Tracción vertical</option><option value="core">Core</option><option value="movilidad">Movilidad</option><option value="potencia">Potencia</option><option value="complementario">Complementario</option></select></label><label>Objetivo<select name="intent" required><option value="">Selecciona</option><option value="fuerza">Fuerza</option><option value="hipertrofia">Hipertrofia</option><option value="técnica">Técnica</option><option value="movilidad">Movilidad</option><option value="potencia">Potencia</option><option value="acondicionamiento">Acondicionamiento</option></select></label><label>Material<input name="equipment" required minlength="2" maxlength="80" placeholder="Ej. mancuerna, TRX, sin material"></label><label>Dificultad<select name="difficulty" required><option value="">Selecciona</option><option value="inicial">Inicial</option><option value="media">Media</option><option value="avanzada">Avanzada</option></select></label><label>Musculatura principal<input name="primaryMuscles" maxlength="960" placeholder="Ej. glúteos, cuádriceps"></label></div><details><summary>Completar indicaciones técnicas</summary><div class="m26-field-grid"><label>Musculatura secundaria<input name="secondaryMuscles" maxlength="960" placeholder="Separada por comas"></label><label>Claves técnicas<textarea name="cues" maxlength="2880" rows="3" placeholder="Una por línea o separadas por comas"></textarea></label><label>Ejecución<textarea name="instructionsEs" maxlength="4800" rows="4" placeholder="Pasos de ejecución"></textarea></label><label>Precauciones<textarea name="precautions" maxlength="2880" rows="3" placeholder="Solo cuando corresponda"></textarea></label></div></details><div class="m26-notice"><strong>Catálogo, no texto libre</strong><p>El ejercicio se crea con un ID estable IBERFIT, sin imagen hasta su validación. Las sesiones siguen aceptando únicamente ejercicios presentes en el catálogo.</p></div><p class="m26-field-help" data-guided-required-progress aria-live="polite"></p><button type="submit" class="m26-primary-action">Crear y añadir al catálogo</button><p data-exercise-create-status role="status" aria-live="polite"></p></form></div></details>`:'';
-  return `<div class="m26-route"><section class="m26-route-intro"><div><p class="m26-eyebrow">Biblioteca visual</p><h2>Ejercicios IBERFIT</h2><p>Organizados por musculatura principal, con indicaciones y referencias visuales validadas. El catálogo sigue siendo la fuente canónica y no admite escritura libre en las sesiones.</p></div>${badge(`${vm.total} ejercicios`,'neutral')}</section>${creation}<section class="m26-panel"><div class="m26-library-controls"><label>Buscar ejercicio<input type="search" data-library-search autocomplete="off" spellcheck="false" aria-describedby="m26-library-status"></label><label>Material<select data-library-filter="equipment"><option value="">Todo</option><option value="sin material">Sin material</option><option value="trx">TRX</option><option value="mancuerna">Mancuernas</option><option value="banda">Bandas</option><option value="máquina">Máquina</option></select></label><label>Patrón<select data-library-filter="pattern"><option value="">Todos</option><option value="sentadilla">Sentadilla</option><option value="empuje">Empuje</option><option value="tracción">Tracción</option><option value="bisagra">Bisagra</option><option value="core">Core</option></select></label><label>Referencia visual<select data-library-filter="visual"><option value="">Todas</option><option value="with-image">Con imagen validada</option><option value="without-image">Sin imagen</option><option value="with-video">Con vídeo aprobado</option><option value="without-video">Sin vídeo disponible</option><option value="with-both">Con imagen y vídeo</option></select></label><button type="button" data-library-clear>Limpiar filtros</button></div><div class="m26-library-groups" data-library-grid>${groups||emptyState('Biblioteca no cargada','No se pudo leer el catálogo local.')}</div><p id="m26-library-status" data-library-status role="status" aria-live="polite">Mostrando los ${vm.total} ejercicios del catálogo, agrupados por musculatura principal. Escribe para filtrar.</p>${credit}</section></div>`;
+  return `<div class="m26-route"><section class="m26-route-intro"><div><p class="m26-eyebrow">Biblioteca visual</p><h2>Ejercicios IBERFIT</h2><p>Organizados por musculatura principal, con indicaciones y referencias visuales validadas. El catálogo sigue siendo la fuente canónica y no admite escritura libre en las sesiones.</p></div>${badge(`${vm.total} ejercicios`,'neutral')}</section>${creation}<section class="m26-panel"><div class="m26-library-controls"><label>Buscar ejercicio<input type="search" data-library-search autocomplete="off" spellcheck="false" aria-describedby="m26-library-status"></label><label>Material<select data-library-filter="equipment"><option value="">Todo</option><option value="sin material">Sin material</option><option value="trx">TRX</option><option value="mancuerna">Mancuernas</option><option value="banda">Bandas</option><option value="máquina">Máquina</option></select></label><label>Patrón<select data-library-filter="pattern"><option value="">Todos</option><option value="sentadilla">Sentadilla</option><option value="empuje">Empuje</option><option value="tracción">Tracción</option><option value="bisagra">Bisagra</option><option value="core">Core</option></select></label><label>Referencia visual<select data-library-filter="visual"><option value="">Todas</option><option value="with-image">Con imagen validada</option><option value="without-image">Sin imagen</option><option value="with-video">Con vídeo aprobado</option><option value="without-video">Sin vídeo disponible</option><option value="with-both">Con imagen y vídeo</option></select></label><button type="button" data-library-clear>Limpiar filtros</button></div><p id="m26-library-status" data-library-status role="status" aria-live="polite" aria-atomic="true">Mostrando los ${vm.total} ejercicios del catálogo, agrupados por musculatura principal. Escribe para filtrar.</p><div class="m26-library-groups" data-library-grid>${groups||emptyState('Biblioteca no cargada','No se pudo leer el catálogo local.')}</div>${credit}</section></div>`;
 }
 
 function renderIntelligenceDecisionBrief(brief){
@@ -5630,7 +5638,7 @@ function clientBottomNavMore(currentKind,allowed,primaryAreas){
     ['ajustes','Ajustes','Preferencias y privacidad'],
   ].filter(([area])=>allowed.has(area)&&!primaryAreas.has(area)).map(([area,label,detail])=>
     `<button type="button" role="menuitem" data-m26-area="${escapeHtml(area)}"${currentKind===area?' aria-current="page"':''}><span>${escapeHtml(label)}</span><small>${escapeHtml(detail)}</small></button>`).join('');
-  return `<details class="m26-client-bottom-nav-more${active?' is-active':''}"><summary class="m26-client-bottom-nav-item${active?' is-active':''}" aria-haspopup="menu" aria-controls="m26-client-bottom-nav-menu" aria-expanded="false"><span class="m26-client-bottom-nav-icon" aria-hidden="true">${clientBottomNavIcon('mas')}</span><span class="m26-client-bottom-nav-label">Más</span></summary><div id="m26-client-bottom-nav-menu" class="m26-client-bottom-nav-menu" role="menu" aria-label="Más opciones">${destinations}<button type="button" role="menuitem" data-m26-client-context-guide-open><span>Guía IBERFIT</span><small>Explica esta pantalla cuando lo necesites</small></button></div></details>`;
+  return `<details class="m26-client-bottom-nav-more${active?' is-active':''}"><summary class="m26-client-bottom-nav-item${active?' is-active':''}" tabindex="0" aria-haspopup="menu" aria-controls="m26-client-bottom-nav-menu" aria-expanded="false"><span class="m26-client-bottom-nav-icon" aria-hidden="true">${clientBottomNavIcon('mas')}</span><span class="m26-client-bottom-nav-label">Más</span></summary><div id="m26-client-bottom-nav-menu" class="m26-client-bottom-nav-menu" role="menu" aria-label="Más opciones">${destinations}<button type="button" role="menuitem" data-m26-client-context-guide-open><span>Guía IBERFIT</span><small>Explica esta pantalla cuando lo necesites</small></button></div></details>`;
 }
 
 

@@ -100,6 +100,6 @@ test('GX viewer fences pending requests and restores focus safely when media is 
   assert.match(uiSource,/pendingViewerTrigger&&this\.contains\(pendingViewerTrigger\)/);
   assert.match(uiSource,/if\(dialog\.open\)return;\s*restoreViewerFocus\(\)/);
   assert.ok(uiSource.indexOf("image.addEventListener?.('load',ready)")<uiSource.indexOf('if(src){image.src=src;'));
-  assert.match(viewerCss,/\.m26-exercise-media-viewer-image\[hidden\]\{display:none\}/);
+  assert.match(viewerCss,/\.m26-exercise-media-viewer-error\[hidden\],\.m26-exercise-media-viewer-image\[hidden\],\.m26-exercise-media-viewer-retry\[hidden\]\{display:none\}/);
   assert.match(renderLibraryExerciseCard(exercise,approvedManifest(),{role:'client'}),/aria-haspopup="dialog"/);
 });

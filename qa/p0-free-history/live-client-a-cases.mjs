@@ -47,7 +47,17 @@ test('Client A atomically restores full completed sessions AND execution results
  test.setTimeout(220000);
  environment();
  const blocked=await perimeter(context),pages=[],measured=[],jobs=[],fail=[],pageErrors=[],compactBootstraps=[];
- page.on('pageerror',err=>pageErrors.push(String(err?.name||'Error').slice(0,30)));
+ page.on('pageerror',err=>{
+  const name=String(err?.name||'Error').slice(0,30);
+  pageErrors.push(name);
+  // QA only: report bounded static source locations, never messages, full
+  // URLs, response bodies, identifiers, tokens or business data.
+  const frames=String(err?.stack||'').split('\n').slice(1,12).flatMap(line=>{
+   const match=line.match(/\/(?:src\/m26|m26)\/([a-zA-Z0-9_/-]+\.(?:m?js))(?::(\d+):(\d+))\b/);
+   return match?[match[1]+':'+match[2]+':'+match[3]]:[];
+  }).slice(0,6);
+  console.log('QA_HISTORY_PAGE_ERROR:'+JSON.stringify({name,frames}));
+ });
  page.on('requestfailed',r=>{if(pathOf(r.url())?.pathname===PAGED)fail.push('transport')});
  page.on('response',res=>{
   const u=pathOf(res.url());if(u?.origin!==QA||![PAGED,'/rest/v1/rpc/iberfit_bootstrap_v26'].includes(u.pathname))return;

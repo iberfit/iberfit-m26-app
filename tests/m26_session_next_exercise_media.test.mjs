@@ -205,18 +205,26 @@ test('Session UI continues to use the shared exercise renderer for the rest prev
   assert.doesNotMatch(source,/<img\b/);
 });
 
-test('SIGNATURE current exercise allows explicit large reference in both roles without loading a second viewer for the upcoming exercise',()=>{
+test('SIGNATURE both exercise references offer enlargement through one lazy shared viewer',()=>{
   for(const role of ['client','coach']){
     const {html,first,second}=renderRest({role});
-    assert.equal((html.match(/data-exercise-media-open aria-haspopup="dialog"/g)||[]).length,1);
+    assert.equal((html.match(/data-exercise-media-open aria-haspopup="dialog"/g)||[]).length,2);
+    assert.doesNotMatch(html,/<dialog\b/u);
     const current=html.indexOf('data-exercise-media="'+first.id+'"');
     const upcoming=html.indexOf('data-exercise-media="'+second.id+'"');
     assert.ok(current>=0&&upcoming>=0);
     const currentEnd=html.indexOf('</figure>',current);
     const nextEnd=html.indexOf('</figure>',upcoming);
     assert.match(html.slice(current,currentEnd),/data-exercise-media-open/);
-    assert.doesNotMatch(html.slice(upcoming,nextEnd),/data-exercise-media-open/);
+    const nextFigure=html.slice(upcoming,nextEnd);
+    assert.match(nextFigure,/data-exercise-media-open/);
+    assert.doesNotMatch(nextFigure,/<video\b|data-exercise-media-mode|data-exercise-choice-template/u);
+    const unavailable=renderRest({role,withNextMedia:false}).html;
+    assert.equal((unavailable.match(/data-exercise-media-open aria-haspopup="dialog"/g)||[]).length,1);
   }
+  const viewer=fs.readFileSync(new URL('../src/m26/library/exercise-media-ui.js',import.meta.url),'utf8');
+  assert.match(viewer,/if\(viewerState\.dialog\?\.isConnected\)return viewerState\.dialog;/u);
+  assert.equal((viewer.match(/createElement\('dialog'\)/g)||[]).length,1);
 });
 
 test('UX02C next-step objective preserves discipline-specific prescription and does not invent effort',()=>{

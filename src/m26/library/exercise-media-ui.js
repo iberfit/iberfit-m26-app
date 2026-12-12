@@ -108,20 +108,24 @@ function replaceSelectOptions(select,values,allLabel,{selectedValue=select?.valu
   if(!select?.ownerDocument)return;
   const documentLike=select.ownerDocument;
   const normalizedSelected=normalizeLibraryFacet(selectedValue);
-  const options=[];
-  const all=documentLike.createElement('option');
-  all.value='';
-  all.textContent=allLabel;
-  options.push(all);
-  for(const raw of values){
-    const option=documentLike.createElement('option');
-    option.value=String(raw);
-    option.textContent=humanizeFacet(raw);
-    options.push(option);
+  const desired=[['',allLabel],...values.map(raw=>[String(raw),humanizeFacet(raw)])];
+  const existing=[...select.options];
+  // Keep native option nodes when the catalogue has not changed; avoid
+  // disturbing the active control or triggering unnecessary DOM updates.
+  const unchanged=existing.length===desired.length&&desired.every(([value,label],index)=>
+    existing[index].value===value&&existing[index].textContent===label&&!existing[index].disabled);
+  if(!unchanged){
+    const options=desired.map(([value,label])=>{
+      const option=documentLike.createElement('option');
+      option.value=value;
+      option.textContent=label;
+      return option;
+    });
+    select.replaceChildren(...options);
   }
-  select.replaceChildren(...options);
-  const matching=values.find((value)=>normalizeLibraryFacet(value)===normalizedSelected);
-  select.value=matching||'';
+  const matching=values.find(value=>normalizeLibraryFacet(value)===normalizedSelected);
+  const next=matching===undefined?'':String(matching);
+  if(select.value!==next)select.value=next;
 }
 
 function ensureAdminFacetControl(controls,key,label,allLabel){
@@ -220,14 +224,16 @@ function applyAdminDomFacets(element){
   let visibleCount=0;
   for(const card of grid.querySelectorAll?.('.m26-library-card')||[]){
     const visible=libraryCardMatchesFacets(card.dataset,filters);
-    card.hidden=!visible;
+    if(card.hidden===visible)card.hidden=!visible;
     if(visible)visibleCount+=1;
   }
   for(const group of grid.querySelectorAll?.('.m26-library-group')||[]){
     const visible=[...(group.querySelectorAll?.('.m26-library-card')||[])].filter((card)=>!card.hidden).length;
-    group.hidden=visible===0;
+    const hidden=visible===0;
+    if(group.hidden!==hidden)group.hidden=hidden;
     const count=group.querySelector?.('.m26-library-group-heading span');
-    if(count)count.textContent=`${visible} ${visible===1?'ejercicio':'ejercicios'}`;
+    const countText=`${visible} ${visible===1?'ejercicio':'ejercicios'}`;
+    if(count&&count.textContent!==countText)count.textContent=countText;
   }
   let empty=grid.querySelector?.('[data-library-admin-empty]');
   if(visibleCount===0){
@@ -238,10 +244,11 @@ function applyAdminDomFacets(element){
       empty.textContent='No hay ejercicios que coincidan con estos filtros.';
       grid.append(empty);
     }
-    if(empty)empty.hidden=false;
-  }else if(empty)empty.hidden=true;
+    if(empty?.hidden)empty.hidden=false;
+  }else if(empty&&!empty.hidden)empty.hidden=true;
   const status=panel.querySelector?.('[data-library-status]');
-  if(status)status.textContent=`${visibleCount} ${visibleCount===1?'ejercicio visible':'ejercicios visibles'} con los filtros actuales.`;
+  const statusText=`${visibleCount} ${visibleCount===1?'ejercicio visible':'ejercicios visibles'} con los filtros actuales.`;
+  if(status&&status.textContent!==statusText)status.textContent=statusText;
 }
 
 function syncLibraryFacetController(element){
@@ -268,7 +275,7 @@ function syncLibraryFacetController(element){
   }else removeAdminFacetControls(controls);
 
   syncControlVisibility(controls,role);
-  globalThis.queueMicrotask?.(()=>applyAdminDomFacets(element));
+  globalThis.queueMicrotask?.(()=>{if(element.isConnected)applyAdminDomFacets(element);});
 }
 
 if(globalThis.customElements&&globalThis.HTMLElement&&!globalThis.customElements.get(FACET_TAG)){
@@ -369,11 +376,35 @@ function viewerFrame(documentLike,sourceImage,label){
   fallback.setAttribute('aria-live','polite');
   fallback.textContent='No fue posible cargar esta referencia visual.';
 
-  const ready=()=>{frame.dataset.state='ready';image.hidden=false;fallback.hidden=true;};
-  const failed=()=>{frame.dataset.state='error';image.hidden=true;fallback.hidden=false;};
+  const retry=documentLike.createElement('button');
+  retry.type='button';
+  retry.className='m26-exercise-media-viewer-retry';
+  retry.textContent='Reintentar imagen';
+  retry.hidden=true;
+  const ready=()=>{
+    frame.dataset.state='ready';image.hidden=false;fallback.hidden=true;
+    // If retry was activated by keyboard, do not strand focus on a hidden button.
+    if(documentLike.activeElement===retry){
+      frame.closest?.('dialog')?.querySelector?.('[data-exercise-media-viewer-close]')?.focus?.({preventScroll:true});
+    }
+    retry.hidden=true;retry.removeAttribute('aria-disabled');
+  };
+  const failed=()=>{
+    frame.dataset.state='error';image.hidden=true;fallback.hidden=false;
+    fallback.textContent='No fue posible cargar esta referencia visual.';
+    retry.hidden=!src;retry.removeAttribute('aria-disabled');
+  };
+  retry.addEventListener('click',()=>{
+    if(!src||frame.dataset.state!=='error'||!frame.isConnected)return;
+    frame.dataset.state='loading';
+    fallback.textContent='Cargando referencia visual…';
+    retry.setAttribute('aria-disabled','true');
+    // Request only the original, authorized URL; never create a cache-busting URL.
+    image.src=src;
+  });
   image.addEventListener?.('load',ready);
   image.addEventListener?.('error',failed);
-  frame.append(image,fallback);
+  frame.append(image,fallback,retry);
   // Register listeners before setting src; cached images can already be complete.
   if(src){image.src=src;if(image.complete){if(image.naturalWidth>0)ready();else failed();}}
   else failed();

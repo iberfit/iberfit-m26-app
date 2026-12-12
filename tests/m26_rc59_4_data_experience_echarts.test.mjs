@@ -257,8 +257,8 @@ test('RC59.4 fallback tabular conserva fecha valor y calidad sin datos crudos',(
   );
 
   assert.match(html,/<table>/u);
-  assert.match(html,/<th>Fecha<\/th>/u);
-  assert.match(html,/<th>Calidad<\/th>/u);
+  assert.match(html,/<th scope="col">Fecha<\/th>/u);
+  assert.match(html,/<th scope="col">Calidad<\/th>/u);
   assert.match(html,/alta/u);
   assert.doesNotMatch(html,/CLIENT-RC594/u);
   assert.doesNotMatch(html,/rawHeartRate|rrIntervals|token/iu);
