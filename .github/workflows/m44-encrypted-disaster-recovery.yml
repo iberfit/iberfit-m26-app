@@ -1,3 +1,6 @@
+# HX27 release readiness: request a fresh encrypted PROD database/Storage backup
+# and isolated restoration after protected Canary merge. Trigger comment only;
+# preserve all steps, credentials, permissions, retention and the two-hour gate.
 # U71 bounded QA preflight renewal: refresh exact-source recovery on protected Canary only; backup policy unchanged.
 # PM08C Pages-only release: renew protected exact-SHA evidence after dormant SQL separation.
 # Trigger-only; no change to workflow logic, permissions, credentials, QA write scope or rollback.
