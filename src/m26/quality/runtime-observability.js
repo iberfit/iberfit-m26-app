@@ -240,7 +240,7 @@ export function createQualityRuntimeObservability({
       metrics:{
         fcpMs,
         lcpMs,
-        cls:rounded(cls,6),
+        cls:Math.round(cls*1e6)/1e6,
         interactionLatencyMaxMs,
         interactionLatencyLabel:'candidate-not-inp',
         longFrameCount,
