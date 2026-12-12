@@ -39,6 +39,27 @@ function first(record,...keys){
   return null;
 }
 
+// Read-model evidence only: a conflicting envelope or alias is not a
+// reliable owner. Keep legacy collection selection unchanged until every
+// consumer has been reconciled. This helper does not grant authorization.
+export function unambiguousTrainingRecordOwner(record){
+  if(!record||typeof record!=='object'||Array.isArray(record))return null;
+  let owner=null;
+  for(const row of [record,record.body]){
+    if(!row||typeof row!=='object'||Array.isArray(row))continue;
+    for(const field of ['clientId','client_id','clienteId','cliente_id']){
+      const value=row[field];
+      if(value==null||value==='')continue;
+      if(typeof value!=='string'&&!(Number.isSafeInteger(value)&&value>0))return null;
+      const candidate=String(value).trim();
+      if(!candidate)continue;
+      if(owner!==null&&candidate!==owner)return null;
+      owner=candidate;
+    }
+  }
+  return owner;
+}
+
 export function canonicalTrainingCollection(state,kind){
   const key=TRAINING_OPERATIONAL_COLLECTIONS[kind];
   if(!key)throw new Error('M26_TRAINING_COLLECTION_KIND_INVALID');

@@ -1,3 +1,4 @@
+import {unambiguousTrainingRecordOwner} from '../domain/training-operational-truth.js';
 import {computeProgressSummary,confirmedCheckinRecordsForClient,confirmedCheckinDate,checkinValues} from '../engagement/progress-engine.js';
 import {confirmedScheduledCompletion,reusableConfirmedSummary} from '../engagement/progress-continuity.js';
 import {normalizeAppointmentRecord} from '../domain/appointment.js';
@@ -15,7 +16,7 @@ import {connected360CoachContinuity} from '../wearables/v49-coach-activity-contr
 function arr(value){return Array.isArray(value)?value:[];}
 function unwrap(record){return record?.body&&typeof record.body==='object'&&!Array.isArray(record.body)?{...record,...record.body}:record||{};}
 function field(record,...keys){const item=unwrap(record);for(const key of keys){const value=item?.[key]??record?.[key];if(value!==undefined&&value!==null&&value!=='')return value;}return null;}
-function clientIdOf(record){return String(field(record,'clientId','client_id','clienteId','cliente_id')||'').trim();}
+function clientIdOf(record){return unambiguousTrainingRecordOwner(record);}
 function safeDate(value){if(!value)return null;const date=new Date(value);return Number.isNaN(date.getTime())?null:date;}
 function dateOf(record){return field(record,'startAt','start_at','completedAt','completed_at','recordedAt','recorded_at','updatedAt','updated_at','createdAt','created_at','date','fecha');}
 function statusOf(record){return String(field(record,'status','estado')||'').trim().toLowerCase();}
@@ -87,7 +88,7 @@ function nextAppointment(state,clientId,now){
   let selected=null,earliest=Infinity;
   for(const raw of forClient(state,'appointments',clientId)){
     const item=normalizeAppointmentRecord(raw);
-    if(item.status!=='confirmada')continue;
+    if(item.clientId!==clientId||item.status!=='confirmada')continue;
     const start=safeDate(item.startAt)?.getTime();
     const end=safeDate(item.endAt)?.getTime();
     if(!Number.isFinite(start)||
