@@ -1,12 +1,9 @@
 import {buildIriCommand} from '../workflows/iri-workflow.js';
 import {buildCycleCommand} from '../workflows/planning-workflow.js';
 import {buildAppointmentCommand,buildConfirmAppointmentCommand} from '../workflows/agenda-workflow.js';
-import {applyAdaptiveContext} from '../intelligence/adaptive-context.js';
-import {generateSessionProposal} from '../intelligence/session-engine.js';
-import {renderProposalContext,renderProposalPrescription,clearProposalPreview,rememberProposalPreview,proposalPreviewCurrent,getProposalPreview,renderProposalHandoff,renderProposalDraftList} from '../intelligence/proposal-ui.js';
+import {clearProposalPreview,createProposalWorkflow} from '../intelligence/proposal-ui.js';
 import {createM26Id} from '../platform/id.js';
 import {createExerciseSearchIndex} from '../exercises/search.js';
-import {exerciseDisplayName} from '../exercises/names.js';
 import {normalizeAppointmentModality,normalizeClientModality} from '../domain/modality.js';
 import {trainingServiceActive} from '../domain/training-service.js';
 import {buildPublicationCommand,publicationConfig} from '../workflows/publication-workflow.js';
@@ -493,72 +490,9 @@ export function createWorkflowController({
   async function confirmAppointment(button){requireCoach();if(!isOnline())throw new Error('M26_OFFLINE_APPOINTMENT_CONFIRM_NOT_ALLOWED');const appointmentId=String(button?.dataset?.entityId||'').trim();if(!appointmentId)throw new Error('M26_APPOINTMENT_ID_REQUIRED');const {state}=context();const record=(state.collections.appointments||[]).find((item)=>String(item?.id||item?.body?.id||'')===appointmentId);if(!record)throw new Error('M26_APPOINTMENT_NOT_FOUND');const body=recordBody(record);const clientId=requireVisibleClient(String(record.clientId||record.client_id||body.clientId||body.client_id||''));status(root,'appointment','Confirmando la cita y preparando su visibilidad para el cliente…','pending');const result=await withTimeout(commandBus.execute(buildConfirmAppointmentCommand({clientId,appointmentId},Number(record.revision||body.revision||0))),20_000,'M26_APPOINTMENT_CONFIRM_TIMEOUT');if(!result.ok){status(root,'appointment','La cita sigue como propuesta y requiere revisión.','pending');return result;}const confirmed=await refreshAndFind('appointments',appointmentId,clientId);if(!confirmed||!/confirm/i.test(normalizedStatus(confirmed)))throw new Error('M26_APPOINTMENT_CONFIRM_NOT_PERSISTED');status(root,'appointment','Cita confirmada y visible para el cliente.','success');onRender();return result;}
   function reuseSession(button){requireCoach();const sessionId=String(button?.dataset?.entityId||'').trim();if(!sessionId)throw new Error('M26_SESSION_REUSE_ID_REQUIRED');const {clientId,state}=context();requireVisibleClient(clientId);const source=(state.collections.sessions||[]).find((item)=>String(item?.id||item?.body?.id||'')===sessionId&&String(item?.clientId||item?.client_id||item?.body?.clientId||item?.body?.client_id||'')===clientId);if(!source)throw new Error('M26_SESSION_REUSE_NOT_VISIBLE');emit(root,'m26:open-session-builder',{clientId,sourceSession:source});status(root,'session','Sesión cargada como borrador independiente. La original no se modifica.','success');}  function openBuilder(){requireCoach();const {clientId}=context();requireVisibleClient(clientId);emit(root,'m26:open-session-builder',{clientId});status(root,'session','Constructor abierto.','success');}
   function startSession(button){const {clientId,state}=context();requireVisibleClient(clientId);const requestedId=String(button?.dataset?.entityId||'');const candidates=(state.collections.sessions||[]).filter((item)=>(item.clientId||item.client_id)===clientId&&PUBLISHED_SESSION_STATES.has(normalizedStatus(item))).sort((a,b)=>Number(b.revision||b.body?.revision||0)-Number(a.revision||a.body?.revision||0));const session=requestedId?candidates.find((item)=>String(item.id||item.body?.id||'')===requestedId):candidates[0];if(!session)throw new Error('M26_SESSION_PUBLISHED_REQUIRED');emit(root,'m26:start-session',{clientId,session});status(root,'session','Preparando sesión guiada.','success');}
-  async function transferIntelligence(action,button){
-    requireCoach();const {state,clientId,role}=context();requireVisibleClient(clientId);
-    if(!state.identity?.id||!trainingServiceActive((state.collections.clients||[]).find(item=>item.id===clientId)))throw new Error('M26_TRAINING_SERVICE_NOT_ACTIVE');
-    const form=root.querySelector?.('[data-workflow-form="intelligence"]');
-    if(!form||String(values(form).proposalClientId||'')!==clientId)throw new Error('M26_PROPOSAL_DRAFT_CONTEXT_CHANGED');
-    const intent=action==='transfer-intelligence'?getProposalPreview(form):null;
-    const actorId=state.identity.id;
-    const current=()=>{const latest=store.getRouteAuthorizationSnapshot?.()||store.getState();const client=(latest.collections.clients||[]).find(item=>item.id===clientId);return latest.identity?.id===actorId&&latest.identity?.role===role&&latest.selectedClientId===clientId&&Boolean(client)&&root.querySelector?.('[data-workflow-form="intelligence"]')===form&&trainingServiceActive(client)&&(!intent||proposalPreviewCurrent(form,intent,latest,root));};
-    if((action==='transfer-intelligence'&&!intent)||!current())throw new Error('M26_PROPOSAL_DRAFT_CONTEXT_CHANGED');
-    const detail={action,actorId,clientId,proposal:intent?.proposal,scope:button?.dataset?.proposalScope,isCurrent:current};
-    status(root,'intelligence',action==='list-intelligence-drafts'?'Consultando borradores de este dispositivo…':'Preparando el borrador independiente…','pending');
-    emit(root,'m26:proposal-draft',detail);
-    if(!detail.completion)throw new Error('M26_PROPOSAL_DRAFT_UNAVAILABLE');
-    const result=await detail.completion;
-    if(action==='list-intelligence-drafts'&&current()){
-      const list=form.querySelector?.('[data-proposal-draft-list]');if(list)list.innerHTML=renderProposalDraftList(result);
-      status(root,'intelligence','Borradores de este dispositivo consultados.','success');
-    }else if(action!=='list-intelligence-drafts'&&result===false&&current())throw new Error('M26_PROPOSAL_DRAFT_CONTEXT_CHANGED');
-  }
-  function generateIntelligence(){
-    requireCoach();
-    const form=root.querySelector?.('[data-workflow-form="intelligence"]');
-    if(!form)throw new Error('M26_INTELLIGENCE_FORM_REQUIRED');
-    clearProposalPreview(form);
-    ensureValidForm(form);
-    const raw=values(form);
-    const {clientId,state}=context();
-    requireVisibleClient(clientId);
-    if(!trainingServiceActive((state.collections.clients||[]).find(item=>item.id===clientId)))throw new Error('M26_TRAINING_SERVICE_NOT_ACTIVE');
-    if(raw.proposalClientId&&String(raw.proposalClientId)!==String(clientId))throw new Error('M26_ADAPTIVE_INPUT_CLIENT_MISMATCH');
-    const modality=normalizeClientModality(raw.modality);
-    if(!modality)throw new Error('M26_INTELLIGENCE_MODALITY_INVALID');
-    const ageValue=String(raw.ageYears??'').trim();
-    const ageYears=ageValue===''?null:Number(ageValue);
-    const coachQuestion=String(raw.coachQuestion||'').trim().slice(0,1200);
-    const input=applyAdaptiveContext({
-      clientId,
-      goal:raw.goal,
-      durationMinutes:Number(raw.durationMinutes),
-      experience:raw.experience,
-      modality,
-      ageYears:Number.isFinite(ageYears)?ageYears:null,
-      equipment:String(raw.equipment||'').split(/[,;\n]/).map((x)=>x.trim()).filter(Boolean),
-      equipmentScope:'session',
-      space:raw.space==='limited'?'limited':'unspecified',
-      restrictions:[],painAreas:[],contraindications:[],
-      coachQuestion,
-    },state,clientId);
-    const generated=generateSessionProposal(input,catalog);
-    const contextWarnings=[];
-    if(!Number.isFinite(ageYears))contextWarnings.push('Sin fecha de nacimiento: no se aplicaron criterios dependientes de la edad.');
-    const proposal=Object.freeze({...generated,coachQuestion,contextWarnings:Object.freeze(contextWarnings)});
-    const evidence=proposal.rationale?.contextEvidence||{};
-    const contextBits=[];
-    if(evidence.adherence!=null&&Number.isFinite(Number(evidence.adherence)))contextBits.push(`Adherencia ${Math.round(Number(evidence.adherence)*100)}%`);
-    if(evidence.averageRpe!=null&&Number.isFinite(Number(evidence.averageRpe)))contextBits.push(`RPE medio ${Math.round(Number(evidence.averageRpe)*10)/10}`);
-    if(Number(evidence.historyExerciseCount||0)>0)contextBits.push(`${Number(evidence.historyExerciseCount)} ejercicios con historial`);
-    if(evidence.iriAvailable)contextBits.push('IRI disponible');
-    const contextLabel=contextBits.length?contextBits.join(' · '):'Contexto histórico limitado: revisar manualmente.';
-    const preview=root.querySelector?.('[data-intelligence-preview]');
-    if(preview)preview.innerHTML=`${coachQuestion?`<section class="m26-intelligence-brief"><p class="m26-eyebrow">Criterio del entrenador</p><p>${escape(coachQuestion)}</p></section>`:''}${contextWarnings.length?`<section class="m26-notice is-warning"><strong>Contexto incompleto</strong><p>${escape(contextWarnings.join(' '))}</p></section>`:''}<section class="m26-notice is-${proposal.requiresManualReview?'warning':'success'}"><strong>${escape(proposal.exercises.length)} ejercicios propuestos</strong><p>${escape(proposal.estimatedMinutes)} min estimados · ${escape(proposal.structure.type)} · revisión del entrenador obligatoria.</p></section>${renderProposalContext(proposal)}<div class="m26-stack">${proposal.exercises.map((item)=>`<article class="m26-list-card"><div><h3>${escape(exerciseDisplayName(catalog.get(item.exerciseId)||item))}</h3><p>${renderProposalPrescription(item,catalog.get(item.exerciseId)||item)}${item.previousLoad!==null&&item.previousLoad!==undefined?` · última carga ${escape(item.previousLoad)} kg`:''}</p><small>${escape(item.loadInstruction||'Carga a revisar por el entrenador')}</small><p>Alternativa: ${escape(exerciseDisplayName(catalog.get(item.alternativeId)||{name_es:'Pendiente de revisar'}))}</p></div></article>`).join('')}</div>`;
-    status(root,'intelligence',proposal.requiresManualReview||contextWarnings.length?'Propuesta conservadora: requiere revisión manual.':'Propuesta lista para revisión.',proposal.requiresManualReview||contextWarnings.length?'pending':'success');
-    if(preview){rememberProposalPreview(form,proposal,state);preview.insertAdjacentHTML?.('beforeend',renderProposalHandoff());}
-    emit(root,'m26:intelligence-proposal',{proposal});
-    return proposal;
-  }
+  const proposalWorkflow=createProposalWorkflow({root,store,getCatalog:()=>catalog,context,requireCoach,requireVisibleClient,requireActiveTrainingService:(clientId)=>{const {state}=context();if(!trainingServiceActive((state.collections.clients||[]).find(item=>item.id===clientId)))throw new Error('M26_TRAINING_SERVICE_NOT_ACTIVE');},values,ensureValidForm,status,emit,escape});
+  async function transferIntelligence(action,button){return proposalWorkflow.transferIntelligence(action,button);}
+  function generateIntelligence(){return proposalWorkflow.generateIntelligence();}
   function publicationScope(entity){return entity==='planning'?'planning':entity==='report'?'report':'session';}
   function publicationMessage(action){return ({approve:'Contenido aprobado y pendiente de publicación.',publish:'Contenido publicado para el cliente.',withdraw:'Contenido retirado de la vista del cliente.',archive:'Plan archivado.',reopen:'Plan reabierto como borrador.'})[action]||'Cambio confirmado.';}
   function findPublicationRecord(entity,entityId){const config=publicationConfig(entity);if(!config)throw new Error('M26_PUBLICATION_ENTITY_INVALID');const {state}=context();const record=(state.collections?.[config.collection]||[]).find((item)=>String(item?.id||item?.body?.id||'')===String(entityId||''));if(!record)throw new Error('M26_PUBLICATION_RECORD_NOT_FOUND');const clientId=record.clientId||record.client_id||record.body?.clientId||record.body?.client_id;requireVisibleClient(clientId);return record;}

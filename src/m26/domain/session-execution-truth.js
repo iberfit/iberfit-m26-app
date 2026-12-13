@@ -323,7 +323,7 @@ export function sessionExecutionEvidenceSignature(record){
     confirmationAliases:aliasEvidence('serverConfirmed','server_confirmed'),
     completionAliases:aliasEvidence('completedAt','completed_at'),
     localCloseAliases:aliasEvidence('localClosedAt','local_closed_at','endedAt','ended_at','executedAt','executed_at'),
-    summaryCompletionAliases:[...new Set([record?.summary,record?.body?.summary].filter(v=>v&&typeof v==='object').flatMap(v=>[v.completedAt,v.completed_at]).filter(v=>v!=null&&v!=='').map(stableEvidenceJson))].sort(),
+    summaryCompletionAliases:[...new Set([record?.summary,record?.body?.summary].filter(v=>v&&typeof v==='object').flatMap(v=>[v.completedAt,v.completed_at]).filter(v=>v!=null&&v!=='').map(stableEvidenceJson))].sort((a,b)=>a<b?-1:a>b?1:0),
     executionStatus:first(row,'executionStatus','execution_status'),
     syncStatus:first(row,'syncStatus','sync_status')||'clean',
     serverConfirmed:first(row,'serverConfirmed','server_confirmed'),

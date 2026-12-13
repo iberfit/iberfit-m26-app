@@ -100,7 +100,7 @@ function recordedVolume(execution,{original,coverage,points}){
     if(!id||!context){complete=false;continue;}
     items.push(JSON.stringify([coordinate,id,context.variantId,context.side,context.equipmentId,context.loadBasis,context.loadUnit]));
   }
-  const key=complete&&items.length&&items.length===entries.length?JSON.stringify([original.snapshot?'original':'legacy',items.sort()]):null;
+  const key=complete&&items.length&&items.length===entries.length?JSON.stringify([original.snapshot?'original':'legacy',items.sort((a,b)=>a<b?-1:a>b?1:0)]):null;
   return {volume:measured?total:null,comparisonKey:key,originalCoverage:Boolean(original.snapshot&&key)};
 }
 // Scope strength to explicit original prescriptions, not a mutable catalog,
@@ -153,7 +153,7 @@ function recordedStrengthVolume({original,coverage,points}){
   // Missing non-strength results do not invalidate original strength coverage.
   // Unlinked, contradictory or extra records do: their modality may be unknown.
   const complete=classified&&protocolConsistent&&expected.size>0&&items.length===expected.size&&measured===expected.size&&coverage.completeEvidence&&coverage.unlinkedRecordedSets===0&&coverage.unlinkedSkippedSets===0;
-  return {classified,plannedSets:expected.size,measuredSets:measured,volume:measured?total:null,comparisonKey:complete?JSON.stringify(items.sort()):null,originalCoverage:complete};
+  return {classified,plannedSets:expected.size,measuredSets:measured,volume:measured?total:null,comparisonKey:complete?JSON.stringify(items.sort((a,b)=>a<b?-1:a>b?1:0)):null,originalCoverage:complete};
 }
 export function checkinValues(record){
   const item=unwrap(record)||{};

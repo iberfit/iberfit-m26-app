@@ -352,7 +352,7 @@ export function connected360ActivityDateCursor(day,{now=new Date()}={}){
   }
   if(localWorkoutDay(high)!==nextDay||localWorkoutDay(high-1)!==day)
     throw new Error('M26_ACTIVITY_DATE_BOUNDARY_INVALID');
-  return activityCursor({startedAt:new Date(high).toISOString().replace(/\.(\d{3})Z$/u,'.$1000Z'),
+  return activityCursor({startedAt:new Date(high).toISOString().replace(/\.(\d{3})Z$/u,(_,milliseconds)=>`.${milliseconds}000Z`),
     id:'00000000-0000-0000-0000-000000000000'});
 }
 // The RPC is still the existing, owner-scoped 20-record keyset page. Never

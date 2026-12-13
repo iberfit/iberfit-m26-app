@@ -60,3 +60,25 @@ test('NG17 all real catalog proposals become valid canonical drafts across mater
  }
  assert.equal(count,288);
 });
+
+test('shared proposal workflow uses current catalog and rejects stale form, account and role before handoff',async()=>{
+ const {createProposalWorkflow}=await import('../src/m26/intelligence/proposal-ui.js');
+ const {escapeHtml}=await import('../src/m26/platform/html-escape.js');
+ const previousFormData=globalThis.FormData;
+ let current={...structuredClone(state),selectedClientId:'c'},catalogReads=0;
+ const events=[],statuses=[],list={innerHTML:''};
+ const form={raw:{proposalClientId:'c',goal:'fuerza',durationMinutes:'30',experience:'intermedio',modality:'online',equipment:'mancuernas',coachQuestion:'<review>'},querySelector:()=>list};
+ const preview={innerHTML:'',insertAdjacentHTML(_where,html){this.innerHTML+=html;}};
+ const root={querySelector:selector=>selector==='[data-workflow-form="intelligence"]'?form:preview};
+ const context=()=>({state:current,clientId:current.selectedClientId,role:current.identity.role});
+ const workflow=createProposalWorkflow({root,store:{getState:()=>current},getCatalog:()=>{catalogReads++;return catalog;},context,requireCoach:()=>{if(!['coach','admin'].includes(current.identity.role))throw Error('ROLE');},requireVisibleClient:id=>{if(!current.collections.clients.some(row=>row.id===id))throw Error('OWNER');},requireActiveTrainingService:()=>{},values:node=>node.raw,ensureValidForm:()=>{},status:(_root,_scope,message,kind)=>statuses.push({message,kind}),emit:(_root,name,detail)=>{events.push({name,detail});if(name==='m26:proposal-draft'){assert.equal(detail.isCurrent(),true);detail.completion=Promise.resolve(detail.action==='list-intelligence-drafts'?[]:true);}},escape:escapeHtml});
+ globalThis.FormData=class{constructor(node){this.node=node;}entries(){return Object.entries(this.node.raw);}};
+ try{
+  const proposal=workflow.generateIntelligence();assert.equal(catalogReads,1);assert.equal(proposal.coachApproved,false);assert.match(preview.innerHTML,/&lt;review&gt;/);assert.match(preview.innerHTML,/transfer-intelligence/);
+  await workflow.transferIntelligence('transfer-intelligence');assert.equal(events.at(-1).detail.proposal.clientId,'c');
+  await workflow.transferIntelligence('list-intelligence-drafts');assert.match(list.innerHTML,/No hay borradores/);assert.equal(statuses.at(-1).kind,'success');
+  form.raw.durationMinutes='45';const count=events.length;await assert.rejects(workflow.transferIntelligence('transfer-intelligence'),/M26_PROPOSAL_DRAFT_CONTEXT_CHANGED/);assert.equal(events.length,count);
+  workflow.generateIntelligence();assert.equal(catalogReads,2);current={...current,identity:{role:'client',id:'coach'}};await assert.rejects(workflow.transferIntelligence('recover-intelligence-draft'),/ROLE/);
+  current={...current,identity:{role:'coach',id:'other'}};await assert.rejects(workflow.transferIntelligence('transfer-intelligence'),/M26_PROPOSAL_DRAFT_CONTEXT_CHANGED/);
+ }finally{globalThis.FormData=previousFormData;}
+});
