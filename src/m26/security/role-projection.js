@@ -1,6 +1,7 @@
 import {isClientVisibleAppointment} from '../domain/appointment.js';
 import {sessionVisibilityLevel} from '../rc39/session-policy.js';
 import {readGoalMeasurement} from '../planning/goal-measurement.js';
+import {evidenceNumber} from '../domain/evidence-signal.js';
 
 const ROLE_ALIASES=Object.freeze({admin:'admin',administrador:'admin',administrator:'admin',coach:'coach',entrenador:'coach',client:'client',cliente:'client'});
 const ALWAYS_PRIVATE_FOR_CLIENT=new Set(['privateNotes','coachAvailability','intelligenceRuns','domainEvents','wearableSyncRuns']);
@@ -22,6 +23,15 @@ function clientIdOf(record,key){if(key==='clients')return safeId(record?.id);ret
 function booleanField(record,...keys){const value=field(record,...keys);if(value===null)return null;if(typeof value==='boolean')return value;const text=String(value).trim().toLowerCase();if(['true','1','sí','si','yes'].includes(text))return true;if(['false','0','no'].includes(text))return false;return null;}
 function statusOf(record){return String(field(record,'status','estado')||'').trim().toLowerCase();}
 function isVisiblePublication(record){const explicit=booleanField(record,'visibleToClient','visible_to_client','clientVisible','client_visible','publishedToClient','published_to_client');const status=statusOf(record);if(explicit===false||PRIVATE_STATUSES.has(status))return false;if(PUBLIC_STATUSES.has(status))return true;return false;}
+// The cycle projection must not turn a conflicting owner, status or explicit
+// visibility alias into an authorized public coaching intention.
+function cycleDeclared(record,keys){return [record,bodyOf(record)].flatMap(r=>keys.filter(k=>Object.hasOwn(r,k)).map(k=>r[k])).filter(v=>v!==null&&v!==undefined&&v!=='');}
+function isVisibleClientCycle(record,owner){
+ const owners=cycleDeclared(record,['clientId','client_id','clienteId','cliente_id']);
+ const statuses=cycleDeclared(record,['status','estado']);
+ const visibility=cycleDeclared(record,['visibleToClient','visible_to_client','clientVisible','client_visible','publishedToClient','published_to_client']);
+ return owners.length>0&&owners.every(v=>v===owner)&&statuses.length>0&&statuses.every(v=>typeof v==='string'&&PUBLIC_STATUSES.has(v.trim().toLowerCase()))&&visibility.every(v=>booleanField({v},'v')===true);
+}
 function isVisibleGeneric(record){const explicit=booleanField(record,'visibleToClient','visible_to_client','clientVisible','client_visible');return explicit!==false;}
 function normalizedKey(key){const text=String(key||'');return /^[a-zA-Z0-9]+$/.test(text)?text.toLowerCase():text.normalize('NFD').replace(/[^a-zA-Z0-9]/g,'').toLowerCase();}
 function sensitiveKey(key){return SENSITIVE_CLIENT_KEYS.has(normalizedKey(key));}
@@ -131,6 +141,8 @@ function projectPublication(key,record){
   const out=publicationBase(record,key);
   if(key==='trainingCycles'){
     assign(out,'name',record,'name','nombre','title','titulo');assign(out,'goal',record,'goal','objective','objetivo','summary','resumen');assign(out,'startDate',record,'startDate','start_date');assign(out,'endDate',record,'endDate','end_date');
+    const frequencies=cycleDeclared(record,['weeklyFrequency','weekly_frequency']).map(v=>evidenceNumber(v,{min:1,max:14,integer:true}));
+    if(frequencies.length&&frequencies[0]!==null&&frequencies.every(v=>v===frequencies[0]))out.weeklyFrequency=frequencies[0];
     const measured=readGoalMeasurement(record,{clientId:out.clientId});if(measured){const {evidenceRef,...shared}=measured;out.goalMeasurement=shared;}
   }else if(key==='sessions'){
     // Publication time is safe, user-visible metadata for an already
@@ -244,6 +256,7 @@ export function projectCollectionsForRole(collections,user,collectionKeys=Object
     projected[key]=records.filter((record)=>{
       if(clientIdOf(record,key)!==own)return false;
       if(key==='m26Entities'&&['planning','session','report'].includes(String(record?.entityType||'')))return isVisiblePublication(record);
+      if(key==='trainingCycles')return isVisibleClientCycle(record,own);
       if(PUBLICATION_SCOPED.has(key))return isVisiblePublication(record)&&(key!=='sessions'||sessionVisibilityLevel(record)!=='hidden');
       if(key==='appointments')return isClientVisibleAppointment(record);
       return isVisibleGeneric(record);

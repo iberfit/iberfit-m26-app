@@ -16,6 +16,7 @@ export const M26_ACTION_REGISTRY=Object.freeze({
   'load-more-library':{roles:['admin','coach'],domain:'session'},
   'duplicate-block':{roles:['admin','coach'],domain:'session'},
   'add-group':{roles:['admin','coach'],domain:'session'},
+  'copy-proposal-draft':{roles:['admin','coach'],domain:'session'},
   'save-draft':{roles:['admin','coach'],domain:'session'},
   'discard-draft':{roles:['admin','coach'],domain:'session'},
   'load-template':{roles:['admin','coach'],domain:'session'},
@@ -124,6 +125,9 @@ export const M26_ACTION_REGISTRY=Object.freeze({
   'open-session-builder':{roles:['admin','coach'],domain:'workflow'},
   'start-published-session':{roles:['coach','client'],domain:'workflow'},
   'generate-intelligence':{roles:['admin','coach'],domain:'workflow'},
+  'transfer-intelligence':{roles:['admin','coach'],domain:'workflow'},
+  'list-intelligence-drafts':{roles:['admin','coach'],domain:'workflow'},
+  'recover-intelligence-draft':{roles:['admin','coach'],domain:'workflow'},
   'manage-publication':{roles:['admin','coach'],domain:'publication'},
   'approve-report':{roles:['admin','coach'],domain:'publication'},
   // M44: Client may open only an authorized published/issued report.

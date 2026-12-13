@@ -5,6 +5,7 @@ import {recordsForClient} from '../modules/domain-selectors.js';
 import {normalizeAppointmentStatus} from '../domain/appointment.js';
 import {readGoalMeasurement,GOAL_UNITS} from './goal-measurement.js';
 import {buildGoalMeasurementReview,goalReviewText} from './goal-review.js';
+import {buildReportCycleObjective} from '../workflows/report-cycle-objective.js';
 const unwrap=x=>x?.body&&typeof x.body==='object'&&!Array.isArray(x.body)?{...x,...x.body}:x||{};
 const val=(x,...fields)=>fields.map(k=>x?.[k]).find(v=>v!==null&&v!==undefined&&v!=='')??null;
 const scopes=x=>[x,x?.body].filter(v=>v&&typeof v==='object'&&!Array.isArray(v));
@@ -129,11 +130,15 @@ export function buildPeriodizationSnapshot(state,clientId,{cycle,now=new Date()}
     }));
   }
   const week=weekOf(today)?.index??null;
+  // Share the existing report review, never infer cycle attribution from the
+  // date-only chart. The Client projection deliberately omits private lineage.
+  const objective=state?.identity?.role!=='client'&&weeklyFrequency!==null&&week!==null
+    ?buildReportCycleObjective(state,safeId,{start:new Date(start).toISOString().slice(0,10),end:today,now,expectedCycle:cycle}):null;
   return Object.freeze({
     clientId:safeId,asOfLocalDate:today,cycleName:String(val(c,'name','nombre')||'Ciclo de entrenamiento').slice(0,120),
     goal:String(val(c,'goal','objetivo')||'').slice(0,500),start:new Date(start).toISOString().slice(0,10),
     end:new Date(end).toISOString().slice(0,10),currentWeek:week,
-    weeklyFrequency,
+    weeklyFrequency,frequencyReview:objective?.frequencyReview??null,
     goalMeasurement:readGoalMeasurement(cycle,{clientId:safeId,now}),
     goalReview:buildGoalMeasurementReview(state,safeId,cycle,{now}),
     weeks:Object.freeze(finalized),blocks:Object.freeze(blocks),
@@ -167,6 +172,7 @@ export function renderClientCycleGoal(snapshot){
     +'<p>'+escape(snapshot.cycleName)+' · '+escape(week)+'</p>'
     +renderMeasurableGoalSummary(snapshot.goalMeasurement)
     +renderGoalReview(snapshot.goalReview)
+    +(Number.isSafeInteger(snapshot.weeklyFrequency)&&snapshot.weeklyFrequency>=1&&snapshot.weeklyFrequency<=14?'<p class="m28-frequency"><strong>Frecuencia acordada:</strong> '+fmt(snapshot.weeklyFrequency)+' / semana</p>':'')
     +'<small>Objetivo acordado con tu entrenador. El progreso se evalúa con sesiones y mediciones confirmadas; no se supone alcanzado por el paso del tiempo.</small>'
     +'<div class="m26-inline-actions"><button type="button" data-m26-area="planificacion">Ver mi planificación</button></div>'
     +'</section>';
@@ -251,6 +257,16 @@ function renderCoachBlockReview(snapshot,counts){
     +(context?'<p class="m26-data-footnote">'+context+'</p>':'')
     +'<p class="m26-data-footnote">Bloques de calendario para orientar la revisión profesional; no son mesociclos prescritos. Las fechas guiadas pendientes, citas y ejecuciones no se suman. Son registros visibles, no una garantía de cobertura.</p></section>';
 }
+function renderCycleFrequencyReview(review){
+  if(!review||!Number.isSafeInteger(review.total)||review.total<1||!Array.isArray(review.weeks)||review.weeks.length!==review.total)return '';
+  const linked=review.weeks.some(w=>w.linkedCount>0);
+  return '<section class="m28-week-review" data-m26-cycle-frequency-review aria-label="Frecuencia del ciclo · evidencia disponible">'
+    +'<h3>Frecuencia del ciclo · evidencia disponible</h3><dl><div><dt>Semanas completas con frecuencia acreditada</dt><dd>'+fmt(review.met)+' / '+fmt(review.total)+'</dd></div>'
+    +'<div><dt>Con vínculo explícito al ciclo</dt><dd>'+fmt(review.linkedMet)+' / '+fmt(review.total)+'</dd></div></dl>'
+    +(linked?'':'<p class="m26-data-footnote">Sin ejecuciones vinculadas registradas</p>')
+    +'<p class="m26-data-footnote">Frecuencia vigente aplicada a semanas completas posteriores a la publicación, según el historial disponible. No acredita la frecuencia histórica.</p>'
+    +'<p class="m26-data-footnote">No demuestra incumplimiento ni logro deportivo.</p></section>';
+}
 export function renderPeriodizationBoard(snapshot,{role='coach',compact=false,datedDecision=null}={}){
   if(!snapshot)return '';
   const coach=['coach','admin'].includes(String(role||'').trim().toLowerCase());
@@ -285,7 +301,7 @@ export function renderPeriodizationBoard(snapshot,{role='coach',compact=false,da
     +(snapshot.goal?'<p class="m28-cycle-goal"><strong>Objetivo acordado:</strong> '+escape(snapshot.goal)+'</p>':'')
     +renderMeasurableGoalSummary(snapshot.goalMeasurement)
     +renderGoalReview(snapshot.goalReview)
-    +totals+frequency+'<div class="m28-week-chart" role="img" aria-label="Sesiones terminadas y confirmadas por semana">'
+    +totals+frequency+(coach?renderCycleFrequencyReview(snapshot.frequencyReview):'')+'<div class="m28-week-chart" role="img" aria-label="Sesiones terminadas y confirmadas por semana">'
     +bars+'</div><p class="m26-data-footnote">Cada bloque contiene hasta cuatro semanas desde el inicio del ciclo. Barras: sesiones ejecutadas y confirmadas, no carga fisiológica. Las semanas futuras se muestran con trazo discontinuo; la frecuencia acordada no es una tasa de adherencia. Citas y ejecuciones son conteos independientes dentro de las fechas del ciclo, no una atribución a la prescripción. El volumen suma únicamente registros con kg y repeticiones verificables; no equivale a la carga externa total ni permite comparar bases de carga distintas.</p>'
     +(coach&&!compact?renderWeeklyPlanningReview(snapshot,datedCounts):'')+(professionalBlockReview?renderCoachBlockReview(snapshot,datedCounts):'')+overview+detailed+actions+'</section>';
 }

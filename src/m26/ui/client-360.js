@@ -3,6 +3,7 @@ import {
   buildExerciseLongitudinalProgress,
   buildProgressTimeline,
   computeProgressSummary,
+  recordedVolumeCoverageLabel,
   deriveAdherenceAlerts,
 } from '../engagement/index.js';
 import {formatIberfitDate} from '../domain/civil-date.js';
@@ -166,12 +167,28 @@ const PROOF_METRICS=Object.freeze([
 function proofMetric(exercise){
   const history=Array.isArray(exercise?.history)?exercise.history:[];
   for(const definition of PROOF_METRICS){
-    const points=history
-      .map((point)=>({at:point?.at,value:finiteOptionalNumber(point?.[definition.key])}))
+    const readings=history
+      .map((point)=>({at:point?.at,value:finiteOptionalNumber(point?.[definition.key]),
+        key:point?.comparisonKey,complete:point?.comparisonContextComplete===true,
+        volumeComplete:point?.volumeCoverage?.complete===true,setCount:point?.setCount,
+        loadSets:point?.knownLoadSets,repsSets:point?.measuredRepsSets}))
       .filter((point)=>point.at&&Number.isFinite(point.value));
+    const latest=readings.at(-1);
+    if(!latest?.key||!latest.complete||!Number.isSafeInteger(latest.setCount)||latest.setCount<1)continue;
+    const points=[];
+    for(let i=readings.length-1;i>=0;i--){
+      const point=readings[i];
+      if(!point.complete||point.key!==latest.key||
+        (definition.key==='maxLoadKg'&&point.loadSets!==point.setCount)||
+        (definition.key==='bestReps'&&point.repsSets!==point.setCount)||
+        (definition.key==='volumeKgReps'&&(!point.volumeComplete||point.setCount!==latest.setCount))||
+        (points.length&&point.at>=points[0].at))break;
+      points.unshift(Object.freeze({at:point.at,value:point.value}));
+      if(points.length===8)break;
+    }
     const trend=exercise?.[definition.trendKey];
     if(points.length>=2&&trend?.direction&&trend.direction!=='indeterminate'){
-      return Object.freeze({...definition,points:Object.freeze(points.slice(-8)),trend});
+      return Object.freeze({...definition,points:Object.freeze(points),trend});
     }
   }
   return null;
@@ -250,8 +267,8 @@ function proofCard(document,entry){
   const meta=createElement(document,'div','m29-proof-meta');
   meta.append(
     createElement(document,'small','',`${exercise.sessions} exposiciones confirmadas · calidad ${exercise.dataQuality}`),
-    createElement(document,'small','',proofEffortContext(exercise)),
-    createElement(document,'small','',`Última exposición · ${dateLabel(exercise.lastAt)}`),
+    createElement(document,'small','',`${proofEffortContext(exercise)} · ${dateLabel(exercise.lastAt)}`),
+    createElement(document,'small','',`Última medición comparable · ${dateLabel(latest?.at)}`),
   );
   cardNode.append(meta,createElement(document,'p','m29-proof-next',proofNextStep(exercise)));
   return cardNode;
@@ -281,7 +298,7 @@ function proofOfProgressSection(document,longitudinal,role){
   );
   section.append(head);
   if(!entries.length){
-    section.append(createElement(document,'p','m29-proof-baseline','Necesitamos al menos dos exposiciones confirmadas y comparables del mismo ejercicio. Hasta entonces IBERFIT conserva la línea base sin convertir datos ausentes en cero. Siguiente paso: registra otra exposición confirmada con la misma señal para construir una comparación fiable.'));
+    section.append(createElement(document,'p','m29-proof-baseline','Necesitamos dos exposiciones confirmadas con variante, material, lateralidad y base de carga registrados y compatibles. El historial sigue disponible sin convertir datos ausentes en cero. Siguiente paso: registra otra exposición confirmada con la misma señal y su contexto.'));
     return section;
   }
   const grid=createElement(document,'div','m29-proof-grid');
@@ -440,8 +457,8 @@ export function enhanceCliente360({root,viewModel,state,now=new Date()}={}){
   grid.append(
     card(document,'Adherencia',percent(summary.adherence),`${summary.scheduledCompletedSessions} de ${summary.plannedSessions} citas cumplidas`),
     card(document,'Esfuerzo medio',number(summary.averageRpe),'RPE de ejecuciones confirmadas'),
-    card(document,'Volumen medio',number(summary.volume),'Carga × repeticiones cuando existe dato comparable'),
-    card(document,'Tendencia de volumen',Number.isFinite(summary.volumeDelta)?`${summary.volumeDelta>0?'+':''}${summary.volumeDelta}%`:'Sin comparación','Periodo reciente frente al anterior'),
+    card(document,'Volumen medio',number(summary.volume),recordedVolumeCoverageLabel(summary)),
+    card(document,'Tendencia de volumen',Number.isFinite(summary.volumeDelta)?`${summary.volumeDelta>0?'+':''}${summary.volumeDelta}%`:'Sin comparación','Grupos cronológicos del mismo periodo'),
     card(document,'Evaluación IRI',summary.iriCurrent===null?'Sin evaluación comparable':`${summary.iriCurrent} de 3 dominios`,`${summary.iriAssessmentCount} evaluación${summary.iriAssessmentCount===1?'':'es'} en el historial`),
     card(document,'Bienestar',summary.checkins?`${summary.checkins} registro${summary.checkins===1?'':'s'}`:'Sin registros',summary.latestCheckinAt?`Último: ${dateLabel(summary.latestCheckinAt)}`:'Sin registro confirmado'),
     card(document,'Dispositivos',summary.wearable?.daysWithData?`${summary.wearable.daysWithData} día${summary.wearable.daysWithData===1?'':'s'} con datos`:'Sin datos',summary.wearable?.freshness==='reciente'?'Datos recientes':'No se inventan datos ausentes'),

@@ -1022,18 +1022,20 @@ async function installSessionValueLoop({root,getState}={}){
     if(!completed||!continuityNode)return false;
     completed.querySelector?.('[data-m28-post-session-value]')?.remove?.();
 
-    const confirmed=continuityNode.getAttribute('data-m27-session-continuity')==='confirmed';
+    const completionState=continuityNode.getAttribute('data-m27-session-continuity');
+    const confirmed=completionState==='confirmed';
+    const pending=completionState==='pending';
     const snapshot=continuationSnapshot(state,id,{now:new Date()});
     const panel=root.ownerDocument.createElement('div');
     panel.className='m28-post-session-value';
-    panel.setAttribute('data-m28-post-session-value',confirmed?'confirmed':'pending');
+    panel.setAttribute('data-m28-post-session-value',confirmed?'confirmed':pending?'pending':'unconfirmed');
     panel.setAttribute('aria-label','Valor y siguiente paso después del entrenamiento');
 
     const constancy=root.ownerDocument.createElement('article');
     constancy.append(createTextNode(root.ownerDocument,'span','','Constancia confirmada · 28 días'));
     if(!confirmed){
       constancy.append(
-        createTextNode(root.ownerDocument,'strong','','Pendiente de sincronización'),
+        createTextNode(root.ownerDocument,'strong','',pending?'Pendiente de sincronización':'Requiere revisión de sincronización'),
         createTextNode(root.ownerDocument,'small','','Esta sesión no se suma al progreso confirmado hasta que la sincronización termine.'),
       );
     }else if(Number.isFinite(snapshot.constancy?.adherence)){

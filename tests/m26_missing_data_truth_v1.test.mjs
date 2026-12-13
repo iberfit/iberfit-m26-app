@@ -40,8 +40,8 @@ test('Cliente 360 never converts absent wearable, wellbeing or proof values into
 
   const explicitZero=proofMetric({
     history:[
-      {at:'2026-09-01T10:00:00.000Z',maxLoadKg:0},
-      {at:'2026-09-08T10:00:00.000Z',maxLoadKg:'0'},
+      {at:'2026-09-01T10:00:00.000Z',maxLoadKg:0,comparisonKey:'same-context',comparisonContextComplete:true,setCount:1,knownLoadSets:1},
+      {at:'2026-09-08T10:00:00.000Z',maxLoadKg:'0',comparisonKey:'same-context',comparisonContextComplete:true,setCount:1,knownLoadSets:1},
     ],
     loadTrend:{direction:'flat'},
   });

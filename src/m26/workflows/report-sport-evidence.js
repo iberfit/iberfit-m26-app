@@ -1,9 +1,10 @@
 // Life & Performance 360: conservative, owner-scoped workout evidence.
 import {exerciseMeasurementProfile,EXERCISE_METRIC_FIELDS} from '../exercises/measurement-profiles.js';
 import {reportResultCollection,verifiedSportCoordinates} from './report-result-coordinates.js';
+import {unambiguousTrainingRecordOwner} from '../domain/training-operational-truth.js';
 import {reportCivilDate} from '../domain/civil-date.js';
 import {observedSet,observedLoadKg,evidenceNumber,observedLoadBasisLabel} from '../domain/evidence-signal.js';
-import {sessionExecutionId,sessionExecutionClientId,sessionExecutionIsCompleted,sessionExecutionIsConfirmed,sessionExecutionCompletionDate,readOriginalExecutionPrescription} from '../domain/session-execution-truth.js';
+import {sessionExecutionId,sessionExecutionClientId,sessionExecutionIsCompleted,sessionExecutionIsConfirmed,sessionExecutionCompletionDate,readOriginalExecutionPrescription,reconcileSessionExecutionsForClient} from '../domain/session-execution-truth.js';
 // Only canonical confirmed session executions may call this projector.
 const clean=(x,max=100)=>String(x??'').trim().replace(/\s+/g,' ').slice(0,max);
 const finite=(x,min,max)=>typeof x==='number'&&Number.isFinite(x)&&x>=min&&x<=max?x:null;
@@ -24,16 +25,32 @@ function paceText(totalSeconds,units){
 }
 const DISTANCE_SPORTS=new Set(['running','swimming','cycling','walking','rowing','ski','elliptical']);
 export const SPORT_REPORT_LABELS=Object.freeze({running:'Carrera',swimming:'Natación',cycling:'Ciclismo',walking:'Caminata',rowing:'Remo',ski:'Ergómetro de esquí',elliptical:'Elíptica'});
+function sportLabel(value){
+ const normalized=clean(value,60).toLowerCase();
+ const candidates=[['running',/running|correr|carrera|trote/],['swimming',/nataci[oó]n|swim|piscina/],['cycling',/ciclis|biciclet|cycling|rodillo|spinning/],['walking',/caminata|walking|senderismo/],['rowing',/remo indoor|remo erg[oó]metro|rowing/],['strength',/fuerza|strength|resistance/],['mixed',/mixt|mixed|multisport|multideporte/]];
+ const matches=candidates.filter(([,pattern])=>pattern.test(normalized));
+ return matches.length===1?matches[0][0]:'unknown';
+}
 function sportOf(record){
-  const normalized=clean(val(record,'sport','sportType','sessionType','modality','tipo'),60).toLowerCase();
-  if(/running|correr|carrera|trote/.test(normalized))return 'running';
-  if(/nataci[oó]n|swim|piscina/.test(normalized))return 'swimming';
-  if(/ciclis|biciclet|cycling|rodillo|spinning/.test(normalized))return 'cycling';
-  if(/caminata|walking|senderismo/.test(normalized))return 'walking';
-  if(/remo indoor|remo erg[oó]metro|rowing/.test(normalized))return 'rowing';
-  if(/fuerza|strength|resistance/.test(normalized))return 'strength';
-  if(/mixt|mixed|multisport|multideporte/.test(normalized))return 'mixed';
-  return 'unknown';
+ const claims=[record,record?.body].flatMap(r=>['sport','sportType','sessionType','modality','tipo'].map(k=>r?.[k])).filter(v=>v!=null&&v!=='');
+ const sports=claims.map(sportLabel);
+ return sports.length&&sports.every(v=>v===sports[0])?sports[0]:'unknown';
+}
+// Historical summary measurements may be stored in the envelope, body or metrics.
+// All supplied aliases must agree; an invalid value never becomes a missing alias.
+function legacyMeasurements(record){
+ const parts=[record,record?.body].filter(r=>r&&typeof r==='object'&&!Array.isArray(r));
+ const sources=parts.flatMap(r=>[r,...(r.metrics&&typeof r.metrics==='object'&&!Array.isArray(r.metrics)?[r.metrics]:[])]);
+ const read=(keys,min,max)=>{
+  const values=sources.flatMap(r=>keys.map(k=>r[k])).filter(v=>v!=null&&v!=='');
+  if(!values.length)return {value:null,valid:true};
+  const numbers=values.map(v=>finite(v,min,max));
+  const valid=numbers[0]!==null&&numbers.every(v=>v===numbers[0]);
+  return {value:valid?numbers[0]:null,valid};
+ };
+ const km=read(['distanceKm','actualDistanceKm'],0,1000),m=read(['distanceMeters','distanceM','actualDistanceMeters'],0,100000);
+ const time=read(['durationSeconds','elapsedSeconds','actualDurationSeconds'],0,86400);
+ return {distance:km.valid&&m.valid?pairedDistance(km.value,m.value):null,seconds:time.value};
 }
 function exerciseRows(record){
   const raw=record?.results;
@@ -151,18 +168,12 @@ export function buildPostSessionSportEvidence(record,{clientId}={}){
   const canonicalSetRows=verifiedSetEvidence(record,original.snapshot);
   if(canonicalSetRows.length)return canonicalSetRows;
   const raw=collection.raw;
-  const hasRows=Array.isArray(raw)?raw.length>0:raw&&typeof raw==='object'&&Object.keys(raw).length>0;
-  if(hasRows&&original.kind!=='absent')return Object.freeze([]);
+  if(original.kind!=='absent')return Object.freeze([]);
   // Legacy completed summaries with explicitly recorded top-level measurements.
   // Never substitute planned targets if the observed set is absent.
-  const sport=sportOf(source);
-  const metrics=source?.metrics&&typeof source.metrics==='object'&&!Array.isArray(source.metrics)
-    ?source.metrics:{};
+  const sport=sportOf(record);
   const output=[];
-  const km=val(source,'distanceKm','actualDistanceKm')??val(metrics,'distanceKm');
-  const meters=val(source,'distanceMeters','distanceM','actualDistanceMeters')??val(metrics,'distanceMeters','distanceM');
-  const measuredDistance=validatedDistance(km,meters);
-  const seconds=finite(val(source,'durationSeconds','elapsedSeconds','actualDurationSeconds')??val(metrics,'durationSeconds','elapsedSeconds'),0,86400);
+  const {distance:measuredDistance,seconds}=legacyMeasurements(record);
   if(sport==='running'){
     const distance=measuredDistance===null?null:measuredDistance/1000;
     if(distance!==null&&distance>0)output.push(item('Distancia realizada',Number(distance.toFixed(3))+' km'));
@@ -234,17 +245,17 @@ function sportComparisons(groups){
 }
 export function buildPeriodSportProjection(executions,{clientId}={}){
  const owner=String(clientId||'').trim();if(!owner)return {summary:[],comparisons:[],measurements:[]};
- const groups=new Map(),comparisonGroups=new Map(),measured=new Map(),seen=new Set();
+ const groups=new Map(),comparisonGroups=new Map(),measured=new Map();
  const add=(sport,id,distance,seconds)=>{
   if(!DISTANCE_SPORTS.has(sport)||distance===null||distance<=0)return;
   let g=groups.get(sport);if(!g){g={sport,sessions:new Set(),rows:0,metres:0,pairedRows:0,pairedMetres:0,pairedSeconds:0};groups.set(sport,g);}
   g.sessions.add(id);g.rows++;g.metres+=distance;
   if(seconds!==null&&seconds>0){g.pairedRows++;g.pairedMetres+=distance;g.pairedSeconds+=seconds;}
  };
- for(const record of executions??[]){
+ const reconciled=reconcileSessionExecutionsForClient({collections:{sessionExecutions:executions}},owner);
+ for(const record of reconciled.records){
   const id=sessionExecutionId(record),source=bodyOf(record);
-  if(!id||seen.has(id)||sessionExecutionClientId(record)!==owner||sessionExecutionClientId(source)!==owner||!sessionExecutionIsCompleted(record,{allowDatedFallback:false})||!sessionExecutionIsConfirmed(record))continue;
-  seen.add(id);
+  if(!id||unambiguousTrainingRecordOwner(record)!==owner||sessionExecutionClientId(record)!==owner||sessionExecutionClientId(source)!==owner||!sessionExecutionIsCompleted(record,{allowDatedFallback:false})||!sessionExecutionIsConfirmed(record))continue;
   const historical=readOriginalExecutionPrescription(record);
   if(historical.kind==='invalid')continue;
   const collection=reportResultCollection(record);if(collection.conflict)continue;
@@ -277,12 +288,9 @@ export function buildPeriodSportProjection(executions,{clientId}={}){
    }
    continue; // never add a whole-session summary on top of set measurements
   }
-  const metrics=source.metrics&&typeof source.metrics==='object'?source.metrics:{};
-  const rawKm=val(source,'distanceKm','actualDistanceKm')??val(metrics,'distanceKm');
-  const rawM=val(source,'distanceMeters','distanceM','actualDistanceMeters')??val(metrics,'distanceMeters','distanceM');
-  const km=finite(rawKm,0,1000),m=finite(rawM,0,100000);
-  if((rawKm!==null&&km===null)||(rawM!==null&&m===null))continue;
-  add(sportOf(source),id,pairedDistance(km,m),finite(val(source,'durationSeconds','elapsedSeconds','actualDurationSeconds')??val(metrics,'durationSeconds','elapsedSeconds'),0,86400));
+  if(historical.kind!=='absent')continue;
+  const {distance,seconds}=legacyMeasurements(record);
+  add(sportOf(record),id,distance,seconds);
  }
  const summary=[...groups.values()].sort((a,b)=>a.sport.localeCompare(b.sport)).map(g=>Object.freeze({sport:g.sport,sessions:g.sessions.size,rows:g.rows,metres:g.metres,pairedRows:g.pairedRows,pairedMetres:g.pairedMetres,pairedSeconds:g.pairedSeconds}));
  return {summary,comparisons:sportComparisons(comparisonGroups),measurements:[...measured.values()].sort((a,b)=>a.sport.localeCompare(b.sport)||a.field.localeCompare(b.field))};

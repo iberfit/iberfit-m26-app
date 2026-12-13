@@ -31,7 +31,10 @@ function weeklyTeamRows(state,unique,duplicates,validTime){
   row('Sin capacidad semanal cuantificable',models?models.length-measured.length:null),
   row('Entre 85% y menos de 100% de ocupación identificada',models?evidence.filter(x=>x.status==='near').length:null),
   row('Al 100% o superior de ocupación identificada',models?evidence.filter(x=>x.status==='full').length:null),
-  row('Con citas identificadas en días sin horario',models?models.filter(m=>m?.validSlots===true&&m.days.some(d=>d.minutes===0&&d.occupiedMinutes>0)).length:null)
+  row('Con citas identificadas en días sin horario',models?models.filter(m=>m?.validSlots===true&&m.days.some(d=>d.minutes===0&&d.occupiedMinutes>0)).length:null),
+  row('Entrenadores con citas fuera de tramos configurados',measured.length?measured.filter(m=>m.outsideScheduleMinutes>0).length:null,'Solo agenda visible con horario verificable.'),
+  row('Entrenadores con tiempo sin clasificación horaria',measured.length?measured.filter(m=>m.scheduleUnclassifiedMinutes>0).length:null),
+  row('Entrenadores con citas coincidentes',models?models.filter(m=>m?.overlapMinutes>0).length:null,'No confirma una doble reserva ni modifica la agenda.')
  ],note:week?'Semana '+week.from+' a '+week.through+' · No certifica huecos libres ni horas trabajadas.':'Sin fecha de corte válida no se calcula la ocupación semanal.'};
 }
 export function buildBusinessReport(state,clients=[]){

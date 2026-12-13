@@ -310,6 +310,7 @@ export const SESSION_SURFACE_ROWS=Object.freeze([
 ['Sincronizando el último ejercicio antes de permitir otra alta','Syncing the last exercise before another can be added','Synchronisation du dernier exercice avant d’en autoriser un autre','A sincronizar o último exercício antes de permitir adicionar outro'],
 ['Confirmando el cierre de la sesión antes de permitir otro intento','Confirming session closure before allowing another attempt','Confirmation de la clôture de la séance avant d’autoriser une nouvelle tentative','A confirmar o encerramento da sessão antes de permitir outra tentativa'],
 ['La sesión ya no está pendiente de cierre','The session is no longer awaiting closure','La séance n’est plus en attente de clôture','A sessão já não está pendente de encerramento'],
+['Ver series anteriores','View earlier sets','Voir les séries précédentes','Ver séries anteriores'],
 ['Hoy en este ejercicio','Today on this exercise','Aujourd’hui sur cet exercice','Hoje neste exercício'],
 ['Series registradas hoy en este ejercicio','Sets recorded today for this exercise','Séries enregistrées aujourd’hui pour cet exercice','Séries registadas hoje neste exercício'],
 ['Guardado en este dispositivo · pendiente de sincronización.','Saved on this device · pending sync.','Enregistré sur cet appareil · synchronisation en attente.','Guardado neste dispositivo · sincronização pendente.'],

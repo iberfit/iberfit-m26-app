@@ -248,3 +248,26 @@ test('EX25 live rest labels stay in selected language during countdown and expir
     }
   }finally{Date.now=originalNow;if(descriptor)Object.defineProperty(globalThis,'localStorage',descriptor);else delete globalThis.localStorage;}
 });
+
+test('NG02F expiry synchronizes semantic guidance, preserves layout and never claims an unconfirmed save',()=>{
+  const attrNode=(attrs={})=>({attrs:{...attrs},getAttribute(key){return this.attrs[key]??null;},setAttribute(key,value){this.attrs[key]=value;}});
+  const panel=attrNode({'data-session-rest-active':'true','data-session-rest-has-next':'true'});
+  const cue=attrNode({'data-signature-live-cue':'rest'}),primary=attrNode({'aria-label':'Descanso activo'});
+  const hero=makeNode(),guidance=makeNode(),kicker=makeNode(),title=makeNode(),detail=makeNode();
+  const root=makeRoot({'[data-session-rest-countdown-value]':makeNode(),'[data-session-rest-focus]':panel,'[data-signature-live-cue]':cue,'[data-session-rest-primary]':primary,'[data-session-rest-hero-phase]':hero,'[data-session-rest-guidance]':guidance,'[data-session-live-cue-kicker]':kicker,'[data-session-live-cue-title]':title,'[data-session-live-cue-detail]':detail});
+  const clock=makeClock(),originalNow=Date.now;let now=Date.parse('2026-12-04T10:00:00Z');Date.now=()=>now;
+  const execution={id:'e',status:'active',syncStatus:'clean',activeSince:new Date(now).toISOString(),restUntil:new Date(now+2000).toISOString()};
+  const controller=createSessionController({root,getContext:()=>({actor:{role:'client',userId:'clock'},execution}),render:()=>assert.fail('must not rebuild the workbench'),liveTelemetryController:telemetryStub,lifecycleTarget:new FakeTarget(),visibilityTarget:new FakeTarget(),clockTarget:clock});
+  try{controller.mount();assert.equal(hero.textContent,'Descanso entre series');assert.equal(title.textContent,'Recupera y continúa');
+    const tick=[...clock.intervals.values()][0].fn;now+=2000;tick();
+    assert.equal(hero.textContent,'En entrenamiento');assert.equal(cue.attrs['data-signature-live-cue'],'advance');assert.equal(kicker.textContent,'Siguiente paso');assert.equal(title.textContent,'Serie registrada');assert.equal(detail.textContent,'Revisa el resultado y continúa con la siguiente serie.');assert.equal(primary.attrs['aria-label'],'Serie registrada');assert.equal(guidance.textContent,'Tu serie ya está guardada. Continúa cuando estés preparado.');
+    execution.syncStatus='pending';tick();assert.match(guidance.textContent,/estado de sincronización/);assert.doesNotMatch(guidance.textContent,/ya está guardada/);
+    execution.syncStatus='clean';execution.restUntil=new Date(now+15000).toISOString();tick();assert.equal(cue.attrs['data-signature-live-cue'],'rest');assert.equal(hero.textContent,'Descanso entre series');assert.equal(primary.attrs['aria-label'],'Descanso activo');assert.match(guidance.textContent,/Descansa/);
+  }finally{controller.destroy();Date.now=originalNow;}
+});
+
+test('NG02F rest hero and guidance remain translated across supported languages',async()=>{
+  const {iberfitSurfaceTranslate}=await import('../src/m26/ui/i18n-surface.js');
+  const labels=['Descanso entre series','En entrenamiento','Serie registrada en este dispositivo. Comprueba el estado de sincronización.','Tu serie ya está guardada. Continúa cuando estés preparado.','Última serie guardada. Revísala o continúa al cierre.','Tu serie ya está guardada. Descansa o continúa cuando estés preparado.','Siguiente paso','Recuperación','Serie registrada','Preparar siguiente serie','Recupera y continúa','Revisa el resultado y continúa con la siguiente serie.','La última serie está resuelta. Continúa al cierre de la sesión.','Revisa el resultado anterior y prepara el siguiente ejercicio.','Descansa el tiempo necesario. Continúa cuando estés listo.'];
+  for(const language of ['en','fr','pt'])for(const label of labels)assert.notEqual(iberfitSurfaceTranslate(label,{language}),label,language+': '+label);
+});

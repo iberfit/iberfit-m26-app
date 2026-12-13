@@ -7,6 +7,7 @@ import {createSessionDraft,addCatalogExercise,acceptSessionPreview,validateSessi
 import {createExerciseCatalog} from '../src/m26/exercises/catalog.js';
 import {validateReportDraft} from '../src/m26/workflows/report-workflow.js';
 import {dispatchSessionAction} from '../src/m26/workflows/session-controller.js';
+import {renderPlanningRoute} from '../src/m26/modules/route-render.js';
 
 const command={
  type:'EJECUCION_GUARDAR_PROGRESO',
@@ -259,7 +260,14 @@ test('M39 planning offers a partial draft action without requiring validation',(
  const route=readFileSync(new URL('../src/m26/modules/route-render.js',import.meta.url),'utf8');
  const start=route.indexOf('data-workflow-form="planning"');
  assert.ok(start>=0);
- const planning=route.slice(start,start+2800);
+ const end=route.indexOf('</form>',start);
+ assert.ok(end>start,'planning form has an explicit closing boundary');
+ const planning=route.slice(start,end);
+ const rendered=renderPlanningRoute({role:'coach',serviceKind:'training',canEdit:true,cycles:[],sessions:[]});
+ const form=rendered.match(/<form[^>]*data-workflow-form="planning"[^>]*>[\s\S]*?<\/form>/u)?.[0];
+ assert.ok(form,'the real Coach route renders the planning form');
+ assert.match(form,/type="button" data-workflow-action="save-plan-draft"/u);
+ assert.match(form,/type="submit"[^>]*data-workflow-action="validate-plan"/u);
  assert.ok(planning.includes('type="button" data-workflow-action="save-plan-draft"'));
  assert.ok(planning.includes('data-workflow-action="validate-plan"'));
  const source=readFileSync(new URL('../src/m26/app/workflow-controller.js',import.meta.url),'utf8');

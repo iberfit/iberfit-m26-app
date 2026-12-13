@@ -993,7 +993,8 @@ if (area === 'clientes') {
         :publicationItems(sessions, 'session', role)),
       cycleCounts: publicationCounts(cycles),
       sessionCounts: publicationCounts(sessions),
-      currentCycle: clone(currentCycle || cycles[0] || null),
+      currentCycle: clone(currentCycle),
+      nextCycle:canEdit&&!currentCycle?clone(selectCurrentTrainingCycle(cycles,{clientId,now,futureOnly:true})):null,
       periodization:clientId&&trainingActive?buildPeriodizationSnapshot(state,clientId,{cycle:currentCycle,now}):null,
     });
   }

@@ -6045,6 +6045,16 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 .m26-activity-filter select:focus-visible,.m26-activity-history-navigation>button:focus-visible{outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px}
 @media(forced-colors:active){.m26-activity-filter select:focus-visible,.m26-activity-history-navigation>button:focus-visible{outline-color:Highlight}}
 
+/* Explicit full-history date seek, distinct from the local page filters. */
+.m26-activity-history-search{display:flex;align-items:end;flex-wrap:wrap;gap:.6rem 1rem;min-width:0;margin-block:.75rem 1rem}
+.m26-activity-history-search .m26-activity-filter{flex:1 1 13rem;max-width:24rem}
+.m26-activity-history-search input[type="date"]{min-height:48px;width:100%;min-width:0;max-width:100%;box-sizing:border-box;font-size:1rem}
+.m26-activity-history-search>button{min-height:48px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.m26-activity-history-search>p{flex-basis:100%;margin:0;font-size:.875rem;overflow-wrap:anywhere}
+.m26-activity-history-search :is(input,button):focus-visible{outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px}
+@media(max-width:520px){.m26-activity-history-search .m26-activity-filter{flex-basis:100%;max-width:none}.m26-activity-history-search>button{flex:1 1 8rem}.m26-activity-history-search input[type="date"]{font-size:16px}}
+@media(forced-colors:active){.m26-activity-history-search :is(input,button):focus-visible{outline-color:Highlight}}
+
 /* Connected360 · longitudinal journal navigation, keyboard and touch. */
 .m26-activity-history-navigation{display:flex;flex-wrap:wrap;align-items:stretch;gap:.6rem;margin-block:1rem .25rem;min-width:0}
 .m26-activity-history-navigation>button{min-height:44px;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;touch-action:manipulation}
@@ -6136,7 +6146,7 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 .m26-session-completion-continuity>strong{font-size:1rem;font-weight:650}
 .m26-session-completion-continuity>p{margin:.3rem 0;line-height:1.5;color:var(--iberfit-color-text-secondary)}
 [data-session-completion-actions]{flex-wrap:wrap;min-inline-size:0}
-[data-session-completion-actions]>button{min-block-size:44px;white-space:normal;overflow-wrap:anywhere}
+.m26-shell:is([data-m26-role="client"],[data-m26-role="coach"]) .m26-workspace [data-session-live-state="completed"] :is([data-session-completion-actions]>button,.m26-session-live-hero>button[data-session-action="exit-session"]){min-height:48px;min-block-size:48px;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:520px){[data-session-completion-actions]>button{min-block-size:48px;inline-size:100%}}
 @media(forced-colors:active){.m26-session-completion-continuity{border-color:CanvasText}}
 
@@ -6150,3 +6160,23 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 [data-progression-decision] :is(summary,button,input):focus-visible{outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px}
 [data-progression-status]:empty{margin:0}
 @media(forced-colors:active){[data-progression-decision] :is(summary,button,input):focus-visible{outline-color:Highlight}}
+
+/* NG06C · compact live set history; native disclosure retains the full record. */
+.m26-session-live-v3 [data-session-current-exercise-history]{min-width:0;overflow-wrap:anywhere}
+.m26-session-live-v3 [data-session-current-exercise-history] .m26-field-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}
+.m26-session-live-v3 [data-session-current-exercise-history] .m26-field{min-width:0;overflow-wrap:anywhere}
+.m26-session-live-v3 [data-session-history-earlier]{margin-block-start:.65rem;border-block-start:1px solid var(--iberfit-color-border);min-width:0}
+.m26-session-live-v3 [data-session-history-earlier]>summary{min-height:48px;box-sizing:border-box;padding-block:.7rem;cursor:pointer;overflow-wrap:anywhere;color:var(--iberfit-color-text-primary)}
+.m26-session-live-v3 [data-session-history-earlier]>summary:focus-visible{outline:3px solid var(--iberfit-color-focus);outline-offset:2px}
+@media(forced-colors:active){.m26-session-live-v3 [data-session-history-earlier]>summary:focus-visible{outline-color:Highlight}}
+
+/* NG19: the archive is an independent, owner-scoped disclosure. */
+.m26-panel>.m26-confirmed-training-archive{min-width:0;max-width:100%}
+.m26-panel>.m26-confirmed-training-archive>summary{min-height:48px;display:flex;align-items:center;gap:.75rem;cursor:pointer;font-weight:650;overflow-wrap:anywhere}
+.m26-confirmed-training-archive>summary::before{content:'+';flex:none;font-size:1.25rem}
+.m26-confirmed-training-archive[open]>summary::before{content:'−'}
+.m26-confirmed-training-archive>summary:focus-visible{outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px}
+.m26-panel>.m26-confirmed-training-archive .m26-activity-history-navigation>button{min-height:48px}
+/* Account for the shell's responsive visual scale, not only CSS box size. */
+.m26-shell[data-m26-role="client"] .m26-panel>.m26-confirmed-training-archive>summary,
+.m26-shell[data-m26-role="client"] .m26-panel>.m26-confirmed-training-archive :is(.m26-activity-history-navigation>button,.m26-activity-history-search>button,.m26-activity-history-search input[type="date"],.m26-activity-filter select,.m26-activity-reset){min-height:52px;min-block-size:52px}

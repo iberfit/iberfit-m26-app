@@ -140,7 +140,13 @@ test('shell usa un único scroll documental y conserva navegación móvil visibl
 test('Agenda limpia errores al editar y la Inteligencia acepta una pregunta deliberada',()=>{
   const workflow=read('src/m26/app/workflow-controller.js');
   assert.match(workflow,/syncAppointmentFormState\(form,root=form\?\.ownerDocument\|\|null,appointments=\[\]\)\{[^}]*\}[^\n]*\n\s*clearStatus\(root,\x27appointment\x27\)/);
-  assert.match(workflow,/coachQuestion=String\(raw\.coachQuestion/);assert.match(workflow,/Criterio del entrenador/);
+  const proposalWorkflow=read('src/m26/intelligence/proposal-ui.js');
+  for(const controller of [workflow,read('src/m26/app/workflow-controller-base.js')]){
+    assert.match(controller,/createProposalWorkflow\(\{root,store,getCatalog:\(\)=>catalog,context,requireCoach,requireVisibleClient,/);
+    assert.match(controller,/function generateIntelligence\(\)\{return proposalWorkflow\.generateIntelligence\(\);\}/);
+    assert.match(controller,/action==='generate-intelligence'\)generateIntelligence\(\)/);
+  }
+  assert.match(proposalWorkflow,/coachQuestion=String\(raw\.coachQuestion/);assert.match(proposalWorkflow,/Criterio del entrenador/);
   const html=renderIntelligenceRoute({canGenerate:true,ageYears:null,alerts:[],runs:[]});
   assert.match(html,/Pregunta o criterio del entrenador/);assert.match(html,/No hay fecha de nacimiento confirmada/);
   assert.doesNotMatch(html,/generate-intelligence" disabled/);
@@ -149,8 +155,8 @@ test('Agenda limpia errores al editar y la Inteligencia acepta una pregunta deli
 test('Inteligencia genera una propuesta sin edad y conserva la ausencia como null',()=>{
   const patterns=['sentadilla','bisagra','empuje','tracción','core','locomoción'];
   const exercises=patterns.flatMap((pattern,index)=>[
-    {id:'IBF-'+index+'-A',name_es:'Ejercicio '+pattern+' A',pattern,equipment:'TRX',difficulty:'intermedio'},
-    {id:'IBF-'+index+'-B',name_es:'Ejercicio '+pattern+' B',pattern,equipment:'TRX',difficulty:'intermedio'},
+    {id:'IBF-'+index+'-A',name_es:pattern==='locomoción'?'Carrera suave A':'Ejercicio '+pattern+' A',pattern,equipment:'TRX',difficulty:'intermedio'},
+    {id:'IBF-'+index+'-B',name_es:pattern==='locomoción'?'Carrera suave B':'Ejercicio '+pattern+' B',pattern,equipment:'TRX',difficulty:'intermedio'},
   ]);
   const catalog={count:367,list:()=>exercises,get:(id)=>exercises.find((item)=>item.id===id)||null};
   const proposal=generateSessionProposal({

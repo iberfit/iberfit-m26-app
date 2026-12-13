@@ -3206,10 +3206,10 @@
 .m26-shell .m26-client-day-heading>small,
 .m26-shell .m26-client-day-column>p,
 .m26-shell .m26-client-day-column>small,
-.m26-shell .m26-client-day-footer span{
+.m26-shell .m26-client-day-footer-copy p{
   color:var(--iberfit-color-text-secondary);line-height:1.55;
 }
-.m26-shell .m26-client-day-heading>small{max-width:11rem;text-align:right;font-size:.75rem}
+.m26-shell .m26-client-day-heading>small{max-width:11rem;text-align:right;font-size:.875rem}
 .m26-shell .m26-client-day-grid{
   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;
 }
@@ -3224,32 +3224,37 @@
 .m26-shell .m26-client-day-column h3{
   margin:0 0 .3rem;font-size:1rem;font-weight:650;
 }
-.m26-shell .m26-client-day-column>p{margin:0;font-size:.82rem}
+.m26-shell .m26-client-day-column>p{margin:0;font-size:.875rem;overflow-wrap:anywhere}
 .m26-shell .m26-client-day-metrics{
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:.72rem .9rem;margin:1rem 0 .35rem;
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));
+  gap:.8rem .9rem;margin:1rem 0 .35rem;
 }
 .m26-shell .m26-client-day-metric{min-width:0;margin:0}
 .m26-shell .m26-client-day-metric dt{
-  margin:0;color:var(--iberfit-color-text-secondary);font-size:.72rem;
-  line-height:1.4;
+  margin:0;color:var(--iberfit-color-text-secondary);font-size:.875rem;
+  line-height:1.45;overflow-wrap:anywhere;
 }
 .m26-shell .m26-client-day-metric dd{
-  margin:.15rem 0 0;font-weight:650;font-size:1rem;
+  margin:.15rem 0 0;font-weight:650;font-size:clamp(1.125rem,1.8vw,1.375rem);
   font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
 }
-.m26-shell .m26-client-day-column>p.m26-client-day-empty{margin-top:.75rem;font-size:.82rem}
+.m26-shell .m26-client-day-column>p.m26-client-day-empty{margin-top:.75rem;font-size:.875rem}
 .m26-shell .m26-client-day-footer{
   border-top:1px solid rgba(216,192,138,.13);padding-top:.85rem;
-  display:flex;align-items:center;justify-content:space-between;gap:.75rem;
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);align-items:center;gap:1rem;
 }
-.m26-shell .m26-client-day-footer>span{font-size:.76rem;max-width:43rem}
-.m26-shell .m26-client-day-footer nav{display:flex;flex-wrap:wrap;gap:.5rem}
-.m26-shell .m26-client-day-footer button{
-  min-height:44px;min-width:44px;border:1px solid rgba(216,192,138,.24);
-  border-radius:10px;padding:.5rem .85rem;background:transparent;
-  color:var(--iberfit-color-text-primary);font:inherit;font-size:.8rem;
-  cursor:pointer;
+.m26-shell .m26-client-day-footer-copy{min-width:0;max-width:43rem}
+.m26-shell .m26-client-day-footer-copy p{margin:0;font-size:.875rem;overflow-wrap:anywhere}
+.m26-shell .m26-client-day-footer-copy .m26-client-day-next{color:var(--iberfit-color-text-primary);font-weight:600;margin-bottom:.4rem}
+.m26-shell .m26-client-day-footer nav{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.5rem;min-width:0}
+.m26-shell[data-m26-role="client"] .m26-client-day-context .m26-client-day-footer nav>button[data-m26-area]{
+  min-height:48px;min-width:48px;max-width:100%;
+  border-radius:10px;padding:.5rem .85rem;font-size:.875rem;
+  line-height:1.4;overflow-wrap:anywhere;white-space:normal;touch-action:manipulation;cursor:pointer;
+}
+.m26-shell[data-m26-role="client"] .m26-client-day-context .m26-client-day-footer nav>button[data-m26-area]:not(.m26-primary-action){
+  border:1px solid rgba(216,192,138,.24);background:transparent;
+  color:var(--iberfit-color-text-primary);box-shadow:none;font-weight:600;
 }
 .m26-shell .m26-client-day-footer button:focus-visible{
   outline:3px solid var(--iberfit-color-accent-strong);outline-offset:3px;
@@ -3262,7 +3267,8 @@
   .m26-shell .m26-client-day-column+.m26-client-day-column{
     border-left:0;border-top:1px solid rgba(216,192,138,.13);
   }
-  .m26-shell .m26-client-day-footer{flex-direction:column;align-items:stretch}
+  .m26-shell .m26-client-day-footer{grid-template-columns:minmax(0,1fr);align-items:stretch}
+  .m26-shell .m26-client-day-footer nav{justify-content:flex-start}
 }
 @media(max-width:520px){
   .m26-shell .m26-client-day-heading{align-items:flex-start;flex-direction:column}

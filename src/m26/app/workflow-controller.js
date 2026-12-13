@@ -14,12 +14,10 @@ import {buildGoalBaselineOptions} from '../workflows/report-reassessment-evidenc
 import {validateGoalEvidenceAnchor} from '../planning/goal-review.js';
 import {planningDraftScope,restorePlanningDraft,listPlanningDrafts,planningFormSignature,finalizeConfirmedPlanningDraft} from '../workflows/planning-draft-safety.js';
 import {buildAppointmentCommand,buildConfirmAppointmentCommand,buildCancelAppointmentCommand,appointmentCancellationDecision,appointmentOverlapCount,appointmentProposalReadback,previewAppointmentReplan,resolveCoachAppointmentSessionLink,santiagoAppointmentInstant} from '../workflows/agenda-workflow.js';
-import {applyAdaptiveContext} from '../intelligence/adaptive-context.js';
-import {generateSessionProposal} from '../intelligence/session-engine.js';
+import {clearProposalPreview,createProposalWorkflow} from '../intelligence/proposal-ui.js';
 import {createM26Id} from '../platform/id.js';
 import {coachInvitationOutcome} from '../workflows/coach-invitation-outcome.js';
 import {createExerciseSearchIndex} from '../exercises/search.js';
-import {exerciseDisplayName} from '../exercises/names.js';
 import {normalizeAppointmentModality,normalizeClientModality} from '../domain/modality.js';
 import {normalizeAppointmentStatus} from '../domain/appointment.js';
 import {initialAssessmentPostCreateArea} from '../domain/initial-assessment.js';
@@ -179,6 +177,9 @@ function clientEmail(record){return clientDraftEmail(record);}
 function clientName(record){const body=recordBody(record);return String(record?.name||record?.fullName||body?.name||body?.fullName||'Cliente IBERFIT').trim();}
 function friendlyError(error){
   if(error?.userMessage)return String(error.userMessage);
+  if(/M26_PROPOSAL_DRAFT_CONFLICT/.test(String(error?.message||error)))return 'Hay una copia de este borrador en otro contexto. No se ha sobrescrito. Consulta los borradores guardados y vuelve a abrirlo.';
+  if(/M26_PROPOSAL_DRAFT_CONTEXT_CHANGED/.test(String(error?.message||error)))return 'El contexto cambió. Genera otra propuesta o recupera el borrador guardado.';
+  if(/M26_PROPOSAL_DRAFT_UNAVAILABLE/.test(String(error?.message||error)))return 'No se pudo recuperar el borrador. Vuelve a consultar los guardados en este dispositivo.';
   if(String(error?.message||'').startsWith('M26_SESSION_PDF_'))return sessionPdfErrorMessage(error);
   const code=String(error?.message||error||'');
   if(/M44_PRIVILEGED_ASSURANCE_REQUIRED|M44_PRIVILEGED_ROLE_REQUIRED/.test(code))return 'Para proteger los informes del cliente, necesitas verificar de nuevo tu acceso seguro como Coach o Admin. Conservamos el borrador; completa la verificación y vuelve a intentarlo.';
@@ -2079,47 +2080,9 @@ export function createWorkflowController({
       'Entrenamiento recuperado del servidor. Continúa donde lo dejaste.':
       'Sesión abierta. Confirma Inicio para comenzar el entrenamiento.','success');
   }
-  function generateIntelligence(){
-    requireCoach();
-    const form=root.querySelector?.('[data-workflow-form="intelligence"]');
-    if(!form)throw new Error('M26_INTELLIGENCE_FORM_REQUIRED');
-    ensureValidForm(form);
-    const raw=values(form);
-    const {clientId,state}=context();
-    requireVisibleClient(clientId);
-    const modality=normalizeClientModality(raw.modality);
-    if(!modality)throw new Error('M26_INTELLIGENCE_MODALITY_INVALID');
-    const ageValue=String(raw.ageYears??'').trim();
-    const ageYears=ageValue===''?null:Number(ageValue);
-    const coachQuestion=String(raw.coachQuestion||'').trim().slice(0,1200);
-    const input=applyAdaptiveContext({
-      clientId,
-      goal:raw.goal,
-      durationMinutes:Number(raw.durationMinutes),
-      experience:raw.experience,
-      modality,
-      ageYears:Number.isFinite(ageYears)?ageYears:null,
-      equipment:String(raw.equipment||'').split(',').map((x)=>x.trim()).filter(Boolean),
-      restrictions:[],painAreas:[],contraindications:[],
-      coachQuestion,
-    },state,clientId);
-    const generated=generateSessionProposal(input,catalog);
-    const contextWarnings=[];
-    if(!Number.isFinite(ageYears))contextWarnings.push('Sin fecha de nacimiento: no se aplicaron criterios dependientes de la edad.');
-    const proposal=Object.freeze({...generated,coachQuestion,contextWarnings:Object.freeze(contextWarnings)});
-    const evidence=proposal.rationale?.contextEvidence||{};
-    const contextBits=[];
-    if(Number.isFinite(Number(evidence.adherence)))contextBits.push(`Adherencia ${Math.round(Number(evidence.adherence)*100)}%`);
-    if(Number.isFinite(Number(evidence.averageRpe)))contextBits.push(`RPE medio ${Math.round(Number(evidence.averageRpe)*10)/10}`);
-    if(Number(evidence.historyExerciseCount||0)>0)contextBits.push(`${Number(evidence.historyExerciseCount)} ejercicios con historial`);
-    if(evidence.iriAvailable)contextBits.push('IRI disponible');
-    const contextLabel=contextBits.length?contextBits.join(' · '):'Contexto histórico limitado: revisar manualmente.';
-    const preview=root.querySelector?.('[data-intelligence-preview]');
-    if(preview)preview.innerHTML=`${coachQuestion?`<section class="m26-intelligence-brief"><p class="m26-eyebrow">Criterio del entrenador</p><p>${escape(coachQuestion)}</p></section>`:''}${contextWarnings.length?`<section class="m26-notice is-warning"><strong>Contexto incompleto</strong><p>${escape(contextWarnings.join(' '))}</p></section>`:''}<section class="m26-notice is-${proposal.requiresManualReview?'warning':'success'}"><strong>${escape(proposal.exercises.length)} ejercicios propuestos</strong><p>${escape(proposal.estimatedMinutes)} min · ${escape(proposal.structure.type)} · revisión del entrenador obligatoria.</p></section><div class="m26-stack">${proposal.exercises.map((item)=>`<article class="m26-list-card"><div><h3>${escape(exerciseDisplayName(catalog.get(item.exerciseId)||item))}</h3><p>${escape(item.sets)} series · ${escape(item.reps)} · RPE ${escape(item.targetRpe)}${item.previousLoad!==null&&item.previousLoad!==undefined?` · última carga ${escape(item.previousLoad)} kg`:''}</p><small>${escape(item.loadInstruction||'Carga a revisar por el entrenador')}</small></div></article>`).join('')}</div>`;
-    status(root,'intelligence',proposal.requiresManualReview||contextWarnings.length?'Propuesta conservadora: requiere revisión manual.':'Propuesta lista para revisión.',proposal.requiresManualReview||contextWarnings.length?'pending':'success');
-    emit(root,'m26:intelligence-proposal',{proposal});
-    return proposal;
-  }
+  const proposalWorkflow=createProposalWorkflow({root,store,getCatalog:()=>catalog,context,requireCoach,requireVisibleClient,requireActiveTrainingService,values,ensureValidForm,status,emit,escape});
+  async function transferIntelligence(action,button){return proposalWorkflow.transferIntelligence(action,button);}
+  function generateIntelligence(){return proposalWorkflow.generateIntelligence();}
   function publicationScope(entity){return entity==='planning'?'planning':entity==='report'?'report':'session';}
   function publicationMessage(action){return ({approve:'Contenido aprobado y pendiente de publicación.',publish:'Contenido publicado para el cliente.',withdraw:'Contenido retirado de la vista del cliente.',archive:'Plan archivado.',reopen:'Plan reabierto como borrador.'})[action]||'Cambio confirmado.';}
   function findPublicationRecord(entity,entityId){const config=publicationConfig(entity);if(!config)throw new Error('M26_PUBLICATION_ENTITY_INVALID');const {state}=context();const record=(state.collections?.[config.collection]||[]).find((item)=>String(item?.id||item?.body?.id||'')===String(entityId||''));if(!record)throw new Error('M26_PUBLICATION_RECORD_NOT_FOUND');const clientId=record.clientId||record.client_id||record.body?.clientId||record.body?.client_id;requireVisibleClient(clientId);return record;}
@@ -2645,7 +2608,7 @@ export function createWorkflowController({
     if(key)inFlightMutations.add(key);
     const wasDisabled=Boolean(button?.disabled);if(button){button.disabled=true;button.setAttribute?.('aria-busy','true');}
     try{
-      if(action==='create-client-draft')await createClient();else if(action==='coach-send-client-invite')await sendCoachClientInvitation(button);else if(action==='complete-iri')await completeIri();else if(action==='save-iri-draft')await saveIriDraft();else if(action==='save-report-draft')await saveReportDraft(button?.closest?.('[data-workflow-form="report-approval"]'));else if(action==='prepare-document-draft')await prepareDocumentDraft(button?.closest?.('[data-workflow-form="report-approval"]'));else if(action==='iri-prev')await moveIri(-1);else if(action==='iri-next')await moveIri(1);else if(action==='generate-client-iri-report')await generateIriReport('client');else if(action==='generate-coach-iri-report')await generateIriReport('coach');else if(action==='issue-client-iri-report')await issueIriReportDocument('client');else if(action==='issue-coach-iri-report')await issueIriReportDocument('coach');else if(action==='refresh-issued-iri-history')await loadIriIssuedHistory();else if(action==='open-issued-iri-report')await openIriIssued(button);else if(action==='withdraw-issued-iri-report')await withdrawIriIssued(button);else if(action==='save-plan-draft')await savePlanDraft(button?.closest?.('[data-workflow-form="planning"]'));else if(action==='validate-plan')await validatePlan();else if(action==='create-appointment')await createAppointment();else if(action==='confirm-appointment')await confirmAppointment(button);else if(action==='cancel-appointment')await cancelAppointment(button);else if(action==='download-session-pdf')exportPublishedSessionPdf(button);else if(action==='reuse-session')reuseSession(button);else if(action==='open-session-builder')openBuilder(button);else if(action==='start-published-session')await startSession(button);else if(action==='generate-intelligence')generateIntelligence();else if(action==='manage-publication')await managePublication(button);else if(action==='approve-report')await approveReport();else if(action==='open-published-evolution-report')openPublishedEvolutionReport(button);else if(action==='issue-evolution-pdf')await handleIssuedEvolutionPdf(button,{issue:true});else if(action==='open-issued-evolution-pdf')await handleIssuedEvolutionPdf(button);else if(action==='show-issued-evolution-history')await showIssuedEvolutionHistory(button);else if(action==='withdraw-issued-evolution-pdf')await withdrawIssuedEvolutionPdf(button);else throw new Error('M26_WORKFLOW_ACTION_UNKNOWN');
+      if(action==='create-client-draft')await createClient();else if(action==='coach-send-client-invite')await sendCoachClientInvitation(button);else if(action==='complete-iri')await completeIri();else if(action==='save-iri-draft')await saveIriDraft();else if(action==='save-report-draft')await saveReportDraft(button?.closest?.('[data-workflow-form="report-approval"]'));else if(action==='prepare-document-draft')await prepareDocumentDraft(button?.closest?.('[data-workflow-form="report-approval"]'));else if(action==='iri-prev')await moveIri(-1);else if(action==='iri-next')await moveIri(1);else if(action==='generate-client-iri-report')await generateIriReport('client');else if(action==='generate-coach-iri-report')await generateIriReport('coach');else if(action==='issue-client-iri-report')await issueIriReportDocument('client');else if(action==='issue-coach-iri-report')await issueIriReportDocument('coach');else if(action==='refresh-issued-iri-history')await loadIriIssuedHistory();else if(action==='open-issued-iri-report')await openIriIssued(button);else if(action==='withdraw-issued-iri-report')await withdrawIriIssued(button);else if(action==='save-plan-draft')await savePlanDraft(button?.closest?.('[data-workflow-form="planning"]'));else if(action==='validate-plan')await validatePlan();else if(action==='create-appointment')await createAppointment();else if(action==='confirm-appointment')await confirmAppointment(button);else if(action==='cancel-appointment')await cancelAppointment(button);else if(action==='download-session-pdf')exportPublishedSessionPdf(button);else if(action==='reuse-session')reuseSession(button);else if(action==='open-session-builder')openBuilder(button);else if(action==='start-published-session')await startSession(button);else if(action==='generate-intelligence')generateIntelligence();else if(['transfer-intelligence','list-intelligence-drafts','recover-intelligence-draft'].includes(action))await transferIntelligence(action,button);else if(action==='manage-publication')await managePublication(button);else if(action==='approve-report')await approveReport();else if(action==='open-published-evolution-report')openPublishedEvolutionReport(button);else if(action==='issue-evolution-pdf')await handleIssuedEvolutionPdf(button,{issue:true});else if(action==='open-issued-evolution-pdf')await handleIssuedEvolutionPdf(button);else if(action==='show-issued-evolution-history')await showIssuedEvolutionHistory(button);else if(action==='withdraw-issued-evolution-pdf')await withdrawIssuedEvolutionPdf(button);else throw new Error('M26_WORKFLOW_ACTION_UNKNOWN');
     }catch(error){const isIriReport=['generate-client-iri-report','generate-coach-iri-report','issue-client-iri-report','issue-coach-iri-report','refresh-issued-iri-history','open-issued-iri-report','withdraw-issued-iri-report'].includes(action);const isEvolutionPdf=['issue-evolution-pdf','open-issued-evolution-pdf','show-issued-evolution-history','withdraw-issued-evolution-pdf'].includes(action);const scope=isEvolutionPdf?'report':isIriReport?iriReportStatusScope():action?.includes('iri')?'iri':action?.includes('client')?'client-onboarding':action?.includes('plan')?'planning':action?.includes('appointment')?'appointment':action?.includes('intelligence')?'intelligence':action?.includes('report')?'report':button?.dataset?.publicationEntity==='report'?'report':button?.dataset?.publicationEntity==='planning'?'planning':'session';status(root,scope,friendlyError(error),'error');
       // Some Client routes show a workout CTA without a session-status node.
       // Never let a failed workspace entry become an invisible no-op.
@@ -2708,6 +2671,7 @@ export function createWorkflowController({
   }
   async function onSubmit(event){const createForm=event.target.closest?.('[data-exercise-create-form]');if(createForm){event.preventDefault?.();await createLibraryExercise(createForm);return;}const renameForm=event.target.closest?.('[data-exercise-rename-form]');if(renameForm){event.preventDefault?.();await renameLibraryExercise(renameForm);return;}const measurementForm=event.target.closest?.('[data-exercise-measurement-form]');if(measurementForm){event.preventDefault?.();await updateLibraryMeasurementProfile(measurementForm);return;}const form=event.target.closest?.('[data-workflow-form]');if(!form)return;event.preventDefault?.();const button=event.submitter?.matches?.('[data-workflow-action]')?event.submitter:form.querySelector?.('[data-workflow-action][type="submit"]');if(!button)return;await executeWorkflowAction(button.getAttribute('data-workflow-action'),button);}
   function onInput(event){
+    const intelligenceForm=event.target.closest?.('[data-workflow-form="intelligence"]');if(intelligenceForm){clearProposalPreview(intelligenceForm);clearStatus(root,'intelligence');syncGuidedWorkflowProgress(intelligenceForm);return;}
     // The saved-draft selector is navigation, never a change to the active report.
     if(event.target.closest?.('[data-report-draft-choice]'))return;
     const guidedForm=event.target.closest?.('[data-guided-required-form]');if(guidedForm){clearControlValidation(event.target);syncGuidedWorkflowProgress(guidedForm);}
@@ -2722,7 +2686,7 @@ export function createWorkflowController({
     const clientSearch=event.target.closest?.('[data-client-search]');if(clientSearch){scheduleClientListUpdate(clientSearch.value);return;}
     const search=event.target.closest?.('[data-library-search]');if(search){updateLibrary();return;}
   }
-  function onChange(event){const replan=event.target.closest?.('[data-appointment-replan-review]');if(replan){syncAppointmentReplanReview(replan,context());return;}const selectedPlan=event.target.closest?.('[data-plan-draft-choice]');if(selectedPlan){const form=selectedPlan.closest?.('[data-workflow-form="planning"]');if(form)void selectPlanDraft(form,selectedPlan.value).catch(error=>{status(root,'planning',friendlyError(error),'error');emit(root,'m26:workflow-error',{action:'select-plan-draft',code:String(error?.message||error)});});return;}const selectedDraft=event.target.closest?.('[data-report-draft-choice]');if(selectedDraft){const form=selectedDraft.closest?.('[data-workflow-form="report-approval"]');if(form)void selectReportDraft(form,selectedDraft.value).catch(error=>{status(root,'report',friendlyError(error),'error');emit(root,'m26:workflow-error',{action:'select-report-draft',code:String(error?.message||error)});});return;}const guidedForm=event.target.closest?.('[data-guided-required-form]');if(guidedForm){clearControlValidation(event.target);syncGuidedWorkflowProgress(guidedForm);}const planForm=event.target.closest?.('[data-workflow-form="planning"]');if(planForm){
+  function onChange(event){const intelligenceForm=event.target.closest?.('[data-workflow-form="intelligence"]');if(intelligenceForm){clearProposalPreview(intelligenceForm);clearStatus(root,'intelligence');syncGuidedWorkflowProgress(intelligenceForm);return;}const replan=event.target.closest?.('[data-appointment-replan-review]');if(replan){syncAppointmentReplanReview(replan,context());return;}const selectedPlan=event.target.closest?.('[data-plan-draft-choice]');if(selectedPlan){const form=selectedPlan.closest?.('[data-workflow-form="planning"]');if(form)void selectPlanDraft(form,selectedPlan.value).catch(error=>{status(root,'planning',friendlyError(error),'error');emit(root,'m26:workflow-error',{action:'select-plan-draft',code:String(error?.message||error)});});return;}const selectedDraft=event.target.closest?.('[data-report-draft-choice]');if(selectedDraft){const form=selectedDraft.closest?.('[data-workflow-form="report-approval"]');if(form)void selectReportDraft(form,selectedDraft.value).catch(error=>{status(root,'report',friendlyError(error),'error');emit(root,'m26:workflow-error',{action:'select-report-draft',code:String(error?.message||error)});});return;}const guidedForm=event.target.closest?.('[data-guided-required-form]');if(guidedForm){clearControlValidation(event.target);syncGuidedWorkflowProgress(guidedForm);}const planForm=event.target.closest?.('[data-workflow-form="planning"]');if(planForm){
       if(event.target.name==='goalEvidenceRef'&&event.target.value){
         const {clientId,state}=context();const selected=buildGoalBaselineOptions(state,clientId).find(x=>x.ref===event.target.value);
         if(selected)populateForm(planForm,{...values(planForm),goalMetric:selected.metric,goalUnit:selected.unit,goalBaseline:selected.value,goalBaselineDate:selected.date});

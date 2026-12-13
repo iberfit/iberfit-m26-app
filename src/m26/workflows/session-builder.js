@@ -4,6 +4,7 @@ import {createM26Id} from '../platform/id.js';
 import {normalizeAppointmentModality} from '../domain/modality.js';
 import {EXERCISE_METRIC_KEYS,exerciseMeasurementProfile,initialExercisePrescription,metricValueValid,hasCardioPrescription,exerciseAlternativeCompatibility} from '../exercises/measurement-profiles.js';
 import {evidenceNumber} from '../domain/evidence-signal.js';
+import {unambiguousTrainingRecordOwner} from '../domain/training-operational-truth.js';
 import {runningPrescriptionAdvisories} from '../exercises/running-prescription-feedback.js';
 import {swimmingPrescriptionAdvisories} from '../exercises/swimming-prescription-feedback.js';
 const GROUP_TYPES=new Set(['biserie','triserie','circuito','amrap','tabata']);
@@ -37,30 +38,25 @@ function draftSeedRecord(record){
     ?{...record,...record.body}
     :record||{};
 }
-function draftSeedClientId(record){
-  const item=draftSeedRecord(record);
-  return String(item.clientId??item.client_id??'').trim();
-}
-function confirmedSessionDuration(value){
-  if((typeof value!=='number'&&typeof value!=='string')||(typeof value==='string'&&!value.trim()))return null;
-  const number=Number(value);
-  return Number.isInteger(number)&&number>=10&&number<=240?number:null;
+function confirmedSessionDuration(record){
+  const values=[record,record?.body].filter(row=>row&&typeof row==='object'&&!Array.isArray(row))
+    .flatMap(row=>[row.sessionDurationMinutes,row.session_duration_minutes])
+    .filter(value=>value!==null&&value!==undefined&&value!=='')
+    .map(value=>evidenceNumber(value,{min:10,max:240,integer:true}));
+  return values.length&&values[0]!==null&&values.every(value=>value===values[0])?values[0]:null;
 }
 export function sessionDraftDefaultsFromState(state,clientId,{now=new Date()}={}){
   const safeClientId=String(clientId||'').trim();
   if(!safeClientId)throw new Error('M26_SESSION_CLIENT_REQUIRED');
   const collections=state?.collections||{};
   const record=selectCurrentTrainingCycle(collections.trainingCycles,{clientId:safeClientId,now});
-  const cycle=record?draftSeedRecord(record):null;
   // One stable pass: only a profile belonging to this client may seed a
   // session. Invalid newer durations never displace an older confirmed one.
   let profileDuration=null,profileTime=-Infinity;
   for(const raw of Array.isArray(collections.clientProfiles)?collections.clientProfiles:[]){
     const profile=draftSeedRecord(raw);
-    if(draftSeedClientId(profile)!==safeClientId)continue;
-    const duration=confirmedSessionDuration(
-      profile?.sessionDurationMinutes??profile?.session_duration_minutes,
-    );
+    if(unambiguousTrainingRecordOwner(raw)!==safeClientId)continue;
+    const duration=confirmedSessionDuration(raw);
     if(duration===null)continue;
     const stamp=Date.parse(String(
       profile.updatedAt??profile.updated_at??profile.createdAt??profile.created_at??'',
@@ -70,7 +66,7 @@ export function sessionDraftDefaultsFromState(state,clientId,{now=new Date()}={}
       profileDuration=duration;profileTime=time;
     }
   }
-  const cycleDuration=confirmedSessionDuration(cycle?.sessionDurationMinutes??cycle?.session_duration_minutes);
+  const cycleDuration=confirmedSessionDuration(record);
   return Object.freeze({
     clientId:safeClientId,
     durationMinutes:cycleDuration??profileDuration??50,
@@ -389,4 +385,24 @@ export function buildPublishSessionCommand(draft,catalog,baseRevision=0){
  patch.status='published';patch.visibleToClient=true;patch.publishedAt=new Date().toISOString();
  return {type:'SESION_PUBLICAR',entityType:'session',entityId:draft.id,clientId:draft.clientId,baseRevision,previewAccepted:true,payload:{patch}};
 }
-export function importAiProposalAsDraft(proposal,catalog){const check=validateSessionProposal(proposal,catalog);if(!check.ok)throw new Error(`M26_AI_PROPOSAL_INVALID:${check.errors.join(',')}`);const draft=createSessionDraft({clientId:proposal.clientId,durationMinutes:proposal.estimatedMinutes});for(const item of proposal.exercises)addCatalogExercise(draft,item.exerciseId,catalog,item);return draft;}
+export function importAiProposalAsDraft(proposal,catalog){
+ const check=validateSessionProposal(proposal,catalog);if(!check.ok)throw new Error(`M26_AI_PROPOSAL_INVALID:${check.errors.join(',')}`);
+ const draft=createSessionDraft({clientId:proposal.clientId,title:'Propuesta de entrenamiento',durationMinutes:proposal.estimatedMinutes});
+ const items=proposal.exercises,type=proposal.structure?.type||'series';
+ const prescription=item=>({...item,plannedLoad:'',progression:item.loadInstruction});
+ const addGroup=(groupType,group)=>{
+  if(group.length<2||new Set(group.map(x=>x.exerciseId)).size!==group.length||group.some(x=>x.sets!==group[0].sets))throw new Error('M26_AI_PROPOSAL_STRUCTURE_INVALID');
+  addTrainingGroup(draft,groupType);const block=draft.blocks.at(-1);block.rounds=group[0].sets;
+  for(const item of group)addCatalogExercise(draft,item.exerciseId,catalog,prescription(item));
+  closeTrainingGroup(draft);
+ };
+ if(type==='circuito'){
+  if(items.length>12||items.some(x=>x.sets!==proposal.structure.rounds))throw new Error('M26_AI_PROPOSAL_STRUCTURE_INVALID');
+  addGroup('circuito',items);
+ }else if(type==='biseries'){
+  if(items.length%2)throw new Error('M26_AI_PROPOSAL_STRUCTURE_INVALID');
+  for(let i=0;i<items.length;i+=2)addGroup('biserie',items.slice(i,i+2));
+ }else if(type==='series')for(const item of items)addCatalogExercise(draft,item.exerciseId,catalog,prescription(item));
+ else throw new Error('M26_AI_PROPOSAL_STRUCTURE_INVALID');
+ return draft;
+}

@@ -15,6 +15,7 @@ import {buildRetentionHealth} from '../engagement/retention-health.js';
 import {buildFollowUpClientScopeIndex} from '../modules/client-followup-scope.js';
 import {buildIberfitDecisionBrief} from '../intelligence/decision-brief.js';
 import {buildTraining360DecisionPack} from '../intelligence/training360-decision-pack.js';
+import {buildCoachWeeklyCapacity} from '../admin/coach-capacity.js';
 
 const field=(record,...keys)=>{
   const body=record?.body&&typeof record.body==='object'&&!Array.isArray(record.body)?record.body:{};
@@ -203,6 +204,20 @@ function enrichExpedienteRetention(vm,role,state,routeClientId,now){
     coachCockpit:Object.freeze({...cockpit,items:Object.freeze([focus,...items.slice(1)])}),
   });
 }
+// Read-only operational evidence for the authenticated Coach's current week.
+// Use the canonical capacity engine over the entire loaded agenda, not the
+// selected client's compacted appointments. Never forward slot metadata.
+function ownAgendaCapacity(vm,shellVm,state,now){
+  const actor=state.identity,viewer=shellVm.identity;
+  if(vm.kind!=='agenda'||vm.role!=='coach'||actor?.role!=='coach'||viewer?.role!=='coach'||
+     typeof actor.id!=='string'||!actor.id.trim()||actor.id!==viewer.id)return null;
+  const result=buildCoachWeeklyCapacity({coachId:actor.id,availability:state.collections?.coachAvailability,
+    appointments:state.collections?.appointments,now,timeZone:'America/Santiago'});
+  if(!result)return null;
+  return Object.freeze({...result,days:Object.freeze(result.days.map(day=>Object.freeze({...day,
+    slots:Object.freeze(result.capacityMinutes===null?[]:day.slots.map(({startMinute,endMinute,mode})=>Object.freeze({startMinute,endMinute,mode})))
+  })))});
+}
 export function augmentRc39ViewModel(vm,shellVm,state,now=new Date(),{clientScopeIndex=null}={}){
   if(!vm||!shellVm||!state)return vm;
   const role=String(shellVm.identity?.role||state.identity?.role||'');
@@ -297,7 +312,8 @@ export function augmentRc39ViewModel(vm,shellVm,state,now=new Date(),{clientScop
   const retentionVm=enrichClientsRetention(vm,role,state,now,clientScopeIndex);
   const decisionVm=enrichExpedienteDecision(retentionVm,role,now);
   const enrichedVm=enrichExpedienteRetention(decisionVm,role,state,routeClientId,now);
-  return Object.freeze({...enrichedVm,rc39:Object.freeze({role,clientId:routeClientId||null,planningItems,appointments:Object.freeze(operationalAppointments),sessionProjections:Object.freeze(sessionProjections),needsPreparation,confirmationOpen,changeRequests,changeRequestAvailable,coachLaunchJourney,...(training360?{training360}:{}),generatedAt:new Date(now).toISOString()})});
+  const coachWeeklyCapacity=ownAgendaCapacity(vm,shellVm,state,now);
+  return Object.freeze({...enrichedVm,rc39:Object.freeze({...(coachWeeklyCapacity?{coachWeeklyCapacity}:{}),role,clientId:routeClientId||null,planningItems,appointments:Object.freeze(operationalAppointments),sessionProjections:Object.freeze(sessionProjections),needsPreparation,confirmationOpen,changeRequests,changeRequestAvailable,coachLaunchJourney,...(training360?{training360}:{}),generatedAt:new Date(now).toISOString()})});
 }
 export function augmentRc39ShellViewModel(vm,state){
   if(!vm||vm.mode!=='authenticated')return vm;

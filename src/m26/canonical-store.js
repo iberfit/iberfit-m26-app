@@ -214,6 +214,7 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
       }):null,
       hydration:Object.freeze({status:String(state.hydration?.status||'')}),
       selectedClientId:state.selectedClientId||null,
+      operationAttentionCount:(state.conflicts?.length||0)+(state.rejectedOperations?.length||0),
       collections:Object.freeze({clients:clone(state.collections?.clients||[])}),
       admin:Object.freeze({
         available:state.admin?.available===true,

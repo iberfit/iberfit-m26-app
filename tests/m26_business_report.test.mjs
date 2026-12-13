@@ -49,7 +49,7 @@ test('UX07C weekly team report uses scoped current agenda, distinguishes legacy 
  const s=state([...permissions,'appointment.manage_global']);
  s.collections={coachAvailability:[{id:'slot',coachUserId:'coach',weekday:3,startMinute:540,endMinute:600,mode:'presencial',active:true,revision:0}],appointments:[{id:'a',coachUserId:'coach',status:'confirmed',startAt:'2026-11-25T12:00:00Z',endAt:'2026-11-25T13:00:00Z'},{id:'b',coachUserId:'coach',status:'confirmed',startAt:'2026-11-26T12:00:00Z',endAt:'2026-11-26T13:00:00Z'}]};
  const r=buildBusinessReport(s,clients),g=r.groups.find(x=>x.title.startsWith('Ocupación semanal'));
- assert.deepEqual(g.rows.map(x=>x.value),[1,1,0,1,1]);assert.match(g.note,/2026-11-23 a 2026-11-29/u);
+ assert.deepEqual(g.rows.map(x=>x.value),[1,1,0,1,1,1,0,0]);assert.match(g.note,/2026-11-23 a 2026-11-29/u);
  assert.equal(buildBusinessReport({...s,collections:{}},clients).groups.find(x=>x.title.startsWith('Ocupación semanal')).rows[0].value,null);
  assert.equal(buildBusinessReport({...s,admin:{...s.admin,serverTime:'2026-02-30T12:00:00Z'}},clients).groups.find(x=>x.title.startsWith('Ocupación semanal')).rows[0].value,null);
  assert.equal(buildBusinessReport({...s,admin:state().admin},clients).groups.some(x=>x.title.startsWith('Ocupación semanal')),false);

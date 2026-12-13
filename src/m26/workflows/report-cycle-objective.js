@@ -5,21 +5,23 @@ import {selectCurrentTrainingCycle} from './planning-workflow.js';
 import {readGoalMeasurement,goalMeasurementText} from '../planning/goal-measurement.js';
 import {buildGoalMeasurementReview,goalReviewText} from '../planning/goal-review.js';
 import {parseCivilDate,reportCivilDate,isWithinCivilPeriod} from '../domain/civil-date.js';
-import {evidenceNumber,createEvidenceSignal} from '../domain/evidence-signal.js';
+import {evidenceNumber,createEvidenceSignal,stableEvidenceJson} from '../domain/evidence-signal.js';
 import {confirmedSessionExecutionsForClient,sessionExecutionId,sessionExecutionCompletionDate,sessionExecutionIsCompleted} from '../domain/session-execution-truth.js';
 import {explicitExecutionCycle,hasExactExecutionIdentity} from './report-evidence-lineage.js';
 const clean=(v,max)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]/gu,' ').replace(/\s+/gu,' ').trim().slice(0,max):'';
 const publicStatus=new Set(['published','publicado','active','activo']);
-export function buildReportCycleObjective(state,clientId,{start,end,now=new Date()}={}){
+export function buildReportCycleObjective(state,clientId,{start,end,now=new Date(),expectedCycle}={}){
  const owner=String(clientId||'').trim();
  if(!owner||!parseCivilDate(start)||!parseCivilDate(end)||start>end||end!==reportCivilDate(now))return null;
  const record=selectCurrentTrainingCycle(state?.collections?.trainingCycles,{clientId:owner,now});
- if(!record)return null;
+ if(!record||(expectedCycle!==undefined&&stableEvidenceJson(record)!==stableEvidenceJson(expectedCycle)))return null;
  const body=record.body&&typeof record.body==='object'&&!Array.isArray(record.body)?record.body:{};
  const values=(...keys)=>[record,body].flatMap(r=>keys.map(k=>r[k])).filter(v=>v!=null&&v!=='');
  const all=(...keys)=>values(...keys).map(v=>String(v).trim());
  const owners=all('clientId','client_id','clienteId','cliente_id');
  if(!owners.length||owners.some(v=>v!==owner)||values('serverConfirmed','server_confirmed').some(v=>v!==true))return null;
+ // Explicit publication denials cannot be erased by a wrapper or another alias.
+ if([record,body].some(r=>['visibleToClient','visible_to_client','clientVisible','client_visible','publishedToClient','published_to_client'].some(k=>Object.hasOwn(r,k)&&r[k]!==true)))return null;
  const statuses=all('status','estado').map(v=>v.toLowerCase());
  if(!statuses.length||statuses.some(v=>!publicStatus.has(v)))return null;
  const sync=all('syncStatus','sync_status').map(v=>v.toLowerCase());
@@ -48,6 +50,22 @@ export function buildReportCycleObjective(state,clientId,{start,end,now=new Date
  return Object.freeze({id,sourceAssessmentId,goal:goals[0],cycleName:clean(body.name??record.name??body.nombre??record.nombre,120)||'Ciclo de entrenamiento',start:starts[0],end:ends[0],weeklyFrequency:agreed,frequencyReview:review,goalMeasurement:readGoalMeasurement(record,{clientId:owner,now}),goalReview});
 }
 const DAY_MS=86400000;
+// The canonical reconciler handles revisions and blocked operations. Check
+// declared aliases within the winning row too, before flattening it.
+function frequencyExecutionEligible(record,now){
+ const rows=[record,record?.body].filter(r=>r&&typeof r==='object'&&!Array.isArray(r));
+ const declared=(scopes,keys)=>scopes.flatMap(r=>keys.map(k=>r[k])).filter(v=>v!==null&&v!==undefined&&v!=='');
+ const statuses=declared(rows,['status','estado','executionStatus','execution_status']);
+ if(!statuses.length||statuses.some(v=>!sessionExecutionIsCompleted({status:v},{allowDatedFallback:false})))return false;
+ if(declared(rows,['syncStatus','sync_status']).some(v=>typeof v!=='string'||v.trim().toLowerCase()!=='clean')||declared(rows,['serverConfirmed','server_confirmed']).some(v=>v!==true))return false;
+ // Keep completion distinct from local close or later ACK. Within the selected
+ // completion tier all declared dates must agree on the Santiago civil day.
+ const summaries=rows.map(r=>r.summary).filter(r=>r&&typeof r==='object'&&!Array.isArray(r));
+ const tiers=[declared([...rows,...summaries],['completedAt','completed_at']),declared(rows,['localClosedAt','local_closed_at','endedAt','ended_at','executedAt','executed_at'])];
+ const dates=tiers.find(v=>v.length)||[];
+ const day=reportCivilDate(sessionExecutionCompletionDate(record));
+ return Boolean(day&&dates.length&&dates.every(v=>reportCivilDate(v)===day&&isWithinCivilPeriod(v,day,day,now)));
+}
 export function buildCycleFrequencyReview(state,clientId,{cycleId,cycleStart,publicationDay,frequency,start,end,now=new Date()}={}){
  const owner=String(clientId||'').trim();
  if(!owner||!cycleId||!parseCivilDate(cycleStart)||!parseCivilDate(publicationDay)||!parseCivilDate(start)||!parseCivilDate(end)||start>end||end!==reportCivilDate(now)||!Number.isSafeInteger(frequency)||frequency<1||frequency>14)return null;
@@ -65,7 +83,7 @@ export function buildCycleFrequencyReview(state,clientId,{cycleId,cycleStart,pub
  }
  for(const record of confirmedSessionExecutionsForClient(state,owner,{requireCompleted:true,requireDate:false})){
   const actual=sessionExecutionCompletionDate(record),day=reportCivilDate(actual),id=sessionExecutionId(record);
-  if(!id||!day||!hasExactExecutionIdentity(record,owner)||!sessionExecutionIsCompleted(record,{allowDatedFallback:false})||!isWithinCivilPeriod(actual,buckets[0].start,buckets.at(-1).end,now))continue;
+  if(!id||!day||!hasExactExecutionIdentity(record,owner)||!frequencyExecutionEligible(record,now)||!isWithinCivilPeriod(actual,buckets[0].start,buckets.at(-1).end,now))continue;
   const index=Math.floor((ms(day)-weekStart)/(7*DAY_MS));
   if(index>=0&&index<buckets.length){const bucket=buckets[index];bucket.count++;bucket.ids.push(id);if(explicitExecutionCycle(record,owner)===cycleId)bucket.linkedIds.push(id);}
  }

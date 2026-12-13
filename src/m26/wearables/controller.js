@@ -27,12 +27,13 @@ import {createConnected360V46QaNativeChannel} from './v46-qa-native-channel.js';
 import {createConnected360V46ProdNativeChannel,isConnected360ProdNativeAvailable} from './v46-prod-native-channel.js';
 import {mountDocumentConsentPanel} from './document-consent-panel.js';
 import {createConnected360ProductionSync} from './v46-production-sync.js';
-import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360RecentOwnerRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360FilterActivityRows,connected360ActivitySource,connected360ActivityMetricPresentation,connected360ActivityOverlapRows,connected360RecentTrainingRows,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
+import {formatConnected360ProductionSummary,connected360WorkoutHistory,createConnected360SummaryReader,connected360WorkoutMix,connected360AppleRecentRows,connected360RecentOwnerRows,connected360DualOwnerRecentView,connected360OwnerProviderContinuity,connected360WorkoutDays,connected360TodayRows,connected360FilterActivityRows,connected360ActivitySource,connected360ActivityMetricPresentation,connected360ActivityOverlapRows,connected360ActivityDateCursor,connected360ActivityDatePage,connected360RecentTrainingRows,connected360TrainingArchivePage,connected360SelectedDayTimeline,connected360RecentTimeline,connected360ActivityContinuity} from './v46-production-summary.js';
 import {createAppleHealthQaNativeChannel,isAppleHealthQaNativeAvailable} from './apple-qa-native-channel.js';
 import {createAppleForegroundQaSync,isAppleForegroundQaAvailable} from './apple-foreground-qa-channel.js';
 import {createAppleExerciseCandidateSync,verifyAppleExerciseStatus} from './v53-apple-authorization-contract.js';
 import {connected360RecipientDecision,verifyConnected360CoachRecipients,verifyConnected360AppleCoachRecipients,verifyConnected360AppleCoachTrendRecipients,verifyConnected360AndroidCoachDetailRecipients,verifyConnected360AppleCoachDetailRecipients,sameConnected360CoachScope} from './v49-coach-activity-contract.js';
 import {confirmedSessionExecutionsForClient,sessionExecutionIsCompleted,sessionExecutionCompletionDate} from '../domain/session-execution-truth.js';
+import {unambiguousTrainingRecordOwner} from '../domain/training-operational-truth.js';
 import {
   createLatestTaskCoordinator,
 } from '../platform/latest-task.js';
@@ -797,7 +798,7 @@ function renderWorkoutDaysWithOverlap(document,rows,beforeStartedAt,overlaps){
 }
 
 // A local filter of the authorized page; no additional fetch, writes or stored health cache.
-export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
+export function renderActivityJournalPage(document,rows,beforeStartedAt=null,{day:fixedDay='',allowDateFilter=true,overlapRows=rows}={}){
   const content=document.createElement('section');
   content.className='m26-activity-journal';
   const list=document.createElement('div');
@@ -806,17 +807,19 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
   status.setAttribute('role','status');
   const controls=document.createElement('div');
   controls.className='m26-activity-filters';
-  let source='',filter='';
+  let source='',filter='',day=fixedDay;
   const overlaps=new Set(connected360ActivityOverlapRows(rows));
+  if(overlapRows!==rows)for(const row of connected360ActivityOverlapRows(overlapRows))overlaps.add(row);
   const reset=document.createElement('button');
   reset.type='button';reset.className='m26-activity-reset';reset.textContent='Quitar filtros';
-  let originField=null;
+  let originField=null,dateField=null;
+  const filterableRows=fixedDay?connected360FilterActivityRows(rows,'','',fixedDay):rows;
   const sources=[
     ['iberfit','Entrenamiento IBERFIT confirmado'],
     ['health_connect','Health Connect'],
     ['apple_health','Apple Salud'],
-  ].filter(([key])=>rows.some(row=>connected360ActivitySource(row)===key));
-  const labelsForSource=()=>[...new Set(connected360FilterActivityRows(rows,'',source).map(row=>row.label))]
+  ].filter(([key])=>filterableRows.some(row=>connected360ActivitySource(row)===key));
+  const labelsForSource=()=>[...new Set(connected360FilterActivityRows(filterableRows,'',source).map(row=>row.label))]
     .sort((a,b)=>a.localeCompare(b,'es'));
   const createFilter=(captionText)=>{
     const field=document.createElement('label');
@@ -834,14 +837,14 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
     select.replaceChildren(all,...items);
   };
   const render=()=>{
-    const visible=connected360FilterActivityRows(rows,filter,source);
+    const visible=connected360FilterActivityRows(rows,filter,source,day);
     const groups=renderWorkoutDaysWithOverlap(document,visible,beforeStartedAt,overlaps);
     list.replaceChildren(...groups);
-    const total=connected360FilterActivityRows(rows).length;
+    const total=connected360FilterActivityRows(filterableRows).length;
     status.textContent=groups.length
       ?'Registros visibles: '+visible.length+' / '+total
       :total?'No hay registros con estos filtros en esta página.':'No hay registros en esta página.';
-    reset.disabled=!source&&!filter;
+    reset.disabled=!source&&!filter&&day===fixedDay;
   };
   let activityField=null;
   const refreshActivityOptions=()=>{
@@ -866,9 +869,19 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
       filter=activityField.select.value;render();
     });
   }
+  // Keep the selected date independent of origin/discipline. Empty intersections
+  // are explicit, never silently broadened to another day or another page.
+  const dates=connected360WorkoutDays(rows).filter(group=>
+    connected360FilterActivityRows(rows,'','',group.dayKey).length>0);
+  if(allowDateFilter&&!fixedDay&&dates.length>1){
+    dateField=createFilter('Fecha en esta página');
+    options(dateField.select,dates.map(group=>[group.dayKey,group.dayKey.slice(8,10)+'/'+group.dayKey.slice(5,7)+'/'+group.dayKey.slice(0,4)]),'Todas las fechas de esta página');
+    dateField.select.addEventListener('change',()=>{day=dateField.select.value;render();});
+  }
   if(controls.childNodes.length){
     reset.addEventListener('click',()=>{
-      source='';filter='';
+      source='';filter='';day=fixedDay;
+      if(dateField)dateField.select.value='';
       if(originField)originField.select.value='';
       refreshActivityOptions();render();
     });
@@ -882,6 +895,89 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null){
   }
   content.append(status,list);render();
   return content;
+}
+
+// Explicit date seek on a capability-gated full history. No request on
+// change, mount or keystroke; the same provider and owner fence is retained.
+export function renderActivityHistoryDateSearch(document,{day='',now=new Date(),active=()=>true,onSearch,archive=false}={}){
+  const form=document.createElement('form');form.className='m26-activity-history-search';
+  const field=document.createElement('label');field.className='m26-activity-filter';
+  const caption=document.createElement('span');caption.textContent=archive?'Fecha del entrenamiento':'Fecha del historial completo';
+  const input=document.createElement('input');input.type='date';input.required=true;input.value=day;
+  // The upper bound uses the same Santiago calendar as the journal.
+  input.max=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+  input.setAttribute('aria-label',caption.textContent);field.append(caption,input);
+  const search=document.createElement('button');search.type='submit';search.textContent='Buscar por fecha';
+  const status=document.createElement('p');status.setAttribute('role','status');
+  const hint=document.createElement('p');hint.textContent=archive?'Busca entre los entrenamientos confirmados disponibles en tu expediente.':'Busca en el historial importado de esta fuente.';
+  form.append(hint,field,search);
+  let busy=false;
+  const invoke=(target)=>{
+    if(busy||!active()||form.isConnected===false||typeof onSearch!=='function')return;
+    let cursor;
+    try{cursor=target?connected360ActivityDateCursor(target,{now}):null;}
+    catch{status.textContent='Selecciona una fecha válida que no sea futura.';return;}
+    busy=true;search.disabled=true;input.disabled=true;
+    const failed=()=>{if(active()&&form.isConnected!==false)status.textContent='No se pudo consultar el historial autorizado. Puedes reintentar.';};
+    try{Promise.resolve(onSearch(cursor,target)).catch(failed).finally(()=>{
+      if(form.isConnected!==false){busy=false;search.disabled=false;input.disabled=false;}
+    });}catch{failed();busy=false;search.disabled=false;input.disabled=false;}
+  };
+  form.addEventListener('submit',event=>{event.preventDefault();if(input.value)invoke(input.value);});
+  if(day){
+    const all=document.createElement('button');all.type='button';all.textContent='Todas las fechas';
+    all.addEventListener('click',()=>invoke(''));form.append(all);
+  }
+  form.append(status);return form;
+}
+
+export function confirmedTrainingRecords(store,clientId){
+    const identity=store.getState().identity;
+    if(identity?.role!=='client'||!identity.id||identity.clientId!==clientId)return [];
+    // Reuse the same reconciled ownership/confirmation truth as Progress.
+    // Explicit completion is required; never show an optimistic or dated-only draft.
+    return confirmedSessionExecutionsForClient(store.getState(),clientId,{requireCompleted:true})
+      .filter(record=>sessionExecutionIsCompleted(record,{allowDatedFallback:false}))
+      .filter(record=>unambiguousTrainingRecordOwner(record)===clientId&&[record,record?.body].every(value=>
+        !(Array.isArray(value?.pendingOperationIds)&&value.pendingOperationIds.length)))
+      .map(record=>{
+        const item=record?.body&&typeof record.body==='object'&&!Array.isArray(record.body)
+          ?{...record,...record.body}:record;
+        return {completedAt:sessionExecutionCompletionDate(record),
+          title:item?.sourceSnapshot?.title||item?.planSnapshot?.title||item?.title||item?.sessionTitle||item?.session_title};
+      });
+  }
+
+// Independent of device permission, network and any imported-history capability.
+// All pagination is over the current owner-scoped collection, never a new cache.
+export function mountConfirmedTrainingArchive(host,{getRecords,active,now=()=>new Date()}={}){
+  const document=host.ownerDocument;
+  const el=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};
+  const panel=el('details');host.hidden=false;panel.dataset.confirmedTrainingArchive='true';panel.className='m26-confirmed-training-archive';
+  const summary=el('summary','Historial de entrenamientos IBERFIT');
+  const body=el('div');panel.append(summary,body);host.append(panel);
+  let retired=false,selectedDay='',page=0;
+  const live=()=>!retired&&panel.isConnected&&active();
+  const retire=()=>{retired=true;body.replaceChildren();panel.remove();host.hidden=true;};
+  function render(day='',index=0){
+    if(!live()){retire();return;}
+    const at=now(),view=connected360TrainingArchivePage(getRecords(),{now:at,day,page:index});
+    if(!view)return;
+    selectedDay=day;page=view.page;
+    const status=el('p',view.total?'Entrenamientos confirmados disponibles: '+view.total:'No hay entrenamientos confirmados disponibles para esta consulta.');
+    status.setAttribute('role','status');status.tabIndex=-1;
+    const controls=el('div');controls.className='m26-activity-history-navigation';
+    const button=(label,next)=>{const b=el('button',label);b.type='button';b.addEventListener('click',()=>{
+      if(!b.isConnected||!live())return;render(selectedDay,next);body.querySelector?.('[role="status"]')?.focus?.();});return b;};
+    if(view.hasPrevious)controls.append(button('Anterior',page-1));
+    if(view.hasNext)controls.append(button('Siguiente',page+1));
+    const search=renderActivityHistoryDateSearch(document,{day,now:at,active:live,archive:true,onSearch:(_cursor,date)=>{
+      render(date);body.querySelector?.('[role="status"]')?.focus?.();}});
+    body.replaceChildren(el('p','Historial disponible en el expediente cargado. No incluye actividad importada ni garantiza que todo el historial remoto esté disponible.'),
+      search,status,...(view.rows.length?[renderActivityJournalPage(document,view.rows,null,{day,allowDateFilter:false})]:[]),controls);
+  }
+  panel.addEventListener('toggle',()=>{if(panel.open)render(selectedDay,page);else body.replaceChildren();});
+  return Object.freeze({panel,active:live,retire});
 }
 
 export function createWearableController({
@@ -909,6 +1005,7 @@ export function createWearableController({
   }
 
   let mounted=false;
+  let confirmedArchive=null;
   let currentPreview=null;
   let observer=null;
   let lastOnline=null;
@@ -1449,17 +1546,17 @@ export function createWearableController({
     wrap.append(results,workoutHistory,refresh);
   }
   function recentConfirmedTrainingRows(clientId,now){
-    // Reuse the same reconciled ownership/confirmation truth as Progress.
-    // Explicit completion is required; never show an optimistic or dated-only draft.
-    const confirmed=confirmedSessionExecutionsForClient(store.getState(),clientId,{requireCompleted:true})
-      .filter(record=>sessionExecutionIsCompleted(record,{allowDatedFallback:false}))
-      .map(record=>{
-        const item=record?.body&&typeof record.body==='object'&&!Array.isArray(record.body)
-          ?{...record,...record.body}:record;
-        return {completedAt:sessionExecutionCompletionDate(record),
-          title:item?.title||item?.sessionTitle||item?.session_title};
-      });
-    return connected360RecentTrainingRows(confirmed,{now});
+    return connected360RecentTrainingRows(confirmedTrainingRecords(store,clientId),{now});
+  }
+  function renderSelectedHistoryDay(document,page,{day,now,first,clientId,before}){
+    if(!day||!first)return null;
+    const merged=connected360SelectedDayTimeline(page.rows,confirmedTrainingRecords(store,clientId),{day,now});
+    if(!merged?.ownTotal)return null;
+    const note=document.createElement('p');
+    note.textContent='La primera página de la fecha incluye hasta 10 entrenamientos IBERFIT confirmados del expediente cargado. Las actividades importadas pueden corresponder al mismo entrenamiento; no se suman.';
+    const children=[note,renderActivityJournalPage(document,merged.rows,before,{day,allowDateFilter:false,overlapRows:page.rows})];
+    if(merged.ownTotal>10){const more=document.createElement('p');more.textContent='Consulta los demás entrenamientos IBERFIT en su historial independiente.';children.push(more);}
+    return children;
   }
   // Separate owner-only candidate feed. Reuse the route's existing activity
   // slot and date grouping. It never changes session/adherence/IRI records.
@@ -1477,7 +1574,7 @@ export function createWearableController({
     const content=el('div'),navigation=el('div');
     navigation.className='m26-activity-history-navigation';
     const button=(copy,handler)=>{const b=el('button',copy);b.type='button';b.addEventListener('click',()=>{if(active()&&!abort)void handler();});return b;};
-    let retired=false,epoch=0,abort=null,cursor=null,trail=[],nextCursor=null,provider=null,refreshPending=false;
+    let retired=false,epoch=0,abort=null,cursor=null,trail=[],nextCursor=null,provider=null,refreshPending=false,selectedDay='';
     const active=()=>{const current=qaClientIdentity();return !retired&&mounted&&!productionHistoryRetired&&productionHistoryMutationDepth===0
       &&host.isConnected&&panel.isConnected&&isOnline()&&root.ownerDocument?.visibilityState!=='hidden'
       &&transport.connected360AppleCandidateAvailable?.()===true&&(!dual||transport.connected360DualOwnerCandidateAvailable?.()===true)&&identityEpoch===nativeIdentityEpoch
@@ -1486,14 +1583,15 @@ export function createWearableController({
     // Keep only navigation coordinates in memory; no retained health rows.
     let failedRead=null;
     const retry=button('Actualizar actividad',()=>failedRead
-      ?load(failedRead.target,failedRead.history,failedRead.source):load(null,[],null));
+      ?load(failedRead.target,failedRead.history,failedRead.source,failedRead.day):refresh());
     panel.append(heading,status,retry,content,navigation);host.append(panel);host.hidden=false;
     const retire=()=>{if(retired)return;retired=true;refreshPending=false;failedRead=null;epoch++;abort?.abort();abort=null;panel.remove();if(!host.querySelector?.('[data-prod-connected360]'))host.hidden=true;};
-    function render(page,at,target,history,source='apple_health'){
+    function render(page,at,target,history,source='apple_health',day=''){
       const recent=source==='apple_health'?connected360AppleRecentRows(page.rows,{now:at,limit:10}):connected360RecentOwnerRows(page.rows,{now:at,limit:10,provider:'health_connect'});
       // Today shows the entire available first page for its civil day, not
       // a three-item preview or a seven-day window. Evolution stays bounded.
       const rows=mode==='full'?page.rows:mode==='compact'?connected360TodayRows(page.rows,{now:at}):recent;
+      const scoped=mode==='full'?connected360ActivityDatePage(page,day):null;
       const children=[];
       if(mode==='evolution'){
         const list=el('ul');
@@ -1512,7 +1610,9 @@ export function createWearableController({
         }
         children.push(list);
       }else{
-        children.push(...(mode==='full'?[renderActivityJournalPage(document,rows,target?.startedAt??null)]:
+        const selected=mode==='full'?renderSelectedHistoryDay(document,page,{day,now:at,first:history.length===0,clientId:expected.clientId,before:target?.startedAt??null}):null;
+        if(selected)children.push(...selected);
+        else children.push(...(mode==='full'?(scoped.matchingCount?[renderActivityJournalPage(document,rows,target?.startedAt??null,{day,allowDateFilter:false})]:[]):
           renderProductionWorkoutDays(document,rows,target?.startedAt??null)));
       }
       if(mode==='full'&&target===null&&source==='apple_health'&&!dual){
@@ -1524,12 +1624,14 @@ export function createWearableController({
         }
       }
       content.replaceChildren(...children);
-      status.textContent=rows.length?(source==='apple_health'?'Registros de Apple Salud; no equivalen a sesiones confirmadas ni modifican la adherencia.':'Registros de Health Connect; no equivalen a sesiones confirmadas ni modifican la adherencia.'):(mode==='full'?'No hay actividades importadas en esta página.':'No hay actividades deportivas recientes importadas.');
-      cursor=target;trail=history;nextCursor=page.nextCursor;provider=source;
+      status.textContent=day&&!scoped.matchingCount?'No hay más registros importados para la fecha elegida.':rows.length?(source==='apple_health'?'Registros de Apple Salud; no equivalen a sesiones confirmadas ni modifican la adherencia.':'Registros de Health Connect; no equivalen a sesiones confirmadas ni modifican la adherencia.'):(mode==='full'?'No hay actividades importadas en esta página.':'No hay actividades deportivas recientes importadas.');
+      cursor=target;trail=history;nextCursor=scoped?scoped.nextCursor:page.nextCursor;provider=source;selectedDay=day;
       navigation.replaceChildren();
       if(mode==='full'){
-        if(trail.length)navigation.append(button('Anterior',()=>load(trail.at(-1),trail.slice(0,-1),provider)));
-        if(nextCursor)navigation.append(button('Siguiente',()=>load(nextCursor,[...trail,cursor],provider)));
+        content.replaceChildren(renderActivityHistoryDateSearch(document,{day,now:at,active:()=>active()&&!abort,
+          onSearch:(next,date)=>load(next,[],source,date)}),...children);
+        if(trail.length)navigation.append(button('Anterior',()=>load(trail.at(-1),trail.slice(0,-1),provider,selectedDay)));
+        if(nextCursor)navigation.append(button('Siguiente',()=>load(nextCursor,[...trail,cursor],provider,selectedDay)));
         if(dual)navigation.append(button('Volver al resumen',()=>load(null,[],null)));
       }
       panel.hidden=mode==='compact'&&!rows.length;
@@ -1567,14 +1669,14 @@ export function createWearableController({
         notice.textContent='Continuidad de actividad: '+view.continuity.days+' días registrados. Comenta con tu entrenador cómo te encuentras antes de la próxima sesión.';
         children.unshift(notice);
       }
-      content.replaceChildren(...children);navigation.replaceChildren();
+      content.replaceChildren(...children);navigation.replaceChildren();selectedDay='';provider=null;
       if(mode==='full')navigation.append(button('Historial Apple Salud',()=>load(null,[],'apple_health')),button('Historial Health Connect',()=>load(null,[],'health_connect')));
       const partial=!apple||!android;
       status.textContent=partial?'Una fuente no está disponible. Los registros de la otra fuente se conservan.':'Registros recientes de ambas fuentes. Pueden corresponder a la misma sesión; no se suman ni modifican la adherencia.';
       panel.hidden=mode==='compact'&&!connected360TodayRows(view.rows,{now:at}).length&&!partial;
       host.hidden=panel.hidden;
     }
-    async function load(target,history,source=null){
+    async function load(target,history,source=null,day=''){
       if(!active()||abort)return;
       const request=++epoch,controller=new AbortController();abort=controller;retry.disabled=true;
       failedRead=null;retry.textContent='Actualizar actividad';
@@ -1601,16 +1703,20 @@ export function createWearableController({
           if(live())renderDual(results,new Date());
         }else{
           const which=source||'apple_health',page=await read(which,target);
-          if(live())render(page,new Date(),target,history,which);
+          if(live())render(page,new Date(),target,history,which,day);
         }
       }catch{if(live()){
-        failedRead={target,history:[...history],source};retry.textContent='Reintentar consulta';
+        failedRead={target,history:[...history],source,day};retry.textContent='Reintentar consulta';
         panel.hidden=false;host.hidden=false;status.textContent='No se pudo consultar el historial autorizado. Puedes reintentar.';
         if(mode==='full'&&(target!==null||source!==null))navigation.append(button('Volver al resumen',()=>load(null,[],null)));
       }}
-      finally{if(request===epoch){abort=null;retry.disabled=false;if(!active())retire();else if(refreshPending){refreshPending=false;void load(null,[],null);}}}
+      finally{if(request===epoch){abort=null;retry.disabled=false;if(!active())retire();else if(refreshPending){refreshPending=false;refresh();}}}
     }
-    const refresh=()=>{if(!active())return;if(abort){refreshPending=true;return;}void load(null,[],null);};
+    const refresh=()=>{if(!active())return;if(abort){refreshPending=true;return;}
+      if(failedRead){void load(failedRead.target,failedRead.history,failedRead.source,failedRead.day);return;}
+      if(selectedDay&&provider){void load(connected360ActivityDateCursor(selectedDay),[],provider,selectedDay);return;}
+      void load(null,[],null);
+    };
     refresh();return Object.freeze({host,active,retire,refresh});
   }
   function appendCoachSharing(wrap,{clientId,stillCurrent,provider='health_connect',longitudinal=false,detail=false}){
@@ -1681,6 +1787,11 @@ export function createWearableController({
           const today=feed?.dataset.prodConnected360Feed==='compact';
           const rows=today?connected360TodayRows(allRows,{now}):allRows;
           const combined=feed?.dataset.prodConnected360Feed==='full';
+          // The server must explicitly advertise the V48 read model. Older
+          // deployments keep the existing recent history without a failed RPC.
+          const fullHistory=feed?.dataset.prodConnected360Feed==='full'
+            &&response.activityHistoryAvailable===true
+            &&typeof transport.connected360ProductionActivityPage==='function';
           const timelineRows=combined?connected360RecentTimeline(rows,recentConfirmedTrainingRows(expected.clientId,now)):rows;
           if(feed){
             target.textContent=timelineRows.length?'':combined?'No hay registros deportivos recientes disponibles.':'No hay actividades deportivas recientes importadas.';
@@ -1770,18 +1881,13 @@ export function createWearableController({
               action.textContent='Ver mi actividad';
               children.push(heading,note,list,action);
             }else{
-              children.push(heading,note,...(combined?[renderActivityJournalPage(document,timelineRows)]:renderProductionWorkoutDays(document,timelineRows)));
+              children.push(heading,note,...(combined?[renderActivityJournalPage(document,timelineRows,null,{allowDateFilter:!fullHistory})]:renderProductionWorkoutDays(document,timelineRows)));
               if(today){
                 const action=document.createElement('button');action.type='button';action.dataset.m26Area='actividad';
                 action.className='m26-activity-history-link';action.textContent='Ver todas mis actividades';children.push(action);
               }
             }
           }
-          // The server must explicitly advertise the V48 read model. Older
-          // deployments keep the existing recent history without a failed RPC.
-          const fullHistory=feed?.dataset.prodConnected360Feed==='full'
-            &&response.activityHistoryAvailable===true
-            &&typeof transport.connected360ProductionActivityPage==='function';
           if(fullHistory){
             const action=document.createElement('button');
             action.type='button';
@@ -1792,15 +1898,17 @@ export function createWearableController({
               action.disabled=true;
               await renderActivityPage(null,[]);
             });
-            children.push(action);
+            children.unshift(renderActivityHistoryDateSearch(document,{
+              now,active:stillCurrent,onSearch:(cursor,day)=>renderActivityPage(cursor,[],day),
+            }),action);
           }
           history.replaceChildren(...children);
           history.hidden=!timelineRows.length&&!fullHistory;
 
-          async function renderActivityPage(cursor,previousCursors){
+          async function renderActivityPage(cursor,previousCursors,day=''){
             if(!stillCurrent()||!history.isConnected)return;
             const heading=document.createElement('h4');
-            heading.textContent='Historial de actividad importada';
+            heading.textContent=day?'Actividad importada en la fecha elegida':'Historial de actividad importada';
             heading.tabIndex=-1;
             const status=document.createElement('p');
             status.setAttribute('role','status');
@@ -1827,22 +1935,25 @@ export function createWearableController({
               if(!stillCurrent()||!history.isConnected)return;
               const page=await transport.connected360ProductionActivityPage(token,cursor);
               if(!stillCurrent()||!history.isConnected)return;
-              status.textContent=page.rows.length
+              const scoped=connected360ActivityDatePage(page,day);
+              status.textContent=day&&!scoped.matchingCount?'No hay más registros importados para la fecha elegida.':page.rows.length
                 ?'Página '+(previousCursors.length+1)+' · Actividades importadas de Health Connect; no equivalen a sesiones confirmadas.'
                 :'No hay más actividades autorizadas.';
-              const groups=[renderActivityJournalPage(document,page.rows,cursor?.startedAt??null)];
+              const search=renderActivityHistoryDateSearch(document,{day,active:stillCurrent,
+                onSearch:(next,date)=>renderActivityPage(next,[],date)});
+              const groups=renderSelectedHistoryDay(document,page,{day,now:new Date(),first:previousCursors.length===0,clientId:expected.clientId,before:cursor?.startedAt??null})??(scoped.matchingCount?[renderActivityJournalPage(document,page.rows,cursor?.startedAt??null,{day,allowDateFilter:false})]:[]);
               const controls=[];
               if(previousCursors.length)controls.push(makeAction('Anterior',()=>
-                renderActivityPage(previousCursors.at(-1),previousCursors.slice(0,-1))));
-              if(page.nextCursor)controls.push(makeAction('Siguiente',()=>
-                renderActivityPage(page.nextCursor,[...previousCursors,cursor])));
+                renderActivityPage(previousCursors.at(-1),previousCursors.slice(0,-1),day)));
+              if(scoped.nextCursor)controls.push(makeAction('Siguiente',()=>
+                renderActivityPage(scoped.nextCursor,[...previousCursors,cursor],day)));
               controls.push(makeAction('Volver al resumen',()=>refreshProductionSummary(wrap,{supersede:true})));
-              history.append(...groups,makeControls(...controls));
+              history.append(search,...groups,makeControls(...controls));
             }catch{
               if(!stillCurrent()||!history.isConnected)return;
               status.textContent='No se pudo consultar el historial autorizado. Puedes reintentar.';
               history.append(makeControls(
-                makeAction('Reintentar',()=>renderActivityPage(cursor,previousCursors)),
+                makeAction('Reintentar',()=>renderActivityPage(cursor,previousCursors,day)),
                 makeAction('Volver al resumen',()=>refreshProductionSummary(wrap,{supersede:true}))));
             }
           }
@@ -2434,6 +2545,21 @@ export function createWearableController({
     const {
       role,
     }=context(store);
+
+    const archiveHost=root.querySelector?.('[data-confirmed-training-archive-host]');
+    if(confirmedArchive&&(!confirmedArchive.active()||confirmedArchive.panel.parentNode!==archiveHost)){
+      confirmedArchive.retire();confirmedArchive=null;
+    }
+    const archiveOwner=context(store);
+    if(!confirmedArchive&&archiveHost&&mounted&&!productionHistoryRetired&&role==='client'&&archiveOwner.clientId&&
+      archiveOwner.ownerId&&String(archiveOwner.ownerId)===String(ownerId)){
+      const archiveEpoch=nativeIdentityEpoch;
+      confirmedArchive=mountConfirmedTrainingArchive(archiveHost,{getRecords:()=>confirmedTrainingRecords(store,archiveOwner.clientId),active:()=>{
+        const current=context(store);
+        return mounted&&!productionHistoryRetired&&archiveEpoch===nativeIdentityEpoch&&archiveHost.isConnected&&
+          current.role==='client'&&current.ownerId===archiveOwner.ownerId&&current.clientId===archiveOwner.clientId;
+      }});
+    }
 
     if(role!=='client')return;
 
@@ -3329,6 +3455,7 @@ export function createWearableController({
     destroy(){
       if(!mounted)return;
       nativeIdentityEpoch+=1;
+      confirmedArchive?.retire();confirmedArchive=null;
       clearProductionHistorySurface();
       coachActivityPanel?.retire();coachActivityPanel=null;
       nativeForegroundHeartbeat.stop();
@@ -3399,6 +3526,7 @@ export function createWearableController({
     clearOwner:()=>{
       productionHistoryRetired=true;
       nativeIdentityEpoch+=1;
+      confirmedArchive?.retire();confirmedArchive=null;
       clearProductionHistorySurface();
       coachActivityPanel?.retire();coachActivityPanel=null;
       nativeForegroundHeartbeat.stop();

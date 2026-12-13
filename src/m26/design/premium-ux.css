@@ -2385,7 +2385,7 @@ body {
 .m26-action-outcome-more[hidden]{display:none!important}
 
 /* GX08/GX19: source labels remain subordinate to measured values. */
-.m26-client-day-metric .m26-client-day-source{font-size:.69rem;font-weight:400;line-height:1.45;overflow-wrap:anywhere;color:var(--iberfit-color-text-secondary,#d6d9d1);margin-top:.15rem}
+.m26-shell .m26-client-day-metric .m26-client-day-source{font-size:.875rem;font-weight:400;line-height:1.45;overflow-wrap:anywhere;color:var(--iberfit-color-text-secondary,#d6d9d1);margin-top:.25rem}
 
 /* GX25: future weeks are not measured zeroes; retain CSP-safe chart heights. */
 .m28-week.is-future .m28-week-bar{background:none;border-top:2px dashed var(--iberfit-color-text-secondary,#a7b2aa);opacity:.8}
@@ -2508,3 +2508,25 @@ body {
 .m26-prescription-review li>strong{display:block}
 .m26-prescription-review li button{display:block;min-height:44px;max-width:100%;white-space:normal;margin:.25rem 0 0}
 .m26-prescription-review p{margin:.6rem 0 0;font-size:.84rem;line-height:1.5}
+
+/* NG06B — Professional preparation: preserve review priority and readable evidence. */
+.m26-next-session-prep{min-width:0;overflow-wrap:anywhere}
+.m26-next-session-prep .m26-next-session-summary{grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))}
+.m26-next-session-prep .m26-next-session-summary strong{font-size:1.05rem;white-space:normal;overflow-wrap:anywhere}
+.m26-next-session-prep :is(.m26-next-session-summary,.m26-next-session-card) small,.m26-next-session-prep .m26-next-session-summary span{font-size:.875rem;line-height:1.45}
+.m26-next-session-prep .m26-next-session-card p,.m26-next-session-prep .m26-next-session-review ul{font-size:.9rem;line-height:1.5}
+.m26-next-session-prep .m26-next-session-review strong{font-size:1rem}
+.m26-next-session-prep .m26-next-session-card-head{flex-wrap:wrap}
+.m26-next-session-prep .m26-next-session-card-head>div{min-width:0}
+.m26-next-session-prep .m26-next-session-signal-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,6.5rem),1fr))}
+.m26-next-session-prep .m26-next-session-signal-grid>span{min-width:0}
+.m26-next-session-prep .m26-next-session-loads article{min-width:0;align-items:flex-start;flex-wrap:wrap}
+.m26-next-session-prep .m26-next-session-loads article>div{flex:1 1 10rem;min-width:0}
+.m26-next-session-prep .m26-next-session-loads article>div>strong{font-size:.95rem;white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.m26-next-session-prep .m26-next-session-loads article>span{flex:0 1 auto;min-width:0;max-width:100%;font-size:.875rem;white-space:normal;overflow-wrap:anywhere}
+.m26-next-session-prep .m26-next-session-actions{align-items:center;gap:.65rem;padding-block:.65rem;border-block:1px solid var(--iberfit-color-border-subtle,rgba(216,185,111,.18))}
+.m26-shell[data-m26-role] .m26-next-session-prep .m26-next-session-actions>:is(button,a){box-sizing:border-box;min-height:48px;min-width:48px;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+.m26-next-session-prep :is(.m26-next-session-strength-detail,.m26-prep-decision-history)>summary{min-height:48px;line-height:1.5;font-size:.875rem}
+.m26-next-session-prep .m26-next-session-actions>:is(button,a):focus-visible{outline:3px solid var(--iberfit-color-focus,#C5A059);outline-offset:3px}
+@media(max-width:520px){.m26-next-session-prep .m26-next-session-actions>a{width:100%}.m26-next-session-prep .m26-next-session-loads article>div{flex-basis:auto}}
+@media(forced-colors:active){.m26-next-session-prep .m26-next-session-actions>:is(button,a):focus-visible{outline-color:Highlight}}

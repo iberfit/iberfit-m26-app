@@ -17,7 +17,8 @@ function actionableMessages(source){
 
 test('todos los mensajes operativos recuperables están clasificados por i18n',()=>{
   const messages=actionableMessages(recovery());
-  assert.equal(messages.length,51,'51 mensajes efectivos, sin duplicar REVISION_MISMATCH');
+  assert.equal(messages.length,52,'52 mensajes efectivos, sin duplicar REVISION_MISMATCH');
+  assert.ok(messages.includes('Esta sesión ya figura en los registros disponibles. El borrador se conserva. Revisa su estado antes de volver a publicar.'));
   assert.ok(messages.includes('Confirma la sustitución del borrador antes de usar la plantilla.'));
   assert.ok(messages.includes('El borrador ha cambiado durante la carga. Revísalo y vuelve a confirmar; el borrador se conserva.'));
   assert.ok(messages.includes('La variante, el equipo, el lado o la unidad no coinciden con la serie anterior. Usa «Usar y revisar», comprueba el contexto y confirma la serie manualmente.'));

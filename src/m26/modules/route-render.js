@@ -1,3 +1,4 @@
+import {renderProposalRecovery} from '../intelligence/proposal-ui.js';
 import {renderProtectedRecoveryReview} from '../workflows/protected-recovery-review-ui.js';
 import {renderCommunicationRoute} from '../communication/route-render.js';
 import {coachPriorityTaskKey} from '../experience/coach-cockpit.js';
@@ -23,7 +24,7 @@ import {iriProtocolsForStep} from '../workflows/iri-protocol-catalog.js';
 import {renderProfessionalFollowupHost} from '../workflows/professional-followup-ui.js';
 import {renderLongitudinalDataExperience,renderProgressDecisionLayer,clientHasLongitudinalObservations,renderDataTrustStrip,wearableSummaryTrust,wearableRecordTrust} from '../data-experience/index.js';
 import {renderGuidanceTrigger} from '../guidance/contextual-guidance.js';
-import {progressSummaryHasEvolutionEvidence} from '../engagement/progress-engine.js';
+import {progressSummaryHasEvolutionEvidence,recordedVolumeCoverageLabel,recordedSportCards,recordedStrengthCards} from '../engagement/progress-engine.js';
 import {confirmedScheduledCompletion,scheduledCompletionCopy} from '../engagement/progress-continuity.js';
 import {renderIberfitIcon} from '../design/icons.js';
 import {renderAthleticClientEvidence} from '../design/athletic-client-evidence.js';
@@ -2265,6 +2266,12 @@ function exerciseProgressChart(exercise,{compact=false,performance=null}={}){
   </section>`;
 }
 
+function exercisePointVolume(point){
+  if(!Number.isFinite(point?.volumeKgReps))return 'Sin dato comparable';
+  const coverage=point.volumeCoverage;
+  return `${point.volumeKgReps} kg·rep${coverage?.complete===false?` · ${coverage.coveredSets}/${coverage.totalSets}`:''}`;
+}
+
 function exercisePointLoad(point){
   if(Number.isFinite(point?.maxLoadKg)){
     return `${point.maxLoadKg} kg`;
@@ -2693,9 +2700,7 @@ function renderExerciseProgressSection(
         <td>${escapeHtml(exerciseProgressMetric(point.averageRpe))}</td>
         <td>${escapeHtml(exerciseProgressMetric(point.averageRir))}</td>
         <td>${escapeHtml(
-          Number.isFinite(point.volumeKgReps)
-            ? `${point.volumeKgReps} kg·rep`
-            : 'Sin dato comparable'
+          exercisePointVolume(point)
         )}</td>
       </tr>
     `).join('');
@@ -2728,11 +2733,7 @@ function renderExerciseProgressSection(
           <div><span>RIR medio</span><strong>${escapeHtml(
             exerciseProgressMetric(latest.averageRir)
           )}</strong></div>
-          <div><span>Volumen conocido</span><strong>${escapeHtml(
-            Number.isFinite(latest.volumeKgReps)
-              ? `${latest.volumeKgReps} kg·rep`
-              : 'Sin dato comparable'
-          )}</strong></div>
+          <div><span>${latest.volumeCoverage?.complete===false&&Number.isFinite(latest.volumeKgReps)?'Volumen registrado parcial':'Volumen registrado'}</span><strong>${escapeHtml(exercisePointVolume(latest))}</strong></div>
           <div><span>Cobertura de carga kg</span><strong>${escapeHtml(
             Number.isFinite(exercise.loadCoverage)
               ? `${Math.round(exercise.loadCoverage*100)}%`
@@ -3969,7 +3970,7 @@ export function renderProgressRoute(vm){
     ?`${summary.volumeDelta>0?'+':''}${summary.volumeDelta}%`
     :'Sin comparación suficiente';
   const sessionImpact=summary.lastExecutionAt
-    ?`<section class="m26-panel m26-panel-soft"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Última sesión confirmada</p><h2>${escapeHtml(safeDateLabel(summary.lastExecutionAt))}</h2></div>${badge('Incluida en progreso','success')}</div><div class="m26-stat-grid">${stat('RPE de la sesión',metricValue(summary.lastExecutionRpe),'Esfuerzo percibido confirmado')}${stat('Tendencia de volumen',volumeTrend,Number.isFinite(summary.volumeDelta)?'Mitad reciente frente a la anterior del periodo':'Se necesitan al menos dos sesiones con carga registrada')}</div></section>`
+    ?`<section class="m26-panel m26-panel-soft"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Última sesión confirmada</p><h2>${escapeHtml(safeDateLabel(summary.lastExecutionAt))}</h2></div>${badge('Incluida en progreso','success')}</div><div class="m26-stat-grid">${stat('RPE de la sesión',metricValue(summary.lastExecutionRpe),'Esfuerzo percibido confirmado')}${stat('Tendencia de volumen',volumeTrend,Number.isFinite(summary.volumeDelta)?'Grupos cronológicos del mismo periodo':'Se necesitan series y contextos comparables')}</div></section>`
     :'';
   const pendingProgressNotice=unconfirmedCount>0
     ?`<section class="m26-notice is-pending" role="status"><strong>Progreso protegido</strong><p>Sesiones fuera del cálculo por no estar confirmadas: ${escapeHtml(unconfirmedCount)}. Se incorporarán únicamente cuando queden confirmadas.</p></section>`
@@ -4018,7 +4019,11 @@ export function renderProgressRoute(vm){
     ${wearablePanel}
     <section id="m26-progress-attention" data-m26-progress-section="attention" class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Alertas explicables</p><h2>Qué requiere atención</h2></div></div>${renderAlerts(vm.alerts)}</section>
     ${exerciseProgress?`<div id="m26-progress-exercises" data-m26-progress-section="exercises">${exerciseProgress}</div>`:''}`;
-  const primaryEvidence=`${pendingProgressNotice}${sessionImpact}${adherenceVisual}`;
+  const sportCards=recordedSportCards(summary);
+  const sportPanel=sportCards.length?`<section class="m26-panel" data-m26-sport-evolution><div class="m26-panel-heading"><div><h2>Distancia por disciplina</h2><p>Entrenamientos IBERFIT confirmados del periodo. El ritmo o velocidad utiliza solo registros con distancia y tiempo; puede incluir pausas.</p></div></div><div class="m26-stat-grid">${sportCards.map(row=>stat(row.label,row.value,row.note)).join('')}</div></section>`:'';
+  const strengthCards=recordedStrengthCards(summary);
+  const strengthPanel=strengthCards.length?`<section class="m26-panel" data-m26-strength-evolution><div class="m26-panel-heading"><div><h2>Fuerza · carga externa total</h2><p>Solo series de fuerza de la prescripción original con carga total registrada. La variación es descriptiva, no demuestra mejora de rendimiento.</p></div></div><div class="m26-stat-grid">${strengthCards.map(row=>stat(row.label,row.value,row.note)).join('')}</div></section>`:'';
+  const primaryEvidence=`${pendingProgressNotice}${sessionImpact}${adherenceVisual}${strengthPanel}${sportPanel}`;
   const deepContent=`${primaryEvidence}${secondaryContent}`;
   const professionalProgressNav=['coach','admin'].includes(String(vm.role||'').toLowerCase())
     ?`<nav class="m27-progress-quicknav" data-m27-progress-quicknav aria-label="Navegar por progreso">
@@ -4059,7 +4064,7 @@ export function renderProgressRoute(vm){
     <section id="m26-progress-summary" data-m26-progress-section="summary" class="m26-stat-grid">
       ${stat('Adherencia',formatPercent(scheduledCompletion?.adherence),scheduledCompletionCopy(summary))}
       ${stat('RPE medio',metricValue(summary.averageRpe),'Solo ejecuciones confirmadas')}
-      ${stat('Volumen medio',metricValue(summary.volume),'Carga × repeticiones cuando existe')}
+      ${stat('Volumen medio',metricValue(summary.volume),recordedVolumeCoverageLabel(summary))}
       ${stat('Diagnóstico IRI',summary.iriBaseline?.baselineAssessmentId?'Punto de partida confirmado':'Sin diagnóstico confirmado','Punto de partida inicial · el seguimiento longitudinal se presenta por separado')}
     </section>
     ${deepContent}
@@ -4163,6 +4168,7 @@ export function renderActivityRoute(vm){
   return `<div class="m26-route">
     <section class="m26-route-intro"><div><p class="m26-eyebrow">Actividad y contexto</p><h2>${vm.role==='client'?'Mis actividades':'Bienestar y hábitos'}</h2><p>${vm.role==='client'?'Tus entrenamientos y actividades, por fecha. Tu bienestar y tus dispositivos siguen disponibles aquí.':'Registra cómo se siente la persona y los hábitos acordados. Los dispositivos son opcionales y nunca sustituyen la interpretación del entrenador.'}</p></div>${badge(last?'Último registro disponible':'Sin registro de bienestar','neutral')}</section>
     ${vm.role==='client'?'<section class="m26-panel" data-prod-connected360-feed="full" hidden></section>':''}
+    ${vm.role==='client'?'<section class="m26-panel" data-confirmed-training-archive-host hidden></section>':''}
     ${wearable.canControl?renderClientDeviceHub(wearable,{importer,deviceSummary,dailyRecords:dailyRecords+historicalRecords,connectionActions:wearableConnectionActions,coveragePanel:wearableCoveragePanel(wearable)}):''}
     ${capabilityNotice(vm.capabilities.checkins,'Los registros de bienestar')}
     <section class="m26-content-grid">
@@ -4643,7 +4649,9 @@ export function renderPlanningRoute(vm){
       <section class="m26-panel m26-panel-soft"><p>Si posteriormente inicia entrenamiento, IBERFIT activa el servicio sobre la misma persona. El IRI inicial se conserva como punto de partida.</p><div class="m26-action-grid"><button type="button" class="m26-primary-action" data-m26-area="iri">Abrir IRI</button><button type="button" data-m26-area="informes">Ver informe IRI</button></div></section>
     </div>`;
   }
-  const cycle=vm.currentCycle?.body&&typeof vm.currentCycle.body==='object'?vm.currentCycle.body:(vm.currentCycle||{});
+  const upcomingCycle=!isClient&&vm.canEdit&&!vm.currentCycle?vm.nextCycle:null;
+  const editorCycle=vm.currentCycle||upcomingCycle;
+  const cycle=editorCycle?.body&&typeof editorCycle.body==='object'?{...editorCycle,...editorCycle.body}:(editorCycle||{});
   const seed=!isClient?vm.iriPlanningSeed||null:null;
   const profile=vm.profile||{};
   const cycleGoal=String(cycle.goal||cycle.objetivo||'').trim();
@@ -4652,7 +4660,7 @@ export function renderPlanningRoute(vm){
   const weeklyFrequency=cycle.weeklyFrequency||cycle.weekly_frequency||seed?.suggestedWeeklyFrequency||profile.weeklyFrequency||'';
   const sessionDuration=cycle.sessionDurationMinutes||cycle.session_duration_minutes||seed?.suggestedSessionDurationMinutes||profile.sessionDurationMinutes||'';
   const cycleName=String(cycle.name||cycle.nombre||'').trim();
-  const hasCycle=Boolean(vm.currentCycle?.id||cycle.id||cycleName);
+  const hasCycle=Boolean(editorCycle?.id||cycle.id||cycleName);
   const approvedCycles=Number(vm.cycleCounts?.approved||0);
   const publishedSessions=Number(vm.sessionCounts?.published||0);
   const totalSessions=Array.isArray(vm.sessions)?vm.sessions.length:0;
@@ -4663,8 +4671,8 @@ export function renderPlanningRoute(vm){
   const editor=vm.canEdit?`<form id="m26-planning-cycle-editor" class="m26-panel m26-panel-soft m26-planning-cycle-editor" data-workflow-form="planning"${suggestedGoal?' data-iri-seeded="true"':''} data-guided-required-form>
     <div class="m26-panel-heading">
       <div>
-        <p class="m26-eyebrow">${hasCycle?'Ciclo actual':'Primer paso'}</p>
-        <h2>${hasCycle?'Revisar ciclo de entrenamiento':'Crear ciclo de entrenamiento'}</h2>
+        <p class="m26-eyebrow">${upcomingCycle?'Próximo ciclo':hasCycle?'Ciclo actual':'Primer paso'}</p>
+        <h2>${upcomingCycle?'Revisar próximo ciclo':hasCycle?'Revisar ciclo de entrenamiento':'Crear ciclo de entrenamiento'}</h2>
         <p>Define el marco del trabajo. Validar crea una versión interna; aprobar y publicar siguen siendo decisiones separadas.</p>
       </div>
       ${hasCycle?badge('Borrador editable','neutral'):''}
@@ -4673,7 +4681,7 @@ export function renderPlanningRoute(vm){
       <select data-plan-draft-choice aria-label="Elegir borrador de ciclo"><option value="">Crear un ciclo nuevo</option></select>
       <small>Selecciona un ciclo anterior para recuperarlo o prepara uno nuevo. Los borradores se guardan por separado.</small>
     </label>
-    <input type="hidden" name="entityId" value="${escapeHtml(vm.currentCycle?.id||cycle.id||'')}">
+    <input type="hidden" name="entityId" value="${escapeHtml(editorCycle?.id||cycle.id||'')}">
     <div class="m26-field-grid">
       <label>Nombre del ciclo<input name="name" maxlength="120" value="${escapeHtml(cycleName)}" required></label>
       <label>Inicio<input type="date" name="startDate" value="${escapeHtml(String(cycle.startDate||cycle.start_date||'').slice(0,10))}" required></label>
@@ -4692,9 +4700,9 @@ export function renderPlanningRoute(vm){
     </div>
     ${workflowStatus('planning')}
   </form>`:'';
-  const planningNextStep=!hasCycle?'Definir ciclo':!totalSessions?'Crear primera sesión':publishedSessions<totalSessions?'Revisar publicación':guidedReady?'Ver entrenamiento disponible':'Programar próxima cita';
-  const planningNextCopy=!hasCycle?'Fija un objetivo, periodo y frecuencia de trabajo para orientar las sesiones.':!totalSessions?'Construye la primera sesión desde el catálogo y revisa su prescripción.':publishedSessions<totalSessions?'Revisa qué contenido está aprobado y publícalo expresamente cuando esté listo.':guidedReady?'El entrenamiento guiado ya está disponible para el Cliente. Puedes revisar su prescripción y después seguir sus resultados sin crear una cita ficticia.':'El ciclo está publicado. Si la sesión es presencial, coordina una cita confirmada antes de iniciarla.';
-  const planningNextControl=!hasCycle
+  const planningNextStep=upcomingCycle?'Revisar próximo ciclo':!hasCycle?'Definir ciclo':!totalSessions?'Crear primera sesión':publishedSessions<totalSessions?'Revisar publicación':guidedReady?'Ver entrenamiento disponible':'Programar próxima cita';
+  const planningNextCopy=upcomingCycle?'El próximo ciclo aún no comienza. Revisa las fechas y el objetivo antes de preparar sus sesiones.':!hasCycle?'Fija un objetivo, periodo y frecuencia de trabajo para orientar las sesiones.':!totalSessions?'Construye la primera sesión desde el catálogo y revisa su prescripción.':publishedSessions<totalSessions?'Revisa qué contenido está aprobado y publícalo expresamente cuando esté listo.':guidedReady?'El entrenamiento guiado ya está disponible para el Cliente. Puedes revisar su prescripción y después seguir sus resultados sin crear una cita ficticia.':'Si la sesión es presencial, coordina una cita confirmada antes de iniciarla.';
+  const planningNextControl=upcomingCycle?'<a class="m26-primary-action" href="#m26-planning-cycle-editor">Revisar próximo ciclo</a>':!hasCycle
     ?'<a class="m26-primary-action" href="#m26-planning-cycle-editor">Definir ciclo</a>'
     :!totalSessions
       ?'<button type="button" class="m26-primary-action" data-workflow-action="open-session-builder">Crear sesión</button>'
@@ -4726,8 +4734,8 @@ export function renderPlanningRoute(vm){
         <div class="m26-inline-actions">${planningNextControl}</div>
       </section>`
     :'';
-  const cycleSummary=!isClient&&hasCycle?`<section class="m26-planning-current-cycle" aria-label="Marco del ciclo actual">
-    <div><span>Ciclo</span><strong>${escapeHtml(cycleName||'Sin nombre')}</strong></div>
+  const cycleSummary=!isClient&&hasCycle?`<section class="m26-planning-current-cycle" aria-label="${upcomingCycle?'Marco del próximo ciclo':'Marco del ciclo actual'}">
+    <div><span>${upcomingCycle?'Próximo ciclo':'Ciclo'}</span><strong>${escapeHtml(cycleName||'Sin nombre')}</strong></div>
     <div><span>Modalidad</span><strong>${escapeHtml(cycleModality?(cycleModality==='hibrido'?'Híbrido':cycleModality==='online'?'Online':'Presencial'):'Por definir')}</strong></div>
     <div><span>Frecuencia</span><strong>${weeklyFrequency?`${escapeHtml(weeklyFrequency)} / semana`:'Por definir'}</strong></div>
     <div><span>Duración</span><strong>${sessionDuration?`${escapeHtml(sessionDuration)} min`:'Por definir'}</strong></div>
@@ -5046,6 +5054,12 @@ function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',pu
     ${renderCoachSinceLastReview(prep.sinceLastReview)}
     ${reasons.length?`<div class="m26-next-session-review"><strong>Antes de iniciar, revisa</strong><ul>${reasons.map((item)=>`<li>${escapeHtml(item.label)}</li>`).join('')}</ul></div>`:''}
     ${premiumReviewMarkup}
+    <div class="m26-next-session-actions">
+      ${reviewAction}
+      ${contextOnly?'<a class="m26-text-action" href="#m26-coach-session-cards">Consultar sesiones preparadas</a>':builderAction}
+      ${prep.reviewRequired?'':'<button type="button" data-m26-area="expediente">Abrir expediente completo</button>'}
+      ${!contextOnly&&canStartSession&&canReusePrepared?`<button type="button" data-workflow-action="start-published-session" data-entity-id="${escapeHtml(session.id)}">Comenzar entrenamiento preparado</button>`:''}
+    </div>
     <div class="m26-next-session-grid">
       <article class="m26-next-session-card">
         <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Bienestar</p><h3>Último registro de bienestar</h3></div><small>${escapeHtml(nextSessionPrepDate(prep.progress.latestCheckinAt))}</small></div>
@@ -5071,12 +5085,6 @@ function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',pu
       <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Memoria de ejecución</p><h3>Cargas y esfuerzo recientes por ejercicio</h3></div><small>Datos confirmados</small></div>
       ${nextSessionPrepExerciseRows(prep,{isCoach})}
     </article>
-    <div class="m26-next-session-actions">
-      ${reviewAction}
-      ${contextOnly?'<a class="m26-text-action" href="#m26-coach-session-cards">Consultar sesiones preparadas</a>':builderAction}
-      ${prep.reviewRequired?'':'<button type="button" data-m26-area="expediente">Abrir expediente completo</button>'}
-      ${!contextOnly&&canStartSession&&canReusePrepared?`<button type="button" data-workflow-action="start-published-session" data-entity-id="${escapeHtml(session.id)}">Comenzar entrenamiento preparado</button>`:''}
-    </div>
     <p class="m26-data-footnote">${escapeHtml(prep.safety.note)} La revisión del Coach es obligatoria antes de convertir este contexto en una decisión.</p>
   </section>`;
 }
@@ -5175,7 +5183,7 @@ export function renderIntelligenceRoute(vm){
   const experience=String(profile.experienceLevel||'').trim().toLowerCase();
   const normalizedExperience=experience.startsWith('inic')?'inicial':experience.startsWith('inter')?'intermedio':experience.startsWith('avanz')?'avanzado':'';
   const equipment=Array.isArray(profile.equipment)?profile.equipment.join(', '):'';
-  const form=vm.canGenerate?`<form class="m26-panel m26-panel-soft" data-workflow-form="intelligence" data-guided-required-form><div class="m26-panel-heading"><div><p class="m26-eyebrow">La IA propone</p><h2>Generar propuesta de sesión</h2><p>IBERFIT reutiliza solo datos confirmados del expediente. Lo que falte queda pendiente para revisión del Coach.</p></div></div><div class="m26-field-grid"><label class="m26-wide">Pregunta o criterio del entrenador<textarea name="coachQuestion" maxlength="1200" placeholder="Ej.: Analiza los datos disponibles, señala limitaciones y propón próximos pasos sin publicar nada."></textarea></label><label>Objetivo<input name="goal" value="${escapeHtml(profile.primaryObjective||'')}" placeholder="Objetivo de esta propuesta" required></label><label>Duración (min)<input type="number" min="20" max="120" name="durationMinutes" value="${escapeHtml(profile.sessionDurationMinutes||'')}" placeholder="Ej. 60" required></label><label>Experiencia<select name="experience" required><option value="">Seleccionar experiencia</option><option value="inicial"${selectedOption(normalizedExperience,'inicial')}>Inicial</option><option value="intermedio"${selectedOption(normalizedExperience,'intermedio')}>Intermedio</option><option value="avanzado"${selectedOption(normalizedExperience,'avanzado')}>Avanzado</option></select></label><label>Modalidad<select name="modality" required><option value="">Seleccionar modalidad</option><option value="hibrido"${selectedOption(profile.modality,'hibrido')}>Híbrido</option><option value="online"${selectedOption(profile.modality,'online')}>En línea</option><option value="presencial"${selectedOption(profile.modality,'presencial')}>Presencial</option></select></label><label>Edad calculada<input type="number" name="ageYears" value="${escapeHtml(vm.ageYears??'')}" readonly aria-describedby="m26-age-help"></label><p id="m26-age-help" class="m26-field-help">Se calcula automáticamente desde la fecha de nacimiento del expediente.</p><label>Material<input name="equipment" value="${escapeHtml(equipment)}" placeholder="Material disponible confirmado"></label></div><p class="m26-field-help" data-guided-required-progress aria-live="polite"></p><button type="submit" class="m26-primary-action" data-workflow-action="generate-intelligence">Generar propuesta revisable</button>${vm.ageYears==null?'<p class="m26-notice is-warning">No hay fecha de nacimiento confirmada. La propuesta podrá generarse, pero no aplicará baremos dependientes de la edad.</p>':''}${workflowStatus('intelligence')}<div data-intelligence-preview></div></form>`:'';
+  const form=vm.canGenerate?`<form class="m26-panel m26-panel-soft" data-workflow-form="intelligence" data-guided-required-form><div class="m26-panel-heading"><div><p class="m26-eyebrow">La IA propone</p><h2>Generar propuesta de sesión</h2><p>IBERFIT reutiliza solo datos confirmados del expediente. Lo que falte queda pendiente para revisión del Coach.</p></div></div><input type="hidden" name="proposalClientId" value="${escapeHtml(vm.clientId||'')}"><div class="m26-field-grid"><label class="m26-wide">Pregunta o criterio del entrenador<textarea name="coachQuestion" maxlength="1200" placeholder="Ej.: Analiza los datos disponibles, señala limitaciones y propón próximos pasos sin publicar nada."></textarea></label><label>Objetivo<input name="goal" value="${escapeHtml(profile.primaryObjective||'')}" placeholder="Objetivo de esta propuesta" required></label><label>Duración (min)<input type="number" min="20" max="120" name="durationMinutes" value="${escapeHtml(profile.sessionDurationMinutes||'')}" placeholder="Ej. 60" required></label><label>Experiencia<select name="experience" required><option value="">Seleccionar experiencia</option><option value="inicial"${selectedOption(normalizedExperience,'inicial')}>Inicial</option><option value="intermedio"${selectedOption(normalizedExperience,'intermedio')}>Intermedio</option><option value="avanzado"${selectedOption(normalizedExperience,'avanzado')}>Avanzado</option></select></label><label>Modalidad<select name="modality" required><option value="">Seleccionar modalidad</option><option value="hibrido"${selectedOption(profile.modality,'hibrido')}>Híbrido</option><option value="online"${selectedOption(profile.modality,'online')}>En línea</option><option value="presencial"${selectedOption(profile.modality,'presencial')}>Presencial</option></select></label><label>Edad calculada<input type="number" name="ageYears" value="${escapeHtml(vm.ageYears??'')}" readonly aria-describedby="m26-age-help"></label><p id="m26-age-help" class="m26-field-help">Se calcula automáticamente desde la fecha de nacimiento del expediente.</p><label>Material para esta sesión<input name="equipment" value="${escapeHtml(equipment)}" maxlength="1200" placeholder="Ej. mancuernas, banda" aria-describedby="m26-proposal-equipment-help"></label><label>Espacio disponible<select name="space"><option value="unspecified">Sin especificar</option><option value="limited">Reducido, sin desplazamientos ni saltos</option></select></label><p id="m26-proposal-equipment-help" class="m26-wide m26-field-help">Puedes quitar material del perfil habitual. Si dejas el campo vacío, se propondrá solo peso corporal. Separa los materiales con comas.</p></div><p class="m26-field-help" data-guided-required-progress aria-live="polite"></p><button type="submit" class="m26-primary-action" data-workflow-action="generate-intelligence">Generar propuesta revisable</button>${vm.ageYears==null?'<p class="m26-notice is-warning">No hay fecha de nacimiento confirmada. La propuesta podrá generarse, pero no aplicará baremos dependientes de la edad.</p>':''}${workflowStatus('intelligence')}<div data-intelligence-preview aria-live="polite"></div>${renderProposalRecovery()}</form>`:'';
   return `<div class="m26-route"><section class="m26-route-intro"><div><p class="m26-eyebrow">Motor IBERFIT</p><h2>Inteligencia con criterio</h2><p>Usa adherencia, recuperación y carga histórica. Nunca publica ni progresa cargas automáticamente.</p></div>${badge(vm.alerts.some((x)=>x.severity==='critical')?'Revisión requerida':'Contexto disponible',vm.alerts.some((x)=>x.severity==='critical')?'danger':'success')}</section>${form}<section class="m26-panel"><div class="m26-panel-heading"><div><p class="m26-eyebrow">Historial</p><h2>Propuestas confirmadas</h2></div></div>${recordList(vm.runs,'Sin propuestas remotas')}</section></div>`;
 }
 /* RC71_0_CHALLENGE_SETTINGS_RENDER_BEGIN */

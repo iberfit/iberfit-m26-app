@@ -205,3 +205,11 @@ test('UX06D confirmed Coach closure retains follow-up and prepares the next sess
  assert.match(client,/Ver mi progreso/u);
  assert.doesNotMatch(client,/data-m26-target-focus="next-session-preparation"/u);
 });
+
+test('NG15: the same explicit completion state drives both roles, independent of follow-up buttons',()=>{
+ for(const role of ['client','coach'])for(const [overrides,status] of [[{},'confirmed'],[{syncStatus:'pending'},'pending'],[{pendingOperationIds:['op']},'pending'],[{syncStatus:'rejected'},'unconfirmed'],[{syncStatus:'conflict'},'unconfirmed'],[{serverConfirmed:false},'unconfirmed']]){
+  const html=renderGuidedExecution({execution:fixture(overrides),session,catalog,role});
+  assert.match(html,new RegExp(`data-session-completion-state="${status}"`));
+  if(status==='unconfirmed')assert.match(html,/requiere revisión de sincronización/i);
+ }
+});

@@ -1,5 +1,6 @@
 import {clientHealthSummary} from '../modules/domain-selectors.js';
 import {deriveClientExperience,experienceNextAction} from './client-experience.js';
+import {trainingServiceStatusFrom} from '../domain/training-service.js';
 import {resolveM26Route} from '../shell/route-guard.js';
 
 /**
@@ -120,15 +121,32 @@ export function journeyHelpFor(vm){
 
 /* SIGNATURE B29. Advisory navigation only; no implicit mutations. */
 const ACTION_NAMES=Object.freeze({
- es:{heading:'Según tu situación actual',complete_profile:'Completar expediente',prepare_plan:'Preparar planificación',schedule_appointment:'Organizar próxima cita',review_follow_up:'Revisar seguimiento',review_iri:'Revisar Diagnóstico IRI',view_next_appointment:'Ver próxima cita',open_autonomous_workout:'Ver entrenamiento disponible',review_plan:'Revisar mi plan',daily_checkin:'Registrar cómo estoy hoy',sync_attention:'Revisar cambios sin confirmar',sync_attention_admin:'Revisar incidencias operativas'},
- en:{heading:'Based on your current situation',complete_profile:'Complete the record',prepare_plan:'Prepare the plan',schedule_appointment:'Arrange next appointment',review_follow_up:'Review follow-up',review_iri:'Review initial IRI assessment',view_next_appointment:'View next appointment',open_autonomous_workout:'View available workout',review_plan:'Review my plan',daily_checkin:'Record how I feel today',sync_attention:'Review unconfirmed changes',sync_attention_admin:'Review operational incidents'},
- fr:{heading:'Selon votre situation actuelle',complete_profile:'Compléter le dossier',prepare_plan:'Préparer le programme',schedule_appointment:'Organiser le prochain rendez-vous',review_follow_up:'Vérifier le suivi',review_iri:'Consulter le bilan IRI initial',view_next_appointment:'Voir le prochain rendez-vous',open_autonomous_workout:'Voir la séance disponible',review_plan:'Consulter mon programme',daily_checkin:'Noter mon état du jour',sync_attention:'Vérifier les changements non confirmés',sync_attention_admin:'Examiner les incidents opérationnels'},
- pt:{heading:'Segundo a situação atual',complete_profile:'Completar a ficha',prepare_plan:'Preparar o plano',schedule_appointment:'Organizar a próxima sessão',review_follow_up:'Rever o acompanhamento',review_iri:'Rever a avaliação IRI inicial',view_next_appointment:'Ver a próxima marcação',open_autonomous_workout:'Ver treino disponível',review_plan:'Rever o meu plano',daily_checkin:'Registar como estou hoje',sync_attention:'Rever alterações não confirmadas',sync_attention_admin:'Rever incidentes operacionais'}
+ es:{review_paused_service:'Revisar pausa del entrenamiento',heading:'Según tu situación actual',complete_profile:'Completar expediente',prepare_plan:'Preparar planificación',schedule_appointment:'Organizar próxima cita',review_follow_up:'Revisar seguimiento',review_iri:'Revisar Diagnóstico IRI',view_next_appointment:'Ver próxima cita',open_autonomous_workout:'Ver entrenamiento disponible',review_plan:'Revisar mi plan',daily_checkin:'Registrar cómo estoy hoy',sync_attention:'Revisar cambios sin confirmar',sync_attention_admin:'Revisar incidencias operativas'},
+ en:{review_paused_service:'Review training pause',heading:'Based on your current situation',complete_profile:'Complete the record',prepare_plan:'Prepare the plan',schedule_appointment:'Arrange next appointment',review_follow_up:'Review follow-up',review_iri:'Review initial IRI assessment',view_next_appointment:'View next appointment',open_autonomous_workout:'View available workout',review_plan:'Review my plan',daily_checkin:'Record how I feel today',sync_attention:'Review unconfirmed changes',sync_attention_admin:'Review operational incidents'},
+ fr:{review_paused_service:'Vérifier la pause d’entraînement',heading:'Selon votre situation actuelle',complete_profile:'Compléter le dossier',prepare_plan:'Préparer le programme',schedule_appointment:'Organiser le prochain rendez-vous',review_follow_up:'Vérifier le suivi',review_iri:'Consulter le bilan IRI initial',view_next_appointment:'Voir le prochain rendez-vous',open_autonomous_workout:'Voir la séance disponible',review_plan:'Consulter mon programme',daily_checkin:'Noter mon état du jour',sync_attention:'Vérifier les changements non confirmés',sync_attention_admin:'Examiner les incidents opérationnels'},
+ pt:{review_paused_service:'Rever pausa do treino',heading:'Segundo a situação atual',complete_profile:'Completar a ficha',prepare_plan:'Preparar o plano',schedule_appointment:'Organizar a próxima sessão',review_follow_up:'Rever o acompanhamento',review_iri:'Rever a avaliação IRI inicial',view_next_appointment:'Ver a próxima marcação',open_autonomous_workout:'Ver treino disponível',review_plan:'Rever o meu plano',daily_checkin:'Registar como estou hoje',sync_attention:'Rever alterações não confirmadas',sync_attention_admin:'Rever incidentes operacionais'}
 });
-const ACTION_KEYS=Object.freeze({
- client:new Set(['view_next_appointment','open_autonomous_workout','review_plan','daily_checkin']),
- coach:new Set(['complete_profile','prepare_plan','schedule_appointment','review_follow_up','review_iri','sync_attention']),admin:new Set(['sync_attention_admin'])
+// Action, destination and service requirements form one contract.
+const ACTION_ROUTES=Object.freeze({
+ client:Object.freeze({view_next_appointment:'planificacion',open_autonomous_workout:'sesion',review_plan:'planificacion',daily_checkin:'actividad'}),
+ coach:Object.freeze({complete_profile:'expediente',prepare_plan:'planificacion',schedule_appointment:'agenda',review_follow_up:'expediente',review_iri:'iri',review_paused_service:'expediente',sync_attention:'verificacion'}),
+ admin:Object.freeze({sync_attention_admin:'admin-operaciones'}),
 });
+const ACTIVE_SERVICE_ACTIONS=new Set(['view_next_appointment','open_autonomous_workout','review_plan','daily_checkin','prepare_plan','schedule_appointment','review_follow_up']);
+function actionMatches(role,key,area){
+ const routes=ACTION_ROUTES[role];
+ return Boolean(routes&&Object.hasOwn(routes,key)&&routes[key]===area);
+}
+function actionServiceAllowed(key,status){
+ if(key==='review_paused_service')return status==='paused';
+ return !ACTIVE_SERVICE_ACTIONS.has(key)||status==='active';
+}
+function actionSource(key){return key==='sync_attention'||key==='sync_attention_admin'?'operations':'health-summary';}
+function actionCopy(language,key){
+ const lang=String(language||'es').split('-')[0].toLowerCase();
+ const local=Object.hasOwn(ACTION_NAMES,lang)?ACTION_NAMES[lang]:ACTION_NAMES.es;
+ return {label:local[key],heading:local.heading};
+}
 const CONTEXT_PAGES=Object.freeze({client:new Set(['planificacion','progreso']),coach:new Set(['expediente','iri','planificacion','progreso']),admin:new Set(['admin-clientes','admin-auditoria'])});
 function visibleRouteSet(vm){
  return new Set([...vm?.navigation?.primary||[],...vm?.navigation?.context||[],...vm?.navigation?.tools||[]].map(x=>String(x?.key||'')));
@@ -137,23 +155,23 @@ export function projectSafeWorkAction({vm,state,action,experience}={}){
  const role=String(vm?.identity?.role||''),area=String(action?.area||''),key=String(action?.key||'');
  if(vm?.mode!=='authenticated'||state?.hydration?.status!=='ready')return null;
  if(String(state?.identity?.role||'')!==role)return null;
- if(!CONTEXT_PAGES[role]?.has(vm?.activeArea)||!ACTION_KEYS[role]?.has(key))return null;
+ if(!CONTEXT_PAGES[role]?.has(vm?.activeArea)||!actionMatches(role,key,area))return null;
  if(!visibleRouteSet(vm).has(area)||area===vm.activeArea)return null;
  if(role==='admin'){
   if(key!=='sync_attention_admin'||area!=='admin-operaciones'||
      !((state?.conflicts?.length||0)+(state?.rejectedOperations?.length||0)))return null;
-  const lang=String(vm?.language||'es').split('-')[0].toLowerCase();
-  const local=ACTION_NAMES[lang]||ACTION_NAMES.es;
-  return Object.freeze({key,area,personId:null,label:local[key],heading:local.heading,source:'operations'});
+  return Object.freeze({key,area,personId:null,...actionCopy(vm.language,key),source:'operations'});
  }
  const clientId=role==='client'?String(state?.identity?.clientId||''):String(state?.selectedClientId||'');
  if(!clientId||String(vm?.selectedClient?.id||'')!==clientId)return null;
  if(role==='client'&&String(vm?.identity?.clientId||'')!==clientId)return null;
- if(!state?.collections?.clients?.some?.(x=>String(x?.id||'')===clientId))return null;
- if(area==='sesion'&&experience?.trainingServiceStatus!=='active')return null;
- const language=String(vm?.language||'es').split('-')[0].toLowerCase();
- const local=ACTION_NAMES[language]||ACTION_NAMES.es;
- return Object.freeze({key,area,personId:clientId,label:local[key],heading:local.heading,source:key==='sync_attention'?'operations':'health-summary'});
+ const client=state?.collections?.clients?.find?.(x=>String(x?.id||'')===clientId);
+ if(!client)return null;
+ const status=trainingServiceStatusFrom(client);
+ if(!actionServiceAllowed(key,status))return null;
+ if(experience?.trainingServiceStatus&&!actionServiceAllowed(key,experience.trainingServiceStatus))return null;
+ if(key==='sync_attention'&&!((state?.conflicts?.length||0)+(state?.rejectedOperations?.length||0)))return null;
+ return Object.freeze({key,area,personId:clientId,...actionCopy(vm.language,key),source:actionSource(key)});
 }
 export function deriveRoleWorkContinuation(vm,state,{now=new Date()}={}){
  if(vm?.mode!=='authenticated'||state?.hydration?.status!=='ready')return null;
@@ -185,6 +203,25 @@ export function deriveRoleWorkContinuation(vm,state,{now=new Date()}={}){
  }catch{
   return null;
  }
+}
+
+/** Validate the captured recommendation against the current minimal authorization
+ * projection. This is not a substitute for the route guard or server RLS. */
+export function workContinuationIntentMatches(state,intent){
+ if(!intent||state?.hydration?.status!=='ready')return false;
+ const {actorId,role,origin,personId,key,area,source}=intent;
+ if(!actorId||state.identity?.id!==actorId||state.identity?.role!==role||state.activeArea!==origin)return false;
+ if(!CONTEXT_PAGES[role]?.has(origin)||!actionMatches(role,key,area)||area===origin||source!==actionSource(key))return false;
+ if(source==='operations'&&!(Number(state.operationAttentionCount??((state.conflicts?.length||0)+(state.rejectedOperations?.length||0)))>0))return false;
+ if(role==='coach'){
+  if(!personId||state.selectedClientId!==personId)return false;
+  const client=state.collections?.clients?.find?.(row=>row?.id===personId);
+  if(!client||!actionServiceAllowed(key,trainingServiceStatusFrom(client)))return false;
+ }else if(role==='admin'){
+  if(personId!==null)return false;
+ }else return false;
+ const decision=resolveM26Route(state,area);
+ return decision.allowed&&decision.area===area;
 }
 
 function safeText(value){
@@ -226,6 +263,17 @@ export function deriveJourneyContinuity(vm){
   });
 }
 
+function currentWorkSuggestion(vm,role){
+ const action=vm?.workContinuation;
+ if(!action||role==='client'||!CONTEXT_PAGES[role]?.has(vm.activeArea))return null;
+ const {key,area,personId,source}=action;
+ if(!actionMatches(role,key,area)||source!==actionSource(key)||area===vm.activeArea||!visibleAreas(vm).has(area))return null;
+ if(role==='coach'){
+  if(!personId||personId!==vm.selectedClient?.id||!actionServiceAllowed(key,trainingServiceStatusFrom(vm.selectedClient)))return null;
+ }else if(personId!==null)return null;
+ return {...action,...actionCopy(vm.language,key)};
+}
+
 export function renderJourneyContinuity(vm){
   const model=deriveJourneyContinuity(vm);
   if(!model)return '';
@@ -233,11 +281,11 @@ export function renderJourneyContinuity(vm){
   // Client has the existing Hoy/Plan/Progress action and four visible journey
   // destinations. A second primary CTA adds cognitive load on narrow screens.
   const useNativeClientAction=model.role==='client';
-  const suggestion=!useNativeClientAction&&vm?.workContinuation&&vm.workContinuation.area!==vm.activeArea?vm.workContinuation:null;
+  const suggestion=currentWorkSuggestion(vm,model.role);
   const nextTarget=useNativeClientAction?null:(suggestion||model.next);
   const nextText=suggestion?.label||model.next?.label;
   const nextHeading=suggestion?.heading||model.nextCopy;
-  const provenance=suggestion?' data-m26-work-continuation="'+safeText(suggestion.source)+'"':'';
+  const provenance=suggestion?' data-m26-work-continuation="'+safeText(suggestion.source)+'" data-m26-work-key="'+safeText(suggestion.key)+'" data-m26-work-actor="'+safeText(vm.identity.id)+'" data-m26-work-role="'+safeText(model.role)+'" data-m26-work-origin="'+safeText(vm.activeArea)+'" data-m26-work-person="'+safeText(suggestion.personId)+'"':'';
   const next=nextTarget?'<button type="button" class="m26-journey-next'+(suggestion?' is-evidence-led':'')+'" data-m26-area="'+safeText(nextTarget.area)+'"'+provenance+' aria-label="'+safeText(nextHeading+': '+nextText)+'"><span>'+safeText(nextHeading)+'</span><strong>'+safeText(nextText)+'</strong><span aria-hidden="true">→</span></button>':'';
   const help=journeyHelpFor(vm);
   const helpMarkup=help?'<details class="m26-journey-help"><summary>'+safeText(help.label)+'</summary><div class="m26-journey-help-content">'+help.items.map(item=>'<p>'+safeText(item)+'</p>').join('')+'<button type="button" class="m26-journey-tour" '+help.tourAttribute+'>'+safeText(help.tour)+'</button></div></details>':'';

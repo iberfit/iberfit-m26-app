@@ -1,4 +1,5 @@
 import {clientServicePrompt,appendCommunicationPrompt} from './client-service-prompts.js';
+import {getIberfitLanguage} from '../ui/i18n.js';
 const toast=(message)=>{try{globalThis.dispatchEvent(new CustomEvent('m26:toast',{detail:{message}}));}catch{}};
 const text=(d,k,m=4000)=>String(d.get(k)||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,m);
 const NOTIFICATION_PREFERENCE_KEYS=new Set(['sessionReminders','scheduleChanges','planPublished','coachMessages','challenges','milestones']);
@@ -642,7 +643,7 @@ export function createCommunicationController({root,store=null,service,render=()
       const key=String(suggestion.dataset?.m45ComposePrompt||'');
       const prompt=role==='coach'
         ?(Object.hasOwn(COACH_MESSAGE_ASSISTS,key)?COACH_MESSAGE_ASSISTS[key]:null)
-        :clientServicePrompt(key)?.draft||null;
+        :clientServicePrompt(key,{language:getIberfitLanguage()})?.draft||null;
       if(!prompt)return;
       const form=suggestion.closest?.('[data-communication-form="message-send"]');
       const textarea=form?.querySelector?.('textarea[name="body"]');

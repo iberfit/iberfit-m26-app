@@ -297,7 +297,14 @@ test('superficies críticas resuelven por catálogo actual',()=>{
   assert.match(sessionUi,/exerciseDisplayName/);
   assert.match(routeVm,/exerciseDisplayName/);
   assert.match(mediaUi,/exerciseDisplayName/);
-  assert.match(workflow,/exerciseDisplayName/);
+  const proposalWorkflow=fs.readFileSync(new URL('../src/m26/intelligence/proposal-ui.js',import.meta.url),'utf8');
+  assert.match(proposalWorkflow,/exerciseDisplayName\(catalog\.get\(item\.exerciseId\)/);
+  assert.match(proposalWorkflow,/exerciseDisplayName\(catalog\.get\(item\.alternativeId\)/);
+  assert.match(proposalWorkflow,/const catalog=getCatalog\(\);/);
+  for(const controller of [workflow,fs.readFileSync(new URL('../src/m26/app/workflow-controller-base.js',import.meta.url),'utf8')]){
+    assert.match(controller,/createProposalWorkflow\(\{root,store,getCatalog:\(\)=>catalog,/);
+    assert.match(controller,/function generateIntelligence\(\)\{return proposalWorkflow\.generateIntelligence\(\);\}/);
+  }
   assert.match(workflow,/data-exercise-rename-form/);
   assert.match(workflow,/refreshCatalog/);
   assert.match(transport,/rename_exercise/);

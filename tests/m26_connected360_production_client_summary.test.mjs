@@ -316,9 +316,9 @@ test('a day crossing a page boundary is explicitly continued, never merged or dr
 });
 test('recent and paginated activity UI reuse the day renderer, preserving the separate Evolution overview',()=>{
   const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
-  assert.match(controller,/children\.push\(heading,note,\.\.\.\(combined\?\[renderActivityJournalPage\(document,timelineRows\)\]:renderProductionWorkoutDays\(document,timelineRows\)\)\)/u);
-  assert.match(controller,/renderActivityJournalPage\(document,page\.rows,cursor\?\.startedAt\?\?null\)/u);
-  assert.match(controller,/const visible=connected360FilterActivityRows\(rows,filter,source\)/u);
+  assert.match(controller,/children\.push\(heading,note,\.\.\.\(combined\?\[renderActivityJournalPage\(document,timelineRows,null,\{allowDateFilter:!fullHistory\}\)\]:renderProductionWorkoutDays\(document,timelineRows\)\)\)/u);
+  assert.match(controller,/renderActivityJournalPage\(document,page\.rows,cursor\?\.startedAt\?\?null,\{day,allowDateFilter:false\}\)/u);
+  assert.match(controller,/const visible=connected360FilterActivityRows\(rows,filter,source,day\)/u);
   assert.match(controller,/return renderWorkoutDaysWithOverlap\(document,rows,beforeStartedAt,new Set\(connected360ActivityOverlapRows\(rows\)\)\)/u);
   assert.match(controller,/const overlaps=new Set\(connected360ActivityOverlapRows\(rows\)\)/u);
   assert.match(controller,/const groups=renderWorkoutDaysWithOverlap\(document,visible,beforeStartedAt,overlaps\);\s*list\.replaceChildren\(\.\.\.groups\)/u);
@@ -642,10 +642,10 @@ test('signed native automatic sync starts after authentication and resumes witho
 test('longitudinal navigation restores keyboard focus, preserves live status and uses touch-sized controls',()=>{
   const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
   const css=readFileSync(new URL('../src/m26/design/role-surfaces.css',import.meta.url),'utf8');
-  const history=controller.slice(controller.indexOf('async function renderActivityPage(cursor,previousCursors)'),controller.indexOf('async function autoSyncNativeProviders'));
+  const history=controller.slice(controller.indexOf("async function renderActivityPage(cursor,previousCursors,day='')"),controller.indexOf('async function autoSyncNativeProviders'));
   assert.match(history,/heading\.tabIndex=-1/u);
   assert.match(history,/history\.replaceChildren\(heading,status\);\s*heading\.focus\?\.\(\);/u);
-  assert.match(history,/history\.append\(\.\.\.groups,makeControls\(\.\.\.controls\)\)/u);
+  assert.match(history,/history\.append\(search,\.\.\.groups,makeControls\(\.\.\.controls\)\)/u);
   assert.match(history,/status\.setAttribute\('role','status'\)/u);
   assert.match(css,/\.m26-activity-history-navigation>button\{min-height:44px/u);
 });
@@ -736,10 +736,10 @@ test('PM07C paginated Health Connect requires explicit authorization provenance 
 
 test('PM07C dual history reuses local filters and retries the failed source and page',()=>{
   const controller=readFileSync(new URL('../src/m26/wearables/controller.js',import.meta.url),'utf8');
-  assert.ok(controller.includes("mode==='full'?[renderActivityJournalPage(document,rows,target?.startedAt??null)]"));
+  assert.ok(controller.includes("mode==='full'?(scoped.matchingCount?[renderActivityJournalPage(document,rows,target?.startedAt??null,{day,allowDateFilter:false})]"));
   assert.ok(controller.includes("mode==='full')children.push(renderActivityJournalPage(document,view.rows))"));
-  assert.ok(controller.includes('load(failedRead.target,failedRead.history,failedRead.source)'));
-  assert.ok(controller.includes('failedRead={target,history:[...history],source}'));
+  assert.ok(controller.includes('load(failedRead.target,failedRead.history,failedRead.source,failedRead.day)'));
+  assert.ok(controller.includes('failedRead={target,history:[...history],source,day}'));
   assert.ok(controller.includes('refreshPending=false;failedRead=null;epoch++'));
   assert.ok(controller.includes('No hay actividades importadas en esta página.'));
   assert.ok(controller.includes("navigation.append(button('Volver al resumen',()=>load(null,[],null)))"));

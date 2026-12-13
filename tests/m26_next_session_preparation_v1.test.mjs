@@ -573,3 +573,37 @@ test('UX06B canonical RC39 sessions route renders existing owner-scoped preparat
  for(const invalid of [{...vm,clientId:'other'},{...vm,role:'client'},{...vm,rc39:{role:'client'}},{...vm,nextSessionPreparation:null}])assert.equal(renderCoachSessionPreparationContext(invalid),'');
  assert.doesNotMatch(renderRouteView({...vm,role:'client',rc39:{role:'client',sessionProjections:[]}}),/data-next-session-preparation|Sesión sólida\./u);
 });
+
+test('NG04B preparation excludes a foreign appointment disguised by a local nested owner',()=>{
+  const state=baseState();
+  const local=state.collections.appointments[0];
+  state.collections.appointments.unshift({...local,id:'foreign-appt',clientId:'foreign',startAt:'2026-09-13T19:00:00Z',endAt:'2026-09-13T20:00:00Z',location:'Private foreign location',body:{clientId}});
+  const before=structuredClone(state);
+  const prep=buildNextSessionPreparation(state,clientId,{now});
+  assert.equal(prep.appointment.id,local.id);
+  assert.notEqual(prep.appointment.location,'Private foreign location');
+  assert.deepEqual(state,before);
+});
+test('NG04B confirmed appointment does not resolve to a conflicting wrapped prescription',()=>{
+  const state=baseState();
+  const local=state.collections.sessions[0];
+  state.collections.sessions=[{...local,clientId:'foreign',body:{clientId,title:'Private foreign prescription'}}];
+  const prep=buildNextSessionPreparation(state,clientId,{now});
+  assert.equal(prep.appointment.id,'appt-1');
+  assert.equal(prep.session.id,null);assert.equal(prep.session.startable,false);assert.equal(prep.session.source,'appointment-mismatch');
+});
+test('NG04B preparation retains body-only and consistent aliases without allowing an unrelated template',()=>{
+  const state=baseState();
+  const local=state.collections.sessions[0];
+  state.collections.sessions=[{id:'ownerless',status:'publicado',title:'Unowned template'},{body:{...local,client_id:clientId}}];
+  state.collections.appointments=[{body:{...state.collections.appointments[0],cliente_id:clientId}}];
+  const prep=buildNextSessionPreparation(state,clientId,{now});
+  assert.equal(prep.appointment.id,'appt-1');assert.equal(prep.session.id,'session-published');assert.equal(prep.session.startable,true);
+});
+test('NG04B rejects different owner aliases even on the same top-level record',()=>{
+  const state=baseState();
+  state.collections.appointments=[{...state.collections.appointments[0],client_id:'foreign'}];
+  state.collections.sessions=[{...state.collections.sessions[0],cliente_id:'foreign'}];
+  const prep=buildNextSessionPreparation(state,clientId,{now});
+  assert.equal(prep.appointment,null);assert.equal(prep.session.id,null);assert.equal(prep.session.startable,false);
+});
