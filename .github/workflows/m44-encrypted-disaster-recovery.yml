@@ -1,3 +1,5 @@
+# NG07 final release: refresh ONE protected encrypted PROD DB/Storage recovery archive and isolated restore.
+# Trigger-only; no job, credential, scope, retention, custody or two-hour release-gate change.
 # HX27 release readiness: request a fresh encrypted PROD database/Storage backup
 # and isolated restoration after protected Canary merge. Trigger comment only;
 # preserve all steps, credentials, permissions, retention and the two-hour gate.
