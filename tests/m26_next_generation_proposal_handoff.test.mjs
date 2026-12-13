@@ -65,3 +65,17 @@ test('local proposal visibility confirmation rejects conflicting owner, ID, stat
  f.state.collections.sessions=[good,{...good,status:'withdrawn'}];assert.equal(proposalPublicationVisible(f.state,draft),false);
  f.state.collections.sessions=[{body:good}];assert.equal(proposalPublicationVisible(f.state,draft),true);
 });
+
+test('proposal workflow actions are registered for professional roles only',async()=>{
+ const {assertActionAllowed,auditInteractiveMarkup,M26_ACTION_REGISTRY}=await import('../src/m26/ui/interactive-audit.js');
+ const {renderProposalHandoff,renderProposalRecovery,renderProposalDraftList}=await import('../src/m26/intelligence/proposal-ui.js');
+ const html=renderProposalHandoff()+renderProposalRecovery()+renderProposalDraftList([{scope:'proposal-session-example',title:'Draft',durationMinutes:30,updatedAt:'2026-12-12T12:00:00Z'}]);
+ assert.deepEqual(auditInteractiveMarkup(html),{ok:true,errors:[]});
+ for(const action of ['transfer-intelligence','list-intelligence-drafts','recover-intelligence-draft']){
+  assert.equal(M26_ACTION_REGISTRY[action].domain,'workflow');
+  assert.equal(assertActionAllowed(action,'admin'),true);
+  assert.equal(assertActionAllowed(action,'coach'),true);
+  assert.equal(assertActionAllowed(action,'client'),false);
+  assert.equal(assertActionAllowed(action,'unknown'),false);
+ }
+});
