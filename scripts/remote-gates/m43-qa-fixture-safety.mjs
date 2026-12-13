@@ -8,9 +8,9 @@ import retainedHistory from './m43-qa-retained-history-v12.json' with {type:'jso
 export const M43_SYNTHETIC_SESSION_LIMIT=150;
 const MARKER='IBERFIT QA M43';
 const RETAINED_HISTORY_DIGESTS=new Set(retainedHistory.sha256EntityScopeRevisionAndTitle);
-if(retainedHistory.schema!=='iberfit.qa.m43.retained-historical-v12'||retainedHistory.parentLedger!=='m43-qa-retained-history-v11.json'||retainedHistory.parentBlobSha!=='687dc7e449d838c7b8fce80bddad3a04a76f15b0'||retainedHistory.frozenBeforeUtc!=='2026-12-13T02:20:24Z'||retainedHistory.qaOnly!==true||retainedHistory.sourceProject!=='gjztkdwfmunnzhtvxrsu'
+if(retainedHistory.schema!=='iberfit.qa.m43.retained-historical-v12'||retainedHistory.parentLedger!=='m43-qa-retained-history-v11.json'||retainedHistory.parentBlobSha!=='687dc7e449d838c7b8fce80bddad3a04a76f15b0'||retainedHistory.frozenBeforeUtc!=='2026-12-13T02:52:49Z'||retainedHistory.qaOnly!==true||retainedHistory.sourceProject!=='gjztkdwfmunnzhtvxrsu'
   ||retainedHistory.mode!=='logical_retention_only_no_database_mutation'
-  ||RETAINED_HISTORY_DIGESTS.size!==1160 || retainedHistory.newlyVerifiedCompleteSessions!==27
+  ||RETAINED_HISTORY_DIGESTS.size!==1171 || retainedHistory.newlyVerifiedCompleteSessions!==38
   ||previousRetainedHistory.sha256EntityScopeRevisionAndTitle.length!==1133
   ||previousRetainedHistory.sha256EntityScopeRevisionAndTitle.some(d=>!RETAINED_HISTORY_DIGESTS.has(d))
   ||RETAINED_HISTORY_DIGESTS.size!==retainedHistory.sha256EntityScopeRevisionAndTitle.length

@@ -5,13 +5,16 @@ import {M43_SYNTHETIC_SESSION_LIMIT,assessM43SyntheticFixtureBudget,retainedM43H
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const previous=JSON.parse(read('scripts/remote-gates/m43-qa-retained-history-v11.json'));
 const current=JSON.parse(read('scripts/remote-gates/m43-qa-retained-history-v12.json'));
-test('V12 preserves all 1133 historical fingerprints and adds only 27 exact completed-run records',()=>{
+test('V12 preserves all 1133 historical fingerprints and adds only 38 exact completed-run records',()=>{
  const before=new Set(previous.sha256EntityScopeRevisionAndTitle),after=current.sha256EntityScopeRevisionAndTitle;
- assert.equal(before.size,1133);assert.equal(after.length,1160);assert.equal(new Set(after).size,1160);
+ assert.equal(before.size,1133);assert.equal(after.length,1171);assert.equal(new Set(after).size,1171);
  assert.ok([...before].every(x=>after.includes(x)));assert.deepEqual(after,[...after].sort((a,b)=>a.localeCompare(b)));
  assert.deepEqual(after.filter(x=>!before.has(x)),current.verifiedRuns.flatMap(r=>r.digests).sort((a,b)=>a.localeCompare(b)));
- assert.deepEqual(current.verifiedRuns.map(r=>r.runId),['48779231133','48781706134','48886047599','48894261990','48897827424','48903479765','49045169615','49049383654','49052658516']);
- for(const r of current.verifiedRuns){assert.equal(r.attempt,1);assert.equal(r.evidence,'current_explicit_aggregate');assert.match(r.headSha,/^[a-f0-9]{40}$/u);assert.equal(r.digests.length,3);for(const id of [r.writerJob,r.browserJob,r.aggregateJob])assert.ok(Number.isSafeInteger(id)&&id>0);}
+ assert.deepEqual(current.verifiedRuns.map(r=>r.runId),['42675812866','42742566823','42754617456','42840256773','48779231133','48781706134','48886047599','48894261990','48897827424','48903479765','49045169615','49049383654','49052658516','49058114480']);
+ const historic=current.verifiedRuns.slice(0,4),recent=current.verifiedRuns.slice(4);
+ for(const r of current.verifiedRuns){assert.equal(r.attempt,1);assert.match(r.headSha,/^[a-f0-9]{40}$/u);for(const id of [r.writerJob,r.browserJob])assert.ok(Number.isSafeInteger(id)&&id>0);}
+ for(const r of historic){assert.equal(r.evidence,'historical_six_actual_jobs');assert.equal(r.workflowBlobSha,'3cd604adab43ea8f4dc59934d56bffdfab515b81');assert.equal(r.digests.length,2);assert.equal(r.aggregateJob,undefined);}
+ for(const r of recent){assert.equal(r.evidence,'current_explicit_aggregate');assert.equal(r.digests.length,3);assert.ok(Number.isSafeInteger(r.aggregateJob)&&r.aggregateJob>0);}
  assert.ok(!after.includes('65f85b6a0c0ce9eca556c13ca4fea5a11270e70025c24141a0d70648275dd5c2'));
  assert.equal(current.parentBlobSha,'687dc7e449d838c7b8fce80bddad3a04a76f15b0');assert.equal(current.parentLedger,'m43-qa-retained-history-v11.json');
  assert.equal(current.qaOnly,true);assert.equal(current.mode,'logical_retention_only_no_database_mutation');
