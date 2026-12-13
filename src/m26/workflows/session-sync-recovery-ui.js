@@ -1,6 +1,7 @@
 const REVIEWABLE_SYNC_STATES=new Set(['conflict','rejected']);
 export const TRAINING_SERVICE_NOT_ACTIVE='TRAINING_SERVICE_NOT_ACTIVE';
 const ACTIONABLE_FAILURE_MESSAGES=Object.freeze({
+  M26_PROPOSAL_PUBLICATION_OCCUPIED:{message:'Esta sesión ya figura en los registros disponibles. El borrador se conserva. Revisa su estado antes de volver a publicar.',focusSelector:'[data-session-action="preview"]'},
   M26_SESSION_TEMPLATE_APPEND_INVALID:{message:'No se pudieron añadir los bloques. Revisa la selección, cierra el grupo activo y vuelve a intentarlo; el borrador se conserva.',focusSelector:'[data-session-template-blocks] > summary'},
   M26_SESSION_TEMPLATE_APPEND_DUPLICATE:{message:'El borrador ya contiene un bloque idéntico. Si necesitas repetirlo, usa la opción de duplicar bloque.',focusSelector:'[data-session-template-blocks] > summary'},
   M26_SESSION_TEMPLATE_SELECTION_STALE:{message:'La versión de la plantilla seleccionada ha cambiado. Vuelve a seleccionarla; el borrador se conserva.',focusSelector:'[data-session-template-select]'},

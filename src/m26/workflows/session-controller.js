@@ -265,6 +265,7 @@ function settleWithin(promise,timeoutMs,onTimeout=()=>{}){
 export function sessionDraftSaveOutcome(persistence=null){
   const local=persistence?.local===true;
   const remote=persistence?.remote===true;
+  if(local&&persistence?.localOnly===true)return Object.freeze({status:'success',message:'Propuesta guardada en este dispositivo. Es independiente del borrador sincronizado; recupérala desde Inteligencia.'});
   if(local&&remote)return Object.freeze({status:'success',message:'Borrador guardado en este dispositivo y sincronizado correctamente.'});
   if(local)return Object.freeze({status:'pending',message:'Borrador guardado en este dispositivo. La sincronización remota no está confirmada; vuelve a guardar con conexión antes de cambiar de dispositivo.'});
   if(remote)return Object.freeze({status:'retry',message:'Borrador sincronizado, pero no se pudo confirmar una copia local en este dispositivo. Puedes volver a guardarlo.'});
@@ -338,7 +339,7 @@ export function coachRepeatEffortState(entered,prior){
   return Object.freeze({valid,value:valid?value:''});
 }
 
-export function dispatchSessionAction({action,draft,execution,session,catalog,payload={},commandBus,appointmentId,sessionRevision=0,online=true,offlinePermit={},actor=null}={}){
+export function dispatchSessionAction({action,draft,execution,session,catalog,payload={},commandBus,appointmentId,sessionRevision=0,online=true,offlinePermit={},actor=null,assertNewProposalPublication=null}={}){
   assertSessionExecutionActionBoundary({action,session,execution,actor});
   switch(action){
     case 'add-exercise': addCatalogExercise(draft,payload.exerciseId,catalog,payload.prescription); return {kind:'draft',value:draft};
@@ -365,6 +366,8 @@ export function dispatchSessionAction({action,draft,execution,session,catalog,pa
       const pending=commandBus&&inFlightDraftPublications.get(draft);
       if(commandBus&&draft?.previewAccepted===true&&pending?.fingerprint===fingerprint)
         return {kind:'command',value:pending.promise};
+      // Exact ACK/in-flight replay stays available; only a new write must pass this fence.
+      assertNewProposalPublication?.();
       const command=buildPublishSessionCommand(draft,catalog,draft.revision||0);
       if(!commandBus)return {kind:'command',value:command};
       const operation=executeAndApply(commandBus,command,(result)=>{
@@ -860,7 +863,8 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     const restCountdownNode=root.querySelector?.('[data-session-rest-countdown-value]');
     const hasLive=syncLiveReading(context);
     if(!elapsedNode&&!restNode&&!restCountdownNode){previousRestSample=null;return hasLive;}
-    const rest=restRemainingSeconds(execution);
+    const now=Date.now();
+    const rest=restRemainingSeconds(execution,now);
     const eligible=execution.status==='active'&&execution.syncStatus==='clean'&&!execution.pendingOperationIds?.length
       &&visibilityTarget?.visibilityState!=='hidden'&&Boolean(execution.restUntil);
     const owner=String(context?.actor?.userId||'')+':'+String(context?.actor?.role||'');
@@ -869,7 +873,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     previousRestSample=eligible?{execution,owner,deadline,rest}:null;
     if(eligible&&previous?.execution===execution&&previous.owner===owner&&previous.deadline===deadline
       &&previous.rest>0&&rest===0)emitSessionHaptic('restComplete');
-    if(elapsedNode)elapsedNode.textContent=formatDuration(executionElapsedMs(execution));
+    if(elapsedNode)elapsedNode.textContent=formatDuration(executionElapsedMs(execution,now));
     if(restNode)restNode.textContent=rest>0?`${rest} s`:'—';
     if(restCountdownNode){
       const text=rest>0?`${rest} s`:'0 s';
@@ -892,10 +896,38 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
         panel.classList?.toggle('is-active',!expired);
       }
       if(notice&&notice.hidden===expired)notice.hidden=!expired;
+      // Retain the rest workbench (including the next exercise preview and
+      // manual controls) until explicit/canonical advancement. Only update
+      // semantic guidance; never replace a focused element or a draft.
+      const copy=(selector,spanish)=>{
+        const node=root.querySelector?.(selector);
+        const next=iberfitSurfaceTranslate(spanish,{language});
+        if(node&&node.textContent!==next)node.textContent=next;
+      };
+      copy('[data-session-rest-hero-phase]',expired?'En entrenamiento':'Descanso entre series');
+      const clean=execution.syncStatus==='clean'&&!execution.pendingOperationIds?.length;
+      const hasNext=panel?.getAttribute?.('data-session-rest-has-next')==='true';
+      copy('[data-session-rest-guidance]',!clean
+        ?'Serie registrada en este dispositivo. Comprueba el estado de sincronización.'
+        :expired?(hasNext?'Tu serie ya está guardada. Continúa cuando estés preparado.':'Última serie guardada. Revísala o continúa al cierre.')
+          :'Tu serie ya está guardada. Descansa o continúa cuando estés preparado.');
+      const cue=root.querySelector?.('[data-signature-live-cue]');
+      if(['rest','advance'].includes(cue?.getAttribute?.('data-signature-live-cue'))){
+        const coach=isCoachContext(context);
+        const nextCue=expired?'advance':'rest';
+        if(cue.getAttribute?.('data-signature-live-cue')!==nextCue)cue.setAttribute?.('data-signature-live-cue',nextCue);
+        copy('[data-session-live-cue-kicker]',expired?'Siguiente paso':'Recuperación');
+        copy('[data-session-live-cue-title]',expired?'Serie registrada':coach?'Preparar siguiente serie':'Recupera y continúa');
+        copy('[data-session-live-cue-detail]',expired
+          ?(hasNext?'Revisa el resultado y continúa con la siguiente serie.':'La última serie está resuelta. Continúa al cierre de la sesión.')
+          :coach?'Revisa el resultado anterior y prepara el siguiente ejercicio.':'Descansa el tiempo necesario. Continúa cuando estés listo.');
+      }
+      const primary=root.querySelector?.('[data-session-rest-primary]');
+      if(primary&&primary.getAttribute?.('aria-label')!==phaseText)primary.setAttribute?.('aria-label',phaseText);
     }
     const ring=root.querySelector?.('[data-session-rest-ring]');
     if(ring){
-      const progress=restCountdownProgress(execution);
+      const progress=restCountdownProgress(execution,now);
       if(progress===null)ring.setAttribute?.('hidden','');
       else{
         ring.removeAttribute?.('hidden');
@@ -1044,6 +1076,11 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
       if(!mounted||!coachRestTransitionEligible(latest,{busy:sessionActionPending||startPending||exitPending}))return;
       const latestStep=currentStep(latest.execution,latest.session);
       if(!latestStep||!executionResultForStep(latest.execution,latestStep)||!hasNextExecutionStep(latest.execution))return;
+      // setTimeout uses elapsed time, while the persisted deadline uses wall
+      // time. A backwards clock adjustment can fire this callback too early.
+      // Re-arm the same guarded transition instead of permanently suppressing it.
+      const nowMs=Date.now();
+      if(nowMs<deadline){scheduleCoachRestAutoAdvance(latest);return;}
       coachRestAdvancePending=true;
       sessionActionPending=true;
       pendingSessionAction='rest-expired-auto';
@@ -1053,7 +1090,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
         const result=dispatchSessionAction({
           ...latest,
           action:'rest-expired-auto',
-          payload:{nowMs:Date.now()},
+          payload:{nowMs},
         });
         await settleProgressMutation(result,latest);
         if(!mounted||!sameLiveExecutionOwner(latest,getContext()))return;
@@ -1852,6 +1889,28 @@ async function click(event){
     return;
   }
   const button=event.target.closest?.('[data-session-action]');if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')return;event.preventDefault?.();const action=button.getAttribute('data-session-action');const context=getContext();
+  if(action==='copy-proposal-draft'){
+    const builder=button.closest?.('[data-session-builder-workbench-v2]');
+    if(!mounted||!builder||!root.contains?.(builder)||!context?.localProposalDraft||context.execution||!['coach','admin'].includes(context.actor?.role)||sessionActionPending||startPending||exitPending||typeof context.copyProposalDraft!=='function'||builder.getAttribute('data-preparation-draft-id')!==context.draft?.id||builder.getAttribute('data-preparation-client-id')!==context.draft?.clientId)return;
+    sessionActionPending=true;button.disabled=true;button.setAttribute('aria-busy','true');
+    if(root.dataset)root.dataset.m26SessionActionPending='true';
+    try{
+      // An explicit copy must not flush unsaved changes into the old slot.
+      if(scheduledContext?.draft===context.draft){clearTimeout(autosaveTimer);autosaveTimer=null;scheduledContext=null;}
+      // Already running writes must settle first; their failure does not prevent
+      // a separately keyed copy. Never replace the record from the other tab.
+      const checkpoint=autosaveChain;try{await checkpoint;}catch{if(autosaveChain===checkpoint)autosaveChain=Promise.resolve();}
+      if(!mounted||!sameSessionExitWorkspace(context,getContext()))return;
+      await context.copyProposalDraft();
+      if(context.actionState){context.actionState.status='success';context.actionState.message='Copia independiente guardada. Revisa de nuevo antes de publicar; la copia anterior permanece intacta.';}
+      renderSession();
+    }catch(error){
+      if(mounted&&sameSessionExitWorkspace(context,getContext())){
+        onError(error);if(context.actionState){context.actionState.status='retry';context.actionState.message='No se pudo confirmar la copia independiente. Mantén esta pantalla abierta y vuelve a intentarlo.';}renderSession();
+      }
+    }finally{sessionActionPending=false;if(root.dataset)delete root.dataset.m26SessionActionPending;button.disabled=false;button.removeAttribute('aria-busy');}
+    return;
+  }
   if(action==='resume-local-workout'){
     const panel=button.closest?.('[data-resume-local-workout]'),status=panel?.querySelector?.('[data-resume-local-workout-status]');
     if(!status||!mounted||!root.contains?.(panel)||context?.execution||context?.draft||
@@ -2160,7 +2219,7 @@ async function click(event){
     if(action==='add-live-exercise')liveAddPending=true;
     if(action==='finish')finishPending=true;
     const actionState=context.actionState;let failureFocusSelector=null,builderFocusBlockId=null,builderFocusAction=null,builderFocusScroll=false,builderFocusAlways=false;const builderInsertContext=['add-exercise','add-group','duplicate-block'].includes(action)&&context?.draft?{activeGroupId:String(context.draft.activeGroupId||'').trim()||null,blockIds:new Set((context.draft.blocks||[]).map((item)=>item?.id).filter(Boolean))}:null;button.setAttribute('aria-busy','true');button.disabled=true;
-    const task=async()=>{if(action==='append-template-blocks'&&(!appendIntent||!appendSelection?.id||!Number.isSafeInteger(appendSelection.version)||appendSelection.version<1||!appendSelection.createdAt||!['coach','admin'].includes(context.actor?.role)))throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');if(action==='load-template'){if(!selectedTemplate?.id)throw new Error('M26_SESSION_TEMPLATE_SELECTION_REQUIRED');if(!templateReplacement)throw new Error('M26_SESSION_TEMPLATE_REPLACE_CONFIRM_REQUIRED');}if(action==='publish'){try{await flushAutosave(context);}catch{/* El servidor puede confirmar aunque falle el guardado auxiliar; no crear un segundo envío. */}}else if(action==='start'){try{await flushAutosave(context);}catch{startRecoveryStorageWarning=true;}}else if(!['preview','edit-preview'].includes(action))await flushAutosave(context);if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(action==='start'){try{await flushExecutionDraft(context);}catch{startRecoveryStorageWarning=true;}}else await flushExecutionDraft(context);if(action==='finish'&&context?.commandBus&&context?.execution){await settlePriorExecutionWrites(context.commandBus,context.execution);if(!sameLiveExecutionOwner(context,getContext()))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');}if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(context.execution&&(!mounted||!sameLiveExecutionOwner(context,getContext())))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');if(action==='discard-draft'){if(!context.discardDraft)throw new Error('M26_SESSION_DRAFT_DISCARD_UNAVAILABLE');return await context.discardDraft();}if(action==='save-template'){if(!mounted||!sameSessionExitWorkspace(context,getContext()))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');const name=String(root.querySelector?.('[data-session-template-name]')?.value||'').trim();if(!context.saveTemplate)throw new Error('M26_SESSION_TEMPLATE_SAVE_UNAVAILABLE');return await context.saveTemplate(name);}if(['load-template','append-template-blocks','restore-template-load'].includes(action)&&(!mounted||!sameSessionExitWorkspace(context,getContext())))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');if(action==='load-template'){if(!selectedTemplate?.id)throw new Error('M26_SESSION_TEMPLATE_SELECTION_REQUIRED');if(!templateReplacementIntentMatches(templateReplacement,getContext()?.draft))throw new Error('M26_SESSION_TEMPLATE_REPLACE_STALE');if(!context.loadTemplate)throw new Error('M26_SESSION_TEMPLATE_LOAD_UNAVAILABLE');return await context.loadTemplate(selectedTemplate.id,{version:selectedTemplate.version,createdAt:selectedTemplate.createdAt});}if(action==='append-template-blocks'){if(!templateReplacementIntentMatches(appendIntent,getContext()?.draft)||!context.appendTemplateBlocks)throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');return await context.appendTemplateBlocks(appendSelection.id,{version:appendSelection.version,createdAt:appendSelection.createdAt},appendSelection.indices);}if(action==='restore-template-load'){if(!context.restoreTemplateLoad)throw new Error('M26_SESSION_TEMPLATE_UNDO_UNAVAILABLE');return await context.restoreTemplateLoad();}const payload={exerciseId:button.getAttribute('data-exercise-id'),blockId:button.getAttribute('data-block-id'),groupType:button.getAttribute('data-group-type'),restSeconds:button.getAttribute('data-rest-seconds')||undefined,durationMinutes:button.getAttribute('data-duration-minutes')||undefined,...fieldValues(root)};if(action==='reuse-exercise-memory'){const rawSets=button.getAttribute('data-reference-sets');payload.suggestion={sets:rawSets?Number(rawSets):null,reps:button.getAttribute('data-reference-reps')||'',plannedLoad:button.getAttribute('data-reference-load')||''};}if(action==='start'){payload.appointmentId=context.appointmentId;payload.sessionRevision=context.sessionRevision;}if(action==='substitute'){payload.fromExerciseId=button.getAttribute('data-from-exercise-id');payload.toExerciseId=root.querySelector?.('[data-session-substitute]')?.value;payload.reason=root.querySelector?.('[data-session-substitute-reason]')?.value;}
+    const task=async()=>{if(action==='append-template-blocks'&&(!appendIntent||!appendSelection?.id||!Number.isSafeInteger(appendSelection.version)||appendSelection.version<1||!appendSelection.createdAt||!['coach','admin'].includes(context.actor?.role)))throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');if(action==='load-template'){if(!selectedTemplate?.id)throw new Error('M26_SESSION_TEMPLATE_SELECTION_REQUIRED');if(!templateReplacement)throw new Error('M26_SESSION_TEMPLATE_REPLACE_CONFIRM_REQUIRED');}if(action==='publish'&&context.localProposalDraft){await flushAutosave(context,{force:true});if(!mounted||!sameSessionExitWorkspace(context,getContext()))throw new Error('M26_PROPOSAL_DRAFT_CONTEXT_CHANGED');}else if(action==='publish'){try{await flushAutosave(context);}catch{/* El servidor puede confirmar aunque falle el guardado auxiliar; no crear un segundo envío. */}}else if(action==='start'){try{await flushAutosave(context);}catch{startRecoveryStorageWarning=true;}}else if(!['preview','edit-preview'].includes(action))await flushAutosave(context);if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(action==='start'){try{await flushExecutionDraft(context);}catch{startRecoveryStorageWarning=true;}}else await flushExecutionDraft(context);if(action==='finish'&&context?.commandBus&&context?.execution){await settlePriorExecutionWrites(context.commandBus,context.execution);if(!sameLiveExecutionOwner(context,getContext()))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');}if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(context.execution&&(!mounted||!sameLiveExecutionOwner(context,getContext())))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');if(action==='discard-draft'){if(!context.discardDraft)throw new Error('M26_SESSION_DRAFT_DISCARD_UNAVAILABLE');return await context.discardDraft();}if(action==='save-template'){if(!mounted||!sameSessionExitWorkspace(context,getContext()))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');const name=String(root.querySelector?.('[data-session-template-name]')?.value||'').trim();if(!context.saveTemplate)throw new Error('M26_SESSION_TEMPLATE_SAVE_UNAVAILABLE');return await context.saveTemplate(name);}if(['load-template','append-template-blocks','restore-template-load'].includes(action)&&(!mounted||!sameSessionExitWorkspace(context,getContext())))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');if(action==='load-template'){if(!selectedTemplate?.id)throw new Error('M26_SESSION_TEMPLATE_SELECTION_REQUIRED');if(!templateReplacementIntentMatches(templateReplacement,getContext()?.draft))throw new Error('M26_SESSION_TEMPLATE_REPLACE_STALE');if(!context.loadTemplate)throw new Error('M26_SESSION_TEMPLATE_LOAD_UNAVAILABLE');return await context.loadTemplate(selectedTemplate.id,{version:selectedTemplate.version,createdAt:selectedTemplate.createdAt});}if(action==='append-template-blocks'){if(!templateReplacementIntentMatches(appendIntent,getContext()?.draft)||!context.appendTemplateBlocks)throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');return await context.appendTemplateBlocks(appendSelection.id,{version:appendSelection.version,createdAt:appendSelection.createdAt},appendSelection.indices);}if(action==='restore-template-load'){if(!context.restoreTemplateLoad)throw new Error('M26_SESSION_TEMPLATE_UNDO_UNAVAILABLE');return await context.restoreTemplateLoad();}const payload={exerciseId:button.getAttribute('data-exercise-id'),blockId:button.getAttribute('data-block-id'),groupType:button.getAttribute('data-group-type'),restSeconds:button.getAttribute('data-rest-seconds')||undefined,durationMinutes:button.getAttribute('data-duration-minutes')||undefined,...fieldValues(root)};if(action==='reuse-exercise-memory'){const rawSets=button.getAttribute('data-reference-sets');payload.suggestion={sets:rawSets?Number(rawSets):null,reps:button.getAttribute('data-reference-reps')||'',plannedLoad:button.getAttribute('data-reference-load')||''};}if(action==='start'){payload.appointmentId=context.appointmentId;payload.sessionRevision=context.sessionRevision;}if(action==='substitute'){payload.fromExerciseId=button.getAttribute('data-from-exercise-id');payload.toExerciseId=root.querySelector?.('[data-session-substitute]')?.value;payload.reason=root.querySelector?.('[data-session-substitute-reason]')?.value;}
     if(action==='repeat-previous-set'){
       if(!quickRepeatDraftCompatible(previousSetDraftValues(context?.execution),payload))
         throw new Error('M26_EXECUTION_REPEAT_DRAFT_MISMATCH');
@@ -2186,7 +2245,7 @@ async function click(event){
       payload.position='next';
     }
     if(action==='restore-block'){payload.snapshot=context.builderUndo;if(!payload.snapshot)throw new Error('M26_SESSION_BLOCK_UNDO_UNAVAILABLE');}
-    if(action==='cancel'){payload.reason=root.querySelector?.('[data-session-cancel-reason]')?.value;}if(action==='finish'){payload.sessionRpe=root.querySelector?.('[data-session-feedback-rpe]')?.value;payload.comment=root.querySelector?.('[data-session-feedback-comment]')?.value;payload.pain=root.querySelector?.('[data-session-feedback-pain]')?.checked;payload.painNotes=root.querySelector?.('[data-session-feedback-pain-notes]')?.value;}const result=dispatchSessionAction({...context,action,payload});if(['start','finish','publish','complete-set','repeat-previous-set'].includes(action))operationalDispatchKind=result.kind;if(['add-exercise','remove-block','restore-block','duplicate-block','move-up','move-down','reuse-exercise-memory','add-group','close-group','apply-client-duration'].includes(action))context.clearTemplateUndo?.();if(builderInsertContext){if(action==='add-exercise')builderFocusBlockId=builderInsertContext.activeGroupId||(context.draft?.blocks||[]).find((item)=>item?.id&&!builderInsertContext.blockIds.has(item.id))?.id||null;else builderFocusBlockId=(context.draft?.blocks||[]).find((item)=>item?.id&&!builderInsertContext.blockIds.has(item.id))?.id||null;if(builderFocusBlockId)builderFocusScroll=true;}if(['move-up','move-down'].includes(action)&&payload.blockId){builderFocusBlockId=payload.blockId;builderFocusAction=action;}if(action==='restore-block'&&payload.snapshot?.block?.id){builderFocusBlockId=payload.snapshot.block.id;builderFocusScroll=true;}if(action==='edit-preview'&&payload.blockId){builderFocusBlockId=payload.blockId;builderFocusAlways=true;}if(action==='remove-block'&&result.undo)context.setBuilderUndo?.(result.undo);if(action==='restore-block')context.setBuilderUndo?.(null);if(action==='add-live-exercise')liveAddDispatched=true;if(action==='finish')finishDispatched=true;
+    if(action==='cancel'){payload.reason=root.querySelector?.('[data-session-cancel-reason]')?.value;}if(action==='finish'){payload.sessionRpe=root.querySelector?.('[data-session-feedback-rpe]')?.value;payload.comment=root.querySelector?.('[data-session-feedback-comment]')?.value;payload.pain=root.querySelector?.('[data-session-feedback-pain]')?.checked;payload.painNotes=root.querySelector?.('[data-session-feedback-pain-notes]')?.value;}if(action==='publish'&&context.localProposalDraft){if(!mounted||!sameSessionExitWorkspace(context,getContext())||!context.assertProposalPublication)throw new Error('M26_PROPOSAL_DRAFT_CONTEXT_CHANGED');context.assertProposalPublication();}const result=dispatchSessionAction({...context,action,payload});if(['start','finish','publish','complete-set','repeat-previous-set'].includes(action))operationalDispatchKind=result.kind;if(['add-exercise','remove-block','restore-block','duplicate-block','move-up','move-down','reuse-exercise-memory','add-group','close-group','apply-client-duration'].includes(action))context.clearTemplateUndo?.();if(builderInsertContext){if(action==='add-exercise')builderFocusBlockId=builderInsertContext.activeGroupId||(context.draft?.blocks||[]).find((item)=>item?.id&&!builderInsertContext.blockIds.has(item.id))?.id||null;else builderFocusBlockId=(context.draft?.blocks||[]).find((item)=>item?.id&&!builderInsertContext.blockIds.has(item.id))?.id||null;if(builderFocusBlockId)builderFocusScroll=true;}if(['move-up','move-down'].includes(action)&&payload.blockId){builderFocusBlockId=payload.blockId;builderFocusAction=action;}if(action==='restore-block'&&payload.snapshot?.block?.id){builderFocusBlockId=payload.snapshot.block.id;builderFocusScroll=true;}if(action==='edit-preview'&&payload.blockId){builderFocusBlockId=payload.blockId;builderFocusAlways=true;}if(action==='remove-block'&&result.undo)context.setBuilderUndo?.(result.undo);if(action==='restore-block')context.setBuilderUndo?.(null);if(action==='add-live-exercise')liveAddDispatched=true;if(action==='finish')finishDispatched=true;
     if(['complete-set','repeat-previous-set','correct-set','add-set','add-group-round','extra-set-now','extra-group-round-now','skip-set','skip-exercise','previous','next','rest-minus','rest-plus','substitute'].includes(action))return await settleProgressMutation(result,context);
     return await result.value;};
     function observeLateFinish(promise){

@@ -1,3 +1,4 @@
+import {assertProposalWorkspace,createLocalProposalDraft,recoverLocalProposalDraft,listLocalProposalDrafts,updateLocalProposalDraft,copyLocalProposalDraft,removeLocalProposalDraft,proposalPublicationIntent,proposalPublicationMatches,proposalPublicationVisible,assertNewProposalPublication} from '../intelligence/proposal-drafts.js';
 import {invalidateSessionPdfExport} from '../workflows/session-pdf.js';
 import {createPublishedSessionEntryReplay} from '../rc39/published-session-entry-intent.js';
 import {normalizeAuthorizedRoles,resolveActiveRole,canSwitchApplication,readPreferredApplicationRole,writePreferredApplicationRole,clearPreferredApplicationRole} from '../rc39/multi-role.js';
@@ -130,6 +131,7 @@ const PUBLISHED_SESSION_STATES=new Set(['disponible','published','publicado','ac
 function publishedSessionForClient(records=[],clientId){return records.map(normalizePublishedSession).filter((item)=>item.id&&item.clientId===clientId&&item.blocks.length&&PUBLISHED_SESSION_STATES.has(String(item.status||'').trim().toLowerCase())).sort((a,b)=>Number(b.revision||0)-Number(a.revision||0)||(safeTime(b.createdAt)||0)-(safeTime(a.createdAt)||0))[0]||null;}
 function friendlyError(error){
   const code=String(error?.message||error||'');
+  if(/M26_PROPOSAL_DRAFT_CONFLICT/.test(code))return 'Otra copia ha cambiado o el almacenamiento no responde. Mantén esta pantalla abierta. Usa Guardar copia independiente para conservar tus cambios sin reemplazar la otra copia.';
   if(/M26_RECOVERY_WRITE_CONFLICT/.test(code))return 'No se pudo confirmar el guardado: hay otra copia del entrenamiento o el almacenamiento no está disponible. No cierres esta sesión; los cambios actuales podrían no estar guardados.';
   if(/M26_SESSION_DRAFT_DELETE_REQUIRES_CONNECTION/.test(code))return 'Para descartar un borrador sincronizado necesitas conexión. No se ha eliminado ningún dato.';
   if(/M26_SESSION_DRAFT_DELETE_FAILED|M26_SESSION_DRAFT_LOCAL_DELETE_FAILED/.test(code))return 'No se pudo eliminar el borrador de forma completa. Se mantiene abierto para que puedas reintentarlo sin perder información.';
@@ -1151,6 +1153,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       undoRemoval:sessionUi.undoRemoval||null,
       templateUndo:sessionUi.templateUndo||null,
       templateAdaptation:sessionUi.templateAdaptation||null,
+      proposalDraftContext:sessionUi.proposalDraftRecord?.value?.context||null,
       templates:sessionUi.templates||[],
       actionState:sessionUi.actionState,
       mediaMap,
@@ -1447,6 +1450,35 @@ export async function createM26Application({root=document.querySelector('#app'),
     const assertCurrent=()=>{if(!isCurrent())throw new Error('M26_SESSION_DRAFT_CONTEXT_CHANGED');};
     return {repository,scopedTransport,ownerId,isCurrent,assertCurrent};
   }
+  function assertLocalProposalEditor(editor,scope,{requireActive=false}={}){
+    scope.assertCurrent();
+    if(sessionUi!==editor||!editor?.proposalDraftRecord||editor.draft?.clientId!==editor.proposalDraftRecord.clientId)throw new Error('M26_PROPOSAL_DRAFT_CONTEXT_CHANGED');
+    assertProposalWorkspace(store.getRouteAuthorizationSnapshot(),{actorId:scope.ownerId,clientId:editor.draft.clientId,area:'sesion',requireActive});
+  }
+  function sessionDraftAutosaveFor(editor,scope){
+    if(!editor?.proposalDraftRecord)return draft=>saveSessionDraft(draft,scope);
+    return async draft=>{
+      const assertCurrent=()=>{assertLocalProposalEditor(editor,scope);if(editor.draft!==draft)throw new Error('M26_PROPOSAL_DRAFT_CONTEXT_CHANGED');};
+      const next=await updateLocalProposalDraft({repository:scope.repository,record:editor.proposalDraftRecord,draft,assertCurrent});
+      editor.proposalDraftRecord=next;assertCurrent();
+      editor.draftPersistence=Object.freeze({local:true,remote:false,localOnly:true,updatedAt:next.updatedAt});
+      return Object.freeze({ok:true,...editor.draftPersistence});
+    };
+  }
+  async function copyProposalEditorDraft(editor,scope){
+    const draft=editor?.draft;
+    const assertCurrent=()=>{assertLocalProposalEditor(editor,scope);if(editor.draft!==draft)throw new Error('M26_PROPOSAL_DRAFT_CONTEXT_CHANGED');};
+    const record=await copyLocalProposalDraft({repository:scope.repository,record:editor.proposalDraftRecord,draft,state:()=>store.getState(),assertCurrent});
+    assertCurrent();
+    editor.draft=structuredClone(record.value.draft);editor.proposalDraftRecord=record;
+    editor.undoRemoval=null;editor.templateUndo=null;editor.templateAdaptation=null;
+    editor.draftPersistence=Object.freeze({local:true,remote:false,localOnly:true,updatedAt:record.updatedAt});
+    return true;
+  }
+  async function removeProposalEditorDraft(editor,scope){
+    await removeLocalProposalDraft({repository:scope.repository,record:editor.proposalDraftRecord,assertCurrent:()=>assertLocalProposalEditor(editor,scope)});
+    assertLocalProposalEditor(editor,scope);
+  }
   async function saveSessionDraft(draftOverride=null,scope=captureSessionDraftScope()){
     // Each queued autosave must retain its exact client/session, even if the
     // Coach switches workspace before this asynchronous operation executes.
@@ -1538,7 +1570,20 @@ export async function createM26Application({root=document.querySelector('#app'),
     scope.assertCurrent();
     return selected;
   }
+  function captureLocalProposalPublication(editor,scope){
+    const draft=editor.draft,intent=proposalPublicationIntent(draft);
+    const assertEditor=ack=>{assertLocalProposalEditor(editor,scope);if(editor.draft!==draft||!proposalPublicationMatches(intent,draft,ack))throw new Error('M26_PROPOSAL_DRAFT_CONTEXT_CHANGED');};
+    return async ack=>{
+      assertEditor(ack);
+      const published=()=>proposalPublicationVisible(store.getState(),intent);
+      if(!published())await hydrate({reason:'session-published-verify'});
+      assertEditor(ack);if(!published())throw new Error('M35_SESSION_CONFIRM_NOT_VISIBLE');
+      await removeProposalEditorDraft(editor,scope).catch(error=>reportDiagnostic('proposal-draft-cleanup-after-publish',error));
+      assertEditor(ack);sessionUi=null;store.navigate('sesion');
+    };
+  }
   function captureSessionPublication(editor,scope){
+    if(editor?.proposalDraftRecord)return captureLocalProposalPublication(editor,scope);
     const draft=editor?.draft;
     const clientId=String(draft?.clientId||'');
     const sessionId=String(draft?.id||'');
@@ -1593,10 +1638,16 @@ export async function createM26Application({root=document.querySelector('#app'),
     }
     return Object.freeze({ok:true,local,remote});
   }
+  async function discardLocalProposalEditor(){
+    const editor=sessionUi,scope=captureSessionDraftScope();
+    await removeProposalEditorDraft(editor,scope);
+    sessionUi=null;store.navigate('sesion');return Object.freeze({ok:true,local:true,remote:false});
+  }
   async function discardCurrentSessionDraft(){
     const selectedDraft=sessionUi?.draft||null;
     const clientId=String(selectedDraft?.clientId||'').trim();
     if(!selectedDraft||!clientId)throw new Error('M26_SESSION_DRAFT_REQUIRED');
+    if(sessionUi?.proposalDraftRecord)return discardLocalProposalEditor();
     if(!draftOnline())throw new Error('M26_SESSION_DRAFT_DELETE_REQUIRES_CONNECTION');
 
     // Owner- and workspace-bound lease: hydration may swap identity or the
@@ -1676,6 +1727,40 @@ export async function createM26Application({root=document.querySelector('#app'),
     try{globalThis.dispatchEvent?.(new CustomEvent('m26:toast',{detail:{message}}));}catch{}
   }
   function onOpenBuilderEvent(event){void onOpenBuilder(event).catch(surfaceWorkspaceError);}
+  function onProposalDraftEvent(event){
+    const detail=event?.detail;if(!detail||typeof detail!=='object')return;
+    const completion=Promise.resolve().then(()=>openProposalDraft(detail));
+    detail.completion=completion;void completion.catch(error=>reportSoftDiagnostic('proposal-draft-entry',error));
+  }
+  async function openProposalDraft(detail){
+    const {action,actorId,clientId,proposal,scope:requestedScope}=detail;
+    const scope=captureSessionDraftScope();
+    const assertCurrent=(entryCurrent=()=>true)=>{
+      scope.assertCurrent();
+      if(!entryCurrent()||scope.ownerId!==actorId||typeof detail.isCurrent!=='function'||!detail.isCurrent())throw new Error('M26_PROPOSAL_DRAFT_CONTEXT_CHANGED');
+      assertProposalWorkspace(store.getRouteAuthorizationSnapshot(),{actorId,clientId});
+      if(sessionUi?.execution||sessionUi?.draft||datedUi?.hasBlockingWorkout())throw new Error('M42_WORKSPACE_ALREADY_ACTIVE');
+    };
+    assertCurrent();
+    if(action==='list-intelligence-drafts'){
+      const list=await listLocalProposalDrafts({repository:scope.repository,actorId,clientId,state:store.getState()});assertCurrent();return list;
+    }
+    if(!['transfer-intelligence','recover-intelligence-draft'].includes(action))throw new Error('M26_PROPOSAL_DRAFT_CONTEXT_CHANGED');
+    return workspaceEntryGate.run('proposal:'+clientId+':'+String(proposal?.proposalId||requestedScope||''),async({isCurrent})=>{
+      const assertEntry=()=>assertCurrent(isCurrent);assertEntry();
+      const options={repository:scope.repository,actorId,clientId,assertCurrent:assertEntry};
+      const record=action==='transfer-intelligence'
+        ?await createLocalProposalDraft({...options,proposal,catalog})
+        :await recoverLocalProposalDraft({...options,scope:requestedScope,state:()=>store.getState()});
+      assertEntry();
+      const draft=structuredClone(record.value.draft);draft.previewAccepted=false;
+      sessionUi={draft,proposalDraftRecord:record,query:'',filters:{},undoRemoval:null,templateUndo:null,templateAdaptation:null,
+        templates:sessionTemplateRepository?.list?.()||[],actionState:{...createActionState(),status:'success',message:'Borrador independiente guardado en este dispositivo. Revisa las indicaciones, selecciona la modalidad y confirma antes de publicar.'},
+        draftPersistence:Object.freeze({local:true,remote:false,localOnly:true,updatedAt:record.updatedAt}),execution:null,session:null};
+      store.navigate('sesion');render();return true;
+    });
+  }
+
   function onStartSessionEvent(event){
     const completion=onStartSession(event);
     // CustomEvent dispatch is synchronous. Expose the actual asynchronous
@@ -2056,7 +2141,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     communication=createCommunicationController({root,store,service:communicationService,render});
     admin=createAdminController({root,store,service:adminService,render,getSessionLease:()=>hydrationLeaseFor(session)});
     const sessionDraftScope=captureSessionDraftScope();
-    sessionController=createSessionController({root,telemetryOutbox,telemetryRemoteSync,getContext:()=>({...(sessionUi||{}),catalog,mediaMap,role:String(store.getSessionActorSnapshot().identity?.role||'coach'),commandBus,online:navigator.onLine!==false,recoveryCoordinator,resumeInterruptedExecution,detachedReviewWorkspace:()=>store.getWorkspaceScopeSnapshot(),setQuery:(query)=>{if(sessionUi)sessionUi.query=query;},libraryVisibleLimit:sessionUi?.libraryVisibleLimit||24,setLibraryVisibleLimit:(n)=>{if(sessionUi)sessionUi.libraryVisibleLimit=Math.min(10000,Math.max(24,Math.ceil(Number(n||24)/24)*24));},setFilter:(key,value)=>{if(!sessionUi)return;const safeKey=String(key||'').trim();if(!['pattern','equipment','difficulty','intent'].includes(safeKey))return;const next={...(sessionUi.filters||{})};const normalized=String(value||'').trim();if(normalized)next[safeKey]=normalized;else delete next[safeKey];sessionUi.filters=next;},builderUndo:sessionUi?.undoRemoval||null,setBuilderUndo:(value)=>{if(sessionUi)sessionUi.undoRemoval=value||null;},templateUndo:sessionUi?.templateUndo||null,restoreTemplateLoad:restoreCurrentTemplateLoad,clearTemplateUndo:clearCurrentTemplateUndo,autosaveDraft:(draft)=>saveSessionDraft(draft,sessionDraftScope),discardDraft:discardCurrentSessionDraft,saveTemplate:saveCurrentSessionTemplate,loadTemplate:loadCurrentSessionTemplate,appendTemplateBlocks:appendCurrentTemplateBlocks,onPublished:captureSessionPublication(sessionUi,sessionDraftScope),onExit:exitSessionWorkspace,actor:{userId:String(store.getSessionActorSnapshot().identity?.id||session?.user?.id||'')||null,role:String(store.getSessionActorSnapshot().identity?.role||'').trim().toLowerCase()||null,clientId:String(store.getSessionActorSnapshot().identity?.clientId||'')||null},appointmentId:sessionUi?.appointmentId||null,sessionRevision:sessionUi?.sessionRevision??sessionUi?.session?.revision??0}),
+    sessionController=createSessionController({root,telemetryOutbox,telemetryRemoteSync,getContext:()=>({...(sessionUi||{}),catalog,mediaMap,role:String(store.getSessionActorSnapshot().identity?.role||'coach'),commandBus,online:navigator.onLine!==false,recoveryCoordinator,resumeInterruptedExecution,detachedReviewWorkspace:()=>store.getWorkspaceScopeSnapshot(),setQuery:(query)=>{if(sessionUi)sessionUi.query=query;},libraryVisibleLimit:sessionUi?.libraryVisibleLimit||24,setLibraryVisibleLimit:(n)=>{if(sessionUi)sessionUi.libraryVisibleLimit=Math.min(10000,Math.max(24,Math.ceil(Number(n||24)/24)*24));},setFilter:(key,value)=>{if(!sessionUi)return;const safeKey=String(key||'').trim();if(!['pattern','equipment','difficulty','intent'].includes(safeKey))return;const next={...(sessionUi.filters||{})};const normalized=String(value||'').trim();if(normalized)next[safeKey]=normalized;else delete next[safeKey];sessionUi.filters=next;},builderUndo:sessionUi?.undoRemoval||null,setBuilderUndo:(value)=>{if(sessionUi)sessionUi.undoRemoval=value||null;},templateUndo:sessionUi?.templateUndo||null,restoreTemplateLoad:restoreCurrentTemplateLoad,clearTemplateUndo:clearCurrentTemplateUndo,...(sessionUi?.proposalDraftRecord?{autosaveDraft:sessionDraftAutosaveFor(sessionUi,sessionDraftScope),localProposalDraft:true,copyProposalDraft:()=>copyProposalEditorDraft(sessionUi,sessionDraftScope),assertProposalPublication:()=>assertLocalProposalEditor(sessionUi,sessionDraftScope,{requireActive:true}),assertNewProposalPublication:()=>assertNewProposalPublication(store.getState(),sessionUi.draft)}:{autosaveDraft:(draft)=>saveSessionDraft(draft,sessionDraftScope)}),discardDraft:discardCurrentSessionDraft,saveTemplate:saveCurrentSessionTemplate,loadTemplate:loadCurrentSessionTemplate,appendTemplateBlocks:appendCurrentTemplateBlocks,onPublished:captureSessionPublication(sessionUi,sessionDraftScope),onExit:exitSessionWorkspace,actor:{userId:String(store.getSessionActorSnapshot().identity?.id||session?.user?.id||'')||null,role:String(store.getSessionActorSnapshot().identity?.role||'').trim().toLowerCase()||null,clientId:String(store.getSessionActorSnapshot().identity?.clientId||'')||null},appointmentId:sessionUi?.appointmentId||null,sessionRevision:sessionUi?.sessionRevision??sessionUi?.session?.revision??0}),
       getSessionEntryState:()=>store.getState(),
       onOperationResult:(operation,result)=>posthogObserver.recordOperation(operation,result),
       render,onError:(error)=>{reportSoftDiagnostic('session-action',error);if(sessionUi){const recovery=sessionCommandFailureOutcome(error,{role:store.getSessionActorSnapshot().identity?.role,draft:sessionUi.draft,catalog});sessionUi.actionState.status=recovery?.status||'error';sessionUi.actionState.message=recovery?.message||friendlyError(error);}render();}});
@@ -2079,7 +2164,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       qaStage('rc64-admin-critical-controller-ready');
     }
 
-    root.addEventListener('m26:logout',onLogout);root.addEventListener('m26:logout-all-sessions',onLogoutAllSessions);root.addEventListener('m26:logout-and-clear-device',onLogoutAndClearDevice);root.addEventListener('m26:account-password-recovery',onAccountPasswordRecoveryEvent);root.addEventListener('m26:open-session-builder',onOpenBuilderEvent);root.addEventListener('m26:start-session',onStartSessionEvent);root.addEventListener('m26:inspect-operation',onInspectOperation);
+    root.addEventListener('m26:logout',onLogout);root.addEventListener('m26:logout-all-sessions',onLogoutAllSessions);root.addEventListener('m26:logout-and-clear-device',onLogoutAndClearDevice);root.addEventListener('m26:account-password-recovery',onAccountPasswordRecoveryEvent);root.addEventListener('m26:open-session-builder',onOpenBuilderEvent);root.addEventListener('m26:proposal-draft',onProposalDraftEvent);root.addEventListener('m26:start-session',onStartSessionEvent);root.addEventListener('m26:inspect-operation',onInspectOperation);
     // A route is not interactive until its shared published-workout and
     // in-session click handlers are mounted. Prevent first-click loss on
     // running, strength, swimming and mixed sessions, on touch and desktop.
@@ -2504,7 +2589,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       deviceClearBusy=false;
     }
   }
-  function destroyControllers({preserveWorkflowDrafts=true}={}){invalidateSessionPdfExport();protectedRecoveryReviewUi?.destroy();protectedRecoveryReviewUi=null;commandBus?.dispose?.();firstSessionEntryReplay.cancel();datedUi?.destroy?.();datedUi=null;clientHistoryDemand?.destroy?.();clientHistoryDemand=null;workspaceEntryGate.cancel();cancelProgressiveControllerMounts();if(preserveWorkflowDrafts)void workflow?.flushLocalDrafts?.();if(root?.dataset){delete root.dataset.m26Interactive;delete root.dataset.m26SessionEntryReady;}telemetrySyncStop?.();telemetrySyncStop=null;templateConnectivityStop?.();templateConnectivityStop=null;connectivityStop?.();connectivityStop=null;iriExternalReports?.destroy?.();iriPhotogrammetry?.destroy?.();sessionController?.destroy?.();admin?.destroy?.();communication?.destroy?.();rc39?.destroy?.();verification?.destroy?.();engagement?.destroy?.();wearables?.destroy?.();mediaExperience?.destroy?.();avatarController?.destroy?.();onboarding?.destroy?.();guidance?.destroy?.();motion?.destroy?.();productivity?.destroy?.();workflow?.destroy?.();shell?.destroy?.();iriExternalReports=null;iriPhotogrammetry=null;iriReportGovernance=null;admin=null;adminService=null;communication=null;communicationService=null;rc39=null;sessionController=verification=wearables=engagement=workflow=mediaExperience=avatarController=onboarding=guidance=motion=productivity=shell=null;sessionUi=null;operationRepository=draftRepository=sessionTemplateRepository=commandBus=recoveryStore=recoveryCoordinator=null;telemetryRemoteSync=telemetryOutbox=null;root.removeEventListener('click',guardSessionNavigation,true);root.removeEventListener('m26:logout',onLogout);root.removeEventListener('m26:logout-all-sessions',onLogoutAllSessions);root.removeEventListener('m26:logout-and-clear-device',onLogoutAndClearDevice);root.removeEventListener('m26:account-password-recovery',onAccountPasswordRecoveryEvent);root.removeEventListener('m26:switch-role',onSwitchRole);root.removeEventListener('m26:open-session-builder',onOpenBuilderEvent);root.removeEventListener('m26:start-session',onStartSessionEvent);root.removeEventListener('m26:inspect-operation',onInspectOperation);}
+  function destroyControllers({preserveWorkflowDrafts=true}={}){invalidateSessionPdfExport();protectedRecoveryReviewUi?.destroy();protectedRecoveryReviewUi=null;commandBus?.dispose?.();firstSessionEntryReplay.cancel();datedUi?.destroy?.();datedUi=null;clientHistoryDemand?.destroy?.();clientHistoryDemand=null;workspaceEntryGate.cancel();cancelProgressiveControllerMounts();if(preserveWorkflowDrafts)void workflow?.flushLocalDrafts?.();if(root?.dataset){delete root.dataset.m26Interactive;delete root.dataset.m26SessionEntryReady;}telemetrySyncStop?.();telemetrySyncStop=null;templateConnectivityStop?.();templateConnectivityStop=null;connectivityStop?.();connectivityStop=null;iriExternalReports?.destroy?.();iriPhotogrammetry?.destroy?.();sessionController?.destroy?.();admin?.destroy?.();communication?.destroy?.();rc39?.destroy?.();verification?.destroy?.();engagement?.destroy?.();wearables?.destroy?.();mediaExperience?.destroy?.();avatarController?.destroy?.();onboarding?.destroy?.();guidance?.destroy?.();motion?.destroy?.();productivity?.destroy?.();workflow?.destroy?.();shell?.destroy?.();iriExternalReports=null;iriPhotogrammetry=null;iriReportGovernance=null;admin=null;adminService=null;communication=null;communicationService=null;rc39=null;sessionController=verification=wearables=engagement=workflow=mediaExperience=avatarController=onboarding=guidance=motion=productivity=shell=null;sessionUi=null;operationRepository=draftRepository=sessionTemplateRepository=commandBus=recoveryStore=recoveryCoordinator=null;telemetryRemoteSync=telemetryOutbox=null;root.removeEventListener('click',guardSessionNavigation,true);root.removeEventListener('m26:logout',onLogout);root.removeEventListener('m26:logout-all-sessions',onLogoutAllSessions);root.removeEventListener('m26:logout-and-clear-device',onLogoutAndClearDevice);root.removeEventListener('m26:account-password-recovery',onAccountPasswordRecoveryEvent);root.removeEventListener('m26:switch-role',onSwitchRole);root.removeEventListener('m26:open-session-builder',onOpenBuilderEvent);root.removeEventListener('m26:proposal-draft',onProposalDraftEvent);root.removeEventListener('m26:start-session',onStartSessionEvent);root.removeEventListener('m26:inspect-operation',onInspectOperation);}
 async function onAccountPasswordRecovery(){
   if(accountSecurityBusy||!session?.user?.email||!runtime.enabled)return false;
   accountSecurityBusy=true;

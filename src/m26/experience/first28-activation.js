@@ -1,7 +1,7 @@
 // Life & Performance 360 · First28 starts at the actual Client record alta.
 // This is a coaching orientation, never an execution gate or medical score.
-import {trainingServiceActive} from '../domain/training-service.js';
-import {reportCivilDate,isWithinCivilPeriod} from '../domain/civil-date.js';
+import {trainingServiceActive,normalizeTrainingServiceStatus} from '../domain/training-service.js';
+import {reportCivilDate,isWithinCivilPeriod,parseCivilDate} from '../domain/civil-date.js';
 
 function civil(value){return reportCivilDate(value);}
 function daysBetween(start,end){
@@ -11,15 +11,53 @@ function daysBetween(start,end){
 function count(value){
   return Number.isSafeInteger(value)&&value>=0?value:null;
 }
+// An onboarding prompt is not a service grant. If explicit service fields
+// disagree, do not promote an ambiguous record into an active journey.
+function consistentService(client){
+  const statuses=new Set();
+  for(const row of [client,client?.body]){
+    if(!row||typeof row!=='object'||Array.isArray(row))continue;
+    for(const raw of [row.trainingServiceStatus,row.training_service_status,
+      row.serviceStatus,row.service_status,row.trainingService?.status]){
+      if(raw==null||raw==='')continue;
+      const status=normalizeTrainingServiceStatus(raw,{fallback:null});
+      if(status===null)return false;
+      statuses.add(status);
+    }
+  }
+  return statuses.size<=1;
+}
+function enrollmentEvidence(client){
+  let day=null,instant=null,selected=null;
+  for(const row of [client,client?.body]){
+    if(!row||typeof row!=='object'||Array.isArray(row))continue;
+    for(const raw of [row.createdAt,row.created_at]){
+      if(raw==null||raw==='')continue;
+      const dateOnly=parseCivilDate(raw);
+      const value=typeof raw==='string'?raw.trim():raw;
+      if(!dateOnly&&!(value instanceof Date)&&!(typeof value==='string'&&
+        /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u.test(value)))return null;
+      const local=civil(value);
+      if(!local||(day!==null&&day!==local))return null;
+      day=local;
+      if(!dateOnly){
+        const ms=new Date(value).getTime();
+        if(!Number.isFinite(ms)||(instant!==null&&instant!==ms))return null;
+        instant=ms;selected=value;
+      }else if(selected===null)selected=dateOnly.iso;
+    }
+  }
+  return selected;
+}
 export function buildClientFirst28Activation({
   clientId,client=null,experience=null,progress=null,now=new Date(),
 }={}){
   const owner=String(clientId||'').trim();
   const record=client?.body&&typeof client.body==='object'&&!Array.isArray(client.body)
     ?{...client,...client.body}:client;
-  if(!owner||String(record?.id||'').trim()!==owner||(client?.id!=null&&String(client.id)!==owner)||(client?.body?.id!=null&&String(client.body.id)!==owner)||!trainingServiceActive(record))return null;
+  if(!owner||String(record?.id||'').trim()!==owner||(client?.id!=null&&String(client.id)!==owner)||(client?.body?.id!=null&&String(client.body.id)!==owner)||!consistentService(client)||!trainingServiceActive(record))return null;
   // Prefer the canonical Client alta; a cycle date is a plan, not enrollment.
-  const enrollment=record.createdAt??record.created_at;
+  const enrollment=enrollmentEvidence(client);
   const joined=civil(enrollment);
   const today=civil(now);
   if(!joined||!today||!isWithinCivilPeriod(enrollment,'0001-01-01',today,now))return null;

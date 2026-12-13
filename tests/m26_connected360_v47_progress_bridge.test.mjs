@@ -155,3 +155,26 @@ test('historical projection uses the canonical normalization and leaves default 
   assert.equal(historicalRecords[0].date,'2026-09-10');
   assert.equal(Object.hasOwn(original,'historicalRecords'),false);
 });
+
+test('NG03B invalid or unavailable daily responses never bypass existing owner fence',()=>{
+ const foreign={...legacy,clientId:b};const wrapped={...legacy,body:{clientId:b}};
+ const hidden={...legacy,metrics:{...legacy.metrics,client_id:b}};
+ const ownerless={...legacy,clientId:undefined};
+ const existing=[legacy,foreign,wrapped,hidden,ownerless];const before=structuredClone(existing);
+ for(const dailyHealth of [null,[],[row,row],[{...row,clientId:b}],[{...row,steps:999999}]]){
+  assert.deepEqual(mergeV47DailyIntoClientProgress({clientId:a,existing,dailyHealth}),[legacy]);
+ }
+ assert.deepEqual(existing,before);
+ assert.deepEqual(mergeV47DailyIntoClientProgress({existing,dailyHealth:[]}),[]);
+});
+test('NG03B a valid refresh never merges nested foreign metrics into the authorized owner',()=>{
+ const foreign={...legacy,body:{clientId:b,metrics:{hrvMs:199}}};
+ const disguised={...legacy,metrics:{...legacy.metrics,clientId:b,hrvMs:199}};
+ const other={...legacy,client_id:b};
+ const merged=mergeV47DailyIntoClientProgress({clientId:a,existing:[foreign,disguised,other],dailyHealth:[row]});
+ assert.equal(merged.length,1);assert.equal(merged[0].clientId,a);assert.equal(merged[0].metrics.steps,7821);assert.equal(merged[0].metrics.hrvMs,null);
+});
+test('NG03B preserves legitimately wrapped and alias-only legacy records on a failed refresh',()=>{
+ const wrapped={body:legacy};const aliased={...legacy,clientId:undefined,client_id:a};
+ assert.deepEqual(mergeV47DailyIntoClientProgress({clientId:a,existing:[wrapped,aliased],dailyHealth:null}),[wrapped,aliased]);
+});

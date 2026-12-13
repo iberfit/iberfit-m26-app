@@ -15,6 +15,7 @@ import {buildAdaptiveSessionContext} from '../intelligence/adaptive-context.js';
 import {buildSessionEntryDecision} from '../intelligence/session-entry-policy.js';
 import {revalidatePendingSessionEntry} from '../intelligence/session-entry-intent.js';
 import {createRouteViewModel} from '../modules/route-view-model.js';
+import {workContinuationIntentMatches} from '../experience/journey-continuity.js';
 import {coachPriorityTaskKey} from '../experience/coach-cockpit.js';
 import {runRouteViewTransition} from '../experience/route-view-transitions.js';
 import {schedulePriorityNavigation} from './navigation.js';
@@ -1108,6 +1109,17 @@ export function createShellController({ root, store, renderRoute = () => '', get
       // route guard, but they must not clone all U38 history just to read
       // identity and a two-client directory.
       const current=store.getRouteAuthorizationSnapshot?.()??store.getState();
+      const continuationSource=areaButton.getAttribute('data-m26-work-continuation');
+      const continuationIntent=continuationSource?Object.freeze({
+        actorId:areaButton.getAttribute('data-m26-work-actor'),role:areaButton.getAttribute('data-m26-work-role'),
+        origin:areaButton.getAttribute('data-m26-work-origin'),personId:areaButton.getAttribute('data-m26-work-person')||null,
+        key:areaButton.getAttribute('data-m26-work-key'),area:rawNextArea,source:continuationSource,
+      }):null;
+      if(continuationIntent&&!workContinuationIntentMatches(current,continuationIntent)){
+        reconcileRouteRender(current.activeArea);
+        focusMain();
+        return;
+      }
       const nextArea=roleScopedArea(current,rawNextArea);
       const decision = resolveM26Route(current, nextArea);
       if(String(current.activeArea||'')===String(decision.area||'')){
@@ -1138,6 +1150,10 @@ export function createShellController({ root, store, renderRoute = () => '', get
         ()=>{
           // Native desktop ViewTransition may invoke this after a newer action.
           if(!intentStillCurrent())return;
+          if(continuationIntent){
+            const latest=store.getRouteAuthorizationSnapshot?.()??store.getState();
+            if(!workContinuationIntentMatches(latest,continuationIntent))return;
+          }
           markQaShellStage('route-commit',decision.area);
           // Canonical navigation still emits the same subscribed render.
           // Avoid the unused full-history clone returned by navigate().

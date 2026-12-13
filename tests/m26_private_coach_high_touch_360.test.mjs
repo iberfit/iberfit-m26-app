@@ -16,7 +16,7 @@ function preparation(){
     reviewRequired:true,reviewReasons:[],
     evidence:{exerciseMemories:0},decisions:{openCount:0,open:[]},
     deviceContext:{status:'recent',metrics:{sleepMinutes:400}},
-    wellbeingShift:{available:true,signals:[{key:'sleep',direction:'lower',recent:3,previous:5.5,delta:-2.5}]},
+    wellbeingShift:{available:true,checkins:4,compared:1,signals:[{key:'sleep',direction:'lower',recent:3,previous:5.5,delta:-2.5}]},
     safety:{coachConfirmationRequired:true,note:'No hay ajustes automáticos.'},
   };
 }
@@ -28,10 +28,10 @@ function threadHtml(role){
 }
 
 test('Client has bounded private concierge drafts; Coach never receives Client presets',()=>{
-  assert.deepEqual(CLIENT_SERVICE_PROMPTS.map(x=>x.key),['agenda','viaje','tecnica','habitos','informe','hotel','jetlag','recuperacion']);
+  assert.deepEqual(CLIENT_SERVICE_PROMPTS.map(x=>x.key),['agenda','adaptar','viaje','tecnica','habitos','informe','hotel','jetlag','retomar','recuperacion']);
   assert.match(clientServicePrompt('informe').draft,/acordar el siguiente paso/u);
   assert.equal(clientServicePrompt('agenda')?.key,'agenda');
-  assert.equal(CLIENT_SERVICE_PROMPTS.filter(x=>x.group==='executive').length,3);
+  assert.equal(CLIENT_SERVICE_PROMPTS.filter(x=>x.group==='executive').length,4);
   assert.equal(clientServicePrompt('hotel')?.key,'hotel');
   assert.equal(clientServicePrompt('no-existe'),null);
   assert.equal(clientServicePrompt('__proto__'),null);

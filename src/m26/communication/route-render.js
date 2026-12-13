@@ -1,4 +1,5 @@
-import {CLIENT_SERVICE_PROMPTS} from './client-service-prompts.js';
+import {CLIENT_SERVICE_PROMPTS,clientServicePrompt} from './client-service-prompts.js';
+import {getIberfitLanguage} from '../ui/i18n.js';
 import {buildNotificationCenter} from './notification-center.js';
 
 const e=(v)=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');
@@ -29,7 +30,8 @@ function coachComposeAssists(vm){
 }
 function clientComposeAssists(vm){
   if(vm?.role!=='client')return '';
-  const renderButton=(item)=>'<button type="button" data-m45-compose-prompt="'+e(item.key)+'">'+e(item.label)+'</button>';
+  const language=getIberfitLanguage();
+  const renderButton=(item)=>'<button type="button" data-m45-compose-prompt="'+e(item.key)+'">'+e(clientServicePrompt(item.key,{language})?.label||item.label)+'</button>';
   const immediate=CLIENT_SERVICE_PROMPTS.filter(item=>item.group!=='executive');
   const occasional=CLIENT_SERVICE_PROMPTS.filter(item=>item.group==='executive');
   const expanded=occasional.length

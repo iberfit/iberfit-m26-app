@@ -15,7 +15,21 @@ function validDate(raw){
   const date=new Date(raw+'T00:00:00Z');
   return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===raw;
 }
-function ownerOf(raw){return String(raw?.clientId??raw?.client_id??raw?.body?.clientId??raw?.body?.client_id??'');}
+// Match the fields that the daily normalizer can flatten into the record.
+// A missing or conflicting owner is not suitable for a private projection.
+function ownerOf(raw){
+  let owner=null;
+  for(const part of [raw,raw?.body,raw?.metrics,raw?.data,raw?.summary,raw?.totals]){
+    if(!part||typeof part!=='object'||Array.isArray(part))continue;
+    for(const key of ['clientId','client_id']){
+      const value=part[key];
+      if(value==null||value==='')continue;
+      if(typeof value!=='string'||!value.trim()||value.trim()!==value||(owner!==null&&owner!==value))return null;
+      owner=value;
+    }
+  }
+  return owner;
+}
 function findDay(rows,clientId,date){
   return rows.findIndex(item=>{
     if(ownerOf(item)!==clientId)return false;
@@ -46,13 +60,15 @@ function validObservation(row,clientId){
 export function mergeV47DailyIntoClientProgress({
   existing=[],dailyHealth=[],clientId,
 }={}){
-  const base=Array.isArray(existing)?[...existing]:[];
-  if(typeof clientId!=='string'||!clientId||!Array.isArray(dailyHealth)
-    ||dailyHealth.length>7||!dailyHealth.length)return base;
+  if(typeof clientId!=='string'||!clientId||clientId.trim()!==clientId)return [];
+  // Fence all exits, including revoked, missing or rejected fresh evidence.
+  // This is a view-only filter; the underlying historical archive is untouched.
+  const base=Array.isArray(existing)?existing.filter(item=>ownerOf(item)===clientId):[];
+  if(!Array.isArray(dailyHealth)||dailyHealth.length>7||!dailyHealth.length)return base;
   if(dailyHealth.some(row=>!validObservation(row,clientId)))return base;
   const unique=new Set();
   for(const row of dailyHealth){if(unique.has(row.date))return base;unique.add(row.date);}
-  const result=base.filter(item=>!ownerOf(item)||ownerOf(item)===clientId);
+  const result=base;
   for(const row of dailyHealth){
     const attrs={clientId,provider:'health_connect',date:row.date,
       sourceUpdatedAt:new Date(row.acquiredAt).toISOString(),quality:'limitada'};

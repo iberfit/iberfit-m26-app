@@ -38,6 +38,10 @@ function lang(value){
 function pick(language,en,fr,pt){return language==='fr'?fr:language==='pt'?pt:en;}
 function applyRules(value,language,translatePart){
   let m;
+  if((m=value.match(/^(\d+) de (\d+) series de fuerza con carga total y repeticiones$/u)))return pick(language,`${m[1]} of ${m[2]} strength sets with total load and repetitions`,`${m[1]} séries de force sur ${m[2]} avec charge totale et répétitions`,`${m[1]} de ${m[2]} séries de força com carga total e repetições`);
+  if((m=value.match(/^(\d+) de (\d+) sesiones de fuerza comparables$/u)))return pick(language,`${m[1]} of ${m[2]} comparable strength sessions`,`${m[1]} séances de force comparables sur ${m[2]}`,`${m[1]} de ${m[2]} sessões de força comparáveis`);
+  if((m=value.match(/^(\d+) de (\d+) sesiones con volumen registrado · registro parcial: (\d+)$/u)))return pick(language,`${m[1]} of ${m[2]} sessions with recorded volume · partial records: ${m[3]}`,`${m[1]} séances sur ${m[2]} avec volume enregistré · enregistrements partiels : ${m[3]}`,`${m[1]} de ${m[2]} sessões com volume registado · registos parciais: ${m[3]}`);
+  if((m=value.match(/^(\d+) de (\d+) registros con distancia y tiempo( · [0-9:.]+ (?:min\/(?:km|100 m)|km\/h))?$/u)))return pick(language,`${m[1]} of ${m[2]} records with distance and time${m[3]??''}`,`${m[1]} relevés sur ${m[2]} avec distance et temps${m[3]??''}`,`${m[1]} de ${m[2]} registos com distância e tempo${m[3]??''}`);
   // Coach planning: compose a real confirmed appointment label with its
   // already-formatted civil date. Never translate the date itself or infer
   // whether the workout was actually completed.
@@ -125,6 +129,7 @@ function applyRules(value,language,translatePart){
   if((m=value.match(/^Esfuerzo último: (.+)$/u)))return pick(language,`Latest effort: ${m[1]}`,`Dernier effort : ${m[1]}`,`Esforço mais recente: ${m[1]}`);
   if((m=value.match(/^(.+) vs\. exposición anterior$/u)))return pick(language,`${m[1]} vs. previous exposure`,`${m[1]} vs exposition précédente`,`${m[1]} vs. exposição anterior`);
   if((m=value.match(/^(\d+) exposiciones confirmadas · calidad (.+)$/u)))return pick(language,`${m[1]} confirmed exposures · quality ${m[2]}`,`${m[1]} expositions confirmées · qualité ${m[2]}`,`${m[1]} exposições confirmadas · qualidade ${m[2]}`);
+  if((m=value.match(/^Última medición comparable · (.+)$/u)))return pick(language,`Latest comparable measurement · ${m[1]}`,`Dernière mesure comparable · ${m[1]}`,`Última medição comparável · ${m[1]}`);
   if((m=value.match(/^Última exposición · (.+)$/u)))return pick(language,`Latest exposure · ${m[1]}`,`Dernière exposition · ${m[1]}`,`Última exposição · ${m[1]}`);
   if((m=value.match(/^(\d+) ejercicio(?:s)? con evolución comparable$/u)))return pick(language,`${m[1]} exercise${m[1]==='1'?'':'s'} with comparable progress`,`${m[1]} exercice${m[1]==='1'?'':'s'} avec évolution comparable`,`${m[1]} exercício${m[1]==='1'?'':'s'} com evolução comparável`);
   if((m=value.match(/^(.+) · (.+) · ventana de (\d+) días$/u)))return pick(language,`${m[1]} · ${m[2]} · ${m[3]}-day window`,`${m[1]} · ${m[2]} · fenêtre de ${m[3]} jours`,`${m[1]} · ${m[2]} · janela de ${m[3]} dias`);

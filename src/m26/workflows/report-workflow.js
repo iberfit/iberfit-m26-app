@@ -110,12 +110,12 @@ function elitePeriodEvidence(rows,signals,sessions,start,clientId,objective,stre
 function periodEditorial(sessions,signals,comparisonRow,start,end){
   const days=new Set(sessions.map(executionDate).filter(Boolean)).size;
   const latest=sessions[0],byId=new Set(signals.map(row=>row.id));
-  const consistency=signals.find(r=>r.id==='consistency'),volume=signals.find(r=>r.id==='volume');
+  const consistency=signals.find(r=>r.id==='consistency'),volume=signals.find(r=>r.id==='volume')||signals.find(r=>r.id==='strength-volume');
   const wellbeing=readDatedTrends(signals[0]?.trends??[],start,end).filter(t=>t.unit==='/10').sort((a,b)=>b.total-a.total||a.label.localeCompare(b.label))[0];
   const fmt=n=>n.toLocaleString('es-CL',{maximumFractionDigits:2});
   const prompts=[
     byId.has('consistency')?'Revisar las citas cumplidas y las pendientes de aclaración, sin equiparar entrenamiento autónomo con una ausencia.':'Acordar una frecuencia sostenible y registrar los compromisos programados antes de valorar la adherencia.',
-    byId.has('strength')||byId.has('volume')?'Contrastar las exposiciones comparables con la técnica y el esfuerzo antes de decidir cambios de carga.':'Conservar las variantes, unidades y condiciones de los ejercicios para que la próxima comparación sea interpretable.',
+    byId.has('strength')||volume?'Contrastar las exposiciones comparables con la técnica y el esfuerzo antes de decidir cambios de carga.':'Conservar las variantes, unidades y condiciones de los ejercicios para que la próxima comparación sea interpretable.',
     byId.has('wellbeing')?'Conversar sobre los registros de bienestar y su contexto antes de ajustar el siguiente bloque.':'Completar el seguimiento de bienestar cuando sea pertinente para interpretar el entrenamiento.',
   ];
   return Object.freeze({
@@ -171,9 +171,10 @@ export function buildPremiumReportPortfolio(state,clientId,{now=new Date()}={}){
   function comparison(start,days,current){
     const priorEnd=dateOffset(start,2),priorStart=dateOffset(priorEnd,days);
     const previous=executions.filter(record=>inWindow(record,priorStart,priorEnd)).length;
-    if(!previous)return evidence('Periodo anterior equivalente',`${priorStart} a ${priorEnd}: sin ejecuciones confirmadas en los registros disponibles; no se puede afirmar inactividad ni calcular variación.`,'sessionExecutions','limitada');
+    const cutoff=' Comparación del historial disponible; el día de corte puede estar aún en curso.';
+    if(!previous)return evidence('Periodo anterior equivalente',`${priorStart} a ${priorEnd}: sin ejecuciones confirmadas en los registros disponibles; no se puede afirmar inactividad ni calcular variación.${cutoff}`,'sessionExecutions','limitada');
     const delta=current-previous;
-    return evidence('Periodo anterior equivalente',`${priorStart} a ${priorEnd}: ${previous} ${previous===1?'sesión confirmada':'sesiones confirmadas'}; periodo actual: ${current} (${delta>0?'+':''}${delta}). Diferencia de registros, no de rendimiento ni de adherencia.`,'sessionExecutions');
+    return evidence('Periodo anterior equivalente',`${priorStart} a ${priorEnd}: ${previous} ${previous===1?'sesión confirmada':'sesiones confirmadas'}; periodo actual: ${current} (${delta>0?'+':''}${delta}). Diferencia de registros, no de rendimiento ni de adherencia.${cutoff}`,'sessionExecutions');
   }
   const monthlyComparison=comparison(monthlyStart,30,monthlySessions.length);
   const quarterlyComparison=comparison(quarterlyStart,90,quarterlySessions.length);

@@ -6,6 +6,7 @@ import {appointmentCalendarEvent,googleCalendarUrl} from './calendar.js';
 import {renderCompletedSessionHistory} from './completed-session-history.js';
 import {clientModalityLabel,normalizeClientModality,resolveSessionExperience} from '../domain/modality.js';
 import {getIberfitLanguage} from '../ui/i18n.js';
+import {coachAvailabilityClock,COACH_AVAILABILITY_DAYS} from '../admin/coach-capacity.js';
 import {coachLaunchSelfCopy} from './view-model.js';
 import {renderExerciseMedia,renderExerciseMediaCredit} from '../library/exercise-media-ui.js';
 import {isPublishedSession,sessionHasExecutableBlocks,sessionReadyToStart,sessionRequiresConfirmedAppointment,actorCanExecuteSession,sessionIdOf} from './session-policy.js';
@@ -770,6 +771,31 @@ function renderCoachAgendaSections(appointments,renderCard,now){
   }).join('');
 }
 
+function renderOwnAgendaCapacity(vm,role){
+  const m=vm.rc39?.coachWeeklyCapacity;
+  if(role!=='coach'||vm.rc39?.role!=='coach'||!m)return '';
+  const duration=value=>Number.isFinite(value)?`${Math.floor(Math.round(value)/60)} h ${String(Math.round(value)%60).padStart(2,'0')} min`:'—';
+  const date=value=>`${value.slice(8,10)}/${value.slice(5,7)}/${value.slice(0,4)}`;
+  const metric=(label,value)=>`<div><dt>${escape(label)}</dt><dd>${escape(duration(value))}</dd></div>`;
+  const modes={presencial:'Presencial',guiada_en_app:'Guiada en app',videollamada:'Videollamada'};
+  const alerts=[];
+  if(m.outsideScheduleMinutes>0)alerts.push(metric('Fuera de tramos configurados',m.outsideScheduleMinutes));
+  if(m.overlapMinutes>0)alerts.push(metric('Citas coincidentes',m.overlapMinutes));
+  if(m.scheduleUnclassifiedMinutes>0)alerts.push(metric('Tiempo sin clasificación horaria',m.scheduleUnclassifiedMinutes));
+  const uncertain=m.uncertain+m.unattributed>0;
+  const days=m.days.map(day=>`<li><header><strong>${escape(COACH_AVAILABILITY_DAYS[day.weekday])}</strong><time datetime="${escape(day.date)}">${escape(date(day.date))}</time></header>
+    ${m.capacityMinutes!==null?`<div data-coach-schedule-slots>${day.slots.length?day.slots.map(slot=>`<span>${escape(coachAvailabilityClock(slot.startMinute))}–${escape(coachAvailabilityClock(slot.endMinute))} · <span>${escape(modes[slot.mode])}</span></span>`).join(''):'<span>Sin tramos configurados</span>'}</div>`:''}
+    <dl>${metric('Ocupación identificada',day.occupiedMinutes)}${metric('Propuestas sin confirmar',day.proposedMinutes)}${day.outsideScheduleMinutes>0?metric('Fuera de tramos configurados',day.outsideScheduleMinutes):''}${day.overlapMinutes>0?metric('Citas coincidentes',day.overlapMinutes):''}${day.scheduleUnclassifiedMinutes>0?metric('Tiempo sin clasificación horaria',day.scheduleUnclassifiedMinutes):''}</dl></li>`).join('');
+  return `<section class="m26-panel m26-coach-weekly-capacity" data-coach-weekly-capacity aria-labelledby="m26-coach-capacity-title">
+    <header><div><p class="m26-eyebrow">Semana actual</p><h2 id="m26-coach-capacity-title">Mi horario semanal</h2></div><span class="m26-coach-capacity-dates"><time datetime="${escape(m.week.from)}">${escape(date(m.week.from))}</time> – <time datetime="${escape(m.week.through)}">${escape(date(m.week.through))}</time></span></header>
+    ${m.capacityMinutes===null?'<p class="m26-field-help">Horario semanal no acreditado</p>':'<p class="m26-field-help">Horario recurrente configurado por Administración.</p>'}
+    <dl class="m26-coach-capacity-metrics">${metric('Capacidad nominal',m.capacityMinutes)}${metric('Ocupación identificada',m.occupiedMinutes)}${metric('Propuestas sin confirmar',m.proposedMinutes)}</dl>
+    ${alerts.length?`<dl class="m26-coach-capacity-alerts">${alerts.join('')}</dl>`:''}
+    ${uncertain?'<p class="m26-field-help">Citas sin atribución fiable</p>':''}
+    <details><summary>Ver tramos y ocupación por día</summary><ul>${days}</ul></details>
+    <p class="m26-field-help">No certifica huecos libres ni horas trabajadas.</p><p class="m26-field-help">La semana actual no cambia al navegar por el calendario.</p>
+  </section>`;
+}
 function renderAgenda(vm){
   const role=vm.role||vm.rc39?.role;
   const isClient=role==='client';
@@ -891,6 +917,7 @@ function renderAgenda(vm){
     </section>
     ${decisionStrip}
     ${clientNext}
+    ${renderOwnAgendaCapacity(vm,role)}
     ${calendar}
     <section class="m26-panel m30-agenda-list-panel">
       ${listHeading}

@@ -8,7 +8,7 @@ import { areaDefinition, navigationForRole } from './navigation.js';
 import { resolveM26Route } from './route-guard.js';
 import { assertKnownRole, isCoachRole, roleLabel } from './role-policy.js';
 import {clientModalityLabel} from '../domain/modality.js';
-import {hasTrainingService} from '../domain/training-service.js';
+import {hasTrainingService,trainingServiceStatusFrom} from '../domain/training-service.js';
 import {
   getIberfitLanguage,
   getIberfitLocale,
@@ -27,6 +27,7 @@ function compactClient(client) {
     name: client.name || 'Cliente sin nombre',
     modality: clientModalityLabel(client.modality || client.modalidad),
     status: client.status || client.estado || null,
+    trainingServiceStatus: trainingServiceStatusFrom(client),
   };
 }
 

@@ -1,5 +1,5 @@
 import {buildAdherenceWindows,reusableConfirmedSummary,confirmedScheduledCompletion} from './progress-continuity.js';
-import {computeProgressSummary} from './progress-engine.js';
+import {computeProgressSummary,recordedVolumeCoverageLabel} from './progress-engine.js';
 import {buildDatedTrendEvidence} from '../workflows/report-trend-contract.js';
 import {reportCivilDate} from '../domain/civil-date.js';
 import {evidenceNumber,currentWearableEvidence} from '../domain/evidence-signal.js';
@@ -83,7 +83,14 @@ export function buildPeriodProgressEvidence(state,clientId,{now=new Date(),days}
   if(summary.volumeEvidence?.comparableSessions>=2){
     const v=summary.volumeEvidence;
     const variation=Number.isFinite(summary.volumeDelta)?`Variación descriptiva ${summary.volumeDelta>0?'+':''}${summary.volumeDelta}%`:'Variación porcentual no calculable desde una referencia de cero';
-    rows.push({id:'volume',label:'Volumen comparable',evidence:`${variation} entre grupos cronológicos de sesiones comparables del mismo periodo (${v.olderSessions} y ${v.recentSessions} sesiones; medias ${v.olderMean} y ${v.recentMean} kg·rep); no equivale a una mejora automática`,source:'sessionExecutions',quality:v.comparableSessions>=3?'media':'limitada'});
+    rows.push({id:'volume',label:'Volumen comparable',evidence:`${variation} entre grupos cronológicos de sesiones comparables del mismo periodo (${v.olderSessions} y ${v.recentSessions} sesiones; medias ${v.olderMean} y ${v.recentMean} kg·rep); no equivale a una mejora automática. ${v.originalCoverageSessions===v.recordedSessions?'Series contrastadas con la prescripción original.':'Comparación de registros disponibles; cobertura de la prescripción original no acreditada.'}`,source:'sessionExecutions',quality:v.comparableSessions>=3&&v.originalCoverageSessions===v.recordedSessions?'media':'limitada'});
+  }
+  // Add the scoped evidence only when the global comparison is unavailable.
+  const scoped=summary.strengthVolume;
+  if(summary.volumeEvidence?.comparableSessions<2&&scoped?.volumeEvidence.comparableSessions>=2){
+    const v=scoped.volumeEvidence;
+    const variation=Number.isFinite(scoped.volumeDelta)?`Variación descriptiva ${scoped.volumeDelta>0?'+':''}${scoped.volumeDelta}%`:'Variación porcentual no calculable desde una referencia de cero';
+    rows.push({id:'strength-volume',label:'Volumen de fuerza comparable',evidence:`${variation}; medias ${v.olderMean} y ${v.recentMean} kg·rep (${v.olderSessions} y ${v.recentSessions} sesiones). Solo fuerza de la prescripción original con carga externa total; ${scoped.unclassifiedSessions} sesiones sin clasificación completa. El cambio no equivale a mejora automática.`,source:'sessionExecutions',quality:v.comparableSessions>=3?'media':'limitada'});
   }
   if(summary.checkins>0)rows.push({id:'wellbeing',label:'Bienestar',evidence:`${summary.checkins} registro${summary.checkins===1?'':'s'} en el periodo; último registro ${summary.latestCheckinAt?String(summary.latestCheckinAt).slice(0,10).split('-').reverse().join('/'):'confirmado'}`,source:'checkins',quality:summary.checkins>=8?'alta':summary.checkins>=3?'media':'limitada'});
   // Keep each wellbeing dimension separate. Means describe the submitted
@@ -176,7 +183,7 @@ export function buildProgressHub(
       evidence:Number.isFinite(summary28.volumeDelta)?`Cambio reciente ${summary28.volumeDelta>0?'+':''}${summary28.volumeDelta}% entre grupos cronológicos de sesiones comparables de la ventana de 28 días (${summary28.volumeEvidence?.comparableSessions??'número no disponible'} sesiones)`
         :summary28.volumeEvidence?.comparableSessions>=2?'Volumen comparable; no se puede calcular un porcentaje desde una referencia de cero.'
         :Number.isFinite(summary28.volume)?'Trabajo registrado; sin suficiente volumen comparable':'Sin suficiente volumen comparable',
-      context:'Solo carga × repeticiones en kg; exige ejercicios, variantes y series comparables. Más volumen no equivale a mejor rendimiento.'+(summary28.volumeEvidence?.partialSessions?` Incluye ${summary28.volumeEvidence.partialSessions} sesión(es) con registro parcial.`:''),
+      context:recordedVolumeCoverageLabel(summary28)+'. Solo carga × repeticiones en kg; más volumen no equivale a mejor rendimiento.',
       source:'sessionExecutions',
       quality:summary28.volumeEvidence?.comparableSessions>=3?'media':'limitada',
     }),

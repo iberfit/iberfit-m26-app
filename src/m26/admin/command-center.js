@@ -136,7 +136,7 @@ export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operati
 
 // The home action uses only existing global administrative routes and the
 // same triaged evidence shown below it. Weekly occupancy is a lower bound.
-export function adminPrimaryDecision(commandCenter={},triage={}){
+export function adminPrimaryDecision(commandCenter={},triage={},{canOpenAgenda=true}={}){
   const open=arr(triage?.open);
   if(open.some(item=>item.priorityRank<=1||item.overdue||item.dueToday))
     return {area:'admin-operaciones',kind:'urgent',title:'Resolver incidencias prioritarias',detail:'Incidencias verificadas pendientes de decisión',label:'Ver incidencias'};
@@ -147,6 +147,8 @@ export function adminPrimaryDecision(commandCenter={},triage={}){
   const priorities=arr(commandCenter?.priorities);
   if(priorities.length)
     return {area:'admin-clientes',kind:'client',title:'Revisar seguimiento de clientes',detail:'Hay recorridos de clientes que requieren una decisión',label:'Ver clientes'};
+  if(canOpenAgenda&&arr(commandCenter?.coachLoad).some(item=>Number.isFinite(item?.weeklyCapacity?.overlapMinutes)&&item.weeklyCapacity.overlapMinutes>0))
+    return {area:'admin-agenda',kind:'agenda-overlap',title:'Revisar citas coincidentes',detail:'Hay citas confirmadas o completadas que coinciden en la agenda visible',label:'Ver agenda'};
   // A lightly occupied week can still contain a day requiring review.
   // Use only explicitly identified agenda time and a valid configured week.
   if(arr(commandCenter?.coachLoad).some(item=>{
@@ -156,6 +158,8 @@ export function adminPrimaryDecision(commandCenter={},triage={}){
         (day.minutes===0||day.nominalExcessMinutes>0));
   }))
     return {area:'admin-equipo',kind:'capacity',title:'Revisar ocupación del equipo',detail:'Hay citas identificadas en días sin horario o por encima de la capacidad nominal diaria',label:'Ver equipo'};
+  if(arr(commandCenter?.coachLoad).some(item=>item?.weeklyCapacity?.outsideScheduleMinutes>0))
+    return {area:'admin-equipo',kind:'capacity',title:'Revisar ocupación del equipo',detail:'Hay citas identificadas fuera de los tramos configurados',label:'Ver equipo'};
   if(arr(commandCenter?.coachLoad).some(item=>{
     const evidence=coachLoadDisplayEvidence(item);
     return evidence.basis==='weekly'&&['near','full'].includes(evidence.status);

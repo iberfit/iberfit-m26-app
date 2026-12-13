@@ -480,3 +480,26 @@ test('UX02 rest touch targets and recovery actions retain existing selectors and
   assert.ok(panel.indexOf('data-session-action="next"')<panel.indexOf('data-session-rest-correction'));
   assert.ok(panel.indexOf('data-session-rest-correction')<panel.indexOf('${restTransitionContext}'));
 });
+
+test('NG02F backwards clock change defers Coach advance rather than suppressing the rest',async t=>{
+  const originalNow=Date.now;let now=Date.parse('2026-12-04T10:00:00Z');Date.now=()=>now;
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {session,execution}=executionWithRecordedSet({restMs:100});
+  const errors=[];const context={execution,session,catalog,actor:coach(),recoveryCoordinator:{async persist(){},async settle(){}}};
+  const controller=createSessionController({root:fakeRoot(),getContext:()=>context,render:()=>{},onError:error=>errors.push(error),liveTelemetryController:telemetryStub,lifecycleTarget:new FakeTarget(),visibilityTarget:new FakeTarget()});
+  try{
+    controller.mount();now-=1000;t.mock.timers.tick(125);
+    assert.equal(execution.setIndex,0);assert.deepEqual(errors,[]);
+    now+=1125;t.mock.timers.tick(1125);
+    for(let i=0;i<12;i++)await Promise.resolve();
+    assert.equal(execution.setIndex,1);assert.equal(execution.events.filter(event=>event.type==='REST_COMPLETED_AUTO_ADVANCE').length,1);assert.deepEqual(errors,[]);
+    t.mock.timers.tick(5000);assert.equal(execution.setIndex,1);
+  }finally{controller.destroy();Date.now=originalNow;t.mock.timers.reset();}
+});
+
+test('NG02F both roles render the stable semantic hooks used by the rest ticker',()=>{
+  for(const role of ['coach','client']){
+    const {session,execution}=executionWithRecordedSet({restMs:60000});const html=renderGuidedExecution({execution,session,catalog,role});
+    for(const key of ['data-session-rest-hero-phase','data-session-rest-primary','data-session-rest-guidance','data-session-live-cue-kicker','data-session-live-cue-title','data-session-live-cue-detail','data-session-rest-has-next="true"'])assert.ok(html.includes(key),key);
+  }
+});

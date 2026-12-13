@@ -226,3 +226,36 @@ test('B29: evitar doble cálculo de decisiones de Cliente durante navegación de
  assert.match(vmSource,/authorized\?\.identity\?\.role==='client'/);
  assert.match(vmSource,/\?null:deriveRoleWorkContinuation\(authorized,state\)/);
 });
+
+test('NG15: recommendation key is inseparable from its canonical destination',()=>{
+ const {vm,state}=workFixture('coach','iri',['expediente','iri','planificacion','sesion','agenda','progreso','verificacion']);
+ for(const [key,area] of [['prepare_plan','sesion'],['review_follow_up','planificacion'],['sync_attention','agenda'],['schedule_appointment','verificacion']])
+  assert.equal(projectSafeWorkAction({vm,state,action:{key,area},experience:{trainingServiceStatus:'active'}}),null,key);
+});
+test('NG15: paused service has an explicit review action, not new work',()=>{
+ const {vm,state}=workFixture('coach','iri',['expediente','iri','planificacion','sesion','agenda']);
+ state.collections.clients[0].trainingServiceStatus='paused';
+ const experience={trainingServiceStatus:'paused'};
+ assert.equal(projectSafeWorkAction({vm,state,action:{key:'prepare_plan',area:'planificacion'},experience}),null);
+ assert.equal(projectSafeWorkAction({vm,state,action:{key:'schedule_appointment',area:'agenda'},experience}),null);
+ const action=projectSafeWorkAction({vm,state,action:{key:'review_paused_service',area:'expediente'},experience});
+ assert.equal(action?.label,'Revisar pausa del entrenamiento');
+ assert.equal(deriveRoleWorkContinuation(vm,state)?.key,'review_paused_service');
+});
+test('NG15: render rechecks owner, route, source and canonical localized copy',()=>{
+ const {vm,state}=workFixture('coach','iri',['expediente','iri','planificacion','sesion','agenda','progreso']);
+ const action=projectSafeWorkAction({vm,state,action:{key:'prepare_plan',area:'planificacion'}});
+ const html=renderJourneyContinuity({...vm,workContinuation:action});
+ assert.match(html,/data-m26-work-continuation="health-summary"/);
+ for(const altered of [{...action,personId:'other'},{...action,area:'sesion'},{...action,source:'operations'},{...action,area:'admin-auditoria'}])
+  assert.doesNotMatch(renderJourneyContinuity({...vm,workContinuation:altered}),/data-m26-work-continuation/);
+ assert.doesNotMatch(renderJourneyContinuity({...vm,workContinuation:action,navigation:nav(['iri','expediente'])}),/data-m26-work-continuation/);
+ const changed=renderJourneyContinuity({...vm,language:'en',workContinuation:{...action,label:'incorrect',heading:'incorrect'}});
+ assert.match(changed,/Prepare the plan/);assert.doesNotMatch(changed,/incorrect/);
+});
+test('NG15: recovery requires a current incident and ended service cannot propose a plan',()=>{
+ const {vm,state}=workFixture('coach','iri',['expediente','iri','planificacion','verificacion']);
+ assert.equal(projectSafeWorkAction({vm,state,action:{key:'sync_attention',area:'verificacion'}}),null);
+ state.collections.clients[0].trainingServiceStatus='ended';
+ assert.equal(projectSafeWorkAction({vm,state,action:{key:'prepare_plan',area:'planificacion'}}),null);
+});

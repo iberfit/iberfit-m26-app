@@ -99,3 +99,34 @@ export function observedLoadBasisLabel(row){
   const observed=aliases.map(v=>typeof v==='string'?labels.get(v.trim().toLowerCase()):undefined);
   return observed.length&&observed.every(v=>v&&v===observed[0])?observed[0]:unspecified;
 }
+
+// Shared observed aliases for progress and professional memory. Missing context
+// is distinct from conflicting context; never infer it from the current plan.
+export function observedMetricNumber(row,keys,range={}){
+  if(!observedSet(row))return null;
+  const values=keys.map(key=>row[key]).filter(value=>value!==undefined&&value!==null&&value!=='')
+    .map(value=>evidenceNumber(typeof value==='string'?value.trim().replace(',','.'):value,range));
+  return values.length&&values[0]!==null&&values.every(value=>value===values[0])?values[0]:null;
+}
+export function observedExerciseContext(row){
+  if(!observedSet(row))return null;
+  const fields={variantId:['variantId','variant_id','exerciseVariantId','exercise_variant_id'],
+    equipmentId:['equipmentId','equipment_id','equipment'],side:['side','lado','laterality'],
+    loadBasis:['loadBasis','load_basis','loadMode','load_mode'],loadUnit:['loadUnit','load_unit','weightUnit','weight_unit','unit']};
+  const context={};
+  for(const [field,keys] of Object.entries(fields)){
+    const supplied=keys.map(key=>row[key]).filter(value=>value!==undefined&&value!==null&&value!=='');
+    const values=supplied.map(value=>{
+      if(typeof value!=='string'||!value.trim())return null;
+      const text=value.trim();
+      if(field==='variantId'||field==='equipmentId')return text;
+      const normalized=text.toLowerCase();
+      if(field==='loadUnit'&&['kg','kgs','kilogram','kilograms','kilogramo','kilogramos'].includes(normalized))return 'kg';
+      if(field==='loadBasis'&&['per_dumbbell','per-dumbbell','por_mancuerna'].includes(normalized))return 'per-dumbbell';
+      return normalized;
+    });
+    if(values.some(value=>value===null||value!==values[0]))return null;
+    context[field]=values[0]??null;
+  }
+  return Object.freeze(context);
+}

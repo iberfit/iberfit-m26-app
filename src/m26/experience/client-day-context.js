@@ -30,8 +30,8 @@ function sourceLabel(provider){
   if(definition.key==='health_connect')return 'Health Connect';
   return definition.label;
 }
-function metricRows(rows,day){
-  const onDay=rows.filter(row=>row.date===day);
+function metricRows(rows){
+  const onDay=rows;
   const metrics={},provenance={};let ambiguous=false;
   for(const [key,,min,max] of ACTIVITY_FIELDS){
     const measured=onDay.map(row=>({row,number:value(row.metrics?.[key],min,max)}))
@@ -76,8 +76,13 @@ export function buildClientDayContext({clientId,progress=null,wearables=null,now
     .filter(row=>{const days=ageDays(row.date,today);return days!==null&&days>=0&&days<=6;});
   // A newer, validly dated but empty sync row must not erase earlier measured
   // evidence. Never average conflicting providers or turn missing values into 0.
-  const dates=[...new Set(records.map(row=>row.date))].sort((a,b)=>b.localeCompare(a));
-  const dated=dates.map(date=>({date,...metricRows(records,date)}));
+  const byDay=new Map();
+  for(const row of records){
+    if(!byDay.has(row.date))byDay.set(row.date,[]);
+    byDay.get(row.date).push(row);
+  }
+  const dates=[...byDay.keys()].sort((a,b)=>b.localeCompare(a));
+  const dated=dates.map(date=>({date,...metricRows(byDay.get(date))}));
   const newest=dated[0]||null;
   const lastValid=dated.find(row=>Object.values(row.metrics).some(item=>item!==null))||null;
   const lastDay=lastValid?.date||newest?.date||null;
@@ -87,10 +92,15 @@ export function buildClientDayContext({clientId,progress=null,wearables=null,now
   // Keep the newest day's disagreement visible even if the latest usable
   // measurement came from an earlier day.
   const ambiguous=Boolean(newest?.ambiguous||day.ambiguous);
-  const historical=(Array.isArray(wearables?.historicalRecords)?wearables.historicalRecords:[])
-    .filter(row=>row&&String(row.clientId||'')===id&&civilDate(row.date)===row.date)
-    .filter(row=>{const days=ageDays(row.date,today);return days!==null&&days>=7;})
-    .sort((a,b)=>b.date.localeCompare(a.date))[0]?.date||null;
+  // Historical rows are date markers, not claims of current measured values.
+  // One pass over history, with no copy or sort of the archive.
+  let historical=null;
+  for(const row of (Array.isArray(wearables?.historicalRecords)?wearables.historicalRecords:[])){
+    if(!row||String(row.clientId||'')!==id||civilDate(row.date)!==row.date)continue;
+    const days=ageDays(row.date,today);
+    if(days===null||days<7||historical!==null&&row.date<=historical)continue;
+    historical=row.date;
+  }
   const executionAt=scopedProgress?.lastExecutionAt;
   const lastTraining=isWithinCivilPeriod(executionAt,'0001-01-01',today,now)?chileDate(executionAt):null;
   const lastTrainingAge=ageDays(lastTraining,today);
@@ -109,6 +119,8 @@ export function buildClientDayContext({clientId,progress=null,wearables=null,now
     movement:Object.freeze({
       date:lastDay||historical,
       status:observed?(lastDay===today?'today':'recent'):'missing',
+      latestObservationDate:newest?.date||null,
+      latestObservationStatus:newest?(Object.values(newest.metrics).some(item=>item!==null)?'measured':newest.ambiguous?'conflicting':'empty'):null,
       metrics:day.metrics,provenance:day.provenance||Object.freeze({}),ambiguous,
     }),
     training:Object.freeze({
@@ -141,10 +153,15 @@ export function renderClientDayContext(snapshot,{heroArea=null}={}){
   const next=deriveClientDayNextAction(snapshot);
   const feelingData=CHECKIN_FIELDS.filter(([key])=>value(wellbeing.metrics?.[key],0,10)!==null);
   const activityData=ACTIVITY_FIELDS.filter(([key,,min,max])=>value(movement.metrics?.[key],min,max)!==null);
+  const wellbeingAge=ageDays(wellbeing.date,snapshot.asOf);
   const wellbeingCopy=wellbeing.status==='today'?'Tu registro de hoy'
     :wellbeing.status==='recent'?'Último registro: '+dateLabel(wellbeing.date)
-    :wellbeing.date?'Registro del '+dateLabel(wellbeing.date)+' sin valores comparables'
-      :'Sin registro de bienestar en los últimos 7 días';
+    :wellbeing.date&&wellbeingAge!==null&&wellbeingAge>6
+      ?'Sin registro de bienestar en los últimos 7 días'
+      :wellbeing.date?'Registro del '+dateLabel(wellbeing.date)+' sin valores comparables'
+        :'Sin registro de bienestar en los últimos 7 días';
+  const historicalWellbeing=wellbeing.status==='missing'&&wellbeingAge!==null&&wellbeingAge>6
+    ?'<p><span>Último registro anterior</span>: '+esc(dateLabel(wellbeing.date))+'</p>':'';
   const activityAge=ageDays(movement.date,snapshot.asOf);
   const activityCopy=movement.status==='today'?'Mediciones del día de hoy'
     :movement.status==='recent'?'Último día con datos: '+dateLabel(movement.date)
@@ -152,6 +169,10 @@ export function renderClientDayContext(snapshot,{heroArea=null}={}){
         ?'Datos del '+dateLabel(movement.date)+' sin valores comparables'
         :movement.date?'Datos históricos del '+dateLabel(movement.date)+'; no son de hoy'
           :'Sin datos recientes de dispositivos';
+  const fallbackDate=movement.latestObservationDate;
+  const hasEarlierMeasurement=movement.status==='recent'&&civilDate(fallbackDate)===fallbackDate&&fallbackDate>movement.date;
+  const movementFallback=hasEarlierMeasurement&&['empty','conflicting'].includes(movement.latestObservationStatus)
+    ?'<p class="m26-client-day-empty"><span>Datos más recientes sin mediciones comparables</span>: '+esc(dateLabel(fallbackDate))+'</p>':'';
   const activityMetrics=activityData.map(([key,label])=>{
     const n=movement.metrics[key];
     return metric(label,key==='steps'?Math.round(n).toLocaleString('es-CL')
@@ -176,15 +197,15 @@ export function renderClientDayContext(snapshot,{heroArea=null}={}){
     +'<div class="m26-client-day-grid">'
     +'<article class="m26-client-day-column"><h3>Cómo te sientes</h3><p>'+esc(wellbeingCopy)+'</p>'
     +(feelingMetrics?'<dl class="m26-client-day-metrics">'+feelingMetrics+'</dl>'
-      :'<p class="m26-client-day-empty">Tu percepción importa tanto como las métricas.</p>')+'</article>'
+      :'<p class="m26-client-day-empty">Tu percepción importa tanto como las métricas.</p>')+historicalWellbeing+'</article>'
     +'<article class="m26-client-day-column"><h3>Tu movimiento</h3><p>'+esc(activityCopy)+'</p>'
     +(activityMetrics?'<dl class="m26-client-day-metrics">'+activityMetrics+'</dl>'
-      :'<p class="m26-client-day-empty">Puedes seguir entrenando sin conectar un reloj.</p>')
+      :'<p class="m26-client-day-empty">Puedes seguir entrenando sin conectar un reloj.</p>')+movementFallback
     +(movement.ambiguous?'<small>Hay valores diferentes entre fuentes. Revisa el detalle antes de compararlos.</small>':'')+'</article>'
     +'<article class="m26-client-day-column"><h3>Tu forma, con datos</h3><p>'+esc(lastTraining)+'</p>'
     +(trainingMetrics||trend?'<dl class="m26-client-day-metrics">'+trainingMetrics+trend+'</dl>'
       :'<p class="m26-client-day-empty">Tu evolución aparecerá con entrenamientos confirmados.</p>')+'</article>'
-    +'</div><footer class="m26-client-day-footer"><span>Bienestar percibido, actividad y entrenamiento son fuentes distintas; no cambian tu plan por sí solas.</span>'
-    +'<p class="m26-client-day-next">'+esc(next.detail)+'</p>'
+    +'</div><footer class="m26-client-day-footer"><div class="m26-client-day-footer-copy"><p class="m26-client-day-next">'+esc(next.detail)+'</p>'
+    +'<p>Bienestar percibido, actividad y entrenamiento son fuentes distintas; no cambian tu plan por sí solas.</p></div>'
     +(actions?'<nav aria-label="Explorar tu día">'+actions+'</nav>':'')+'</footer></section>';
 }

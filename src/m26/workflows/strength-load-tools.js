@@ -50,35 +50,41 @@ export function calculateSymmetricPlateLoading({unit,targetMass,barMass,inventor
   // Total mass is bar + twice the per-side mass; a quarter-unit total may
   // not be attainable symmetrically. Floor the search, never the target.
   const ceiling=Math.floor((target-bar)/2);
-  const states=new Array(ceiling+1).fill(null);
-  states[0]={pairs:0,counts:[]};
-  // Process heavy denominations first. Each stage uses an independent table,
-  // which enforces finite stock (unbounded/greedy algorithms are incorrect).
-  for(const {weight,count} of plates){
-    const next=new Array(ceiling+1).fill(null);
+  // Work light-to-heavy. For equal pair counts, the current heavier
+  // denomination decides the lexicographic tie before all earlier ones.
+  // Store only the chosen count per stage and sum, not a candidate object
+  // and copied inventory for every transition. 289 exceeds all valid counts.
+  const unreachable=MAX_DENOMINATIONS*MAX_PAIRS_PER_DENOMINATION+1;
+  let states=new Uint16Array(ceiling+1).fill(unreachable);
+  states[0]=0;
+  const choices=[];
+  for(let i=plates.length-1;i>=0;i--){
+    const {weight,count}=plates[i];
+    const next=new Uint16Array(ceiling+1).fill(unreachable);
+    const chosen=new Uint8Array(ceiling+1);
     for(let sum=0;sum<=ceiling;sum++){
-      const prior=states[sum];if(prior===null)continue;
+      if(states[sum]===unreachable)continue;
       const available=Math.min(count,Math.floor((ceiling-sum)/weight));
       for(let n=0;n<=available;n++){
-        const total=sum+n*weight,candidate={pairs:prior.pairs+n,counts:[...prior.counts,n]},old=next[total];
-        if(old===null||candidate.pairs<old.pairs||
-          (candidate.pairs===old.pairs&&prefersHeavy(candidate.counts,old.counts)))next[total]=candidate;
+        const total=sum+n*weight,pairs=states[sum]+n;
+        if(pairs<next[total]||(pairs===next[total]&&n>chosen[total])){
+          next[total]=pairs;chosen[total]=n;
+        }
       }
     }
-    for(let i=0;i<next.length;i++)states[i]=next[i];
+    choices[i]=chosen;states=next;
   }
   let achievable=ceiling;
-  while(achievable>0&&states[achievable]===null)achievable--;
-  const solution=states[achievable],total=bar+2*achievable;
-  const perSide=Object.freeze(plates.flatMap(({weight},i)=>solution.counts[i]>0
-    ?[Object.freeze({mass:fromTicks(weight),count:solution.counts[i],unit})]:[]));
+  while(achievable>0&&states[achievable]===unreachable)achievable--;
+  const total=bar+2*achievable;
+  let remainder=achievable;
+  const perSide=Object.freeze(plates.flatMap(({weight},i)=>{
+    const count=choices[i][remainder];remainder-=count*weight;
+    return count>0?[Object.freeze({mass:fromTicks(weight),count,unit})]:[];
+  }));
   return Object.freeze({status:total===target?'exact':'below-target',unit,
     targetMass:fromTicks(target),barMass:fromTicks(bar),totalMass:fromTicks(total),
-    deficit:fromTicks(target-total),perSide,platesPerSide:solution.pairs,
+    deficit:fromTicks(target-total),perSide,platesPerSide:states[achievable],
     // UI must keep a non-exact result separate from a valid exact calculation.
     matchesTarget:total===target,changesPrescription:false});
-}
-function prefersHeavy(a,b){
-  for(let i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]>b[i];
-  return false;
 }

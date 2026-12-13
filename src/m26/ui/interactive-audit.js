@@ -16,6 +16,7 @@ export const M26_ACTION_REGISTRY=Object.freeze({
   'load-more-library':{roles:['admin','coach'],domain:'session'},
   'duplicate-block':{roles:['admin','coach'],domain:'session'},
   'add-group':{roles:['admin','coach'],domain:'session'},
+  'copy-proposal-draft':{roles:['admin','coach'],domain:'session'},
   'save-draft':{roles:['admin','coach'],domain:'session'},
   'discard-draft':{roles:['admin','coach'],domain:'session'},
   'load-template':{roles:['admin','coach'],domain:'session'},

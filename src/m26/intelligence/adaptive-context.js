@@ -17,7 +17,22 @@ function setRows(execution){
   for(const candidate of candidates){const normalized=rows(candidate);if(normalized.length)return normalized;}
   return [];
 }
-function exerciseId(row){return first(row,'exerciseId','exercise_id','idEjercicio','exercise');}
+function exerciseId(row){
+  let id=null;
+  const explicit=['exerciseId','exercise_id','idEjercicio'];
+  const keys=explicit.some(key=>row?.[key]!=null&&row[key]!=='')?explicit:['exercise'];
+  for(const key of keys){
+    const value=row?.[key];
+    if(value==null||value==='')continue;
+    if(typeof value!=='string'&&!(Number.isSafeInteger(value)&&value>0))return null;
+    const candidate=String(value).trim();
+    if(!candidate||candidate.length>200||/[\u0000-\u001f\u007f]/u.test(candidate)||
+      candidate==='prototype'||Object.hasOwn(Object.prototype,candidate))return null;
+    if(id!==null&&id!==candidate)return null;
+    id=candidate;
+  }
+  return id;
+}
 function numeric(value,min=-Infinity,max=Infinity){
   if(typeof value!=='number'&&typeof value!=='string')return null;
   const raw=String(value).trim().replace(',','.');
@@ -29,36 +44,52 @@ function metric(row,min,max,...keys){return numeric(first(row,...keys),min,max);
 function latestExecutions(state,clientId,now,limit=8){
   const today=reportCivilDate(now);
   if(!today)return [];
-  return confirmedSessionExecutionsForClient(state,clientId,{
+  // Keep the bounded most recent history, preserving stable ties. Do not
+  // sort or copy the entire archive for every planning render.
+  const selected=[];
+  for(const record of confirmedSessionExecutionsForClient(state,clientId,{
     requireCompleted:true,
     requireDate:false,
-  })
-    .filter(record=>isWithinCivilPeriod(sessionExecutionCompletionDate(record),'0001-01-01',today,now))
-    .map(unwrap)
-    .sort((a,b)=>(safeDate(sessionExecutionCompletionDate(b))?.getTime()||0)-(safeDate(sessionExecutionCompletionDate(a))?.getTime()||0))
-    .slice(0,limit);
+  })){
+    const completedAt=sessionExecutionCompletionDate(record);
+    if(!isWithinCivilPeriod(completedAt,'0001-01-01',today,now))continue;
+    const stamp=safeDate(completedAt)?.getTime()||0;
+    const index=selected.findIndex(item=>stamp>item.stamp);
+    const at=index<0?selected.length:index;
+    if(at>=limit)continue;
+    selected.splice(at,0,{record,stamp});
+    if(selected.length>limit)selected.pop();
+  }
+  return selected.map(item=>unwrap(item.record));
 }
 function exposureFor(execution,id,exerciseRows){
-  const loads=exerciseRows.map(row=>observedLoadKg(row,{max:1500})).filter((value)=>value!==null);
-  const rpes=exerciseRows.map((row)=>metric(row,1,10,'rpe','RPE')).filter((value)=>value!==null);
-  const rirs=exerciseRows.map((row)=>metric(row,0,10,'rir','RIR')).filter((value)=>value!==null);
-  const reps=exerciseRows.map((row)=>metric(row,0,10000,'reps','repetitions')).filter((value)=>value!==null);
+  let loadKg=null,rpeSum=0,rpeCount=0,rirSum=0,rirCount=0,repsSum=0,repsCount=0;
+  for(const row of exerciseRows){
+    const load=observedLoadKg(row,{max:1500});
+    if(load!==null)loadKg=loadKg===null?load:Math.max(loadKg,load);
+    const rpe=metric(row,1,10,'rpe','RPE');
+    if(rpe!==null){rpeSum+=rpe;rpeCount++;}
+    const rir=metric(row,0,10,'rir','RIR');
+    if(rir!==null){rirSum+=rir;rirCount++;}
+    const reps=metric(row,0,10000,'reps','repetitions');
+    if(reps!==null){repsSum+=reps;repsCount++;}
+  }
   const completedAt=sessionExecutionCompletionDate(execution);
   return Object.freeze({
     exerciseId:id,
-    loadKg:loads.length?Math.max(...loads):null,
-    averageRpe:rpes.length?rpes.reduce((a,b)=>a+b,0)/rpes.length:null,
-    averageRir:rirs.length?rirs.reduce((a,b)=>a+b,0)/rirs.length:null,
-    totalReps:reps.length?reps.reduce((a,b)=>a+b,0):null,
+    loadKg,
+    averageRpe:rpeCount?rpeSum/rpeCount:null,
+    averageRir:rirCount?rirSum/rirCount:null,
+    totalReps:repsCount?repsSum:null,
     completedAt:completedAt||null,
     setCount:exerciseRows.length,
   });
 }
 export function extractSessionHistory(executions=[]){
-  const previousLoads={};
-  const recentExerciseIds=[];
-  const performanceHistory={};
-  for(const execution of executions.map(unwrap)){
+  const previousLoads=new Map();
+  const performanceHistory=new Map();
+  for(const raw of arr(executions)){
+    const execution=unwrap(raw);
     const grouped=new Map();
     for(const row of setRows(execution)){
       if(!observedSet(row))continue;
@@ -68,17 +99,22 @@ export function extractSessionHistory(executions=[]){
       grouped.get(id).push(row);
     }
     for(const [id,exerciseRows] of grouped){
-      if(!recentExerciseIds.includes(id))recentExerciseIds.push(id);
+      if(!performanceHistory.has(id))performanceHistory.set(id,[]);
+      const history=performanceHistory.get(id);
+      // Once the three most recent exposures and last known load are known,
+      // older rows cannot improve this bounded projection.
+      if(history.length>=3&&previousLoads.has(id))continue;
       const exposure=exposureFor(execution,id,exerciseRows);
-      if(previousLoads[id]===undefined&&exposure.loadKg!==null)previousLoads[id]=exposure.loadKg;
-      if(!performanceHistory[id])performanceHistory[id]=[];
-      if(performanceHistory[id].length<3)performanceHistory[id].push(exposure);
+      if(!previousLoads.has(id)&&exposure.loadKg!==null)previousLoads.set(id,exposure.loadKg);
+      if(history.length<3)history.push(exposure);
     }
   }
+  // Preserve the public plain-object contract, including JSON serialization.
+  // Map avoids collisions; reserved names are excluded before export.
   return Object.freeze({
-    previousLoads:Object.freeze(previousLoads),
-    recentExerciseIds:Object.freeze(recentExerciseIds),
-    performanceHistory:Object.freeze(Object.fromEntries(Object.entries(performanceHistory).map(([id,list])=>[id,Object.freeze(list)]))),
+    previousLoads:Object.freeze(Object.fromEntries(previousLoads)),
+    recentExerciseIds:Object.freeze([...performanceHistory.keys()]),
+    performanceHistory:Object.freeze(Object.fromEntries([...performanceHistory].map(([id,list])=>[id,Object.freeze(list)]))),
   });
 }
 function deriveDecision(summary,alerts){
@@ -151,12 +187,23 @@ export function buildAdaptiveSessionContext(state,clientId,{now=new Date(),summa
   });
 }
 export function applyAdaptiveContext(input,state,clientId=input?.clientId,{now=new Date()}={}){
+  // A draft may contain owner-specific history, restrictions and pain context.
+  // Never relabel a draft or its previous adaptive context as another client.
+  // Ownerless templates remain supported; explicit contradictions fail closed.
+  const expected=String(clientId??'').trim();
+  for(const owner of [input?.clientId,input?.adaptiveContext?.clientId]){
+    if(owner==null||owner==='')continue;
+    if((typeof owner!=='string'&&!(Number.isSafeInteger(owner)&&owner>0))||
+      !String(owner).trim()||String(owner).trim()!==expected){
+      throw new Error('M26_ADAPTIVE_INPUT_CLIENT_MISMATCH');
+    }
+  }
   const adaptiveContext=buildAdaptiveSessionContext(state,clientId,{now});
   const profile=adaptiveContext.profile||{};
   return Object.freeze({
     ...structuredClone(input),
     clientId,
-    equipment:mergeLists(input?.equipment,profile.equipment),
+    equipment:input?.equipmentScope==='session'?list(input.equipment):mergeLists(input?.equipment,profile.equipment),
     restrictions:mergeLists(input?.restrictions,profile.restrictions),
     painAreas:mergeLists(input?.painAreas,profile.painAreas),
     contraindications:mergeLists(input?.contraindications,profile.contraindications),

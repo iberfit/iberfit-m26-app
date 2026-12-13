@@ -3018,3 +3018,29 @@ body{
  .m26-shell .m26-progress-signal-list>.m26-progress-signal,.m26-shell .m26-progress-additional,.m26-shell .m26-progress-decision-signature [data-progress-baseline="iri"]{border-color:CanvasText}
  .m26-shell .m26-progress-additional>summary:focus-visible{outline-color:Highlight}
 }
+
+/* NG18: independent proposal handoff and recovery, scoped to its controls. */
+.m26-shell[data-m26-role] .m26-workspace button:is([data-workflow-action="transfer-intelligence"],[data-workflow-action="list-intelligence-drafts"],[data-workflow-action="recover-intelligence-draft"]){min-block-size:48px;min-height:48px;flex-shrink:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;}
+[data-proposal-draft-list] .m26-list-card{flex-wrap:wrap;min-inline-size:0;}
+[data-local-proposal-context]{min-inline-size:0;overflow-wrap:anywhere;}
+
+/* NG26: explicit local recovery, no overwrite. */
+.m26-shell[data-m26-role] .m26-workspace [data-local-proposal-context] button[data-session-action="copy-proposal-draft"]{min-height:49px;min-block-size:49px;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;}
+
+/* NG27: current-week capacity on the Coach agenda, separate from calendar navigation. */
+.m26-shell .m26-coach-weekly-capacity{min-width:0;display:grid;gap:.75rem}
+.m26-shell .m26-coach-weekly-capacity>header{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.5rem 1rem}
+.m26-shell .m26-coach-weekly-capacity h2,.m26-shell .m26-coach-weekly-capacity p{margin:0;overflow-wrap:anywhere}
+.m26-shell .m26-coach-capacity-dates{color:var(--iberfit-color-text-secondary);font-size:.85rem}
+.m26-shell .m26-coach-weekly-capacity dl{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:.6rem}
+.m26-shell .m26-coach-weekly-capacity dl>div{min-width:0;display:grid;gap:.2rem}
+.m26-shell .m26-coach-weekly-capacity dt{font-size:.8rem;color:var(--iberfit-color-text-secondary);overflow-wrap:anywhere}
+.m26-shell .m26-coach-weekly-capacity dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.m26-shell .m26-coach-capacity-alerts{border-inline-start:2px solid var(--iberfit-color-accent-strong);padding-inline-start:.75rem}
+.m26-shell .m26-coach-weekly-capacity summary{cursor:pointer;display:list-item;box-sizing:border-box;min-height:49px;padding:13px 0;font-weight:600;overflow-wrap:anywhere}
+.m26-shell .m26-coach-weekly-capacity summary:focus-visible{outline:2px solid var(--iberfit-color-accent-strong);outline-offset:2px}
+.m26-shell .m26-coach-weekly-capacity ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));list-style:none;margin:0;padding:0;gap:.75rem}
+.m26-shell .m26-coach-weekly-capacity li{min-width:0;display:grid;gap:.45rem;border-top:1px solid var(--iberfit-v2-line);padding:.65rem 0}
+.m26-shell .m26-coach-weekly-capacity li>header{display:flex;flex-wrap:wrap;gap:.25rem .75rem;justify-content:space-between}
+.m26-shell .m26-coach-weekly-capacity li time{font-size:.8rem;color:var(--iberfit-color-text-secondary)}
+.m26-shell .m26-coach-weekly-capacity [data-coach-schedule-slots]{display:grid;gap:.2rem;font-size:.85rem;overflow-wrap:anywhere}

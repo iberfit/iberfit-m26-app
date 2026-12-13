@@ -1,5 +1,5 @@
 import {formatSleepDuration} from './duration-format.js';
-import {observedCivilDayRuns} from '../domain/civil-date.js';
+import {observedCivilDayRuns,parseCivilDate} from '../domain/civil-date.js';
 const DAY=/^\d{4}-\d\d-\d\d$/u;
 const bpm=n=>typeof n==='number'&&Number.isFinite(n)&&n>=25&&n<=240?n:null;
 const WORKOUT_SPORTS=Object.freeze({
@@ -130,12 +130,12 @@ export function connected360ActivityMetricPresentation(row){
 // The caller supplies only reconciled, confirmed canonical execution dates.
 // An imported record is not proof that it represents a different workout.
 // Keep provenance explicit and never calculate combined counts or adherence.
-export function connected360RecentTrainingRows(confirmed,{now=new Date()}={}){
-  if(!Array.isArray(confirmed)||!Number.isFinite(now?.getTime?.()))return Object.freeze([]);
-  const rows=[],end=now.getTime(),start=end-7*86400000;
+function confirmedTrainingRows(confirmed,now,minTime=-Infinity){
+  if(!Array.isArray(confirmed)||!Number.isFinite(now?.getTime?.()))return [];
+  const rows=[],end=now.getTime();
   for(const record of confirmed){
     const at=observedInstant(record?.completedAt);
-    if(at===null||at<start||at>end)continue;
+    if(at===null||at<minTime||at>end)continue;
     const label=typeof record.title==='string'&&record.title.trim()
       ?record.title.trim().slice(0,120):'Entrenamiento IBERFIT';
     rows.push(Object.freeze({source:'iberfit',orderAt:at,label,
@@ -143,7 +143,28 @@ export function connected360RecentTrainingRows(confirmed,{now=new Date()}={}){
       dayDetail:'Finalizado '+workoutTime.format(at),
       detail:workoutDate.format(at)+' · Ejecución confirmada'}));
   }
-  return Object.freeze(rows.sort((a,b)=>b.orderAt-a.orderAt).slice(0,20));
+  return rows.sort((a,b)=>b.orderAt-a.orderAt);
+}
+export function connected360RecentTrainingRows(confirmed,{now=new Date()}={}){
+  return Object.freeze(confirmedTrainingRows(confirmed,now,now?.getTime?.()-7*86400000).slice(0,20));
+}
+// Only canonical, already loaded executions. This is not a remote history RPC.
+export function connected360TrainingArchivePage(confirmed,{now=new Date(),day='',page=0,limit=20}={}){
+  if(!Number.isSafeInteger(page)||page<0||!Number.isSafeInteger(limit)||limit<1||limit>20||
+    typeof day!=='string'||(day!==''&&parseCivilDate(day)?.iso!==day))return null;
+  const all=confirmedTrainingRows(confirmed,now).filter(row=>!day||row.dayKey===day);
+  const last=Math.max(0,Math.ceil(all.length/limit)-1),current=Math.min(page,last);
+  return Object.freeze({rows:Object.freeze(all.slice(current*limit,(current+1)*limit)),
+    total:all.length,page:current,hasNext:current<last,hasPrevious:current>0});
+}
+// A selected date can display at most ten already-loaded own sessions alongside
+// a single imported page (up to twenty). No inferred cross-source identity.
+export function connected360SelectedDayTimeline(imported,confirmed,{day,now=new Date()}={}){
+  if(!day||!Array.isArray(imported)||imported.length>20)return null;
+  const own=connected360TrainingArchivePage(confirmed,{day,now,limit:10});
+  if(!own)return null;
+  const observed=connected360FilterActivityRows(imported,'','',day).filter(row=>row.source==='imported');
+  return Object.freeze({rows:Object.freeze([...observed,...own.rows].sort((a,b)=>b.orderAt-a.orderAt)),ownTotal:own.total});
 }
 export function connected360RecentTimeline(imported,confirmed){
   if(!Array.isArray(imported)||imported.length>10||!Array.isArray(confirmed)||confirmed.length>20)
@@ -166,11 +187,14 @@ export function connected360ActivitySource(row){
   // Existing V46 owner DTOs omit the provider on individual observations.
   return row.provider==null||row.provider==='health_connect'?'health_connect':null;
 }
-export function connected360FilterActivityRows(rows,filter='',source=''){
+export function connected360FilterActivityRows(rows,filter='',source='',day=''){
   if(!Array.isArray(rows)||rows.length>30||typeof filter!=='string'||
-    !['','iberfit','health_connect','apple_health'].includes(source))return Object.freeze([]);
+    !['','iberfit','health_connect','apple_health'].includes(source)||typeof day!=='string'||
+    (day!==''&&parseCivilDate(day)?.iso!==day))return Object.freeze([]);
   return Object.freeze(rows.filter(row=>connected360ActivitySource(row)!==null&&(filter===''||row?.label===filter)&&
-    (source===''||connected360ActivitySource(row)===source)));
+    (source===''||connected360ActivitySource(row)===source)&&
+    (day===''||(row?.dayKey===day&&Number.isFinite(row.orderAt)&&
+      Math.abs(row.orderAt)<=8640000000000000&&localWorkoutDay(row.orderAt)===day))));
 }
 // Page-local time overlap is an observation, not identity reconciliation.
 // No stable provider identifiers are exposed by this view. Preserve every row,
@@ -309,6 +333,41 @@ function activityCursor(value){
 export function connected360ActivityPageParams(cursor=null){
   const c=cursor===null?null:activityCursor(cursor);
   return {p_before_started_at:c?.startedAt??null,p_before_id:c?.id??null};
+}
+// V48/V55 accept a lexicographic upper bound, not a reference to a stored
+// row. Seek to the first instant of the next Santiago civil day with the
+// minimum UUID: all records on that next day are excluded, including ties.
+// A DST midnight can be skipped; find the civil boundary, not a fixed offset.
+export function connected360ActivityDateCursor(day,{now=new Date()}={}){
+  if(typeof day!=='string'||parseCivilDate(day)?.iso!==day||
+    !Number.isFinite(now?.getTime?.())||day>localWorkoutDay(now.getTime()))
+    throw new Error('M26_ACTIVITY_DATE_INVALID');
+  const next=new Date(day+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);
+  const nextDay=next.toISOString().slice(0,10);
+  if(parseCivilDate(nextDay)?.iso!==nextDay)throw new Error('M26_ACTIVITY_DATE_INVALID');
+  let low=next.getTime()-36*3600000,high=next.getTime()+36*3600000;
+  while(high-low>1){
+    const mid=low+Math.floor((high-low)/2);
+    if(localWorkoutDay(mid)<nextDay)low=mid;else high=mid;
+  }
+  if(localWorkoutDay(high)!==nextDay||localWorkoutDay(high-1)!==day)
+    throw new Error('M26_ACTIVITY_DATE_BOUNDARY_INVALID');
+  return activityCursor({startedAt:new Date(high).toISOString().replace(/\.(\d{3})Z$/u,'.$1000Z'),
+    id:'00000000-0000-0000-0000-000000000000'});
+}
+// The RPC is still the existing, owner-scoped 20-record keyset page. Never
+// advance into older days when a date is selected. Do not merge providers or
+// claim completeness of device imports; this is only the stored history.
+export function connected360ActivityDatePage(page,day=''){
+  if(!Array.isArray(page?.rows)||page.rows.length>CONNECTED360_ACTIVITY_PAGE_SIZE||
+    !Object.hasOwn(page,'nextCursor')||typeof day!=='string'||(day&&parseCivilDate(day)?.iso!==day))
+    throw new Error('M26_ACTIVITY_DATE_PAGE_INVALID');
+  if(!day)return Object.freeze({matchingCount:page.rows.length,nextCursor:page.nextCursor});
+  if(page.rows.some(row=>row?.source!=='imported'||!Number.isFinite(row.orderAt)||
+      row.dayKey!==localWorkoutDay(row.orderAt)||row.dayKey>day))
+    throw new Error('M26_ACTIVITY_DATE_PAGE_INVALID');
+  const matchingCount=connected360FilterActivityRows(page.rows,'','',day).length;
+  return Object.freeze({matchingCount,nextCursor:matchingCount===page.rows.length&&matchingCount>0?page.nextCursor:null});
 }
 function strictlyEarlier(a,b){
   return a.startedAt<b.startedAt||(a.startedAt===b.startedAt&&a.id<b.id);

@@ -149,8 +149,8 @@ test('Agenda limpia errores al editar y la Inteligencia acepta una pregunta deli
 test('Inteligencia genera una propuesta sin edad y conserva la ausencia como null',()=>{
   const patterns=['sentadilla','bisagra','empuje','tracción','core','locomoción'];
   const exercises=patterns.flatMap((pattern,index)=>[
-    {id:'IBF-'+index+'-A',name_es:'Ejercicio '+pattern+' A',pattern,equipment:'TRX',difficulty:'intermedio'},
-    {id:'IBF-'+index+'-B',name_es:'Ejercicio '+pattern+' B',pattern,equipment:'TRX',difficulty:'intermedio'},
+    {id:'IBF-'+index+'-A',name_es:pattern==='locomoción'?'Carrera suave A':'Ejercicio '+pattern+' A',pattern,equipment:'TRX',difficulty:'intermedio'},
+    {id:'IBF-'+index+'-B',name_es:pattern==='locomoción'?'Carrera suave B':'Ejercicio '+pattern+' B',pattern,equipment:'TRX',difficulty:'intermedio'},
   ]);
   const catalog={count:367,list:()=>exercises,get:(id)=>exercises.find((item)=>item.id===id)||null};
   const proposal=generateSessionProposal({

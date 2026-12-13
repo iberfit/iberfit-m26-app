@@ -1,5 +1,8 @@
 import {summarizeWearableData} from '../wearables/normalization.js';
-import {evidenceNumber,observedSet,observedLoadKg,stableEvidenceJson} from '../domain/evidence-signal.js';
+import {evidenceNumber,observedSet,observedLoadKg,stableEvidenceJson,observedMetricNumber,observedExerciseContext} from '../domain/evidence-signal.js';
+import {unambiguousTrainingRecordOwner} from '../domain/training-operational-truth.js';
+import {reportResultCollection,verifiedSportCoordinates} from '../workflows/report-result-coordinates.js';
+import {buildPeriodSportProjection,SPORT_REPORT_LABELS} from '../workflows/report-sport-evidence.js';
 import {confirmedAdherenceEvidence} from './confirmed-adherence.js';
 import {parseDateValue,reportCivilDate,isWithinCivilPeriod} from '../domain/civil-date.js';
 import {confirmedFirstSessionDraft,validateFirstSessionDraft} from '../workflows/iri-first-session.js';
@@ -44,38 +47,113 @@ function setRows(execution){
   for(const candidate of candidates){const rows=rowsFrom(candidate);if(rows.length)return rows;}
   return [];
 }
-function rpeValues(execution){return setRows(execution).filter(observedSet).map((row)=>number(first(row,'rpe','actualRpe','actual_rpe'),{min:1,max:10})).filter(Number.isFinite);}
-// Never infer progression by mixing different movements, variants or set counts.
-function volumeComparisonKey(execution){
-  const rows=setRows(execution).filter(observedSet);
-  if(!rows.length)return null;
-  const items=[];
-  for(const row of rows){
-    const id=String(first(row,'exerciseId','exercise_id','exerciseKey','exercise_key')||'').trim();
-    const reps=number(first(row,'reps','actualReps','actual_reps'),{min:0,max:10000,integer:true});
-    const load=epKnownLoadKg(row);
-    if(!id||!Number.isFinite(reps)||reps<0||!Number.isFinite(load)||load<0)return null;
-    const variant=String(first(row,'variantId','variant_id','exerciseVariantId','exercise_variant_id')||'');
-    const side=String(first(row,'side','lado','laterality')||'').toLowerCase();
-    const equipment=String(first(row,'equipmentId','equipment_id','equipment')||'').toLowerCase();
-    const mode=String(first(row,'loadMode','load_mode','loadBasis','load_basis')||'').toLowerCase();
-    items.push(JSON.stringify([id,variant,side,equipment,mode]));
+function rpeValues(execution){return setRows(execution).filter(observedSet).map((row)=>observedMetricNumber(row,['rpe','actualRpe','actual_rpe'],{min:1,max:10})).filter(Number.isFinite);}
+// Resolve the recorded collection before unwrapping: aliases must agree.
+// An immutable plan can prove series coverage; a legacy result list cannot.
+function recordedVolume(execution,{original,coverage,points}){
+  const result=reportResultCollection(execution),skips=reportResultCollection(execution,['skippedSets','skipped_sets']);
+  if(result.conflict||skips.conflict)return {volume:null,comparisonKey:null};
+  const rawRows=rowsFrom(result.raw);
+  const source=unwrap(execution)||{};
+  const declared=[execution,execution?.body].some(record=>record&&['results','setResults','set_results'].some(key=>record[key]!=null&&record[key]!==''));
+  const rows=declared?rawRows:setRows(source);
+  const rawCount=Array.isArray(result.raw)?result.raw.length:Object.keys(result.raw).length;
+  let complete=original.kind!=='invalid'&&(!declared||rawRows.length===rawCount),entries=[];
+  if(original.snapshot){
+    entries=points.map(point=>({row:point.row,coordinate:[point.blockIndex,point.block.type,point.exerciseId,point.setNumber]}));
+    complete=complete&&Boolean(coverage?.completeEvidence&&coverage.matchedRecordedSets===coverage.plannedSets&&
+      coverage.matchedSkippedSets===0&&coverage.unlinkedRecordedSets===0&&coverage.unlinkedSkippedSets===0&&entries.length===rows.length);
+  }else{
+    // Legacy explicit coordinates can be duplicated or contradicted by a skip.
+    // Different explicit blocks remain distinct; unscoped claims are ambiguous.
+    const groups=new Map(),claims=[];
+    const aliases=(row,keys)=>keys.map(key=>row[key]).filter(v=>v!==undefined&&v!==null&&v!=='');
+    const exact=values=>values.length&&values.every(v=>v===values[0])?values[0]:null;
+    const add=(row,skip)=>{
+      const ids=aliases(row,['exerciseId','exercise_id','exerciseKey','exercise_key']);
+      const numbers=aliases(row,['setNumber','set_number','serie','series']).map(v=>evidenceNumber(v,{min:1,max:10000,integer:true}));
+      const blocks=aliases(row,['blockId','block_id']);
+      const id=exact(ids),number=exact(numbers),block=exact(blocks);
+      const valid=(!ids.length||typeof id==='string'&&id.trim())&&(!numbers.length||number!==null)&&(!blocks.length||typeof block==='string'&&block.trim());
+      const claim={row,skip,valid,id,number,block,groups:[]};claims.push(claim);
+      // An invalid alias also poisons every plausible coordinate.
+      for(const x of new Set(ids.filter(v=>typeof v==='string'&&v.trim())))for(const n of new Set(numbers.filter(v=>v!==null))){
+        const key=JSON.stringify([x,n]);const group=groups.get(key)||[];group.push(claim);groups.set(key,group);claim.groups.push(key);
+      }
+    };
+    for(const row of rows)add(row,false);
+    for(const row of rowsFrom(skips.raw))add(row,true);
+    for(const claim of claims){
+      const ambiguous=claim.groups.some(key=>groups.get(key).some(other=>other!==claim&&(!claim.block||!other.block||claim.block===other.block||!other.valid)));
+      if(!claim.valid||ambiguous||claim.skip||!observedSet(claim.row)){complete=false;continue;}
+      if(claim.groups.some(key=>groups.get(key).length>1))complete=false;
+      entries.push({row:claim.row,coordinate:[claim.id,claim.number]});
+    }
   }
-  return JSON.stringify(items.sort());
+  let total=0,measured=0;const items=[];
+  for(const {row,coordinate} of entries){
+    const id=String(first(row,'exerciseId','exercise_id','exerciseKey','exercise_key')||'').trim();
+    const reps=observedMetricNumber(row,['reps','actualReps','actual_reps','repetitions','repeticiones'],{min:0,max:10000,integer:true});
+    const load=epKnownLoadKg(row),context=observedExerciseContext(row);
+    if(!Number.isFinite(reps)||!Number.isFinite(load)){complete=false;continue;}
+    total+=reps*load;measured++;
+    if(!id||!context){complete=false;continue;}
+    items.push(JSON.stringify([coordinate,id,context.variantId,context.side,context.equipmentId,context.loadBasis,context.loadUnit]));
+  }
+  const key=complete&&items.length&&items.length===entries.length?JSON.stringify([original.snapshot?'original':'legacy',items.sort()]):null;
+  return {volume:measured?total:null,comparisonKey:key,originalCoverage:Boolean(original.snapshot&&key)};
 }
-function volumeOf(execution){
-  return setRows(execution).filter(observedSet).reduce((total,row)=>{
-    const reps=number(first(row,'reps','actualReps','actual_reps'),{min:0,max:10000,integer:true});
-    const loadKg=epKnownLoadKg(row);
-    return total+(
-      Number.isFinite(reps)&&
-      reps>=0&&
-      Number.isFinite(loadKg)&&
-      loadKg>=0
-        ?reps*loadKg
-        :0
-    );
-  },0);
+// Scope strength to explicit original prescriptions, not a mutable catalog,
+// session label or an inferred measurement profile. Do not mix load bases.
+function recordedStrengthVolume({original,coverage,points}){
+  const snapshot=original.snapshot;
+  const unknown={classified:false,plannedSets:0,measuredSets:0,volume:null,comparisonKey:null,originalCoverage:false};
+  if(!snapshot)return unknown;
+  if(!coverage)return unknown;
+  const profiles=new Set(['strength','power','endurance','intervals','isometric','mobility','carry']);
+  const expected=new Map(),queueByCoordinate=new Map();let classified=true,protocolConsistent=true;
+  const queueRows=arr(snapshot.queue);if(queueRows.length>500)return unknown;
+  for(const q of queueRows){const key=JSON.stringify([q?.blockId,q?.exerciseId]);const list=queueByCoordinate.get(key)||[];list.push(q);queueByCoordinate.set(key,list);}
+  for(const [index,block] of snapshot.blocks.entries()){
+    const individual=block.type==='exercise'||(!block.type&&(block.exerciseId||block.exercise_id));
+    const ids=individual?[block.exerciseId||block.exercise_id]:block.exerciseIds;
+    const count=Number((individual?block.sets:block.rounds)??1);
+    if(!Array.isArray(ids)||!Number.isInteger(count)||count<1||count>100)return unknown;
+    for(const id of ids){
+      const target=individual?block:block.prescriptions?.[id];
+      const queue=queueByCoordinate.get(JSON.stringify([block.id,id]))||[];
+      const values=[target?.measurementProfile,target?.measurement_profile,...queue.flatMap(q=>[q.prescription?.measurementProfile,q.prescription?.measurement_profile])].filter(v=>v!=null&&v!=='');
+      const kind=values[0];
+      if(queue.length>1||!profiles.has(kind)||values.some(v=>v!==kind)){classified=false;continue;}
+      if(kind!=='strength')continue;
+      // Include the programmed repetition scheme and rest/tempo in the
+      // comparison signature; a change of protocol is a distinct reference.
+      const queuePrescription=queue[0]?.prescription;
+      const protocolField=key=>{
+        const values=[target?.[key],queuePrescription?.[key]].filter(v=>v!=null&&v!=='').map(v=>typeof v==='string'||typeof v==='number'&&Number.isFinite(v)?String(v).trim():null);
+        if(values.some(v=>!v||v!==values[0]))protocolConsistent=false;
+        return values[0]??null;
+      };
+      const protocol=[block.type??'exercise',ids,id,...['reps','restSeconds','tempo','targetRpe','targetRir'].map(protocolField)];
+      for(let n=1;n<=count;n++)expected.set(JSON.stringify([index,id,n]),[protocol,n]);
+    }
+  }
+  let total=0,measured=0;const items=[];
+  for(const point of points){
+    const key=JSON.stringify([point.blockIndex,point.exerciseId,point.setNumber]),protocol=expected.get(key);
+    if(!protocol)continue;
+    const row=point.row,context=observedExerciseContext(row);
+    const reps=observedMetricNumber(row,['reps','actualReps','actual_reps','repetitions','repeticiones'],{min:0,max:10000,integer:true});
+    const load=epKnownLoadKg(row);
+    if(context?.loadBasis!=='total'||!Number.isFinite(reps)||!Number.isFinite(load))continue;
+    total+=reps*load;measured++;
+    if(!context.variantId||!context.equipmentId||!context.side)continue;
+    items.push(JSON.stringify([key,protocol,context.variantId,context.equipmentId,context.side]));
+  }
+  // Missing non-strength results do not invalidate original strength coverage.
+  // Unlinked, contradictory or extra records do: their modality may be unknown.
+  const complete=classified&&protocolConsistent&&expected.size>0&&items.length===expected.size&&measured===expected.size&&coverage.completeEvidence&&coverage.unlinkedRecordedSets===0&&coverage.unlinkedSkippedSets===0;
+  return {classified,plannedSets:expected.size,measuredSets:measured,volume:measured?total:null,comparisonKey:complete?JSON.stringify(items.sort()):null,originalCoverage:complete};
 }
 export function checkinValues(record){
   const item=unwrap(record)||{};
@@ -416,14 +494,15 @@ function executionTime(record,window){
 // Positive partial records still describe observed work, but cannot establish
 // a session-to-session trend. An explicitly measured zero is not missing.
 function summarizeRecordedVolume(records,{reportEvidenceOnly=false}={}){
-  const series=records.filter(item=>item.volume>0||(item.volume===0&&item.comparisonKey!==null))
+  const series=records.filter(item=>Number.isFinite(item.volume)&&item.volume>=0)
     .sort((a,b)=>a.date-b.date);
   const volumes=series.map(item=>item.volume);
   const split=Math.ceil(series.length/2);
   const complete=series.filter(item=>item.comparisonKey!==null).length;
-  const comparable=series.length>=2&&series[0].comparisonKey!==null
+  const comparable=series.length>=2&&series.length===records.length&&series[0].comparisonKey!==null
     &&series.every(item=>item.comparisonKey===series[0].comparisonKey)
-    &&series[split-1].date<series[split].date;
+    &&series[split-1].date<series[split].date
+    &&series.every((item,index)=>index===0||series[index-1].date<item.date);
   const older=comparable?average(volumes.slice(0,split)):null;
   const recent=comparable?average(volumes.slice(split)):null;
   const volumeDelta=older!==null&&older>0&&recent!==null?round((recent-older)/older*100,1):null;
@@ -431,9 +510,30 @@ function summarizeRecordedVolume(records,{reportEvidenceOnly=false}={}){
     .filter(item=>item.date>0).map(item=>Object.freeze({date:new Date(item.date).toISOString(),volume:round(item.volume,1)}))):Object.freeze([]);
   return {volume:round(average(volumes),1),volumeDelta,comparableVolumeSeries,
     reportVolumeReadings:reportEvidenceOnly&&comparable?series.map(item=>({date:reportCivilDate(new Date(item.date)),value:round(item.volume,2)})):[],
-    volumeEvidence:Object.freeze({recordedSessions:series.length,completeSessions:complete,partialSessions:series.length-complete,
+    volumeEvidence:Object.freeze({recordedSessions:series.length,completeSessions:complete,partialSessions:series.length-complete,unmeasuredSessions:records.length-series.length,originalCoverageSessions:series.filter(item=>item.originalCoverage).length,
       comparableSessions:comparable?series.length:0,olderSessions:comparable?split:0,recentSessions:comparable?series.length-split:0,
       olderMean:round(older,1),recentMean:round(recent,1)})};
+}
+
+function summarizeStrengthVolume(records,{reportEvidenceOnly=false}={}){
+  const eligible=records.filter(r=>r.plannedSets>0);
+  const measured=summarizeRecordedVolume(eligible,{reportEvidenceOnly});
+  return Object.freeze({...measured,eligibleSessions:eligible.length,unclassifiedSessions:records.filter(r=>!r.classified).length,
+    plannedSets:eligible.reduce((n,r)=>n+r.plannedSets,0),measuredSets:eligible.reduce((n,r)=>n+r.measuredSets,0)});
+}
+export function recordedStrengthCards(summary){
+  const g=summary?.strengthVolume;
+  if(!g?.eligibleSessions)return [];
+  const v=g.volumeEvidence;
+  const coverage=`${g.measuredSets} de ${g.plannedSets} series de fuerza con carga total y repeticiones`;
+  return [{label:'Volumen medio de fuerza medido',value:Number.isFinite(g.volume)?`${g.volume} kg·rep`:'Sin datos',note:coverage},
+    {label:'Comparación de fuerza',value:Number.isFinite(g.volumeDelta)?`${g.volumeDelta>0?'+':''}${g.volumeDelta}%`:'Sin comparación suficiente',note:`${v.comparableSessions} de ${g.eligibleSessions} sesiones de fuerza comparables`},
+    {label:'Clasificación del historial',value:`${g.unclassifiedSessions}`,note:'Sesiones con modalidad no acreditada completamente'}];
+}
+export function recordedVolumeCoverageLabel(summary){
+  const v=summary?.volumeEvidence;
+  if(!v||![v.recordedSessions,v.partialSessions,v.unmeasuredSessions].every(n=>Number.isSafeInteger(n)&&n>=0)||v.partialSessions>v.recordedSessions)return 'Carga × repeticiones registradas';
+  return `${v.recordedSessions} de ${v.recordedSessions+v.unmeasuredSessions} sesiones con volumen registrado · registro parcial: ${v.partialSessions}`;
 }
 
 export function computeProgressSummary(state,clientId,{now=new Date(),days=28,civilPeriod=false,reportEvidenceOnly=false}={}){
@@ -461,11 +561,10 @@ export function computeProgressSummary(state,clientId,{now=new Date(),days=28,ci
       executionIsCompleted(record,{allowDatedFallback:false}))).length;
   // Reuse the exact canonical reconciliation above rather than rebuilding
   // the same owner/revision/conflict index for every report period.
-  const completedExecutions=reconciliation.records
+  const confirmedRecords=reconciliation.records
     .filter(record=>executionIsConfirmed(record,blockedExecutionIds)&&executionIsCompleted(record)&&
-      Boolean(sessionExecutionCompletionDate(record)))
-    .map(unwrap)
-    .filter(item=>executionWithinWindow(item,window));
+      Boolean(sessionExecutionCompletionDate(record))&&executionWithinWindow(record,window));
+  const completedExecutions=confirmedRecords.map(unwrap);
   const verifiedAdherence=confirmedAdherenceEvidence({appointments,executions:completedExecutions,clientId,appointmentInWindow});
   const adherenceEvidence=Object.freeze({
     ...verifiedAdherence,
@@ -473,8 +572,15 @@ export function computeProgressSummary(state,clientId,{now=new Date(),days=28,ci
   });
   const {plannedSessions:plannedCount,completedSessions:confirmedCompleted,adherence}=adherenceEvidence;
   const rpes=completedExecutions.flatMap(rpeValues);
-  const {volume,volumeDelta,comparableVolumeSeries,volumeEvidence,reportVolumeReadings}=summarizeRecordedVolume(completedExecutions
-    .map((item)=>({date:executionTime(item,window),volume:volumeOf(item),comparisonKey:volumeComparisonKey(item)})),{reportEvidenceOnly});
+  const volumeRecords=confirmedRecords.map(item=>{
+    const original=readOriginalExecutionPrescription(item),snapshot=original.snapshot;
+    const coverage=snapshot?originalSeriesCoverage(item,snapshot):null;
+    const points=snapshot?verifiedSportCoordinates(item,snapshot):[];
+    const context={original,coverage,points},date=executionTime(item,window);
+    return {date,...recordedVolume(item,context),strength:{date,...recordedStrengthVolume(context)}};
+  });
+  const {volume,volumeDelta,comparableVolumeSeries,volumeEvidence,reportVolumeReadings}=summarizeRecordedVolume(volumeRecords,{reportEvidenceOnly});
+  const strengthVolume=summarizeStrengthVolume(volumeRecords.map(item=>item.strength),{reportEvidenceOnly});
   const checkins=confirmedCheckinRecordsForClient(state,clientId).filter(item=>withinWindow(confirmedCheckinDate(item),window)).sort(byDateDesc);
   const wearable=reportEvidenceOnly?null:summarizeWearableData(forClient(state,'wearableDailySummaries',clientId),{now:end,days:Math.min(7,window.days)});
   const checkinSeries=checkins.map(checkinValues);
@@ -502,7 +608,8 @@ export function computeProgressSummary(state,clientId,{now=new Date(),days=28,ci
     evidenceConflicts:conflictedRows.length,
     adherenceEvidence,
     averageRpe:round(average(rpes),1),volume,volumeDelta,
-    comparableVolumeSeries,volumeEvidence,
+    comparableVolumeSeries,volumeEvidence,strengthVolume,
+    ...(!reportEvidenceOnly?{sportSummary:Object.freeze(buildPeriodSportProjection(confirmedRecords,{clientId}).summary)}:{}),
     ...(reportEvidenceOnly?{reportVolumeReadings,reportCheckinReadings:checkins.filter(item=>clientIdOf(item)===clientId).map(item=>({date:reportCivilDate(dateOf(item)),...checkinValues(item)}))}:{}),
     iriCurrent:iri.length?iriCoverage[0]:null,iriPrevious:null,iriDelta:round(iriDelta,1),iriAssessmentCount:iri.length,
     iriBaseline,
@@ -518,6 +625,20 @@ export function computeProgressSummary(state,clientId,{now=new Date(),days=28,ci
     latestCheckinAt:dateOf(latestCheckin)||null,
     unconfirmedExecutions:unconfirmedRows.length+conflictedRows.length,dataQuality,wearable,
   });
+}
+
+// A display projection shared by Client and Coach. Distance includes all valid
+// records; pace only uses rows where both observed distance and time exist.
+export function recordedSportCards(summary){
+ return arr(summary?.sportSummary).filter(g=>Object.hasOwn(SPORT_REPORT_LABELS,g.sport)&&Number.isFinite(g.metres)&&g.metres>0).map(g=>{
+  const aquatic=g.sport==='swimming',paceSport=['running','swimming','walking'].includes(g.sport);
+  const distance=Number((aquatic?g.metres:g.metres/1000).toFixed(aquatic?1:3))+(aquatic?' m':' km');
+  const coverage=`${g.pairedRows} de ${g.rows} registros con distancia y tiempo`;
+  const seconds=Math.round(g.pairedSeconds/(g.pairedMetres/(aquatic?100:1000)));
+  const pace=paceSport&&Number.isFinite(seconds)&&seconds>0&&seconds<=3600?`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} min/${aquatic?'100 m':'km'}`:null;
+  const speed=!paceSport&&g.pairedSeconds>0?round(g.pairedMetres*3.6/g.pairedSeconds,2):null;
+  return {label:SPORT_REPORT_LABELS[g.sport],value:distance,note:`${coverage}${pace?' · '+pace:speed!==null?' · '+speed+' km/h':''}`};
+ });
 }
 
 export function progressSummaryHasEvolutionEvidence(summary){
@@ -583,7 +704,6 @@ function epFirst(record,...keys){
   return null;
 }
 
-function epNumber(value,range={}){return number(value,range);}
 
 function epRound(value,digits=1){
   if(!Number.isFinite(value))return null;
@@ -671,11 +791,12 @@ function epLoadLabel(row){
   return value;
 }
 
-function epSessionMap(state){
+function epSessionMap(state,clientId){
   const map=new Map();
   for(const session of Array.isArray(state?.collections?.sessions)?state.collections.sessions:[]){
+    if(unambiguousTrainingRecordOwner(session)!==clientId)continue;
     const id=epFirst(session,'id','sessionId','session_id');
-    if(id)map.set(String(id),session);
+    if(id)map.set(String(id),unwrap(session));
   }
   return map;
 }
@@ -884,60 +1005,32 @@ function epTrend(current,previous,{unit='',percent=false}={}){
   });
 }
 
-function epLatestValidTrend(
-  points,
-  selectValue,
-  options={}
-){
-  let current=null;
-  let previous=null;
-
-  for(let index=points.length-1;index>=0;index-=1){
-    const value=selectValue(points[index]);
-
-    if(!Number.isFinite(value))continue;
-
-    if(!Number.isFinite(current)){
-      current=value;
-      continue;
-    }
-
-    previous=value;
-    break;
-  }
-
-  return epTrend(current,previous,options);
+function epLatestValidTrend(points,selectValue,options={}){
+  const contributing=points.filter(point=>Number.isFinite(selectValue(point)));
+  const current=contributing.at(-1),previous=contributing.at(-2);
+  if(!current||!previous||!current.comparisonKey||current.comparisonKey!==previous.comparisonKey||current.at<=previous.at||
+    (options.volume&&(!current.volumeCoverage.complete||!previous.volumeCoverage.complete||current.setCount!==previous.setCount)))
+    return epTrend(null,null,options);
+  return epTrend(selectValue(current),selectValue(previous),options);
 }
 
 function epPoint(execution,rows,meta,completionDate){
   const reps=rows
-    .map((row)=>epNumber(epFirst(
-      row,
-      'reps','actualReps','actual_reps',
-      'repetitions','repeticiones'
-    ),{min:0,max:10000,integer:true}))
+    .map((row)=>observedMetricNumber(row,['reps','actualReps','actual_reps',
+      'repetitions','repeticiones'],{min:0,max:10000,integer:true}))
     .filter(Number.isFinite);
 
   const seconds=rows
-    .map((row)=>epNumber(epFirst(
-      row,
-      'seconds','actualSeconds','actual_seconds',
-      'durationSeconds','duration_seconds'
-    ),{min:0,max:86400}))
+    .map((row)=>observedMetricNumber(row,['seconds','actualSeconds','actual_seconds',
+      'durationSeconds','duration_seconds'],{min:0,max:86400}))
     .filter(Number.isFinite);
 
   const rpes=rows
-    .map((row)=>epNumber(epFirst(
-      row,
-      'rpe','actualRpe','actual_rpe'
-    ),{min:1,max:10}))
+    .map((row)=>observedMetricNumber(row,['rpe','actualRpe','actual_rpe'],{min:1,max:10}))
     .filter(Number.isFinite);
 
   const rirs=rows
-    .map((row)=>epNumber(epFirst(
-      row,
-      'rir','actualRir','actual_rir'
-    ),{min:0,max:10}))
+    .map((row)=>observedMetricNumber(row,['rir','actualRir','actual_rir'],{min:0,max:10}))
     .filter(Number.isFinite);
 
   const knownLoads=rows
@@ -953,11 +1046,8 @@ function epPoint(execution,rows,meta,completionDate){
   const knownVolumes=rows
     .map((row)=>{
       const load=epKnownLoadKg(row);
-      const rowReps=epNumber(epFirst(
-        row,
-        'reps','actualReps','actual_reps',
-        'repetitions','repeticiones'
-      ),{min:0,max:10000,integer:true});
+      const rowReps=observedMetricNumber(row,['reps','actualReps','actual_reps',
+        'repetitions','repeticiones'],{min:0,max:10000,integer:true});
 
       return Number.isFinite(load)&&Number.isFinite(rowReps)
         ? load*rowReps
@@ -966,6 +1056,14 @@ function epPoint(execution,rows,meta,completionDate){
     .filter(Number.isFinite);
 
   const at=epSafeDate(completionDate);
+  const contexts=rows.map(observedExerciseContext);
+  const firstContext=contexts[0];
+  const key=firstContext?stableEvidenceJson(firstContext):null;
+  const comparisonKey=key&&contexts.every(context=>context&&stableEvidenceJson(context)===key)?key:null;
+  const comparisonContextComplete=Boolean(comparisonKey&&firstContext.variantId&&firstContext.equipmentId&&
+    ['bilateral','left','right','alternating'].includes(firstContext.side)&&
+    ['total','per-hand','per-side','per-implement','per-dumbbell','assistance','bodyweight'].includes(firstContext.loadBasis));
+
 
   return Object.freeze({
     executionId:String(epFirst(execution,'id','executionId','execution_id')||''),
@@ -974,6 +1072,9 @@ function epPoint(execution,rows,meta,completionDate){
     exerciseName:meta.name,
     at:at?at.toISOString():null,
     setCount:rows.length,
+    comparisonKey,comparisonContextComplete,
+    measuredRepsSets:reps.length,
+    volumeCoverage:Object.freeze({complete:knownVolumes.length===rows.length,coveredSets:knownVolumes.length,totalSets:rows.length}),
     totalReps:reps.length?reps.reduce((a,b)=>a+b,0):null,
     bestReps:reps.length?Math.max(...reps):null,
     totalSeconds:seconds.length?seconds.reduce((a,b)=>a+b,0):null,
@@ -1013,7 +1114,7 @@ export function buildExerciseLongitudinalProgress(
     }
   );
 
-  const sessions=epSessionMap(state);
+  const sessions=epSessionMap(state,clientId);
   const byExercise=new Map();
   let acceptedExecutions=0;
 
@@ -1173,7 +1274,7 @@ export function buildExerciseLongitudinalProgress(
       volumeTrend:epLatestValidTrend(
         allPoints,
         (point)=>point.volumeKgReps,
-        {percent:true}
+        {percent:true,volume:true}
       ),
       rpeTrend:epLatestValidTrend(
         allPoints,

@@ -1,5 +1,5 @@
 import {parseDateValue,reportCivilDate,isWithinCivilPeriod} from '../domain/civil-date.js';
-import {observedSet,observedLoadKg,observedLoadBasisLabel} from '../domain/evidence-signal.js';
+import {observedSet,observedLoadKg,observedLoadBasisLabel,observedMetricNumber,observedExerciseContext} from '../domain/evidence-signal.js';
 import {
   unconfirmedSessionExecutionIds as blockedCompletionIds,
   sessionExecutionIsConfirmed as executionConfirmed,
@@ -227,7 +227,7 @@ function observedPace(value){
 // the canonical kg reader rejects conflicting resistance aliases; the older
 // lb reader is not yet a certified equivalent.
 function strictStrengthObservation(row,load){
-  if(load.comparableKey!=='kg'||!(load.value>0)||row.loadUnit!=='kg'||
+  if(!observedExerciseContext(row)||load.comparableKey!=='kg'||!(load.value>0)||row.loadUnit!=='kg'||
     !['total','per-hand','per-side','per-implement'].includes(row.loadBasis)||
     observedLoadBasisLabel(row)==='base por implemento no especificada')return false;
   const consistent=(keys,min,max,integer=false)=>{
@@ -270,41 +270,10 @@ function normalizeSet(row,index){
       ?setNumberRaw
       :index+1;
 
-  const reps=numeric(
-    first(
-      row,
-      'reps',
-      'actualReps',
-      'actual_reps',
-    ),
-  );
-
-  const seconds=numeric(
-    first(
-      row,
-      'seconds',
-      'durationSeconds',
-      'duration_seconds',
-    ),
-  );
-
-  const rpe=numeric(
-    first(
-      row,
-      'rpe',
-      'actualRpe',
-      'actual_rpe',
-    ),
-  );
-
-  const rir=numeric(
-    first(
-      row,
-      'rir',
-      'actualRir',
-      'actual_rir',
-    ),
-  );
+  const reps=observedMetricNumber(row,['reps','actualReps','actual_reps','repetitions','repeticiones'],{min:0,max:10000,integer:true});
+  const seconds=observedMetricNumber(row,['seconds','actualSeconds','actual_seconds','durationSeconds','duration_seconds'],{min:0,max:86400});
+  const rpe=observedMetricNumber(row,['rpe','actualRpe','actual_rpe'],{min:1,max:10});
+  const rir=observedMetricNumber(row,['rir','actualRir','actual_rir'],{min:0,max:10});
 
   const load=normalizeExerciseLoad(row);
   return Object.freeze({
@@ -318,12 +287,7 @@ function normalizeSet(row,index){
     paceMinPerKm:observedPace(first(row,'paceMinPerKm','pace_min_per_km')),
     pacePer100M:observedPace(first(row,'pacePer100M','pace_per_100m')),
     load,
-    observedContext:Object.freeze(Object.fromEntries(
-      ['variantId','equipmentId','loadBasis','side','loadUnit'].map(key=>{
-        const value=row[key];
-        return [key,typeof value==='string'&&value.trim()?value.trim():null];
-      })
-    )),
+    observedContext:observedExerciseContext(row),
     rpe:Number.isFinite(rpe)&&rpe>=1&&rpe<=10?rpe:null,
     rir:Number.isFinite(rir)&&rir>=0&&rir<=10?rir:null,
     notes:String(
@@ -605,6 +569,7 @@ function performanceContextKey(exposure){
   if(!rows.length)return 'legacy';
   let key=null;
   for(const row of rows){
+    if(row?.observedContext===null)return null;
     const context=row?.observedContext||{};
     // An opaque load (e.g. a band label) is not a numeric/unweighted reference.
     if(row?.load?.raw&&!row.load.comparableKey)return null;

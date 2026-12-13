@@ -1154,30 +1154,37 @@ function enhanceFeedbackClosure({root,viewModel}){
   return true;
 }
 
-function enhanceCompletedClosure({root}){
+function enhanceCompletedClosure({root,viewModel}){
   const completed=root.querySelector?.('[data-session-live-state="completed"]');
   if(!completed)return false;
   const hero=completed.querySelector?.('.m26-session-live-hero');
   if(!hero)return false;
 
+  const status=completed.getAttribute('data-session-completion-state');
+  const role=viewModel?.identity?.role;
+  const confirmed=status==='confirmed';
+  const pending=status==='pending';
   const progressAction=completed.querySelector?.('[data-m26-area="progreso"]');
-  const confirmed=Boolean(progressAction);
-  if(progressAction)progressAction.textContent='Ver Cliente 360';
+  if(role==='client'&&confirmed&&progressAction)progressAction.textContent='Ver Cliente 360';
 
   hero.querySelector?.('[data-m27-session-continuity]')?.remove?.();
+  // The professional renderer already includes the role-specific continuity
+  // and review controls. Do not duplicate them with a Client 360 panel.
+  if(role!=='client')return false;
   const continuity=create(root.ownerDocument,'section','m27-session-continuity');
-  continuity.setAttribute('data-m27-session-continuity',confirmed?'confirmed':'pending');
+  continuity.setAttribute('data-m27-session-continuity',confirmed?'confirmed':pending?'pending':'unconfirmed');
   continuity.setAttribute('aria-label','Continuidad después de la sesión');
   continuity.append(
     create(root.ownerDocument,'span','','Continuidad'),
-    create(root.ownerDocument,'strong','',confirmed?'Tu seguimiento ya está actualizado':'Tu progreso está guardado'),
+    create(root.ownerDocument,'strong','',confirmed?'Tu seguimiento ya está actualizado':pending?'Tu progreso está guardado':'Requiere revisión de sincronización'),
     create(
       root.ownerDocument,
       'p',
       '',
       confirmed
         ?'Esta sesión ya forma parte de Cliente 360. Allí puedes revisar constancia, progreso por ejercicio y evolución confirmada desde una sola vista.'
-        :'La sesión aparecerá en Cliente 360 cuando la sincronización quede confirmada. Hasta entonces no se contabiliza como progreso confirmado.',
+        :pending?'La sesión aparecerá en Cliente 360 cuando la sincronización quede confirmada. Hasta entonces no se contabiliza como progreso confirmado.'
+          :'El cierre se conserva en este dispositivo y requiere revisión de sincronización.',
     ),
   );
 
@@ -1199,7 +1206,7 @@ export function enhanceProgressContinuity({root,viewModel,state,now=new Date()}=
   const exerciseEffort=enhanceCoachExerciseEffortContinuity({root,viewModel,state,now});
   const exerciseFocus=enhanceCoachExerciseFocus({root,viewModel});
   const feedback=enhanceFeedbackClosure({root,viewModel});
-  const completed=enhanceCompletedClosure({root});
+  const completed=enhanceCompletedClosure({root,viewModel});
   return Boolean(home||constancy||exerciseEffort||exerciseFocus||feedback||completed);
 }
 export const __progressContinuityInternals=Object.freeze({

@@ -1,3 +1,4 @@
+import {renderProposalContext} from '../intelligence/proposal-ui.js';
 import { currentExerciseSubstitutionScope,executionStructureUndoState,currentStep,nextExecutionStep,executionResultForStep,skippedSetForStep,hasNextExecutionStep,previousSetDraftValues,plannedSetDraftValues } from './session-execution.js';
 import {exerciseMemoryDraftSuggestion,validateSessionDraft,strengthBulkTargets,STRENGTH_BULK_EFFORT_PAIRS,reviewSessionPrescription} from './session-builder.js';
 import {renderStrengthPlateTool,renderStrengthPreparation,renderStrengthPreparationAuthoring,renderStrengthPreparationRows} from './strength-load-ui.js';
@@ -86,12 +87,15 @@ function renderCurrentExerciseHistory(execution,step){
   if(!Number.isSafeInteger(totalSets)||totalSets<1||totalSets>100)return '';
   const rows=Array.from({length:totalSets},(_,index)=>{
     const number=index+1;
-    return skippedSetForStep(execution,step,number)?null:executionResultForStep(execution,step,number);
-  }).filter(Boolean)
-    .sort((a,b)=>Number(a.setNumber)-Number(b.setNumber));
+    const result=skippedSetForStep(execution,step,number)?null:executionResultForStep(execution,step,number);
+    return result?{number,result}:null;
+  }).filter(Boolean);
   if(!rows.length)return '';
-  const items=rows.map((result)=>`<div class="m26-field"><span>Serie ${e(result.setNumber)}</span><strong>${e(currentSetResultSummary(result))}</strong></div>`).join('');
-  return `<section class="m26-panel m26-panel-soft" data-session-current-exercise-history aria-label="Series registradas hoy en este ejercicio"><p class="m26-eyebrow">Hoy en este ejercicio</p><div class="m26-field-grid">${items}</div></section>`;
+  // Keep the working reference compact; the native disclosure retains every
+  // earlier observation without another request or any execution mutation.
+  const items=list=>list.map(({number,result})=>`<div class="m26-field" data-session-history-set="${e(number)}"><span>Serie ${e(number)}</span><strong>${e(currentSetResultSummary(result))}</strong></div>`).join('');
+  const earlier=rows.slice(0,-3),recent=rows.slice(-3);
+  return `<section class="m26-panel m26-panel-soft" data-session-current-exercise-history aria-label="Series registradas hoy en este ejercicio"><p class="m26-eyebrow">Hoy en este ejercicio</p><div class="m26-field-grid" data-session-history-recent>${items(recent)}</div>${earlier.length?`<details data-session-history-earlier><summary><span>Ver series anteriores</span> <small>(${e(earlier.length)})</small></summary><div class="m26-field-grid">${items(earlier)}</div></details>`:''}</section>`;
 }
 function groupName(type){return ({biserie:'Biserie',triserie:'Triserie',circuito:'Circuito',amrap:'AMRAP',tabata:'Tabata'})[type]||type;}
 export function renderSessionSyncBanner(execution,{role=''}={}){
@@ -1136,7 +1140,7 @@ export function renderTemplateBlockPicker(templates=[],catalog,role='coach'){
   return groups.length?`<details class="m26-template-comparison" data-session-template-blocks><summary>Reutilizar bloques</summary><p>Selecciona ejercicios o grupos completos. Se añaden al final sin sustituir el borrador. Revisa las cargas y la duración antes de publicar.</p>${groups.join('')}</details>`:'';
 }
 
-export function renderSessionBuilder({draft,catalog,query='',filters={},libraryVisibleLimit=24,templates=[],actionState,undoRemoval=null,templateUndo=null,templateAdaptation=null,mediaMap,role='coach',clientContext=null,exerciseMemoryFor=null}={}){
+export function renderSessionBuilder({draft,catalog,query='',filters={},libraryVisibleLimit=24,templates=[],actionState,undoRemoval=null,templateUndo=null,templateAdaptation=null,mediaMap,role='coach',clientContext=null,exerciseMemoryFor=null,proposalDraftContext=null}={}){
   if(templateAdaptation?.templateName&&typeof exerciseMemoryFor==='function'){
     const read=exerciseMemoryFor,cache=new Map();
     exerciseMemoryFor=id=>{if(!cache.has(id))cache.set(id,read(id));return cache.get(id);};
@@ -1261,7 +1265,7 @@ export function renderSessionBuilder({draft,catalog,query='',filters={},libraryV
             <details class="m26-draft-discard">
               <summary class="m26-text-action">Descartar borrador</summary>
               <div class="m26-notice">
-                <p>Elimina este borrador del dispositivo y de la sincronización. No modifica ninguna sesión publicada.</p>
+                <p>${proposalDraftContext?'Elimina solo esta propuesta guardada en el dispositivo. No modifica el borrador sincronizado ni las sesiones publicadas.':'Elimina este borrador del dispositivo y de la sincronización. No modifica ninguna sesión publicada.'}</p>
                 <button type="button" data-session-action="discard-draft">Eliminar este borrador</button>
               </div>
             </details>
@@ -1270,6 +1274,7 @@ export function renderSessionBuilder({draft,catalog,query='',filters={},libraryV
         ${primary}
       </div>
     </header>
+    ${proposalDraftContext?`<section class="m26-panel m26-panel-soft" data-local-proposal-context><p><strong>Borrador de propuesta · solo en este dispositivo</strong></p><p>El borrador sincronizado permanece intacto. Puedes salir y volver desde Inteligencia → Borradores de propuestas en este dispositivo. No cambies de dispositivo para continuar esta copia.</p><details><summary>Conservar una copia independiente</summary><p>Si otra pestaña modificó el borrador, guarda tus cambios en una nueva copia sin reemplazar la anterior. Comprueba que no exista una publicación previa antes de publicar la copia.</p><button type="button" data-session-action="copy-proposal-draft">Guardar copia independiente</button></details><details><summary>Consultar contexto de la propuesta original</summary>${proposalDraftContext.coachQuestion?`<p><strong>Criterio privado:</strong> ${e(proposalDraftContext.coachQuestion)}</p>`:''}${renderProposalContext(proposalDraftContext)}</details></section>`:''}
     ${builderFlow}
     ${reviewGuidance}
     ${renderProfessionalSessionClientContext(clientContext,role)}
@@ -1851,8 +1856,8 @@ function renderSessionLiveAttention(model){
   };
   const [eyebrow,title,detail]=labels[model.step]||labels.review;
   return `<aside class="m26-signature-live-cue" data-signature-live-cue="${model.step}" data-signature-live-actor="${model.coach?'coach':'client'}">
-    <span class="m26-signature-live-cue-kicker">${e(eyebrow)}</span>
-    <div><strong>${e(title)}</strong><p>${e(detail)}</p></div>
+    <span class="m26-signature-live-cue-kicker" data-session-live-cue-kicker>${e(eyebrow)}</span>
+    <div><strong data-session-live-cue-title>${e(title)}</strong><p data-session-live-cue-detail>${e(detail)}</p></div>
   </aside>`;
 }
 
@@ -2071,6 +2076,9 @@ export function renderGuidedExecution({execution,session,catalog,actionState,med
 
   if(execution.status==='completed'){
     const confirmed=completedSessionConfirmed(execution);
+    const completionState=confirmed?'confirmed':
+      ['conflict','rejected'].includes(execution.syncStatus)?'unconfirmed':
+      execution.syncStatus==='pending'||Boolean(execution.pendingOperationIds?.length)?'pending':'unconfirmed';
     const owner=String(execution.clientId||'').trim();
     const sessionOwner=String(session.clientId||'').trim();
     const coachOwnerMatches=Boolean(owner&&(!sessionOwner||sessionOwner===owner));
@@ -2090,11 +2098,11 @@ export function renderGuidedExecution({execution,session,catalog,actionState,med
       :`<button type="button" class="m26-primary-action" data-session-action="exit-session">Volver a sesiones</button>`;
     const confirmationCopy=confirmed
       ?(isCoach?'Los resultados y el feedback registrado quedaron confirmados.':'Los resultados y tu feedback quedaron confirmados.')
-      :execution.syncStatus==='conflict'||execution.syncStatus==='rejected'
+      :completionState==='unconfirmed'
         ?'El cierre se conserva en este dispositivo y requiere revisión de sincronización.'
         :'Los resultados están guardados en este dispositivo y pendientes de sincronización.';
 
-    return `<section class="m26-guided m26-session-live" data-session-live-state="completed">
+    return `<section class="m26-guided m26-session-live" data-session-live-state="completed" data-session-completion-state="${completionState}">
       ${professionalClientContext}${state}
       ${sync}
       ${renderSessionLiveAttention(baseCue)}
@@ -2105,7 +2113,7 @@ export function renderGuidedExecution({execution,session,catalog,actionState,med
             <h2>Sesión completada</h2>
             <p>${e(confirmationCopy)}</p>
           </div>
-          <span class="m26-session-live-status">${confirmed?'Confirmada':'Pendiente'}</span>
+          <span class="m26-session-live-status">${confirmed?'Confirmada':completionState==='pending'?'Pendiente':'Requiere revisión'}</span>
         </div>
         ${completedSessionSummary(execution)}
         ${renderSessionAdjustmentSummary(execution)}
@@ -2323,6 +2331,7 @@ const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerci
         class="m26-panel m26-panel-soft m26-session-rest-focus m26-session-rest-focus-v3${restActive?' is-active':''}"
         data-session-rest-focus
         data-session-rest-active="${restActive?'true':'false'}"
+        data-session-rest-has-next="${hasNextPlannedStep?'true':'false'}"
       >
         <div class="m26-session-live-heading">
           <div data-session-recorded-summary>
@@ -2337,7 +2346,7 @@ const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerci
             </div>
           </div>
         </div>
-        <p class="m26-session-rest-guidance">${e(recordedGuidance)}</p>
+        <p class="m26-session-rest-guidance" data-session-rest-guidance>${e(recordedGuidance)}</p>
         <p class="m26-session-rest-expired" data-session-rest-expired role="status" hidden>Descanso finalizado. Continúa cuando estés preparado.</p>
         ${restNextCue}
         ${state}
@@ -2392,7 +2401,7 @@ const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerci
     <header class="m26-session-live-hero">
       <div class="m26-session-live-heading">
         <div>
-          <p class="m26-eyebrow">${restActive?'Descanso entre series':'En entrenamiento'}</p>
+          <p class="m26-eyebrow"${restActive?' data-session-rest-hero-phase':''}>${restActive?'Descanso entre series':'En entrenamiento'}</p>
           <h2>${e(ex.name_es||ex.name||step.exerciseId)}</h2>
           <p>Ejercicio ${e(execution.index+1)} de ${e(execution.queue.length)} · Serie ${e(step.setNumber)} de ${e(step.totalSets)}</p>
         </div>
@@ -2421,7 +2430,7 @@ const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerci
 
     <div class="m26-session-live-workbench is-${restActive?'rest':'active'}">
       ${clientMotion}
-      <main class="m26-session-live-primary" aria-label="${recorded?(restActive?'Descanso activo':'Serie registrada'):'Registro de la serie actual'}">
+      <main class="m26-session-live-primary"${restActive?' data-session-rest-primary':''} aria-label="${recorded?(restActive?'Descanso activo':'Serie registrada'):'Registro de la serie actual'}">
         ${setPanel}
         ${isCoach?currentExerciseHistory:''}
       </main>
