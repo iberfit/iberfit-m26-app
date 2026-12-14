@@ -97,3 +97,27 @@ test('ULTIMATE recovery authority requires exact run and nonexpired byte-atteste
  assert.throws(()=>assertUltimateRehearsal(r,{jobs:j.jobs.slice(0,1)},{artifacts:[a]}),/ULTIMATE_REHEARSAL_JOBS/u);
  assert.throws(()=>assertUltimateRehearsal(r,j,{artifacts:[{...a,expired:true}]}),/ULTIMATE_REHEARSAL_ARTIFACT/u);
 });
+
+ 
+import {validateUltimateContinuation,verifyUltimateContinuationProtectedDelta,ULTIMATE_LIVE_BASE} from '../scripts/release/verify_ultimate360_report_scope.mjs';
+test('ULTIMATE Pages continuation is explicit and separate from all backend activation lanes',()=>{
+ const source='a29825072ee3bc3b680261f9c038e3c087f6910b';
+ const c={sourceSha:source,expectedPreviousLiveSha:ULTIMATE_LIVE_BASE};
+ const m={...marker,...c,signatureReportEdgeActivation:false,ultimate360ReportContinuation:true};
+ assert.equal(validateUltimateContinuation(m,c),true);
+ assert.equal(validateUltimateContinuation({...m,ultimate360ReportContinuation:undefined},c),false);
+ assert.equal(validateUltimateMarker(m,c),false);
+ assert.equal(validateSignatureMarker(m,c),false);
+ for(const [k,v] of Object.entries({ultimate360ReportContinuation:false,frontendOnly:false,datedTrainingMode:'closed',
+  backendActivationProof:'fake',expectedPreviousLiveSha:source,sourceSha:ULTIMATE_LIVE_BASE,promote:false,domain:'m26-canary.iberfit.cl',
+  signatureReportEdgeActivation:true,ultimate360ReportEdgeActivation:true,brand2027ReportEdgeActivation:true,brand2027ReportContinuation:true,
+  gx350BackendActivation:true,postGx350StableFrontend:true,postGx350Continuation:true}))
+  assert.throws(()=>validateUltimateContinuation({...m,[k]:v},c),/ULTIMATE_CONTINUATION_MARKER/u);
+});
+test('ULTIMATE continuation rejects backend drift including the materialized canonical report contract',()=>{
+ assert.equal(verifyUltimateContinuationProtectedDelta([]),true);
+ assert.equal(verifyUltimateContinuationProtectedDelta(['src/m26/app/application.js','tests/signature_report_release.test.mjs']),true);
+ for(const p of ['supabase/functions/other/index.ts','supabase/migrations/x.sql','backend/a','scripts/auth/a','security/a','src/m26/workflows/report-trend-contract.js','supabase',null,''])
+  assert.throws(()=>verifyUltimateContinuationProtectedDelta([p]),/ULTIMATE_CONTINUATION_BACKEND_DRIFT/u);
+ assert.throws(()=>verifyUltimateContinuationProtectedDelta(null),/ULTIMATE_CONTINUATION_BACKEND_DRIFT/u);
+});

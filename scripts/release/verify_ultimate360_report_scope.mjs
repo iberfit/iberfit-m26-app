@@ -21,7 +21,7 @@ const git=args=>execFileSync('/usr/bin/git',args,{stdio:['ignore','pipe','pipe']
 const diff=(a,b)=>git(['diff','--name-only','--no-renames',a,b]).toString().trim().split(/\r?\n/u).filter(Boolean);
 export function validateUltimateMarker(m,{sourceSha,expectedPreviousLiveSha}={}){
  if(m?.ultimate360ReportEdgeActivation===undefined)return false;
- if(m.ultimate360ReportEdgeActivation!==true||m.signatureReportEdgeActivation!==true||m.schema!=='iberfit.production.release.v1'||m.promote!==true||m.target!=='iberfit-m26-production'||m.domain!=='app.iberfit.cl'||m.sourceBranch!=='canary/rc74-4'||m.frontendOnly!==true||m.datedTrainingMode!=='active'||m.backendActivationProof!=='verified-dated-sql-edge'||m.sourceSha!==sourceSha||!/^[a-f0-9]{40}$/u.test(sourceSha||'')||sourceSha===PREVIOUS||m.expectedPreviousLiveSha!==PREVIOUS||expectedPreviousLiveSha!==PREVIOUS||['brand2027ReportEdgeActivation','brand2027ReportContinuation','gx350BackendActivation','postGx350StableFrontend','postGx350Continuation'].some(k=>m[k]!==undefined&&m[k]!==false))fail('MARKER');
+ if(m.ultimate360ReportEdgeActivation!==true||m.signatureReportEdgeActivation!==true||m.schema!=='iberfit.production.release.v1'||m.promote!==true||m.target!=='iberfit-m26-production'||m.domain!=='app.iberfit.cl'||m.sourceBranch!=='canary/rc74-4'||m.frontendOnly!==true||m.datedTrainingMode!=='active'||m.backendActivationProof!=='verified-dated-sql-edge'||m.sourceSha!==sourceSha||!/^[a-f0-9]{40}$/u.test(sourceSha||'')||sourceSha===PREVIOUS||m.expectedPreviousLiveSha!==PREVIOUS||expectedPreviousLiveSha!==PREVIOUS||['brand2027ReportEdgeActivation','brand2027ReportContinuation','gx350BackendActivation','postGx350StableFrontend','postGx350Continuation','ultimate360ReportContinuation'].some(k=>m[k]!==undefined&&m[k]!==false))fail('MARKER');
  return true;
 }
 export function verifyUltimatePaths(backend,operational){
@@ -29,7 +29,43 @@ export function verifyUltimatePaths(backend,operational){
  if(!Array.isArray(operational)||operational.some(p=>!OPS.has(p)))fail('SOURCE_DRIFT');
  return true;
 }
+// Exact published ULTIMATE source, attested by production promotion run 49341313621.
+// A Pages continuation may read the already activated report packages, never deploy them.
+export const ULTIMATE_LIVE_BASE='e68cde8d629111b28e17d236ed2442854cdadbda';
+const SHA=/^[a-f0-9]{40}$/u;
+const CONTINUATION_CONFLICTS=Object.freeze(['signatureReportEdgeActivation','ultimate360ReportEdgeActivation','brand2027ReportEdgeActivation','brand2027ReportContinuation','gx350BackendActivation','postGx350StableFrontend','postGx350Continuation']);
+export function validateUltimateContinuation(m,{sourceSha,expectedPreviousLiveSha}={}){
+ if(m?.ultimate360ReportContinuation===undefined)return false;
+ if(m.ultimate360ReportContinuation!==true||m.schema!=='iberfit.production.release.v1'||m.promote!==true||
+  m.target!=='iberfit-m26-production'||m.domain!=='app.iberfit.cl'||m.sourceBranch!=='canary/rc74-4'||
+  m.frontendOnly!==true||m.datedTrainingMode!=='active'||m.backendActivationProof!=='verified-dated-sql-edge'||
+  !SHA.test(sourceSha||'')||!SHA.test(expectedPreviousLiveSha||'')||sourceSha===expectedPreviousLiveSha||
+  sourceSha!==m.sourceSha||expectedPreviousLiveSha!==m.expectedPreviousLiveSha||
+  CONTINUATION_CONFLICTS.some(k=>m[k]!==undefined&&m[k]!==false))fail('CONTINUATION_MARKER');
+ return true;
+}
+export function verifyUltimateContinuationProtectedDelta(paths){
+ if(!Array.isArray(paths)||paths.some(p=>typeof p!=='string'||!p||p===CONTRACT||
+  /^(?:supabase|backend|scripts\/auth|security)(?:\/|$)/u.test(p)))fail('CONTINUATION_BACKEND_DRIFT');
+ return true;
+}
 export function verifyUltimateScope(m,ctx){
+ if(validateUltimateContinuation(m,ctx)){
+  const {sourceSha,expectedPreviousLiveSha}=ctx;
+  git(['merge-base','--is-ancestor',CANDIDATE,ULTIMATE_LIVE_BASE]);
+  git(['merge-base','--is-ancestor',ULTIMATE_REHEARSAL_SHA,ULTIMATE_LIVE_BASE]);
+  git(['merge-base','--is-ancestor',ULTIMATE_LIVE_BASE,expectedPreviousLiveSha]);
+  git(['merge-base','--is-ancestor',expectedPreviousLiveSha,sourceSha]);
+  verifyUltimateContinuationProtectedDelta(diff(ULTIMATE_LIVE_BASE,expectedPreviousLiveSha));
+  verifyUltimateContinuationProtectedDelta(diff(ULTIMATE_LIVE_BASE,sourceSha));
+  // The canonical report contract is materialized into the live Edge bundle.
+  // Check its blob and the original report-package sources against the rehearsed candidate.
+  for(const path of [...ULTIMATE_EDGE_PATHS,CONTRACT])
+   if(git(['rev-parse',ULTIMATE_LIVE_BASE+':'+path]).toString().trim()!==git(['rev-parse',CANDIDATE+':'+path]).toString().trim())fail('CONTINUATION_BASE_BLOB_DRIFT');
+  ultimatePackages();
+  // No path exemptions; verifySignatureReportLive performs fresh byte-level readback.
+  return Object.freeze({paths:Object.freeze([]),sourceSha,ultimate360:true,continuation:true,backendMutationsAuthorized:false});
+ }
  if(!validateUltimateMarker(m,ctx))return null;
  const {sourceSha}=ctx;
  git(['merge-base','--is-ancestor',PREVIOUS,CANDIDATE]);
