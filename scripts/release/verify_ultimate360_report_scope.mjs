@@ -1,0 +1,51 @@
+// ULTIMATE 360 independent exact report-only scope. No generic backend exception.
+import {execFileSync} from 'node:child_process';
+import {ultimatePackages,CANDIDATE,PREVIOUS} from '../ops/ultimate360-report-scope.mjs';
+export {PREVIOUS as ULTIMATE_PREVIOUS};
+export const ULTIMATE_REHEARSAL=Object.freeze({
+ sha:'8d94d01784a9de3f906b97628206fa6016a29203',run:49309638780,branch:'ops/ultimate360-report-edge-recovery-20261214',
+ name:'IBERFIT ULTIMATE 360 isolated report Edge rollback',artifactId:16764129341,
+ artifactDigest:'sha256:a8fcb91041c8192935c2b5dec98435481dfdcab73fca321bf41f4d34d72e98c4',
+ artifactName:'ultimate360-report-edge-recovery-49309638780'
+});
+export const ULTIMATE_EDGE_PATHS=Object.freeze([
+ 'supabase/functions/iberfit-iri-report-emission-v1/index.ts',
+ 'supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-first-session.js',
+ 'supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-report-measurements.js',
+ 'supabase/functions/iberfit-evolution-report-emission-v1/pdf-renderer.js'
+]);
+const CONTRACT='src/m26/workflows/report-trend-contract.js';
+const OPS=new Set(["scripts/release/verify_signature_report_edges.mjs","scripts/ops/signature-report-prod-activation.mjs","scripts/release/verify_backend_preactivated.mjs","tests/signature_report_release.test.mjs",".github/workflows/m44-encrypted-disaster-recovery.yml",".github/workflows/connected360-android-native-qa.yml","scripts/release/verify_ultimate360_report_scope.mjs","scripts/ops/ultimate360-report-scope.mjs","scripts/ops/ultimate360-report-edge-recovery.json","scripts/ops/ultimate360-report-edge-recovery.mjs",".github/workflows/ultimate360-report-edge-recovery.yml"]);
+const REHEARSED=Object.freeze({'scripts/ops/ultimate360-report-scope.mjs':'b645e294b6675e91e2e11f0064900ef3b6870f73','scripts/ops/ultimate360-report-edge-recovery.json':'3cdfcfd0c18d11e6f270bb1a371a4646109eda9d'});
+const fail=c=>{throw Error('SIGNATURE_REPORT_RELEASE_ULTIMATE_'+c)};
+const git=args=>execFileSync('/usr/bin/git',args,{stdio:['ignore','pipe','pipe'],timeout:20000,maxBuffer:16*1024*1024});
+const diff=(a,b)=>git(['diff','--name-only','--no-renames',a,b]).toString().trim().split(/\r?\n/u).filter(Boolean);
+export function validateUltimateMarker(m,{sourceSha,expectedPreviousLiveSha}={}){
+ if(m?.ultimate360ReportEdgeActivation===undefined)return false;
+ if(m.ultimate360ReportEdgeActivation!==true||m.signatureReportEdgeActivation!==true||m.schema!=='iberfit.production.release.v1'||m.promote!==true||m.target!=='iberfit-m26-production'||m.domain!=='app.iberfit.cl'||m.sourceBranch!=='canary/rc74-4'||m.frontendOnly!==true||m.datedTrainingMode!=='active'||m.backendActivationProof!=='verified-dated-sql-edge'||m.sourceSha!==sourceSha||!/^[a-f0-9]{40}$/u.test(sourceSha||'')||sourceSha===PREVIOUS||m.expectedPreviousLiveSha!==PREVIOUS||expectedPreviousLiveSha!==PREVIOUS||['brand2027ReportEdgeActivation','brand2027ReportContinuation','gx350BackendActivation','postGx350StableFrontend','postGx350Continuation'].some(k=>m[k]!==undefined&&m[k]!==false))fail('MARKER');
+ return true;
+}
+export function verifyUltimatePaths(backend,operational){
+ if(!Array.isArray(backend)||backend.length!==ULTIMATE_EDGE_PATHS.length||new Set(backend).size!==backend.length||backend.some(p=>!ULTIMATE_EDGE_PATHS.includes(p)))fail('BACKEND_SCOPE');
+ if(!Array.isArray(operational)||operational.some(p=>!OPS.has(p)))fail('SOURCE_DRIFT');
+ return true;
+}
+export function verifyUltimateScope(m,ctx){
+ if(!validateUltimateMarker(m,ctx))return null;
+ const {sourceSha}=ctx;
+ git(['merge-base','--is-ancestor',PREVIOUS,CANDIDATE]);
+ git(['merge-base','--is-ancestor',CANDIDATE,sourceSha]);
+ const backend=diff(PREVIOUS,sourceSha).filter(p=>/^(supabase\/|backend\/|scripts\/auth\/|security\/)/u.test(p));
+ verifyUltimatePaths(backend,diff(CANDIDATE,sourceSha));
+ for(const path of [...ULTIMATE_EDGE_PATHS,CONTRACT])if(git(['rev-parse',sourceSha+':'+path]).toString().trim()!==git(['rev-parse',CANDIDATE+':'+path]).toString().trim())fail('BLOB_DRIFT');
+ for(const [path,sha] of Object.entries(REHEARSED))if(git(['rev-parse',sourceSha+':'+path]).toString().trim()!==sha)fail('REHEARSED_SOURCE_DRIFT');
+ ultimatePackages();
+ return Object.freeze({paths:ULTIMATE_EDGE_PATHS,sourceSha,ultimate360:true,backendMutationsAuthorized:false});
+}
+export function assertUltimateRehearsal(run,jobs,artifacts){
+ const e=ULTIMATE_REHEARSAL;
+ if(run?.id!==e.run||run.head_sha!==e.sha||run.head_branch!==e.branch||run.name!==e.name||run.event!=='push'||run.status!=='completed'||run.conclusion!=='success')fail('REHEARSAL');
+ if(!Array.isArray(jobs?.jobs)||!jobs.jobs.some(x=>x.name==='static'&&x.conclusion==='success')||!jobs.jobs.some(x=>x.name==='isolated-qa'&&x.conclusion==='success'&&x.steps?.some(s=>s.name==='Rehearse exact old and new packages in disposable QA aliases'&&s.conclusion==='success')&&x.steps?.some(s=>s.name==='Clean only verified run-specific aliases'&&s.conclusion==='success')))fail('REHEARSAL_JOBS');
+ if(!Array.isArray(artifacts?.artifacts)||!artifacts.artifacts.some(x=>x.id===e.artifactId&&x.name===e.artifactName&&x.digest===e.artifactDigest&&x.expired===false))fail('REHEARSAL_ARTIFACT');
+ return true;
+}

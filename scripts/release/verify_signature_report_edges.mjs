@@ -2,6 +2,8 @@
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {gitBlob} from '../ops/gx350_edge_scope.mjs';
+import {ultimatePackages} from '../ops/ultimate360-report-scope.mjs';
+import {verifyUltimateScope} from './verify_ultimate360_report_scope.mjs';
 import {BRAND2027_CANDIDATE,BRAND2027_PREVIOUS,brand2027Packages} from '../ops/brand2027-report-scope.mjs';
 export const CANDIDATE='3b0c627376261e5d72dc81008d8ed244763093ae',PREVIOUS='6f85d1f5a936d73104d594fbae207106d58a8001',REHEARSAL='d4b3f3726c8e9c4036a31fa8eece188c42381f82';
 export const PROD='pjhmrhejsoofmouedavw',QA='gjztkdwfmunnzhtvxrsu';
@@ -74,6 +76,8 @@ export function verifyBrand2027ContinuationProtectedDelta(paths){
 }
 export function verifySignatureReportScope({sourceSha,expectedPreviousLiveSha}={}){
  const m=JSON.parse(readFileSync('.iberfit/production-release.json','utf8'));
+ const ultimate=verifyUltimateScope(m,{sourceSha,expectedPreviousLiveSha});
+ if(ultimate)return ultimate;
  if(validateBrand2027Continuation(m,{sourceSha,expectedPreviousLiveSha})){
   // The exact live predecessor and candidate must descend from the certified
   // 2027 backend baseline. No net protected-file changes in either tree.
@@ -108,7 +112,9 @@ export function verifySignatureReportScope({sourceSha,expectedPreviousLiveSha}={
  for(const p of backend)if(git(['rev-parse',sourceSha+':'+p]).toString().trim()!==git(['rev-parse',CANDIDATE+':'+p]).toString().trim())fail('EDGE_BLOB_DRIFT');
  return Object.freeze({paths:EDGE_PATHS,sourceSha,backendMutationsAuthorized:false});
 }
-export function reportPackages({brand2027=false}={}){
+export function reportPackages({brand2027=false,ultimate360=false}={}){
+ if(typeof ultimate360!=='boolean'||ultimate360&&brand2027)fail('ULTIMATE_MODE');
+ if(ultimate360)return ultimatePackages();
  if(brand2027===true)return brand2027Packages();
  if(brand2027!==false)fail('BRAND2027_MODE');
  const m=JSON.parse(git(['show',REHEARSAL+':scripts/ops/signature-report-edge-recovery.json']).toString('utf8'));
@@ -189,20 +195,30 @@ export function verifyInvite(raw){
  return true;
 }
 const proofs=new WeakSet();
-export async function verifySignatureReportLive(raw,token,{brand2027=false}={}){
- verifyInvite(raw);const packages=reportPackages({brand2027}),snapshots=[];
+export async function verifySignatureReportLive(raw,token,{brand2027=false,ultimate360=false}={}){
+ verifyInvite(raw);const packages=reportPackages({brand2027,ultimate360}),snapshots=[];
  for(const f of packages){const p=await reconcileReport(f,raw,token);if(p.state!=='candidate')fail('NOT_ACTIVATED_'+f.slug);snapshots.push(Object.freeze(p))}
- const proof=Object.freeze({snapshots:Object.freeze(snapshots),brand2027});
+ const proof=Object.freeze({snapshots:Object.freeze(snapshots),brand2027,ultimate360});
  proofs.add(proof);assertSignatureReportLiveProof(await management(PROD,'/functions',token),proof);
  return proof;
 }
 export function assertSignatureReportLiveProof(raw,proof){
  if(!proofs.has(proof)||proof.snapshots.length!==2)fail('LIVE_PROOF_REQUIRED');
  verifyInvite(raw);
- for(const f of reportPackages({brand2027:proof.brand2027})){
+ for(const f of reportPackages({brand2027:proof.brand2027,ultimate360:proof.ultimate360})){
   const p=proof.snapshots.find(x=>x.slug===f.slug);if(!p||p.state!=='candidate'||p.files!==f.candidate.length)fail('LIVE_PROOF_SHAPE');
   const {state,files,...meta}=p;
   if(JSON.stringify(metadata(raw,f))!==JSON.stringify(meta))fail('LIVE_PROOF_DRIFT');
+ }
+ return true;
+}
+
+export async function verifyUltimateQaPackages(token){
+ const rows=await management(QA,'/functions',token),packages=ultimatePackages();
+ for(const f of packages){
+  const before=metadata(rows,f),files=await management(QA,'/functions/'+f.slug+'/body',token);
+  const after=metadata(await management(QA,'/functions',token),f);
+  if(JSON.stringify(before)!==JSON.stringify(after)||!matchesPackage(files,f.candidate,before.entry,f.slug))fail('ULTIMATE_QA_PACKAGE_DRIFT_'+f.slug);
  }
  return true;
 }

@@ -4,12 +4,17 @@ import {readFileSync,writeFileSync,mkdirSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {verifySignatureReportScope,reportPackages,management,reconcileReport,verifySignatureReportLive,verifyInvite,PROD,QA,PREVIOUS,REHEARSAL,REHEARSAL_RUN,BRAND2027_REHEARSAL,assertBrand2027Rehearsal,listRows} from '../release/verify_signature_report_edges.mjs';
+import {ULTIMATE_PREVIOUS,ULTIMATE_REHEARSAL,assertUltimateRehearsal} from '../release/verify_ultimate360_report_scope.mjs';
+import {verifyUltimateQaPackages} from '../release/verify_signature_report_edges.mjs';
 import {verifySourceQaGates} from '../release/verify_source_qa_gates.mjs';
 import {evaluateM44OffsiteRecovery} from '../data-safety/check_m44_offsite_recovery_readiness.mjs';
 const REPO='iberfit/iberfit-m26-app',CANARY='canary/rc74-4';
 const fail=c=>{throw Error('SIGNATURE_REPORT_ACTIVATION_'+c)};
 const git=args=>execFileSync('/usr/bin/git',args,{encoding:'utf8',timeout:20000,maxBuffer:1024*1024}).trim();
 const marker=JSON.parse(readFileSync('.iberfit/production-release.json','utf8'));
+const ultimate=marker.ultimate360ReportEdgeActivation===true;
+const previous=ultimate?ULTIMATE_PREVIOUS:PREVIOUS;
+const mode={brand2027:marker.brand2027ReportEdgeActivation===true,ultimate360:ultimate};
 const token=process.env.SUPABASE_ACCESS_TOKEN,ghToken=process.env.GH_ACTIONS_TOKEN;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function gh(path){
@@ -19,13 +24,13 @@ async function gh(path){
 function context(){
  const head=git(['rev-parse','HEAD']),source=git(['rev-parse','HEAD^']);
  if(process.env.GITHUB_REPOSITORY!==REPO||process.env.GITHUB_EVENT_NAME!=='push'||head!==process.env.GITHUB_SHA||process.env.GITHUB_REF_NAME!=='release/prod-'+source.slice(0,12)||git(['diff','--name-only',source,head])!=='.iberfit/production-release.json'||marker.sourceSha!==source||!ghToken||ghToken.length<16)fail('PROTECTED_CONTEXT');
- if(!verifySignatureReportScope({sourceSha:source,expectedPreviousLiveSha:PREVIOUS}))fail('MARKER_SCOPE');
+ if(!verifySignatureReportScope({sourceSha:source,expectedPreviousLiveSha:previous}))fail('MARKER_SCOPE');
  return source;
 }
 async function identities(source){
  const branch=await gh('/git/ref/heads/canary/rc74-4');
  if(branch.object?.sha!==source)fail('CANARY_HEAD_DRIFT');
- for(const [host,sha,ref,env] of [['m26-canary.iberfit.cl',source,QA,'QA'],['app.iberfit.cl',PREVIOUS,PROD,'PRODUCTION']]){
+ for(const [host,sha,ref,env] of [['m26-canary.iberfit.cl',source,QA,'QA'],['app.iberfit.cl',previous,PROD,'PRODUCTION']]){
   const r=await fetch('https://'+host+'/m26/version.json?signature='+source,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)});
   if(!r.ok)fail('IDENTITY_HTTP');
   const v=await r.json();
@@ -36,6 +41,11 @@ async function identities(source){
  }
 }
 async function rehearsal(){
+ if(ultimate){
+  const e=ULTIMATE_REHEARSAL;
+  assertUltimateRehearsal(await gh('/actions/runs/'+e.run),await gh('/actions/runs/'+e.run+'/jobs?per_page=100'),await gh('/actions/runs/'+e.run+'/artifacts?per_page=100'));
+  console.log('SIGNATURE_REPORT_ULTIMATE_REHEARSAL_VERIFIED:'+e.run);return;
+ }
  if(marker.brand2027ReportEdgeActivation===true){
   const e=BRAND2027_REHEARSAL;
   const r=await gh('/actions/runs/'+e.run);
@@ -78,7 +88,8 @@ async function probe(f){
 async function activate(source){
  if(!token||token.length<16)fail('MANAGEMENT_TOKEN');
  await rehearsal();await gates(source);await identities(source);
- const packages=reportPackages({brand2027:marker.brand2027ReportEdgeActivation===true}),before=await management(PROD,'/functions',token),other=otherIdentity(before,packages);
+ if(ultimate){await verifyUltimateQaPackages(token);console.log('SIGNATURE_REPORT_ULTIMATE_QA_EXACT_PACKAGES_VERIFIED');}
+ const packages=reportPackages(mode),before=await management(PROD,'/functions',token),other=otherIdentity(before,packages);
  verifyInvite(before);
  // Inspect both exact old/candidate packages before the first write.
  for(const f of packages)await reconcileReport(f,before,token);
@@ -104,7 +115,7 @@ async function activate(source){
  }
  const final=await management(PROD,'/functions',token);
  if(otherIdentity(final,packages)!==other)fail('OTHER_EDGE_DRIFT');
- await verifySignatureReportLive(final,token,{brand2027:marker.brand2027ReportEdgeActivation===true});
+ await verifySignatureReportLive(final,token,mode);
  await identities(source);
  console.log('SIGNATURE_REPORT_ACTIVATION_GREEN:edges=2:sql_writes=0:hosted_auth_writes=0');
 }
