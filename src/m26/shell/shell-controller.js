@@ -632,6 +632,12 @@ export function createShellController({ root, store, renderRoute = () => '', get
     const active=root.ownerDocument?.activeElement;
     const focusedMore=active?.closest?.('details.m26-client-bottom-nav-more,details.m26-mobile-more');
     const professionalMore=focusedMore?.matches?.('details.m26-mobile-more')===true;
+    // Native summaries are not editable controls: never hold the render lease
+    // just because one is focused. Preserve focus across a same-workspace
+    // replacement only for an explicitly identified, unambiguous disclosure.
+    const focusedDisclosure=sameWorkspace&&active?.matches?.('details[id] > summary')&&root.contains?.(active)
+      ?active.parentElement:null;
+    const focusedDisclosureId=focusedDisclosure?.id||null;
     const focusedMoreKey=sameWorkspace&&focusedMore&&root.contains?.(focusedMore)
       ?active.matches?.('summary')?'summary':active.hasAttribute?.('data-m26-client-context-guide-open')?'guide':active.getAttribute?.('data-m26-area')||null
       :null;
@@ -684,6 +690,11 @@ export function createShellController({ root, store, renderRoute = () => '', get
           ?item.hasAttribute?.('data-m26-client-context-guide-open')
           :item.getAttribute?.('data-m26-area')===focusedMoreKey):null;
       const target=destination||summary;
+      if(target&&(!target.getClientRects||target.getClientRects().length>0))target.focus?.({preventScroll:true});
+    }
+    if(!focusedMoreKey&&focusedDisclosureId&&root.ownerDocument?.activeElement===root.ownerDocument?.body){
+      const matches=[...(root.querySelectorAll?.('details[id]')||[])].filter(node=>node.id===focusedDisclosureId);
+      const target=matches.length===1?matches[0].querySelector?.(':scope > summary'):null;
       if(target&&(!target.getClientRects||target.getClientRects().length>0))target.focus?.({preventScroll:true});
     }
     markQaShellStage('enhancements-complete',area,Date.now()-shellStartedAt);

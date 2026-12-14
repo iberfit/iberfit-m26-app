@@ -185,6 +185,13 @@ async function openCoachSavedViews(page,{keyboard=false}={}){
   if(keyboard){
     await summary.focus();
     await expect(summary).toBeFocused();
+    // Focus on a native disclosure must not pin the whole workspace. Prove
+    // that background commits continue and keyboard activation still works.
+    const revision=page.locator('[data-qa-refresh-revision]');
+    const before=Number(await revision.getAttribute('data-qa-refresh-revision'));
+    await page.evaluate(()=>globalThis.__IBERFIT_COACH_FORM_QA__.startRefreshBurst({count:20,intervalMs:8}));
+    await expect.poll(async()=>Number(await revision.getAttribute('data-qa-refresh-revision'))).toBeGreaterThanOrEqual(before+20);
+    await expect(summary).toBeFocused();
     await summary.press('Enter');
   }else await summary.click();
   await expect(toolbar).toHaveJSProperty('open',true);

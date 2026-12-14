@@ -382,6 +382,16 @@ test('Device Experience Gate validates representative tasks by role and device',
     const metrics=await layoutMetrics(page);
     expect(metrics.horizontalOverflow,task.id+' must not overflow horizontally').toBe(false);
 
+    // The editorial journey is intentionally collapsed. Audit the actual
+    // expanded composition, then restore the initial state for other tasks.
+    const method=task.id==='client-hoy'?page.locator('details.m26-client-home-method-disclosure'):null;
+    if(method){
+      await expect(method).toHaveJSProperty('open',false);
+      await expect(method.locator('section[data-m26-client-training-journey]')).toBeHidden();
+      await method.locator(':scope > summary').click();
+      await expect(method).toHaveJSProperty('open',true);
+      await expect(method.locator('section[data-m26-client-training-journey]')).toBeVisible();
+    }
     const lightSurfaces=await lightSurfaceViolations(page);
     expect(
       lightSurfaces,
@@ -412,6 +422,9 @@ test('Device Experience Gate validates representative tasks by role and device',
         await journey.locator('#qa-unapproved-white-island').evaluate(node=>node.remove());
       }
       expect(await lightSurfaceViolations(page)).toEqual([]);
+      await method.locator(':scope > summary').click();
+      await expect(method).toHaveJSProperty('open',false);
+      await expect(journey).toBeHidden();
     }
     expect(metrics.shellVisible).toBe(true);
     expect(metrics.mainWidth).toBeGreaterThan(viewport.width*0.55);
