@@ -1,0 +1,46 @@
+# Exact-source dry run. No secrets, backend requests or production marker commits.
+name: IBERFIT ULTIMATE 360 exact release scope preflight
+on:
+  push:
+    branches: ['ops/ultimate360-final-scope-preflight-20261214']
+    paths: ['.github/workflows/ultimate360-final-scope-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  exact-release-scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '5935f851e5fc8a5547888f7816b6ebff6a380c29'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Certify actual release package materialization and exact marker scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '5935f851e5fc8a5547888f7816b6ebff6a380c29'
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          import {ultimatePackages,PREVIOUS,CANDIDATE,ULTIMATE_REHEARSAL_SHA} from './scripts/ops/ultimate360-report-scope.mjs';
+          import {verifyUltimateScope} from './scripts/release/verify_ultimate360_report_scope.mjs';
+          import {reportPackages} from './scripts/release/verify_signature_report_edges.mjs';
+          const source='5935f851e5fc8a5547888f7816b6ebff6a380c29';
+          const marker={schema:'iberfit.production.release.v1',promote:true,target:'iberfit-m26-production',domain:'app.iberfit.cl',sourceBranch:'canary/rc74-4',frontendOnly:true,datedTrainingMode:'active',backendActivationProof:'verified-dated-sql-edge',sourceSha:source,expectedPreviousLiveSha:PREVIOUS,signatureReportEdgeActivation:true,ultimate360ReportEdgeActivation:true};
+          const scope=verifyUltimateScope(marker,{sourceSha:source,expectedPreviousLiveSha:PREVIOUS});
+          assert.equal(scope.ultimate360,true);assert.equal(scope.paths.length,4);assert.equal(scope.backendMutationsAuthorized,false);
+          const packages=ultimatePackages();
+          assert.deepEqual(packages.map(f=>[f.prior.length,f.candidate.length]),[[15,15],[7,7]]);
+          assert.deepEqual(reportPackages({ultimate360:true}),packages);
+          assert.equal(packages.reduce((n,f)=>n+f.candidate.filter(x=>f.prior.find(y=>y.name===x.name)?.blob!==x.blob).length,0),5);
+          assert.throws(()=>verifyUltimateScope({...marker,expectedPreviousLiveSha:CANDIDATE},{sourceSha:source,expectedPreviousLiveSha:CANDIDATE}));
+          assert.throws(()=>verifyUltimateScope({...marker,sourceSha:ULTIMATE_REHEARSAL_SHA},{sourceSha:ULTIMATE_REHEARSAL_SHA,expectedPreviousLiveSha:PREVIOUS}));
+          const files=execFileSync('git',['diff','--name-only',CANDIDATE,source],{encoding:'utf8'}).trim().split('\n');
+          assert.equal(files.length,12);
+          console.log('ULTIMATE_RELEASE_SCOPE_PREFLIGHT_GREEN:packages=2:blobs=44:changes=5:protectedPaths=4:operations=12:productionWrites=0');
+          NODE
