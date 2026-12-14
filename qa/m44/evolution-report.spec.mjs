@@ -90,6 +90,10 @@ test('M44 official brand font assets and logo are loaded in the real DOM',async(
   for(const path of [
     '/m26/fonts/inter-latin-wght-normal.woff2',
     '/m26/fonts/source-serif-4-latin-wght-normal.woff2',
+    '/m26/fonts/report-inter-regular.ttf',
+    '/m26/fonts/report-inter-bold.ttf',
+    '/m26/fonts/report-serif-regular.ttf',
+    '/m26/fonts/report-serif-bold.ttf',
     '/public/isotipo-iberfit.png',
     '/m26/assets/brand/2027/iberfit-isotipo-dorado.svg',
     '/m26/assets/brand/2027/iberfit-firma-oscuro.svg',
@@ -98,22 +102,33 @@ test('M44 official brand font assets and logo are loaded in the real DOM',async(
     expect(response.status(),path).toBe(200);
     expect((await response.body()).byteLength,path).toBeGreaterThan(300);
   }
-  const proof=await page.evaluate(()=>({
-    titleFont:getComputedStyle(document.querySelector('.m44-cover h1')).fontFamily,
-    bodyFont:getComputedStyle(document.body).fontFamily,
-    logoReady:document.querySelector('.m44-brand img')?.naturalWidth>0,
-    logoSource:document.querySelector('.m44-brand img')?.currentSrc,
-    coverBackground:getComputedStyle(document.querySelector('.m44-cover')).backgroundColor,
-    serifLoaded:document.fonts.check('16px "Source Serif 4 Variable"'),
-    interLoaded:document.fonts.check('16px "Inter Variable"'),
-  }));
-  expect(proof.titleFont).toContain('Source Serif 4 Variable');
-  expect(proof.bodyFont).toContain('Inter Variable');
+  const proof=await page.evaluate(async()=>{
+    // A fallback family can make fonts.check() return true even if the named
+    // face does not exist. Load both actual static programs for each family.
+    const fontPrograms=await Promise.all(['IBERFIT Report Serif','IBERFIT Report Inter'].map(async family=>{
+      const [regular,bold]=await Promise.all([400,700].map(weight=>
+        document.fonts.load(weight+' 16px "'+family+'"','Áéñ 0123456789')));
+      const loaded=faces=>faces.length>0&&faces.every(face=>face.status==='loaded'&&face.family.replace(/["']/gu,'')===family);
+      return {family,regular:loaded(regular),bold:loaded(bold),distinct:regular.length>0&&bold.length>0&&regular.every(face=>!bold.includes(face))};
+    }));
+    return {
+      titleFont:getComputedStyle(document.querySelector('.m44-cover h1')).fontFamily,
+      bodyFont:getComputedStyle(document.body).fontFamily,
+      logoReady:document.querySelector('.m44-brand img')?.naturalWidth>0,
+      logoSource:document.querySelector('.m44-brand img')?.currentSrc,
+      coverBackground:getComputedStyle(document.querySelector('.m44-cover')).backgroundColor,
+      fontPrograms,
+    };
+  });
+  expect(proof.titleFont).toContain('IBERFIT Report Serif');
+  expect(proof.bodyFont).toContain('IBERFIT Report Inter');
   expect(proof.logoReady).toBe(true);
   expect(proof.logoSource).toContain('/m26/assets/brand/2027/iberfit-firma-oscuro.svg');
   expect(proof.coverBackground).toBe('rgb(11, 19, 16)');
-  expect(proof.serifLoaded).toBe(true);
-  expect(proof.interLoaded).toBe(true);
+  expect(proof.fontPrograms).toEqual([
+    {family:'IBERFIT Report Serif',regular:true,bold:true,distinct:true},
+    {family:'IBERFIT Report Inter',regular:true,bold:true,distinct:true},
+  ]);
 });
 
 

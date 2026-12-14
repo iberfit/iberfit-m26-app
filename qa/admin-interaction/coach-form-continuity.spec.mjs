@@ -174,6 +174,25 @@ test('Coach client onboarding inputs and selects survive background shell refres
   expect(errors,browserName+' emitted browser errors').toEqual([]);
 });
 
+// The compact directory deliberately keeps saved views collapsed initially.
+// Exercise the real disclosure before testing the same live form controls.
+async function openCoachSavedViews(page,{keyboard=false}={}){
+  const toolbar=page.locator('details[data-coach-productivity-toolbar]');
+  const summary=toolbar.locator(':scope > summary');
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar).toHaveJSProperty('open',false);
+  await expect(toolbar.locator('[data-coach-view-name]')).toBeHidden();
+  if(keyboard){
+    await summary.focus();
+    await expect(summary).toBeFocused();
+    await summary.press('Enter');
+  }else await summary.click();
+  await expect(toolbar).toHaveJSProperty('open',true);
+  await expect(toolbar.locator('[data-coach-view-name]')).toBeVisible();
+  await expect(toolbar.locator('[data-coach-save-view]')).toBeVisible();
+  return toolbar;
+}
+
 test('Coach productivity is a dark V3 surface and its controls remain interactive',async({page,browserName})=>{
   const errors=browserErrors(page);
   await page.goto('/qa/admin-interaction/coach-form-continuity.fixture.html',{waitUntil:'domcontentloaded'});
@@ -197,6 +216,7 @@ test('Coach productivity is a dark V3 surface and its controls remain interactiv
   expect(visual.inputBackground).not.toBe('rgb(255, 255, 255)');
   expect(visual.selectBackground).not.toBe('rgb(255, 255, 255)');
 
+  await openCoachSavedViews(page);
   const viewName=toolbar.locator('[data-coach-view-name]');
   await viewName.click();
   await page.evaluate(()=>globalThis.__IBERFIT_COACH_FORM_QA__.startRefreshBurst({count:28,intervalMs:8}));
@@ -252,6 +272,7 @@ test('Coach client list filters keep their exact DOM nodes through store refresh
   await refreshWhileSelecting(page,page.locator('[data-client-filter="stage"]'),'filter-stage','active');
   await refreshWhileSelecting(page,page.locator('[data-client-sort]'),'filter-sort','name');
 
+  const views=await openCoachSavedViews(page,{keyboard:true});
   const viewName=page.locator('[data-coach-view-name]');
   await rememberStableNode(viewName,'view-name');
   await viewName.click();
@@ -269,6 +290,7 @@ test('Coach client list filters keep their exact DOM nodes through store refresh
   await saved.selectOption({label:'Vista QA estable'});
   await expect(saved).not.toHaveValue('');
   await expectStableNode(saved,'saved-view');
+  await expect(views).toHaveJSProperty('open',true);
 
   await page.evaluate(()=>document.activeElement?.blur?.());
   await page.evaluate(()=>globalThis.__IBERFIT_COACH_FORM_QA__.setClientScenario('one'));
@@ -441,6 +463,7 @@ test('Focused form buttons never retain the persistent shell interaction lease',
   await page.goto('/qa/admin-interaction/coach-form-continuity.fixture.html',{waitUntil:'domcontentloaded'});
   await expect.poll(()=>page.evaluate(()=>globalThis.__IBERFIT_COACH_FORM_QA__?.mounted===true)).toBe(true);
 
+  await openCoachSavedViews(page);
   const button=page.locator('[data-coach-save-view]');
   await button.focus();
   await expect(button).toBeFocused();
