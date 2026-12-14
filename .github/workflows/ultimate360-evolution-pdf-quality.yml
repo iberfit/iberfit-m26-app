@@ -1,0 +1,84 @@
+# Existing M44 PDF job, executed on an isolated branch with the unchanged ULTIMATE candidate.
+name: IBERFIT ULTIMATE 360 exact evolution PDF quality
+on:
+  push:
+    branches: ['ops/ultimate360-qa-evolution-20261214']
+    paths: ['.github/workflows/ultimate360-evolution-pdf-quality.yml']
+permissions:
+  contents: read
+concurrency:
+  group: iberfit-ultimate360-evolution-pdf-quality
+  cancel-in-progress: false
+jobs:
+  pdf-broker-deno:
+    name: M44 trusted Edge issuer and real pdf-lib PDF bytes
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Compile exact Edge issuer and its PDF renderer
+        run: deno check --config supabase/functions/iberfit-evolution-report-emission-v1/deno.json supabase/functions/iberfit-evolution-report-emission-v1/index.ts
+      - name: Generate and re-open long monthly and reassessment PDFs from synthetic data
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/m44-reassessment-synthetic.pdf"
+          deno run --config supabase/functions/iberfit-evolution-report-emission-v1/deno.json --allow-net --allow-read --allow-write="$output,$output.watermark.pdf" qa/m44/pdf-issuer-smoke.mjs "$output"
+          test -s "$output"
+          if ! command -v pdftotext >/dev/null || ! command -v pdftoppm >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
+          pdftotext -layout "$output" "$RUNNER_TEMP/m44-reassessment-synthetic.txt"
+          for n in $(seq -w 1 12); do
+            grep -Fq "Prueba de fuerza $n" "$RUNNER_TEMP/m44-reassessment-synthetic.txt"
+          done
+          grep -Fq 'Comparaciones revisadas' "$RUNNER_TEMP/m44-reassessment-synthetic.txt"
+          if grep -Eqi 'gx-professional:|33333333-3333-4333-8333-|NO_PUBLICAR_NOTA_PRIVADA' "$RUNNER_TEMP/m44-reassessment-synthetic.txt"; then
+            echo 'M44_REASSESSMENT_PRIVATE_EVIDENCE_LEAK' >&2
+            exit 65
+          fi
+          pdftoppm -r 72 -f 1 -l 1 -singlefile "$output.watermark.pdf" "$RUNNER_TEMP/iri-watermark"
+          python3 - <<'PY'
+          import os
+          with open(os.environ['RUNNER_TEMP']+'/iri-watermark.ppm','rb') as f:
+              assert f.readline().strip()==b'P6'
+              w,h=map(int,f.readline().split())
+              assert f.readline().strip()==b'255'
+              pixels=f.read()
+          assert (w,h)==(400,400) and len(pixels)==w*h*3
+          background=(245,245,240)
+          changed=0
+          max_delta=0
+          for y in range(110,290):
+              for x in range(110,290):
+                  i=(y*w+x)*3
+                  delta=max(abs(a-b) for a,b in zip(pixels[i:i+3],background))
+                  max_delta=max(max_delta,delta)
+                  changed+=delta>=3
+          assert changed>1000, ('Watermark absent',changed)
+          assert 3<=max_delta<=12, ('Watermark too dark or absent',max_delta)
+          print('IRI_NORTE_WATERMARK_RASTER=GREEN',changed,max_delta)
+          PY
+          pdftoppm -png -r 96 "$output" "$RUNNER_TEMP/m44-reassessment-synthetic-page"
+          python3 - <<'PY'
+          import glob, os, struct
+          root=os.environ['RUNNER_TEMP']
+          pages=glob.glob(root+'/m44-reassessment-synthetic-page-*.png')
+          assert len(pages)>=2, 'Reassessment stress fixture must span multiple A4 pages'
+          for path in pages:
+              with open(path,'rb') as f:
+                  data=f.read(24)
+              assert data[:8]==b'\x89PNG\r\n\x1a\n'
+              width,height=struct.unpack('>II',data[16:24])
+              assert 790<=width<=800 and 1115<=height<=1130, (width,height)
+              assert os.path.getsize(path)>1024
+          print('M44_REASSESSMENT_A4_RASTER_AND_TEXT_SUCCESS',len(pages))
+          PY
+          rm -f "$output" "$output.watermark.pdf" "$RUNNER_TEMP/iri-watermark.ppm" "$RUNNER_TEMP/m44-reassessment-synthetic.txt" "$RUNNER_TEMP"/m44-reassessment-synthetic-page-*.png
+
