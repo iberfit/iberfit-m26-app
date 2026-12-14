@@ -15,7 +15,7 @@ export const ULTIMATE_EDGE_PATHS=Object.freeze([
  'supabase/functions/iberfit-evolution-report-emission-v1/pdf-renderer.js'
 ]);
 const CONTRACT='src/m26/workflows/report-trend-contract.js';
-const OPS=new Set(["scripts/release/verify_signature_report_edges.mjs","scripts/ops/signature-report-prod-activation.mjs","scripts/release/verify_backend_preactivated.mjs","tests/signature_report_release.test.mjs",".github/workflows/m44-encrypted-disaster-recovery.yml",".github/workflows/connected360-android-native-qa.yml","scripts/release/verify_ultimate360_report_scope.mjs","scripts/ops/ultimate360-report-scope.mjs"]);
+const OPS=new Set(["scripts/release/verify_signature_report_edges.mjs","scripts/ops/signature-report-prod-activation.mjs","scripts/release/verify_backend_preactivated.mjs","tests/signature_report_release.test.mjs",".github/workflows/m44-encrypted-disaster-recovery.yml",".github/workflows/connected360-android-native-qa.yml","scripts/release/verify_ultimate360_report_scope.mjs","scripts/ops/ultimate360-report-scope.mjs",".github/workflows/qa-real-write-cert.yml",".github/workflows/daily-use-visual-evidence.yml",".github/workflows/authenticated-client-interaction.yml",".github/workflows/admin-interaction-matrix.yml"]);
 const fail=c=>{throw Error('SIGNATURE_REPORT_RELEASE_ULTIMATE_'+c)};
 const git=args=>execFileSync('/usr/bin/git',args,{stdio:['ignore','pipe','pipe'],timeout:20000,maxBuffer:16*1024*1024});
 const diff=(a,b)=>git(['diff','--name-only','--no-renames',a,b]).toString().trim().split(/\r?\n/u).filter(Boolean);
