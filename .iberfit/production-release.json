@@ -1,0 +1,14 @@
+{
+  "schema": "iberfit.production.release.v1",
+  "promote": true,
+  "target": "iberfit-m26-production",
+  "domain": "app.iberfit.cl",
+  "sourceSha": "e68cde8d629111b28e17d236ed2442854cdadbda",
+  "sourceBranch": "canary/rc74-4",
+  "expectedPreviousLiveSha": "a922b7dbcc0701d01f095715d927f494b7dc3952",
+  "frontendOnly": true,
+  "datedTrainingMode": "active",
+  "backendActivationProof": "verified-dated-sql-edge",
+  "signatureReportEdgeActivation": true,
+  "ultimate360ReportEdgeActivation": true
+}
