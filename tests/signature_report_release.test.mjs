@@ -78,3 +78,22 @@ test('2027 Pages continuation is distinct from Edge activation and is fail close
  assert.equal(verifyBrand2027ContinuationProtectedDelta(['src/m26/wearables/controller.js']),true);
  for(const path of ['supabase/release-procedures/x.sql','supabase/functions/other/index.ts','backend/a','scripts/auth/a','security/a'])assert.throws(()=>verifyBrand2027ContinuationProtectedDelta([path]),/BRAND2027_CONTINUATION_BACKEND_DRIFT/u);
 });
+
+import {validateUltimateMarker,verifyUltimatePaths,assertUltimateRehearsal,ULTIMATE_REHEARSAL,ULTIMATE_EDGE_PATHS,ULTIMATE_PREVIOUS} from '../scripts/release/verify_ultimate360_report_scope.mjs';
+test('ULTIMATE report-only scope requires exact current predecessor and explicit independent activation',()=>{
+ const source='d036acd4b56f521ca83fa7e13d55c2167886e4fd',m={...marker,sourceSha:source,expectedPreviousLiveSha:ULTIMATE_PREVIOUS,ultimate360ReportEdgeActivation:true},c={sourceSha:source,expectedPreviousLiveSha:ULTIMATE_PREVIOUS};
+ assert.equal(validateUltimateMarker(m,c),true);
+ assert.equal(validateUltimateMarker({...m,ultimate360ReportEdgeActivation:undefined},c),false);
+ for(const [k,v] of Object.entries({ultimate360ReportEdgeActivation:false,signatureReportEdgeActivation:false,frontendOnly:false,expectedPreviousLiveSha:PREVIOUS,brand2027ReportEdgeActivation:true,brand2027ReportContinuation:true,gx350BackendActivation:true,datedTrainingMode:'closed',sourceSha:PREVIOUS}))assert.throws(()=>validateUltimateMarker({...m,[k]:v},c),/ULTIMATE_MARKER/u);
+ assert.equal(verifyUltimatePaths([...ULTIMATE_EDGE_PATHS],['scripts/release/verify_signature_report_edges.mjs']),true);
+ for(const path of ['supabase/migrations/x.sql','src/m26/workflows/report-trend-contract.js','src/m26/app/application.js','scripts/auth/a'])assert.throws(()=>verifyUltimatePaths([...ULTIMATE_EDGE_PATHS],[path]),/ULTIMATE_SOURCE_DRIFT/u);
+ assert.throws(()=>verifyUltimatePaths([...ULTIMATE_EDGE_PATHS,'supabase/functions/other/index.ts'],[]),/ULTIMATE_BACKEND_SCOPE/u);
+ assert.throws(()=>verifyUltimatePaths(ULTIMATE_EDGE_PATHS.slice(1),[]),/ULTIMATE_BACKEND_SCOPE/u);
+});
+test('ULTIMATE recovery authority requires exact run and nonexpired byte-attested artifact',()=>{
+ const e=ULTIMATE_REHEARSAL,r={id:e.run,head_sha:e.sha,head_branch:e.branch,name:e.name,event:'push',status:'completed',conclusion:'success'},j={jobs:[{name:'static',conclusion:'success'},{name:'isolated-qa',conclusion:'success',steps:[{name:'Rehearse exact old and new packages in disposable QA aliases',conclusion:'success'},{name:'Clean only verified run-specific aliases',conclusion:'success'}]}]},a={id:e.artifactId,name:e.artifactName,digest:e.artifactDigest,expired:false};
+ assert.equal(assertUltimateRehearsal(r,j,{artifacts:[a]}),true);
+ assert.throws(()=>assertUltimateRehearsal({...r,head_sha:CANDIDATE},j,{artifacts:[a]}),/ULTIMATE_REHEARSAL/u);
+ assert.throws(()=>assertUltimateRehearsal(r,{jobs:j.jobs.slice(0,1)},{artifacts:[a]}),/ULTIMATE_REHEARSAL_JOBS/u);
+ assert.throws(()=>assertUltimateRehearsal(r,j,{artifacts:[{...a,expired:true}]}),/ULTIMATE_REHEARSAL_ARTIFACT/u);
+});

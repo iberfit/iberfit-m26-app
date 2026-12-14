@@ -1,3 +1,4 @@
+# ULTIMATE 360 protected merge: renew exact-source evidence; trigger only, unchanged jobs, permissions and gates.
 # NG07 final release: recertify authenticated Client desktop/tablet/mobile after the observed QA bootstrap HTTP 500.
 # Trigger-only; no assertion, allowlist, concurrency, retry, permission or product logic change.
 # SIGNATURE exact preauth wordmark verification: renew existing exact-source gates; no job logic or permissions change.
