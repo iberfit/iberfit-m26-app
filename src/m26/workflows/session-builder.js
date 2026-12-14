@@ -9,11 +9,9 @@ import {runningPrescriptionAdvisories} from '../exercises/running-prescription-f
 import {swimmingPrescriptionAdvisories} from '../exercises/swimming-prescription-feedback.js';
 const GROUP_TYPES=new Set(['biserie','triserie','circuito','amrap','tabata']);
 function positiveInt(value,fallback,{min=1,max=100}={}){
-  if((typeof value!=='number'&&typeof value!=='string')||(typeof value==='string'&&!value.trim()))return fallback;
-  const n=Number(value);return Number.isInteger(n)&&n>=min&&n<=max?n:fallback;}
+  return evidenceNumber(value,{min,max,integer:true})??fallback;}
 function boundedNumber(value,fallback,{min=0,max=10}={}){
-  if((typeof value!=='number'&&typeof value!=='string')||(typeof value==='string'&&!value.trim()))return fallback;
-  const n=Number(value);return Number.isFinite(n)&&n>=min&&n<=max?n:fallback;}
+  return evidenceNumber(value,{min,max})??fallback;}
 function text(value,fallback='',max=120){const out=String(value??fallback).trim();return out.slice(0,max)||String(fallback);}
 function optionalText(input,fallback='',max=500){
   const candidate=input===undefined||input===null?fallback:input;
@@ -293,15 +291,15 @@ export function validateSessionDraft(draft,catalog){
  const errors=[],seenBlocks=new Set();
  if(!draft?.clientId)errors.push('clientId');
  if(!String(draft?.title||'').trim()||String(draft.title).length>120)errors.push('title');
- const duration=Number(draft?.durationMinutes);if(!Number.isInteger(duration)||duration<10||duration>240)errors.push('durationMinutes');
+ const duration=evidenceNumber(draft?.durationMinutes,{min:10,max:240,integer:true});if(duration===null)errors.push('durationMinutes');
  if(draft?.deliveryModality===null||(draft?.deliveryModality!==undefined&&!['presencial','guiada_en_app'].includes(normalizeAppointmentModality(draft.deliveryModality))))errors.push('deliveryModality');
  if(!Array.isArray(draft?.blocks)||!draft.blocks.length||draft.blocks.length>100)errors.push('blocks');
- for(const b of draft?.blocks||[]){
+ for(const b of Array.isArray(draft?.blocks)?draft.blocks:[]){
   if(!b?.id||seenBlocks.has(b.id)){errors.push(`blockId:${b?.id||'missing'}`);continue;}seenBlocks.add(b.id);
   if(b.type==='exercise'){
-   const sets=Number(b.sets),rest=Number(b.restSeconds),rpe=Number(b.targetRpe),rir=Number(b.targetRir);
+   const sets=evidenceNumber(b.sets,{min:1,max:100,integer:true}),rest=evidenceNumber(b.restSeconds,{min:0,max:3600}),rpe=evidenceNumber(b.targetRpe,{min:1,max:10}),rir=evidenceNumber(b.targetRir,{min:0,max:10});
    if(!catalog.has(b.exerciseId))errors.push(`exercise:${b.exerciseId}`);
-   if(!Number.isInteger(sets)||sets<1||sets>100||(!hasValidExerciseGoal(b,{...catalog.get?.(b.exerciseId),measurementProfile:b.measurementProfile}))||String(b.reps||'').length>40||String(b.plannedLoad||'').length>80||!Number.isFinite(rest)||rest<0||rest>3600||!Number.isFinite(rpe)||rpe<1||rpe>10||!Number.isFinite(rir)||rir<0||rir>10||String(b.tempo||'').length>40||String(b.prescriptionNotes||'').length>1000||String(b.progression||'').length>500)errors.push(`prescription:${b.exerciseId}`);
+   if(sets===null||(!hasValidExerciseGoal(b,{...catalog.get?.(b.exerciseId),measurementProfile:b.measurementProfile}))||String(b.reps||'').length>40||String(b.plannedLoad||'').length>80||rest===null||rpe===null||rir===null||String(b.tempo||'').length>40||String(b.prescriptionNotes||'').length>1000||String(b.progression||'').length>500)errors.push(`prescription:${b.exerciseId}`);
    if(metricErrors(b,{...catalog.get?.(b.exerciseId),measurementProfile:b.measurementProfile}).length)errors.push(`metrics:${b.exerciseId}`);
    if(b.alternativeId&&(!catalog.has(b.alternativeId)||b.alternativeId===b.exerciseId))errors.push(`alternative:${b.exerciseId}`);
   }else{
@@ -309,11 +307,11 @@ export function validateSessionDraft(draft,catalog){
    const ids=Array.isArray(b.exerciseIds)?b.exerciseIds:[],unique=[...new Set(ids)];
    const min=b.type==='biserie'?2:b.type==='triserie'?3:b.type==='circuito'?2:1;const max=b.type==='biserie'?2:b.type==='triserie'?3:12;
    if(ids.length!==unique.length||ids.length<min||ids.length>max)errors.push(`group:${b.id}`);
-   const rounds=Number(b.rounds);if(!Number.isInteger(rounds)||rounds<1||rounds>100)errors.push(`rounds:${b.id}`);
+   const rounds=evidenceNumber(b.rounds,{min:1,max:100,integer:true});if(rounds===null)errors.push(`rounds:${b.id}`);
    for(const id of ids){
     if(!catalog.has(id))errors.push(`exercise:${id}`);
-    const p=b.prescriptions?.[id],rest=Number(p?.restSeconds),rpe=Number(p?.targetRpe),rir=Number(p?.targetRir);
-    if(!p||(!hasValidExerciseGoal(p,{...catalog.get?.(id),measurementProfile:p?.measurementProfile}))||String(p.reps||'').length>40||String(p.plannedLoad||'').length>80||!Number.isFinite(rest)||rest<0||rest>3600||!Number.isFinite(rpe)||rpe<1||rpe>10||!Number.isFinite(rir)||rir<0||rir>10||String(p.tempo||'').length>40||String(p.prescriptionNotes||'').length>1000||String(p.progression||'').length>500)errors.push(`prescription:${id}`);
+    const p=b.prescriptions?.[id],rest=evidenceNumber(p?.restSeconds,{min:0,max:3600}),rpe=evidenceNumber(p?.targetRpe,{min:1,max:10}),rir=evidenceNumber(p?.targetRir,{min:0,max:10});
+    if(!p||(!hasValidExerciseGoal(p,{...catalog.get?.(id),measurementProfile:p?.measurementProfile}))||String(p.reps||'').length>40||String(p.plannedLoad||'').length>80||rest===null||rpe===null||rir===null||String(p.tempo||'').length>40||String(p.prescriptionNotes||'').length>1000||String(p.progression||'').length>500)errors.push(`prescription:${id}`);
     if(metricErrors(p,{...catalog.get?.(id),measurementProfile:p?.measurementProfile}).length)errors.push(`metrics:${id}`);
     if(p?.alternativeId&&(!catalog.has(p.alternativeId)||p.alternativeId===id))errors.push(`alternative:${id}`);
    }

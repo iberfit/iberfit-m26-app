@@ -106,7 +106,7 @@
 .m26-auth-intro h2,
 .m26-auth-pillars dt{color:var(--iberfit-v3-text)!important}
 .m26-auth-copy>p:last-child,
-.m26-auth-card>p,
+.m26-auth-card>p:not(.m26-notice):not(.m26-auth-notice),
 .m26-auth-intro-copy>p:last-child,
 .m26-auth-intro-trust,
 .m26-auth-pillars dd,
@@ -141,7 +141,7 @@
   box-shadow:0 10px 28px rgba(140,104,42,.18),inset 0 1px rgba(255,255,255,.20)!important;
 }
 .m26-auth-card .m26-auth-link{color:#D8BC7B!important;background:transparent!important}
-.m26-notice,.m26-auth-notice{
+.m26-notice:not(:where(.m26-auth-card :is(.is-warning,.is-error,.is-blocked,.is-success))),.m26-auth-notice:not(:where(.m26-auth-card :is(.is-warning,.is-error,.is-blocked,.is-success))){
   color:var(--iberfit-v3-text-secondary)!important;
   border-color:var(--iberfit-v3-line)!important;
   background:rgba(197,160,89,.055)!important;
@@ -226,6 +226,11 @@
 .m26-shell .m26-workspace-section-title,
 .m26-shell .m26-sidebar-footer span{
   color:#CDB071!important;
+}
+/* The client dossier uses a brighter forest material; ivory ink stays readable
+ * across its full gradient and leaves gold for primary actions. */
+.m26-shell .m26-client360-v2 .m26-profile-hero-copy > .m26-eyebrow{
+  color:var(--iberfit-color-text-subtle)!important;
 }
 .m26-shell .m26-nav-item{
   color:#BECCC2!important;
@@ -536,11 +541,22 @@
   .m26-stat strong,.m26-admin-stat strong,.iberfit-metric-value,.m26-mini-metric strong
 ){font-variant-numeric:tabular-nums lining-nums}
 
-@media(max-width:719px){
-  .m26-shell .m26-workspace :is(
-    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]):not([type="file"]),
+/* Keep the touch contract on the root that actually owns data-m26-input.
+ * The previous 719px-only rule missed tablet and the context selector.
+ * Exclude native non-text controls; retain larger session-specific controls. */
+[data-m26-input="touch"] .m26-shell :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="button"]):not([type="submit"]):not([type="reset"]),
+  select,textarea
+){font-size:max(16px,var(--m26-touch-field-size,1rem))!important;min-height:44px}
+[data-m26-input="touch"] .m26-shell .m26-client-selector select{min-height:44px!important}
+@media(max-width:719px),(pointer:coarse){
+  .m26-shell :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="button"]):not([type="submit"]):not([type="reset"]),
     select,textarea
-  ){font-size:1rem!important;min-height:44px}
+  ){font-size:max(16px,var(--m26-touch-field-size,1rem))!important;min-height:44px}
+  .m26-shell .m26-client-selector select{min-height:44px!important}
+}
+@media(max-width:719px){
   .m26-shell[data-m26-role="client"] .m26-workspace :is(
     button[data-workflow-action],.m26-primary-action,.iberfit-button
   ){min-height:48px}
@@ -1697,8 +1713,32 @@
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-method-disclosure>summary{
   display:flex;align-items:center;justify-content:space-between;
   gap:1rem;min-height:48px;padding:.78rem .85rem;
-  color:#DCD2BE;font-size:.91rem;font-weight:640;
-  cursor:pointer;touch-action:manipulation;
+  color:#DCD2BE;font-weight:640;
+  cursor:pointer;touch-action:manipulation;list-style:none;
+  font-size:1rem;line-height:1.45;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-method-disclosure>summary::-webkit-details-marker{display:none}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-method-disclosure>summary::after{
+  content:'+';flex:none;font-size:1.25rem;line-height:1;color:var(--iberfit-color-accent-strong);
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-method-disclosure[open]>summary::after{content:'−'}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-method-disclosure .m26-client-method-label{
+  display:grid;min-width:0;gap:.2rem;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-method-disclosure .m26-client-first28{
+  font-size:.875rem;line-height:1.5;color:var(--iberfit-color-text-secondary);font-variant-numeric:tabular-nums;font-weight:400;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-method-disclosure .m26-client-first28 b{color:var(--iberfit-color-accent-strong);font-weight:650}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-method-disclosure .m26-client-home-journey>.m26-text-action{
+  min-height:48px;max-width:100%;white-space:normal;overflow-wrap:anywhere;margin-top:.85rem;
+  font-size:.9375rem;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-method-disclosure .m26-client-home-journey>.m26-text-action:focus-visible{
+  outline:3px solid #173629;outline-offset:2px;
+}
+@media(forced-colors:active){
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-method-disclosure .m26-client-home-journey>.m26-text-action{color:ButtonText;border-color:ButtonText;background:ButtonFace}
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-method-disclosure .m26-client-home-journey>.m26-text-action:focus-visible{outline-color:Highlight}
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-method-disclosure>summary:focus-visible{
   outline:3px solid #E9CB8F;outline-offset:2px;
@@ -2959,8 +2999,8 @@
   display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-compass-heading strong{
-  color:var(--stitch-muted);font:700 .73rem/1.4 var(--iberfit-font-family-ui);
-  letter-spacing:.1em;text-transform:uppercase;
+  color:var(--stitch-muted);font:700 max(13px,.8125rem)/1.4 var(--iberfit-font-family-ui);
+  letter-spacing:.07em;text-transform:uppercase;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-compass-actions button{
   display:flex;flex-direction:row;align-items:center;justify-content:flex-start;text-align:left;
@@ -3058,7 +3098,7 @@
   display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.55rem 1rem;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-head p{
-  margin:0 0 .35rem;color:#D6B25E;font-size:.68rem;font-weight:740;letter-spacing:.10em;
+  margin:0 0 .35rem;color:#D6B25E;font-size:.75rem;font-weight:650;letter-spacing:.10em;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-head h2{
   margin:0;color:#FAF7EE;font:550 clamp(1.1rem,2.2vw,1.5rem)/1.3 var(--iberfit-font-family-editorial,Georgia,serif);
@@ -3082,7 +3122,7 @@
   box-shadow:inset 0 1px 0 rgba(250,247,238,.035);
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day>span{
-  font-size:.69rem;font-weight:700;color:#C5CCC6;
+  font-size:.75rem;font-weight:650;color:var(--stitch-muted);max-inline-size:100%;overflow-wrap:anywhere;text-align:center;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day>strong{
   display:grid;place-items:center;inline-size:clamp(1.55rem,5vw,2.1rem);aspect-ratio:1;
@@ -3107,7 +3147,7 @@
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day.has-confirmed>i{background:#E5C87E;}
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-note{
   display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.35rem .8rem;
-  color:#C5CCC6;font-size:.76rem;line-height:1.45;
+  color:var(--stitch-muted);font-size:.875rem;line-height:1.45;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-note>span{
   display:inline-flex;align-items:center;gap:.4rem;
@@ -3142,7 +3182,7 @@
   color-scheme:light;
   color:#173629;
   border-color:rgba(23,54,41,.16);
-  background:#DDC091;
+  background:var(--iberfit-color-cream-100);
   box-shadow:0 10px 28px rgba(4,22,15,.09);
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3 .m26-client-home-journey-kicker{
@@ -3446,7 +3486,7 @@
   }
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-head p{
     margin:0 0 .16rem;
-    font-size:.64rem;
+    font-size:.75rem;
   }
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-head h2{
     font-size:clamp(.95rem,4.15vw,1.14rem);
@@ -3460,19 +3500,19 @@
     gap:.25rem;
     padding:.35rem .2rem;
     font-size:.78rem;
-    white-space:nowrap;
+    white-space:normal;text-align:end;max-inline-size:9rem;
   }
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-days{
     gap:clamp(.13rem,.7vw,.25rem);
   }
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day{
-    grid-template-rows:.85rem minmax(1.85rem,auto) .35rem;
+    grid-template-rows:minmax(1rem,auto) minmax(1.85rem,auto) .35rem;
     gap:.16rem;
     padding:.33rem .05rem;
     border-radius:.62rem;
   }
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day > span{
-    font-size:.66rem;
+    font-size:.75rem;
   }
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day > strong{
     inline-size:clamp(1.45rem,6vw,1.8rem);
@@ -3481,7 +3521,7 @@
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-note{
     display:grid;
     gap:.22rem;
-    font-size:.73rem;
+    font-size:.8125rem;
     line-height:1.38;
   }
 }
@@ -4874,8 +4914,18 @@
 .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-actions>button{
  box-sizing:border-box;min-inline-size:0;max-inline-size:100%;min-block-size:48px;white-space:normal;overflow-wrap:anywhere;
 }
+@media(max-width:580px){
+ .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance{grid-template-columns:minmax(0,1fr);gap:0;padding:.35rem .8rem}
+ .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance>span{
+   display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;align-content:center;
+   min-height:44px;padding:.55rem .15rem;gap:.4rem .6rem;font-size:.875rem;text-align:start;
+   border-inline-end:0;border-block-end:1px solid rgba(27,53,39,.16);
+ }
+ .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance>span:last-child{border-block-end:0}
+ .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance>.m26-coach-home-sync{border-block-start:0}
+ .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance .m26-coach-home-attention-meter progress{flex:1 1 4rem;max-width:8rem}
+}
 @media(max-width:390px){
- .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance{grid-template-columns:minmax(0,1fr)}
  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-actions>button{inline-size:100%}
 }
 
@@ -5145,6 +5195,11 @@
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-compass-actions button>span:last-child{
   min-inline-size:0;max-inline-size:100%;text-align:start;overflow-wrap:anywhere;
 }
+/* Keep the title and description on a common editorial axis. Their own
+ * rules may center text even when the wrapping span is start-aligned. */
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-compass-actions button>span:last-child :is(strong,small){
+  text-align:start;justify-self:start;min-inline-size:0;max-inline-size:100%;
+}
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-status>strong{
   text-wrap:balance;line-height:1.22;overflow-wrap:anywhere;
 }
@@ -5226,4 +5281,60 @@
  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-greeting h2{font-size:clamp(1.8rem,7.4vw,2.15rem)}
  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-copy h2,
  .m26-shell[data-m26-role="admin"] .m26-workspace .m26-main .m26-admin-hero :is(h1,h2){font-size:clamp(1.5rem,6.3vw,1.85rem)}
+}
+
+
+/* Ultimate first meaningful experience · calm editorial composition.
+ * The original tall hero belonged to an older, contained two-panel layout.
+ * The current transparent feature should size itself to real content. */
+@media(min-width:1000px){
+ .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-stage .m26-client-home-hero{
+  min-block-size:0;align-content:center;padding-block:clamp(.65rem,1.5vw,1.25rem);
+ }
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-copy>p:not(.m26-eyebrow){
+ line-height:1.55;overflow-wrap:anywhere;
+}
+/* The admin hero already contains the official decorative image. Do not
+ * composite a second watermark on top of it. Keep the real brand resource. */
+.m26-shell[data-m26-role="admin"] .m26-main .m30-admin-command-route>.m26-admin-hero::before{content:none}
+.m26-shell[data-m26-role="admin"] .m26-main .m30-admin-command-route .m26-signature-admin-next>button{
+ min-block-size:48px;
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m30-admin-command-route>.m26-admin-hero>.m26-signature-mark{
+ inset-block-start:0;inset-inline-end:0;max-inline-size:100%;max-block-size:100%;
+}
+
+/* Ultimate Product: keep search and its results together; secondary tools are
+   native disclosures with visible priority context, not large blocking panels. */
+.m26-client-directory-route .m26-directory-tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));align-items:start;gap:.65rem}
+.m26-client-directory-route .m26-directory-disclosure{margin:0;padding:.65rem .9rem;min-width:0}
+.m26-client-directory-route .m26-directory-disclosure[open]{grid-column:1/-1}
+.m26-client-directory-route .m26-directory-disclosure-summary{display:flex;justify-content:space-between;align-items:center;gap:.75rem;min-height:44px;cursor:pointer;list-style:none}
+.m26-client-directory-route .m26-directory-disclosure-summary::-webkit-details-marker{display:none}
+.m26-client-directory-route .m26-directory-disclosure-summary>span:first-child{display:grid;gap:.2rem;min-width:0;overflow-wrap:anywhere}
+.m26-client-directory-route .m26-directory-disclosure-summary strong{font-size:.9375rem;line-height:1.4}
+.m26-client-directory-route .m26-directory-disclosure-summary small{font-size:.8125rem;line-height:1.4;color:var(--iberfit-color-text-secondary)}
+.m26-client-directory-route .m26-directory-chevron{font-size:1.25rem;color:var(--iberfit-color-gold-300);flex:none}
+.m26-client-directory-route .m26-directory-disclosure[open] .m26-directory-chevron{transform:rotate(180deg)}
+.m26-client-directory-route .m26-directory-disclosure-summary:focus-visible{outline:2px solid var(--iberfit-color-focus);outline-offset:3px;border-radius:.25rem}
+.m26-client-directory-route .m26-directory-no-matches[hidden]{display:none!important}
+.m26-client-directory-route .m26-directory-no-matches button{min-height:44px;margin-top:.75rem}
+.m26-shell[data-m26-role="coach"] .m26-main .m26-client-directory-route .m26-client-controls{margin-bottom:0}
+@media(min-width:360px) and (max-width:620px){
+ .m26-shell[data-m26-role="coach"] .m26-main .m26-client-directory-route .m26-client-controls{grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+ .m26-shell[data-m26-role="coach"] .m26-main .m26-client-directory-route .m26-client-controls>label{font-size:.8125rem}
+}
+
+/* One compact operational rail: priority, new dossier and saved views. */
+.m26-client-directory-route .m26-directory-tools{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.55rem}
+.m26-client-directory-route .m26-directory-tools>.m26-onboarding{padding:0}
+.m26-client-directory-route .m26-directory-tools>.m26-onboarding>summary{min-height:44px;padding:.65rem .9rem;align-items:center}
+.m26-client-directory-route .m26-directory-tools>.m26-onboarding>summary strong{font-family:inherit;font-size:.9375rem;font-weight:700;line-height:1.4}
+.m26-client-directory-route .m26-directory-tools>.m26-onboarding>summary small{font-size:.8125rem;font-weight:400;letter-spacing:0;text-transform:none;color:var(--iberfit-color-text-secondary)}
+@media(min-width:360px) and (max-width:620px){
+ .m26-client-directory-route .m26-directory-tools{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .m26-client-directory-route .m26-directory-tools>#m26-directory-priorities{grid-column:1/-1}
+ .m26-client-directory-route .m26-directory-disclosure{padding:.55rem .65rem}
+ .m26-client-directory-route .m26-directory-tools>.m26-onboarding>summary{padding:.55rem .65rem}
 }

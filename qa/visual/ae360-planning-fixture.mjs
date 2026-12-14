@@ -1,0 +1,20 @@
+// Synthetic, offline: real state projection, route renderer and shell; no authenticated runtime.
+import {createProductionState} from '../../src/m26/production-state.js';
+import {createShellViewModel} from '../../src/m26/shell/shell-view-model.js';
+import {renderM26Shell} from '../../src/m26/shell/shell-render.js';
+import {createRouteViewModel} from '../../src/m26/modules/route-view-model.js';
+import {renderRouteView} from '../../src/m26/modules/route-render.js';
+import {resolveAdaptiveLayout} from '../../src/m26/shell/shell-controller.js';
+const [role='client',scenario='long']=process.argv.slice(2);
+if(!['client','coach'].includes(role)||!['long','short','empty'].includes(scenario))throw Error('fixture invalid');
+const owner='57339e70-7a99-48d6-820f-7d4a51f89d9d';
+const now=new Date('2026-12-12T12:00:00-03:00');
+const cycle={id:'b42da580-3b13-48d1-9f41-5c2b992ff8ac',clientId:owner,revision:1,status:'publicado',name:'Fuerza, movilidad y resistencia',goal:'Mejorar la fuerza y mantener una práctica deportiva constante.',startDate:scenario==='long'?'2026-07-01':'2026-12-01',endDate:scenario==='long'?'2027-06-30':'2026-12-28',modality:'hibrido',weeklyFrequency:3,sessionDurationMinutes:60};
+const execution=(n,day)=>({id:'e'+n,clientId:owner,status:'completed',syncStatus:'clean',completedAt:day+'T15:00:00Z',results:{one:{reps:10,load:'20 kg'}},feedback:{sessionRpe:7}});
+const rows=scenario==='empty'?[]:['2026-12-01','2026-12-02','2026-12-04','2026-12-07','2026-12-10','2026-12-11'].map((day,i)=>execution(i,day));
+const baseline=createProductionState();
+const state=createProductionState({hydration:{status:'ready',error:null,confirmedAt:now.toISOString(),serverTime:now.toISOString()},identity:{id:'11111111-1111-4111-8111-111111111111',role,name:'Usuario de prueba',email:'signature.qa@example.test',authorizedRoles:[role],...(role==='client'?{clientId:owner}:{})},selectedClientId:owner,activeArea:'planificacion',environment:'QA',canary:{active:true,scope:'allowlist',version:'AE360-LOCAL'},collections:{...baseline.collections,clients:[{id:owner,name:'Cliente de prueba',modalidad:'Híbrido',trainingServiceStatus:'active'}],trainingCycles:[cycle],sessionExecutions:rows}});
+const shellVm=createShellViewModel(state),vm=createRouteViewModel(shellVm,state,now);
+if(shellVm.route.area!=='planificacion'||!shellVm.route.allowed||!vm.periodization)throw Error('route or periodization rejected');
+const widths=[320,360,390,430,768,820,1024,1440,1920];
+process.stdout.write(JSON.stringify({shell:renderM26Shell(shellVm,renderRouteView(vm)),weeks:vm.periodization.weeks.length,current:vm.periodization.currentWeek,completed:vm.periodization.completed,layout:Object.fromEntries(widths.map(width=>[width,resolveAdaptiveLayout({width,coarsePointer:width<1180,touchPoints:width<1180?1:0})]))}));

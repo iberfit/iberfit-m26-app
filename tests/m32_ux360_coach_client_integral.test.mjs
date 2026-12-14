@@ -90,7 +90,7 @@ test('M32: messaging makes empty unread states calm and labels its accessible in
   assert.match(html,/data-thread-unread-count="0"/);
   assert.doesNotMatch(html,/0 nuevos/);
   assert.match(html,/<label class="m32-message-label">Escribe tu mensaje/);
-  assert.match(html,/<time datetime="2026-10-12T10:00:00\.000Z">/);
+  assert.match(html,/<time datetime="2026-10-12T10:00:00\.000Z" data-m26-user-content>/);
 });
 
 test('M32: Coach publication defaults to concise progressive disclosure',()=>{

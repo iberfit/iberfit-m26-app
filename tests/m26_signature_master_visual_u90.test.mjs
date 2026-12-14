@@ -62,18 +62,21 @@ test('official isotipo resolves through the packaged deployment path across all 
  assert.ok(stylesheetRefs.every(ref=>ref===canonical),'all visible marks must use the same packaged original');
 });
 
-// R37/R39 art critique: on a phone or narrow tablet, the Coach's own search
-// must not sit below a tall priority queue. Preserve every queue entry and action.
-test('U91 Coach search precedes the priority queue without losing either',()=>{
+// Ultimate Product: the priorities are a compact native disclosure above
+// search; the search and its results are adjacent in DOM and visual order.
+test('U91 Coach search and results remain contiguous, with accessible priority disclosure',()=>{
  const html=renderClientsRoute({role:'coach',canCreate:false,clients:[{
   id:'qa-coach-client',name:'Cliente QA',modality:'Online',status:'Activo',
   experience:{serviceKind:'training'},
   followUp:{signal:{level:'warning',label:'Necesita contexto'},plannedSessions:0}
  }]});
  const search=html.indexOf('data-client-search');
- const priority=html.indexOf('class="m26-followup-panel"');
+ const priority=html.indexOf('id="m26-directory-priorities"');
  const directory=html.indexOf('data-client-grid');
- assert.ok(search>=0&&priority>search&&directory>priority,'search, priorities and full directory must remain available in that order');
+ assert.ok(priority>=0&&search>priority&&directory>search,'compact priorities, search and full directory remain available');
+ assert.match(html,/<details id="m26-directory-priorities"[^>]*>\s*<summary/u);
+ assert.ok(html.indexOf('id="m26-directory-views"')<search);
+ assert.match(html,/data-client-search-empty hidden/u);
  assert.match(html,/data-client-filter="iri"/);
  assert.match(html,/data-client-filter="modality"/);
  assert.match(html,/data-client-filter="stage"/);

@@ -50,7 +50,7 @@ test('NG16: rendered recommendation carries the exact navigation intent; normal 
 test('NG16: real shell checks the captured intent at click and deferred commit',()=>{
  const source=readFileSync(new URL('../src/m26/shell/shell-controller.js',import.meta.url),'utf8');
  assert.match(source,/continuationIntent&&!workContinuationIntentMatches\(current,continuationIntent\)/);
- assert.match(source,/if\(continuationIntent\)\{\s*const latest=store\.getRouteAuthorizationSnapshot\?\.\(\)\?\?store\.getState\(\);\s*if\(!workContinuationIntentMatches\(latest,continuationIntent\)\)return;/);
+ assert.match(source,/const latest=store\.getRouteAuthorizationSnapshot\?\.\(\)\?\?store\.getState\(\);\s*const freshDecision=resolveM26Route\(latest,roleScopedArea\(latest,rawNextArea\)\);[\s\S]*?if\(continuationIntent&&!workContinuationIntentMatches\(latest,continuationIntent\)\)return;/);
  assert.ok(source.indexOf('workContinuationIntentMatches(latest,continuationIntent)')<source.indexOf("markQaShellStage('route-commit',decision.area)"));
  assert.ok(source.indexOf('workContinuationIntentMatches(current,continuationIntent)')<source.indexOf('const nextArea=roleScopedArea(current,rawNextArea)'));
 });

@@ -177,6 +177,8 @@ export const WORKSPACE_SURFACE_ROWS=Object.freeze([
 ['Preparar sesión','Prepare session','Préparer la séance','Preparar sessão'],
 ['Hay un paso del recorrido por completar.','There is a journey step to complete.','Une étape du parcours reste à terminer.','Há uma etapa do percurso por concluir.'],
 ['Próxima cita','Next appointment','Prochain rendez-vous','Próxima marcação'],
+['cliente en cartera','client in roster','client dans le portefeuille','cliente na carteira'],
+['sesión hoy','session today','séance aujourd’hui','sessão hoje'],
 ['clientes en cartera','clients in roster','clients dans le portefeuille','clientes na carteira'],
 ['sesiones hoy','sessions today','séances aujourd’hui','sessões hoje'],
 ['Listo','Ready','Prêt','Pronto'],

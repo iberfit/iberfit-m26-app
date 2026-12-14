@@ -359,7 +359,7 @@
   display: grid;
   gap: .48rem;
   color: #e7dfd1;
-  font-size: .81rem;
+  font-size: .875rem;
   font-weight: 680;
   letter-spacing: .005em;
 }
@@ -370,6 +370,10 @@
   min-height: 3.375rem;
   border-radius: .9rem;
   font: inherit;
+}
+
+.m26-auth-card input:not([type="checkbox"]):not([type="radio"]) {
+  font-size: 1rem;
 }
 
 .m26-auth-card input {
@@ -555,14 +559,14 @@
 
 .m26-auth-card .m26-auth-link {
   width: auto;
-  min-height: auto;
+  min-height: 2.75rem;
   padding: .3rem 0;
   border: 0;
   border-radius: 0;
   color: #dfc47f;
   background: transparent;
   box-shadow: none;
-  font-size: .76rem;
+  font-size: .875rem;
   font-weight: 650;
 }
 

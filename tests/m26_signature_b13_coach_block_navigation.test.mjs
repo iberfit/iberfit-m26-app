@@ -20,8 +20,8 @@ test('B13: no redundant navigator in empty or single block session',()=>{
 test('B13: Coach can focus either existing block without modifying commands',()=>{
  const html=render([block('a','ex-1'),block('b','ex-2')]);
  assert.match(html,/data-session-builder-block-index/u);
- assert.match(html,/data-session-review-block="a"[^>]*>1\. Sentadilla<\/button>/u);
- assert.match(html,/data-session-review-block="b"[^>]*>2\. Remo<\/button>/u);
+ assert.match(html,/data-session-review-block="a"[^>]*><strong><span>1\.<\/span> <span data-i18n-skip>Sentadilla<\/span><\/strong><small><span>Series<\/span>: <span>3<\/span><\/small><\/button>/u);
+ assert.match(html,/data-session-review-block="b"[^>]*><strong><span>2\.<\/span> <span data-i18n-skip>Remo<\/span><\/strong><small><span>Series<\/span>: <span>3<\/span><\/small><\/button>/u);
  assert.match(html,/data-block-id="a"/u);
  assert.match(html,/data-block-id="b"/u);
  assert.match(controller,/const reviewBlock=event\.target\.closest\?\.\('\[data-session-review-block\]'\)/u);

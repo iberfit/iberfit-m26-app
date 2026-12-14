@@ -221,13 +221,13 @@ export function renderM26AccessFrame(vm) {
 function renderM26ShellBase(vm, routeMarkup = '') {
   if (vm.mode !== 'authenticated') return renderM26AccessFrame(vm);
   applyIberfitDocumentLanguage(vm.language);
-  const routeContent = routeMarkup || `<section class="m26-route-placeholder" data-content-state="empty" role="status" aria-live="polite"><p class="m26-eyebrow">${escapeHtml(areaText(vm.page,'label'))}</p><h2>${escapeHtml(areaText(vm.page,'title'))}</h2></section>`;
+  const routeContent = routeMarkup || `<section class="m26-route-placeholder m26-workspace-preparing" data-content-state="loading" role="status" aria-live="polite" aria-atomic="true"><p class="m26-eyebrow">${escapeHtml(areaText(vm.page,'label'))}</p><h2>${escapeHtml(areaText(vm.page,'title'))}</h2><p class="m26-workspace-preparing-status"><span aria-hidden="true" class="m26-workspace-preparing-mark"></span>${escapeHtml(tx('shell.workspace.preparing','Preparando tu espacio de trabajo…'))}</p></section>`;
   const allMobileItems = [...allNavigationItems(vm).values()];
   const quickMobileItems = vm.navigation.mobile.slice(0, 4);
   const moreMobileItems = allMobileItems.filter((item) => !quickMobileItems.some((quick) => quick.key === item.key));
   const mobileMoreActive=moreMobileItems.some((item)=>item.key===vm.activeArea);
   const mobileAccountSlot='<div class="m26-mobile-more-account"></div>';
-  const mobileMore = moreMobileItems.length ? `<details class="m26-mobile-more${mobileMoreActive?' is-active':''}"${mobileMoreActive?' data-m26-more-active="true"':''}><summary aria-expanded="false" aria-controls="m26-mobile-more-menu">${escapeHtml(tx('common.more','Más'))}</summary><div id="m26-mobile-more-menu" class="m26-mobile-more-menu">${moreMobileItems.map((item) => navItem(item, vm.activeArea)).join('')}${mobileAccountSlot}</div></details>` : '';
+  const mobileMore = moreMobileItems.length ? `<details class="m26-mobile-more${mobileMoreActive?' is-active':''}"${mobileMoreActive?' data-m26-more-active="true"':''}><summary aria-expanded="false" aria-controls="m26-mobile-more-menu">${renderIberfitIcon('ellipsis',{className:'m26-nav-icon'})}${escapeHtml(tx('common.more','Más'))}</summary><div id="m26-mobile-more-menu" class="m26-mobile-more-menu">${moreMobileItems.map((item) => navItem(item, vm.activeArea)).join('')}${mobileAccountSlot}</div></details>` : '';
   const productivity=coachProductivityShell(vm);
   const pageTitle=tx(`area.${vm.activeArea}.label`,vm.page.label);
   // U107: the real, permission-checked Admin Command Center already contains

@@ -18,6 +18,7 @@ const GROUP_NAMES=Object.freeze({biserie:'Biserie',triserie:'Triserie',circuito:
 function bodyOf(record){return record?.body&&typeof record.body==='object'&&!Array.isArray(record.body)?record.body:{};}
 function field(record,...keys){const body=bodyOf(record);for(const key of keys){const value=record?.[key]??body?.[key];if(value!==undefined&&value!==null&&value!=='')return value;}return null;}
 function clean(value,max=600){return String(value??'').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,max);}
+function reportNarrative(value){return String(value??'').slice(0,MAX_SECTION_TEXT).replace(/\r\n?/g,'\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,' ').replace(/[ \t]+/g,' ').replace(/ *\n */g,'\n').replace(/\n{2,}/g,'\n\n').trim();}
 function boundedNumber(value,{min=0,max=100000,integer=false}={}){if((typeof value!=='number'&&typeof value!=='string')||(typeof value==='string'&&!value.trim()))return null;const parsed=Number(value);if(!Number.isFinite(parsed)||parsed<min||parsed>max)return null;return integer?Math.round(parsed):parsed;}
 function dateValue(value){return parseDateValue(value);}
 function dateLabel(value){return formatIberfitDate(value,{locale:IBERFIT_UI_LOCALE,includeTime:false});}
@@ -133,9 +134,9 @@ export function clientContentView(entity,record={},{previewForPublication=false}
   const validEvidence=Array.isArray(evidence)&&evidence.length>0&&evidence.length<=12&&evidence.every(row=>
     clean(row?.label,120)&&clean(row?.text,500)&&clean(row?.source,120));
   const reportDocument=available&&periodStart&&periodEnd&&periodStart<=periodEnd&&validEvidence&&validSeries?Object.freeze({
-    id:reportType,ready:true,title,summary,
-    conclusions:clean(publicReportValue('conclusions'),MAX_SECTION_TEXT),
-    recommendations:clean(publicReportValue('recommendations'),MAX_SECTION_TEXT),
+    id:reportType,ready:true,title,summary:reportNarrative(publicReportValue('summary','resumen'))||summary,
+    conclusions:reportNarrative(publicReportValue('conclusions')),
+    recommendations:reportNarrative(publicReportValue('recommendations')),
     periodStart,
     periodEnd,
     evidence:Object.freeze(evidence.slice(0,12).map(row=>Object.freeze({

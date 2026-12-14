@@ -97,7 +97,7 @@ export function createClientAvatarController({
   if(!root?.addEventListener||typeof getToken!=='function'||typeof getIdentity!=='function')
     throw new Error('M42_AVATAR_CONTROLLER_REQUIRED');
   let mounted=false,generation=0,observer=null,intersection=null,scheduled=false,busy=false,downloadNonce=0;
-  let lastRoleKey='';
+  let lastRoleKey='',nextFreshnessScanAt=Infinity;
   const cache=new Map(),inFlight=new Map(),missing=new Set(),checkedAt=new Map();
   const base=String(runtime?.url||'').replace(/\/+$/,'');
   const apikey=String(runtime?.publishableKey||'');
@@ -155,61 +155,79 @@ export function createClientAvatarController({
     const fresh=Date.now()-(checkedAt.get(clientId)||0)<AVATAR_REVALIDATE_MS;
     if(!force&&fresh&&cache.has(clientId)){show(clientId,cache.get(clientId));return cache.get(clientId);}
     if(!force&&fresh&&missing.has(clientId))return null;
-    if(inFlight.has(clientId))return inFlight.get(clientId);
+    if(!force&&inFlight.has(clientId))return inFlight.get(clientId).promise;
     const generationAtStart=generation,scopeAtStart=identityScope();
-    checkedAt.set(clientId,Date.now());
-    const request=(async()=>{
+    const entry={promise:null};
+    inFlight.set(clientId,entry);
+    const ownsRequest=()=>inFlight.get(clientId)===entry&&unchangedScope(scopeAtStart,generationAtStart);
+    const started=Date.now();
+    checkedAt.set(clientId,started);
+    nextFreshnessScanAt=Math.min(nextFreshnessScanAt,started+AVATAR_REVALIDATE_MS);
+    entry.promise=(async()=>{
       try{
         const auth=await token();
+        if(!ownsRequest())return null;
         // Force a fresh private CDN cache key for every authenticated read.
         // A previously cached byte stream must not mask a revoked or removed photo.
         const downloadUrl=endpoint(clientId)+'?cacheNonce='+encodeURIComponent(String(Date.now())+'-'+(++downloadNonce));
         const res=await fetchImpl(downloadUrl,{
           method:'GET',headers:header(auth),credentials:'omit',cache:'no-store',
         });
-        if(!unchangedScope(scopeAtStart,generationAtStart))return null;
+        if(!ownsRequest())return null;
         let missingAtStorage=false;
         if(res.status===400){
           try{const detail=await res.clone().json();missingAtStorage=detail?.code==='NoSuchKey';}
           catch{}
         }
-        if(!unchangedScope(scopeAtStart,generationAtStart))return null;
+        if(!ownsRequest())return null;
         if(missingAtStorage||[401,403,404].includes(res.status)){
           evict(clientId);missing.add(clientId);return null;
         }
         if(!res.ok)return null; // No public fallback on transient errors
         const blob=await res.blob();
         if(blob.size<=0||blob.size>AVATAR_MAX_OUTPUT_BYTES)return null;
+        if(!ownsRequest())return null;
         const url=scope.URL?.createObjectURL?.(blob);
         if(!url)return null;
-        if(!unchangedScope(scopeAtStart,generationAtStart)){scope.URL.revokeObjectURL(url);return null;}
+        if(!ownsRequest()){scope.URL.revokeObjectURL(url);return null;}
         const prior=cache.get(clientId);
         if(prior)scope.URL.revokeObjectURL(prior);
         cache.set(clientId,url);missing.delete(clientId);
         show(clientId,url);
         return url;
       }catch{return null;}
-      finally{inFlight.delete(clientId);}
+      finally{if(inFlight.get(clientId)===entry)inFlight.delete(clientId);}
     })();
-    inFlight.set(clientId,request);return request;
+    return entry.promise;
   }
   function scan(){
     scheduled=false;
     if(!mounted)return;
-    const identity=getIdentity()||{};
-    const key=String(identity.id||'')+'|'+String(identity.role||'')+'|'+String(identity.clientId||'');
+    nextFreshnessScanAt=Infinity;
+    const key=identityScope();
     if(lastRoleKey!==key){
       ++generation;
       clearCache();
+      intersection?.disconnect?.();
+      for(const node of root.querySelectorAll?.('[data-iberfit-avatar-client]')||[]){
+        node.querySelector?.('img[data-iberfit-avatar-image]')?.remove();
+        node.classList?.remove('has-iberfit-avatar');
+      }
       lastRoleKey=key;
     }
     const nodes=root.querySelectorAll?.('[data-iberfit-avatar-client]')||[];
     for(const node of nodes){
       const clientId=node.getAttribute?.('data-iberfit-avatar-client');
+      const img=node.querySelector?.('img[data-iberfit-avatar-image]');
+      // A reused host must never keep the previous client's image.
+      if(img&&(!cache.has(clientId)||img.src!==cache.get(clientId))){
+        img.remove?.();node.classList?.remove('has-iberfit-avatar');
+      }
       if(!ID_PATTERN.test(String(clientId||'')))continue;
       if(cache.has(clientId))renderImage(node,cache.get(clientId));
       const fresh=Date.now()-(checkedAt.get(clientId)||0)<AVATAR_REVALIDATE_MS;
-      if(fresh||inFlight.has(clientId))continue;
+      if(fresh){nextFreshnessScanAt=Math.min(nextFreshnessScanAt,checkedAt.get(clientId)+AVATAR_REVALIDATE_MS);continue;}
+      if(inFlight.has(clientId))continue;
       if(intersection)intersection.observe(node);
       else void load(clientId);
     }
@@ -218,6 +236,21 @@ export function createClientAvatarController({
     if(!mounted||scheduled)return;
     scheduled=true;
     scope.queueMicrotask?scope.queueMicrotask(scan):Promise.resolve().then(scan);
+  }
+  function onMutations(records){
+    // Text-only updates (notably the training timer) cannot introduce avatar
+    // hosts. Keep the original opportunistic freshness check and scope fence.
+    for(const record of records||[]){
+      if(record.type!=='attributes'||record.target?.hasAttribute?.('data-iberfit-avatar-client')!==false)continue;
+      record.target.querySelector?.('img[data-iberfit-avatar-image]')?.remove();
+      record.target.classList?.remove('has-iberfit-avatar');
+    }
+    if(identityScope()!==lastRoleKey||Date.now()>=nextFreshnessScanAt){schedule();return;}
+    if(!records||Array.from(records).some(record=>
+      Array.from(record.addedNodes||[]).some(node=>node.nodeType===1&&!node.matches?.('img[data-iberfit-avatar-image]'))
+      ||Array.from(record.removedNodes||[]).some(node=>node.nodeType===1)
+      ||record.type==='attributes'
+    ))schedule();
   }
   function showFallback(clientId){
     for(const node of root.querySelectorAll?.('[data-iberfit-avatar-client]')||[]){
@@ -284,7 +317,9 @@ export function createClientAvatarController({
       if(!res.ok)throw new Error('M42_AVATAR_DELETE_FAILED');
       const id=String(identity.clientId).toLowerCase(),old=cache.get(id);
       if(old)scope.URL?.revokeObjectURL?.(old);
-      cache.delete(id);missing.add(id);checkedAt.set(id,Date.now());
+      // A read begun before the confirmed deletion must not restore the photo.
+      inFlight.delete(id);cache.delete(id);missing.add(id);checkedAt.set(id,Date.now());
+      nextFreshnessScanAt=Math.min(nextFreshnessScanAt,checkedAt.get(id)+AVATAR_REVALIDATE_MS);
       showFallback(id);
       status('Foto retirada. Se muestra de nuevo tu inicial.','success');
     }catch(error){
@@ -302,16 +337,18 @@ export function createClientAvatarController({
       if(typeof scope.IntersectionObserver==='function'){
         intersection=new scope.IntersectionObserver((entries)=>{
           for(const entry of entries){
-            if(!entry.isIntersecting)continue;
+            if(!entry.isIntersecting||!mounted)continue;
             intersection.unobserve(entry.target);
+            if(identityScope()!==lastRoleKey){schedule();continue;}
+            if(root.contains&&!root.contains(entry.target))continue;
             const id=entry.target.getAttribute('data-iberfit-avatar-client');
             if(ID_PATTERN.test(String(id||'')))void load(id);
           }
         },{rootMargin:'160px'});
       }
       if(typeof scope.MutationObserver==='function'){
-        observer=new scope.MutationObserver(schedule);
-        observer.observe(root,{childList:true,subtree:true});
+        observer=new scope.MutationObserver(onMutations);
+        observer.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['data-iberfit-avatar-client']});
       }
       schedule();
     },

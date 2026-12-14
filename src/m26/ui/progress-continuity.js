@@ -75,9 +75,9 @@ const STYLES=`
     border-radius:999px;
     color:var(--m26-cream-100,#f7f1e4);
     background:rgba(18,43,31,.96);
-    font-size:.72rem;
-    font-weight:780;
-    line-height:1;
+    font-size:.875rem;
+    font-weight:700;
+    line-height:1.2;
     text-decoration:none;
     box-shadow:0 8px 22px rgba(0,0,0,.14);
   }

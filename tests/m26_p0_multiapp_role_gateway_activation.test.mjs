@@ -58,7 +58,7 @@ test('P0: app handles role choice as single-flight and confirms server-projected
   assert.match(block,/!canSwitchApplication\(applicationAccess\)\|\|!allowed\.includes\(role\)/u);
   assert.match(block,/state\?\.identity\?\.role!==role/u);
   assert.match(block,/state\?\.applicationAccess\?\.roleChoiceConfirmed!==true/u);
-  assert.match(block,/finally\{\s*roleSwitchBusy=false/u);
+  assert.match(block,/finally\{\s*if\(isCurrent\(\)\)\{\s*roleSwitchBusy=false/u);
   assert.match(application,/data-m26-role-choice-status/u);
   assert.doesNotMatch(block,/withActiveRole\(|assurance:\s*'verified'|skipMfa/u);
 });

@@ -68,7 +68,9 @@ test('queued se mantiene pending y fallo de red se mantiene offline',async()=>{
 });
 
 test('empty content no reutiliza loading/error/pending y queda separado del action state',()=>{
-  assert.match(shellSource,/data-content-state=\\?"empty\\?"/);
+  // The shell fallback is pending workspace preparation, not confirmed empty content.
+  assert.match(shellSource,/m26-route-placeholder m26-workspace-preparing[^>]*data-content-state="loading"[^>]*role="status"/u);
+  assert.doesNotMatch(shellSource,/m26-route-placeholder[^>]*data-content-state="empty"/u);
   assert.match(shellSource,/m26-route-placeholder/);
   assert.match(routeSource,/class=\\?"m26-empty\\?"/);
   assert.doesNotMatch(routeSource,/m26-empty[^\n]*data-action-state/);

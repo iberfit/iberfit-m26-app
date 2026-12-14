@@ -98,12 +98,14 @@ function sanitizeClassName(value){
 }
 
 export function areaIconName(area){
-  return AREA_ICONS[String(area||'')]||null;
+  const key=String(area||'');
+  return Object.hasOwn(AREA_ICONS,key)?AREA_ICONS[key]:null;
 }
 
 export function renderIberfitIcon(name,{className='iberfit-icon',label=null}={}){
-  const nodes=ICON_NODES[String(name||'')];
-  if(!nodes)return '';
+  const key=String(name||'');
+  if(!Object.hasOwn(ICON_NODES,key))return '';
+  const nodes=ICON_NODES[key];
   const accessibility=label
     ?`role="img" aria-label="${escapeAttribute(label)}"`
     :'aria-hidden="true" focusable="false"';

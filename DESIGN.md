@@ -26,6 +26,16 @@ Evitar:
 
 Usar siempre el logo/isotipo real de IBERFIT. No inventar variantes de marca.
 
+## Continuidad de marca · STUDIO 2027.2 y producto
+
+El estándar editorial aprobado en marketing (NORTE, bosque profundo, dorado satinado, crema, naturalidad y precisión deportiva) guía la experiencia de extremo a extremo: adquisición, alta, bienvenida, entrenamiento, seguimiento e informes. La aplicación utiliza los recursos 2027 versionados y sus contratos de procedencia; no se deduce equivalencia binaria con los recursos de redes sin contrastar sus masters exactos. No recolorear, rotar, reinterpretar ni regenerar un isotipo aprobado. El lettering conserva su política de activación vigente, sin imponerlo donde se haya aprobado únicamente el isotipo.
+
+- Traducir el carácter editorial en composición, jerarquía, tipografía, datos, materiales y ritmo; no insertar banners ni mensajes de venta en flujos operativos.
+- Identidad consistente no significa copiar la estética de las redes: Cliente prioriza comprensión, Coach acción inmediata y Admin control. La portada de un informe admite un tratamiento editorial que no debe invadir la sesión activa.
+- Fotografía y audiovisual: utilizar material real autorizado y de calidad, con naturalidad, luz cuidada y contexto deportivo; no incorporar nuevas imágenes artificiales como sustituto de la dirección fotográfica pendiente. Las capturas promocionales deben proceder de una versión real, con datos sintéticos claramente identificados, nunca de expedientes de clientes.
+- Mantener evidencia y transparencia: el IRI inicial no se mezcla con evolución, el Coach conserva criterio profesional y la marca no convierte observaciones en promesas. No confundir una vista previa privada con un informe emitido ni una captura local con una aplicación publicada.
+- La aceptación incluye integridad de activos, legibilidad, contraste, reflujo y composición A4, controles de impresión y privacidad. No activar perfiles, publicidad, correo, emisores PDF ni despliegues por un cambio de dirección visual local.
+
 ## Voz propia IBERFIT · lenguaje humano y preciso
 
 La interfaz, los informes y las notificaciones hablan exclusivamente con voz **IBERFIT**: cercana, clara, sobria y profesional. No copiar el tono ni la terminología de otra marca. Mostrar criterio, cuidado y confianza sin jerga interna ni promesas no acreditadas.
@@ -373,3 +383,14 @@ Esto es un contrato de calidad visual; **no equivalencia automática con
 capturas ni certificación productiva**. Debe acreditarse E2E y comparación
 por rol y viewport en SHA congelado, seguidos de M44 restore/rollback,
 Canary exacto y un único corte protegido a PROD.
+
+## SIGNATURE CRAFT · jerarquía editorial compartida
+
+Los rótulos de sección, cabeceras de grupos de navegación, etiquetas de indicadores,
+rol de identidad y fechas de ventana longitudinal usan el mínimo de 12 CSS px del
+sistema tipográfico existente. La información principal conserva mayor jerarquía y
+los campos táctiles mantienen su mínimo de 16 px y la geometría específica de sesión.
+Los rótulos largos refluyen dentro del ancho disponible: no forzar una línea ni reducir
+la letra para encajarlos. Las cabeceras no visibles del rail compacto conservan su
+comportamiento responsivo. Esta regla no sustituye el contraste WCAG ni la aceptación
+real por dispositivo; comprobar el resultado computado y las secciones desplegadas.

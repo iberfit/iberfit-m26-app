@@ -372,11 +372,7 @@ body {
   }
 
   .m26-mobile-nav .m26-nav-item {
-    font-size: clamp(
-      .62rem,
-      2.8vw,
-      .72rem
-    );
+    font-size: .75rem;
     line-height: 1.15;
   }
 }

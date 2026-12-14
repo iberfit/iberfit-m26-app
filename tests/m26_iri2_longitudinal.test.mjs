@@ -106,7 +106,7 @@ test('IRI 2.0 refuses direct strength comparison when the exercise protocol chan
   assert.equal(push.comparable,false);
 });
 
-test('premium client report remains a 10-page initial diagnosis even if history is supplied by an old caller',()=>{
+test('premium client report remains an initial diagnosis with a reference continuation sheet even if history is supplied by an old caller',()=>{
   const previous=makeDraft({id:'11111111-1111-4111-8111-111111111111',date:'2026-06-11',chair:14,push:8,weight:67});
   const current=makeDraft({id:'22222222-2222-4222-8222-222222222222',date:'2026-09-11',chair:18,push:10,weight:65});
   const html=buildIriReportHtml({
@@ -116,7 +116,7 @@ test('premium client report remains a 10-page initial diagnosis even if history 
     coachName:'Coach IBERFIT',
     longitudinalHistory:[previous],
   });
-  assert.equal((html.match(/class="pdf-page/g)||[]).length,10);
+  assert.equal((html.match(/class="pdf-page/g)||[]).length,11);assert.match(html,/Pruebas de referencia · continuación/u);
   assert.match(html,/INFORME<br>IRI/u);
   assert.match(html,/referencia inicial/u);
   assert.match(html,/seguimiento y la evolución se registran por separado/u);

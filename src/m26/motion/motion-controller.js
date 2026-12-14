@@ -27,10 +27,10 @@ export const M26_MOTION_PRESETS=Object.freeze({
     ]),
   }),
   filter:Object.freeze({
-    duration:160,
+    duration:140,
     easing:'ease',
     keyframes:Object.freeze([
-      Object.freeze({opacity:.72}),
+      Object.freeze({opacity:.96}),
       Object.freeze({opacity:1}),
     ]),
   }),
@@ -38,7 +38,7 @@ export const M26_MOTION_PRESETS=Object.freeze({
     duration:200,
     easing:'cubic-bezier(0.16, 1, 0.3, 1)',
     keyframes:Object.freeze([
-      Object.freeze({opacity:0,transform:'translateY(4px)'}),
+      Object.freeze({opacity:1,transform:'translateY(2px)'}),
       Object.freeze({opacity:1,transform:'translateY(0)'}),
     ]),
   }),
@@ -201,7 +201,8 @@ export function describeM26MotionState(node){
   const copy=String(node?.textContent??'').replace(/\s+/gu,' ').trim().slice(0,240);
   const status=text(node?.getAttribute?.('data-status'),40);
   const busy=text(node?.getAttribute?.('aria-busy'),12);
-  const hidden=Boolean(node?.hidden||node?.getAttribute?.('aria-hidden')==='true');
+  const hidden=Boolean(node?.hidden||node?.getAttribute?.('aria-hidden')==='true'||
+    node?.closest?.('[hidden],[aria-hidden="true"],[inert]'));
   return Object.freeze({
     ...descriptor,
     visible:!hidden,
@@ -373,6 +374,7 @@ export function createM26MotionController({
   function onPreferenceChange(event){
     reduced=Boolean(event?.matches);
     if(reduced){invalidatePending();cancelRunning();}
+    else primeMotionStates();
     markRoot();
   }
 

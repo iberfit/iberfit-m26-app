@@ -27,12 +27,7 @@ export function createHydrationCoordinator(run,{getOwner=()=>null}={}){
     }
 
     // A new owner must not inherit an obsolete private read or its queued work.
-    if(inFlight){
-      const stale=inFlight;
-      inFlight=null;
-      stale.queued=false;
-      stale.controller.abort();
-    }
+    const stale=inFlight;
     const job={owner,queued:false,queuedReason:requestedReason,runningReason:requestedReason,promise:null,controller:new AbortController()};
     const pending=Promise.resolve().then(async()=>{
       let result=null;
@@ -65,7 +60,13 @@ export function createHydrationCoordinator(run,{getOwner=()=>null}={}){
       if(inFlight===job)inFlight=null;
     });
     job.promise=pending;
+    // Abort dispatches synchronous listeners. Publish the replacement first
+    // so a reentrant request or cancel can supersede it without being lost.
     inFlight=job;
+    if(stale){
+      stale.queued=false;
+      stale.controller.abort();
+    }
     return pending;
   }
 

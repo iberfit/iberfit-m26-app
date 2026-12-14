@@ -173,7 +173,9 @@ test('coach decision layer prioritizes review signals without changing planning 
   assert.match(html,/Prioridad de revisión:<\/strong> Volumen/);
   assert.match(html,/no modifica la planificación automáticamente/i);
   assert.match(html,/Cambio reciente -9%/);
-  assert.equal((html.match(/data-progress-pillar=/g)||[]).length,4);
+  assert.equal((html.match(/data-progress-pillar=/g)||[]).length,5);
+  assert.match(html,/Ver todas las áreas de evidencia/);
+  assert.match(html,/<details class="m26-progress-additional"[^>]*>[\s\S]*data-progress-pillar="activity"/u);
 });
 
 

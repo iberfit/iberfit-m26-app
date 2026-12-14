@@ -234,9 +234,22 @@ export function createIndexedDbKeyValueStore({
       try{result=operation(store,resolve,fail);}catch(error){abort();fail(error);}
     });
   }
+  function assertReadLive(signal){if(signal?.aborted)throw new Error('M26_PRIMARY_STORAGE_TIMEOUT');}
+  async function cancellableRead(tx,signal,operation){
+    if(!signal)return operation();
+    let rejectCancellation;
+    const cancelled=new Promise((_,reject)=>{rejectCancellation=reject;});
+    const abort=()=>{
+      try{tx.abort();}catch{}
+      rejectCancellation(new Error('M26_PRIMARY_STORAGE_TIMEOUT'));
+    };
+    signal.addEventListener('abort',abort,{once:true});
+    try{assertReadLive(signal);return await Promise.race([operation(),cancelled]);}
+    finally{signal.removeEventListener('abort',abort);}
+  }
   function requestResult(request){return new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(clone(request.result));request.onerror=()=>reject(request.error||new Error('M26_INDEXED_DB_REQUEST_FAILED'));});}
   return Object.freeze({
-    async get(key){const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction(storeName,'readonly');requestResult(tx.objectStore(storeName).get(String(key))).then(resolve,reject);});},
+    async get(key,{signal}={}){const db=await open();assertReadLive(signal);const tx=db.transaction(storeName,'readonly');return cancellableRead(tx,signal,()=>requestResult(tx.objectStore(storeName).get(String(key))));},
     async set(key,value,{signal}={}){const payload=clone(value);await transaction('readwrite',(store,resolve,reject)=>{const request=store.put(payload,String(key));request.onerror=()=>reject(request.error);request.onsuccess=()=>{};},signal);return clone(value);},
     async remove(key,{signal}={}){await transaction('readwrite',(store,resolve,reject)=>{const request=store.delete(String(key));request.onerror=()=>reject(request.error);request.onsuccess=()=>{};},signal);},
     async setIfEqual(key,expected,value,{signal}={}){
@@ -265,18 +278,18 @@ export function createIndexedDbKeyValueStore({
       },signal);
       return outcome.removed;
     },
-    async keys(prefix=''){
-      const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction(storeName,'readonly');const store=tx.objectStore(storeName);const out=[];const request=store.openKeyCursor();request.onerror=()=>reject(request.error);request.onsuccess=()=>{const cursor=request.result;if(!cursor){resolve(out.filter((key)=>key.startsWith(String(prefix))).sort(compareKeys));return;}out.push(String(cursor.key));cursor.continue();};});
+    async keys(prefix='',{signal}={}){
+      const db=await open();assertReadLive(signal);const tx=db.transaction(storeName,'readonly');return cancellableRead(tx,signal,()=>new Promise((resolve,reject)=>{const store=tx.objectStore(storeName);const out=[];const request=store.openKeyCursor();request.onerror=()=>reject(request.error);request.onsuccess=()=>{const cursor=request.result;if(!cursor){resolve(out.filter((key)=>key.startsWith(String(prefix))).sort(compareKeys));return;}out.push(String(cursor.key));cursor.continue();};}));
     },
-    async entries(prefix=''){
-      const db=await open(),wanted=String(prefix);
+    async entries(prefix='',{signal}={}){
+      const db=await open(),wanted=String(prefix);assertReadLive(signal);
       const tx=db.transaction(storeName,'readonly'),store=tx.objectStore(storeName);
       // One consistent readonly snapshot instead of one transaction per key.
       // Limit the cursor to the owner namespace when IDBKeyRange is available.
       if(typeof store.openCursor!=='function'){
-        const out=[];for(const key of await this.keys(wanted))out.push([key,await this.get(key)]);return out;
+        const out=[];for(const key of await this.keys(wanted,{signal}))out.push([key,await this.get(key,{signal})]);return out;
       }
-      return new Promise((resolve,reject)=>{
+      return cancellableRead(tx,signal,()=>new Promise((resolve,reject)=>{
         const out=[];
         const range=wanted&&typeof globalThis.IDBKeyRange?.lowerBound==='function'?globalThis.IDBKeyRange.lowerBound(wanted):undefined;
         const request=store.openCursor(range);
@@ -291,13 +304,14 @@ export function createIndexedDbKeyValueStore({
           else if(range)return;
           cursor.continue();
         };
-      });
+      }));
     },
-    async clear(prefix='',{signal}={}){for(const key of await this.keys(prefix)){if(signal?.aborted)throw new Error('M26_PRIMARY_STORAGE_TIMEOUT');await this.remove(key,{signal});}},
+    async clear(prefix='',{signal}={}){for(const key of await this.keys(prefix,{signal})){if(signal?.aborted)throw new Error('M26_PRIMARY_STORAGE_TIMEOUT');await this.remove(key,{signal});}},
   });
 }
 
 export const M26_BROWSER_PRIMARY_STORAGE_DEADLINE_MS=2000;
+export const M26_BROWSER_PRIMARY_STORAGE_RETRY_MS=30_000;
 
 function browserPrimaryDeadline(value){
   const number=Number(value);
@@ -325,7 +339,8 @@ function withBrowserPrimaryDeadline(operation,deadlineMs){
 export function createBrowserKeyValueStore(options={}){
   const memory=createMemoryKeyValueStore();
   let session=null,sessionMirrors=null,primary=null;
-  let primaryTimedOut=false;
+  let primaryTimedOut=false,primaryRetryAt=0,primaryProbe=null;
+  const retryClock=typeof options.primaryRetryClock==='function'?options.primaryRetryClock:()=>globalThis.performance?.now?.()??Date.now();
   const primaryDeadlineMs=browserPrimaryDeadline(options.primaryDeadlineMs);
 
   try{
@@ -355,15 +370,31 @@ export function createBrowserKeyValueStore(options={}){
   }
 
   async function primaryCall(operation,fallbackValue){
-    if(!primary||primaryTimedOut)return fallbackValue;
-    try{
-      return await withBrowserPrimaryDeadline(operation,primaryDeadlineMs);
-    }catch(error){
-      if(String(error?.message||'')==='M26_PRIMARY_STORAGE_TIMEOUT'){
-        primaryTimedOut=true;
+    if(!primary)return fallbackValue;
+    // After a timeout, keep the fast fallback during a cooldown. Recovery is
+    // demand-driven: no polling, no replay of a timed-out write, no merge.
+    // Concurrent callers wait for one bounded probe rather than stampeding IDB.
+    if(primaryProbe){await primaryProbe;return primaryCall(operation,fallbackValue);}
+    const probing=primaryTimedOut;
+    if(probing&&retryClock()<primaryRetryAt)return fallbackValue;
+    const attempt=async()=>{
+      try{
+        const result=await withBrowserPrimaryDeadline(operation,primaryDeadlineMs);
+        if(probing){primaryTimedOut=false;primaryRetryAt=0;}
+        return result;
+      }catch(error){
+        if(probing||String(error?.message||'')==='M26_PRIMARY_STORAGE_TIMEOUT'){
+          primaryTimedOut=true;
+          primaryRetryAt=retryClock()+M26_BROWSER_PRIMARY_STORAGE_RETRY_MS;
+        }
+        return fallbackValue;
       }
-      return fallbackValue;
-    }
+    };
+    if(!probing)return attempt();
+    const pending=attempt();
+    primaryProbe=pending;
+    try{return await pending;}
+    finally{if(primaryProbe===pending)primaryProbe=null;}
   }
 
   async function read(key){
@@ -383,7 +414,7 @@ export function createBrowserKeyValueStore(options={}){
     // canonical read (including absence after a deletion in another tab)
     // takes precedence. On genuine primary failure retain the same-tab
     // recovery path instead of mistaking failure for a missing record.
-    const canonical=await primaryCall(async()=>({value:await primary.get(logical)}),null);
+    const canonical=await primaryCall(async signal=>({value:await primary.get(logical,{signal})}),null);
     return canonical===null?fallback:canonical.value;
   }
   async function retireSessionMirror(logical){
@@ -402,7 +433,7 @@ export function createBrowserKeyValueStore(options={}){
     });
     const primaryOk=!primary||await primaryCall(async signal=>{
       await primary.remove(logical,{signal});
-      return (await primary.get(logical))===undefined;
+      return (await primary.get(logical,{signal}))===undefined;
     },false);
     if((!session&&!primary)||!sessionOk||!primaryOk)throw new Error('M26_STORAGE_DELETE_UNVERIFIED');
   }
@@ -433,11 +464,11 @@ export function createBrowserKeyValueStore(options={}){
           // confirmed IndexedDB value. Preserve the canonical value.
           if(!marked&&!await sessionAttempt(()=>dropSessionCopy(logical)))throw new Error('M26_STORAGE_STALE_COPY');
         }
-        // The pre-existing bounded session-only fallback still allows a reload
-        // in the same tab when IndexedDB is inaccessible.
-        if(!primaryOk&&primary&&!primaryTimedOut&&!await primaryCall(async signal=>{
-          await primary.remove(logical,{signal});return (await primary.get(logical))===undefined;
-        },false))throw new Error('M26_STORAGE_STALE_COPY');
+        // The independent session fallback is authoritative for this tab.
+        // A failed primary put does not establish that the durable record is
+        // obsolete: another tab may have committed a newer record meanwhile.
+        // Preserve both copies; only an explicit removal or a successful
+        // subsequent write may change the primary. Never delete on put failure.
         deleted.delete(logical);
         return clone(payload);
       });
@@ -451,12 +482,12 @@ export function createBrowserKeyValueStore(options={}){
         deleted.delete(logical);
       });
     },
-    async setIfEqual(key,expected,value,{allowIndependentFallback=false}={}){
+    async setIfEqual(key,expected,value,{allowIndependentFallback=false,throwOnUnavailable=false}={}){
       const logical=String(key),snapshot=clone(expected),payload=clone(value);
       if(payload===undefined)throw new Error('M26_STORAGE_VALUE_INVALID');
       return serializeMutation(async()=>{
         let local,mirror=false;
-        if(session){try{local=await session.get(logical);mirror=(await sessionMirrors?.get(logical))===true;}catch{return false;}}
+        if(session){try{local=await session.get(logical);mirror=(await sessionMirrors?.get(logical))===true;}catch{if(throwOnUnavailable)throw new Error('M26_STORAGE_PERSISTENCE_FAILED');return false;}}
         // A divergent independent fallback is evidence, not a stale mirror.
         if(local!==undefined&&!mirror&&!sameRecord(local,snapshot))return false;
         if(primary){
@@ -465,12 +496,14 @@ export function createBrowserKeyValueStore(options={}){
             // A definitive CAS mismatch is a conflict, never a fallback.
             // Only unknown/unavailable primary permits a same-tab draft, and
             // only from the exact local baseline. Do not remove primary data.
-            if(written!==null||!allowIndependentFallback||!session||!sameRecord(local,snapshot))return false;
+            if(written!==null)return false;
+            if(!allowIndependentFallback||!session||!sameRecord(local,snapshot)){if(throwOnUnavailable)throw new Error('M26_STORAGE_PERSISTENCE_FAILED');return false;}
             const saved=await sessionAttempt(async()=>{
               await retireSessionMirror(logical);
               if(!await session.setIfEqual(logical,local,payload)||!sameRecord(await session.get(logical),payload))throw new Error('M26_STORAGE_STALE_COPY');
             });
             if(saved)deleted.delete(logical);
+            else if(throwOnUnavailable)throw new Error('M26_STORAGE_PERSISTENCE_FAILED');
             return saved;
           }
           if(session){
@@ -484,7 +517,8 @@ export function createBrowserKeyValueStore(options={}){
             // Do not blindly delete a changed fallback after a failed mirror write.
             if(!mirrored)throw new Error('M26_STORAGE_STALE_COPY');
           }
-        }else if(!session||!await session.setIfEqual(logical,snapshot,payload))return false;
+        }else if(!session){if(throwOnUnavailable)throw new Error('M26_STORAGE_PERSISTENCE_FAILED');return false;}
+        else if(!await session.setIfEqual(logical,snapshot,payload))return false;
         deleted.delete(logical);return true;
       });
     },
@@ -521,7 +555,7 @@ export function createBrowserKeyValueStore(options={}){
       if(session){try{sessionKeys=await session.keys(prefix);}catch{}}
       qaStage('rc64-browser-storage-session-keys-ready');
       qaStage('rc64-browser-storage-primary-keys-start');
-      const primaryKeys=await primaryCall(()=>primary.keys(prefix),null);
+      const primaryKeys=await primaryCall(signal=>primary.keys(prefix,{signal}),null);
       qaStage('rc64-browser-storage-primary-keys-ready');
       let mirrors=new Set();
       if(primaryKeys!==null&&sessionMirrors){try{mirrors=new Set(await sessionMirrors.keys(prefix));}catch{}}
@@ -542,7 +576,7 @@ export function createBrowserKeyValueStore(options={}){
       if(session){try{sessionEntries=await session.entries(prefix);}catch{}}
       qaStage('rc64-browser-storage-session-keys-ready');
       qaStage('rc64-browser-storage-primary-keys-start');
-      const primaryEntries=await primaryCall(()=>primary.entries(prefix),null);
+      const primaryEntries=await primaryCall(signal=>primary.entries(prefix,{signal}),null);
       qaStage('rc64-browser-storage-primary-keys-ready');
       qaStage('rc64-browser-storage-memory-keys-ready');
       qaStage('rc64-browser-storage-keys-ready');
@@ -569,9 +603,9 @@ export function createBrowserKeyValueStore(options={}){
           await sessionMirrors?.clear(wanted);
         });
         if(primary)primaryOk=await primaryCall(async signal=>{
-          for(const key of await primary.keys(wanted))deleted.add(key);
+          for(const key of await primary.keys(wanted,{signal}))deleted.add(key);
           await primary.clear(wanted,{signal});
-          return (await primary.keys(wanted)).length===0;
+          return (await primary.keys(wanted,{signal})).length===0;
         },false);
         await memory.clear(wanted);
         if((!session&&!primary)||!sessionOk||!primaryOk)throw new Error('M26_STORAGE_DELETE_UNVERIFIED');

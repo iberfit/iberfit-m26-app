@@ -29,6 +29,8 @@ function internalToken(value){
 }
 function evaluate(residual,file,line,value,kind){
   const text=normalise(value);
+  // Fixed font-coverage probe, not rendered interface copy. Do not exempt the module.
+  if(file==='src/m26/workflows/report-print-fonts.js'&&kind==='literal'&&text==='ÁÉÍÓÚ ñ 0123456789')return;
   if(text.length<2||text.length>320||!SPANISH.test(text)||internalToken(text))return;
   if(iberfitSurfaceTranslate(text,{language:'en'})===text)residual.push({file,line,text,kind});
 }
@@ -158,4 +160,29 @@ test('SIGNATURE Connected360 chronology and standalone metric labels remain loca
   }
   assert.equal(iberfitSurfaceTranslate('Entrenamiento IBERFIT confirmado',{language:'en'}),'Confirmed IBERFIT workout');
   assert.equal(iberfitSurfaceTranslate('Entrenamiento IBERFIT confirmado',{language:'es'}),'Entrenamiento IBERFIT confirmado');
+});
+
+test('ULTIMATE 360: daily wayfinding labels and all workout entry states are translated',()=>{
+ const rows=[
+  ['Entreno','Workout','Séance','Treino'],
+  ['Historial y progreso confirmado','History and confirmed progress','Historique et progrès confirmés','Histórico e progresso confirmado'],
+  ['Sesión lista para empezar','Workout ready to start','Séance prête à commencer','Treino pronto a começar'],
+  ['Ver sesiones publicadas','View published workouts','Voir les séances publiées','Ver treinos publicados'],
+  ['Historial disponible','History available','Historique disponible','Histórico disponível'],
+  ['Entrena, comprueba tu progreso y registra cómo estás.','Train, check your progress and record how you feel.','Entraînez-vous, suivez vos progrès et notez comment vous vous sentez.','Treina, acompanha o teu progresso e regista como te sentes.'],
+  ['Decisión prioritaria','Priority decision','Décision prioritaire','Decisão prioritária'],
+  ['Ver equipo','View team','Voir l’équipe','Ver equipa'],
+ ];
+ for(const row of rows) for(const [i,language] of ['es','en','fr','pt'].entries())assert.equal(iberfitSurfaceTranslate(row[0],{language}),row[i],row[0]+' '+language);
+});
+
+
+test('segmental IRI fields have explicit complete EN, FR and PT translations',()=>{
+ const fields=['Masa muscular (kg)','Masa grasa (kg)','Músculo · referencia del equipo (%)','Grasa · referencia del equipo (%)','Distribución corporal segmental · opcional','Transcribe únicamente los valores del informe del equipo. Los porcentajes son referencias del equipo, no porcentajes del peso corporal. Deja vacíos los datos no medidos.'];
+ const expected=['Muscle · device reference (%)','Muscle · référence de l’appareil (%)','Músculo · referência do equipamento (%)'];
+ for(const [index,language] of ['en','fr','pt'].entries()){
+  for(const text of fields)assert.notEqual(iberfitSurfaceTranslate(text,{language}),text,`${language}: ${text}`);
+  assert.equal(iberfitSurfaceTranslate(fields[2],{language}),expected[index]);
+ }
+ assert.match(fs.readFileSync('src/m26/workflows/report-print-fonts.js','utf8'),/doc\.fonts\.load\(spec,'ÁÉÍÓÚ ñ 0123456789'\)/u);
 });

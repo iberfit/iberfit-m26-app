@@ -416,7 +416,7 @@ test('Session Live V2 mantiene el descanso como acción dominante',()=>{
   assert.match(html,/m26-session-live-v2/u);
   assert.match(html,/data-session-live-state="rest"/u);
   assert.match(html,/data-session-touch-focus/u);
-  assert.match(html,/Completada/u);
+  assert.match(html,/<div class="m26-session-set-focus-number">\s*<span>Registrada<\/span>/u);
   assert.match(html,/m26-session-rest-countdown/u);
   assert.match(html,/Continuar ahora/u);
 });

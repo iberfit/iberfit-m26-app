@@ -2195,7 +2195,10 @@ body{
 .m26-shell .m26-eyebrow{
   display:inline-flex;
   align-items:center;
-  width:max-content;
+  width:fit-content;
+  max-width:100%;
+  min-width:0;
+  overflow-wrap:anywhere;
   gap:.42rem;
 }
 
@@ -2361,12 +2364,11 @@ body{
 }
 
 .m26-shell .m26-echart{
+  /* Only the engine draws the quantitative grid; decorative lines can imply
+     extra ticks and compete with the actual observations. */
   background:
-    linear-gradient(to right,var(--iberfit-data-grid) 1px,transparent 1px),
-    linear-gradient(to bottom,var(--iberfit-data-grid) 1px,transparent 1px),
     radial-gradient(circle at 88% 2%,var(--iberfit-signature-highlight-soft),transparent 13rem),
     var(--iberfit-color-surface-raised);
-  background-size:48px 48px,48px 48px,auto,auto;
   box-shadow:inset 0 1px rgba(255,255,255,.025);
 }
 
@@ -2571,8 +2573,27 @@ body{
   min-height:50px;
   min-width:min(100%,15rem);
 }
+/* Five professional indicators: balanced 3+2 rows on wide layouts,
+   two columns plus a full-width final indicator on narrow screens. */
 .m26-shell .m30-agenda-decision-metrics{
-  grid-template-columns:repeat(auto-fit,minmax(7.5rem,1fr));
+  grid-template-columns:repeat(6,minmax(0,1fr));
+}
+.m26-shell .m30-agenda-decision-metrics>span{
+  grid-column:span 2;
+  align-content:start;
+  min-width:0;
+}
+.m26-shell .m30-agenda-decision-metrics>span:nth-child(n+4){grid-column:span 3;}
+.m26-shell .m30-agenda-decision-metrics small{
+  font-size:.75rem;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+}
+.m26-shell .m30-agenda-decision-metrics strong{font-variant-numeric:tabular-nums;}
+@media(max-width:620px){
+  .m26-shell .m30-agenda-decision-metrics{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .m26-shell .m30-agenda-decision-metrics>span:nth-child(n){grid-column:span 1;}
+  .m26-shell .m30-agenda-decision-metrics>span:last-child{grid-column:1/-1;}
 }
 .m26-shell .m26-builder-core-prescription:has([data-session-block-field="plannedPace"]){
   padding:.7rem;
@@ -3003,8 +3024,8 @@ body{
 }
 .m26-shell .m26-progress-signal-main{min-width:0;overflow-wrap:anywhere}
 .m26-shell .m26-progress-reading{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .5rem;margin:.3rem 0;color:var(--iberfit-color-text-primary);font-family:var(--iberfit-font-family-editorial);font-size:clamp(1.65rem,3vw,2.25rem);font-variant-numeric:tabular-nums;line-height:1.12}
-.m26-shell .m26-progress-reading>span{font-family:var(--iberfit-font-family-ui);font-size:.79rem;font-weight:600;color:var(--iberfit-color-text-secondary);line-height:1.35}
-.m26-shell .m26-progress-context{display:block;max-width:68ch;margin-top:.35rem;color:var(--iberfit-color-text-secondary);line-height:1.5}
+.m26-shell .m26-progress-reading>span{font-family:var(--iberfit-font-family-ui);font-size:.875rem;font-weight:600;color:var(--iberfit-color-text-secondary);line-height:1.4}
+.m26-shell .m26-progress-context{display:block;max-width:68ch;margin-top:.35rem;color:var(--iberfit-color-text-secondary);font-size:.875rem;line-height:1.5}
 .m26-shell .m26-progress-signal[data-progress-signal-status="review"] .m26-eyebrow{color:var(--iberfit-color-accent-strong)}
 .m26-shell .m26-progress-additional{border-bottom:1px solid var(--iberfit-v2-line);min-width:0}
 .m26-shell .m26-progress-additional>summary{min-height:48px;padding:.8rem .25rem;cursor:pointer;touch-action:manipulation;color:var(--iberfit-color-text-primary);font-weight:600}

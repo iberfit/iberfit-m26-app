@@ -72,7 +72,7 @@ test('el informe se reconstruye desde la entidad remota confirmada sin depender 
   assert.equal(draft.strength.chairStand.repetitions,18);
   assert.equal(draft.personProfile.email,'qa@example.com');
   const html=buildIriReportHtml({draft,variant:'client',clientName:'Adriana QA',coachName:'Coach QA',logoUrl:'/public/isotipo-iberfit.png'});
-  assert.equal((html.match(/class="pdf-page/g)||[]).length,10);
+  assert.equal((html.match(/class="pdf-page/g)||[]).length,11);assert.match(html,/Pruebas de referencia · continuación/u);
   assert.match(html,/NO EVALUADO/);
 });
 

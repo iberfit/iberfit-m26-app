@@ -89,8 +89,35 @@ export function metricPrescriptionSummary(p={},exercise={}){
     if(p.plannedPacePer100M&&profile.sport==='swimming')parts.push(p.plannedPacePer100M+' min/100 m (objetivo)');
     if(p.targetHeartRateZone)parts.push(p.targetHeartRateZone);
     if(p.targetHeartRateBpm)parts.push('FC '+p.targetHeartRateBpm+' lpm');
-    if(profile.kind==='intervals'&&p.intervalRepetitions)parts.push(p.intervalRepetitions+' intervalos');
-    if(profile.kind==='intervals'&&p.intervalDistanceM)parts.push(p.intervalDistanceM+' m/repetición');
+    // Keep prescribed interval work and recovery visible in every consumer of
+    // this summary, including the live focus and the next-exercise preview.
+    // Explicit zero recovery is meaningful; missing or invalid values are not.
+    const explicitMetric=(field,{positive=false}={})=>{
+      const value=p[field];
+      if(value===null||value===undefined||String(value).trim()===''||!metricValueValid(field,value))return null;
+      const parsed=evidenceNumber(typeof value==='string'?value.replace(',','.'):value,{min:0});
+      return parsed!==null&&(!positive||parsed>0)?String(value).trim():null;
+    };
+    if(profile.kind==='intervals'){
+      const repetitions=explicitMetric('intervalRepetitions',{positive:true});
+      const distance=explicitMetric('intervalDistanceM',{positive:true});
+      const work=explicitMetric('intervalWorkSeconds',{positive:true});
+      const recovery=explicitMetric('intervalRecoverySeconds');
+      if(repetitions!==null)parts.push(repetitions+' intervalos');
+      if(distance!==null)parts.push(distance+' m/repetición');
+      if(work!==null)parts.push(work+' s trabajo/intervalo');
+      if(recovery!==null)parts.push(recovery+' s recuperación/intervalo');
+    }
+    if(profile.sport==='cycling'){
+      const cadence=explicitMetric('plannedCadenceRpm',{positive:true});
+      const power=explicitMetric('plannedPowerWatts',{positive:true});
+      if(cadence!==null)parts.push(cadence+' rpm');
+      if(power!==null)parts.push(power+' W');
+    }
+    if(profile.cardio){
+      const elevation=explicitMetric('plannedElevationM',{positive:true});
+      if(elevation!==null)parts.push(elevation+' m desnivel positivo');
+    }
     if(p.plannedWarmupMinutes)parts.push(p.plannedWarmupMinutes+' min calentamiento');
     if(p.plannedCooldownMinutes)parts.push(p.plannedCooldownMinutes+' min vuelta a la calma');
   }else{

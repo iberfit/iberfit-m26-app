@@ -60,7 +60,7 @@ test('tablet keeps Settings reachable for Coach and Admin while Client keeps it 
   assert.match(rc39,/@media \(min-width:720px\) and \(max-width:1179px\)/u);
   assert.match(rc39,/\.m26-shell\[data-m26-role="coach"\] \.m26-sidebar-footer[\s\S]*display:block/u);
   assert.match(rc39,/\.m26-shell\[data-m26-role="admin"\] \.m26-sidebar-footer \.m26-settings-menu\{display:block!important/u);
-  assert.match(rc39,/\.m26-settings-trigger-label[\s\S]*font-size:\.59rem/u);
+  assert.match(rc39,/\.m26-settings-trigger-label\{[^}]*display:block!important;font-size:\.75rem[^}]*white-space:normal/u,'tablet label stays visible, readable (12px at default root size), and wraps');
   assert.match(rc39,/\.m26-settings-popover[\s\S]*left:6rem/u);
   assert.match(route,/CLIENT_BOTTOM_NAV_MORE_KINDS = Object\.freeze\(\['informes','actividad','mensajes','retos','ajustes'\]\)/u);
   const html=renderClientBottomNav({kind:'ajustes'});

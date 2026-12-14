@@ -42,7 +42,9 @@ test('Informe IRI v3 consume marca y tipografía canónicas sin reinterpretar el
   assert.match(source,/premium-watermark/);
   assert.doesNotMatch(source,/const PALETTE=/);
   assert.match(css,/@import url\('\/src\/m26\/design\/tokens\.css'\)/);
-  assert.match(css,/@import url\('\/src\/m26\/design\/typography\.css'\)/);
+  assert.match(css,/@import url\('\/m26\/report-typography\.css'\)/);
+  assert.match(read('public/m26/report-typography.css'),/report-serif-regular\.ttf/);
+  assert.match(read('public/m26/report-typography.css'),/report-inter-bold\.ttf/);
   assert.match(css,/\.premium-watermark\{filter:none!important\}/);
   assert.match(css,/\.cover-isotipo[^}]*filter:none!important/s);
   assert.doesNotMatch(css,/grayscale\(|sepia\(|hue-rotate\(/);

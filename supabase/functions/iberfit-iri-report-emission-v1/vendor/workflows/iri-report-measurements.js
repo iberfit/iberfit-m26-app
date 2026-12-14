@@ -65,3 +65,67 @@ export function bodyMeasurements(body={}){
   fatMassDerived:explicitFat===null&&calculatedFat!==null,leanMassDerived:!plausible&&lean!==null,
   rawLeanInconsistent:body.leanMassKg!=null&&!plausible&&!skipped,fatConflict,leanConflict,skipped};
 }
+
+// Optional instrument-reported segmental observations. No body-wide extrapolation,
+// no normative interpretation, no conversion between mass and reference percent.
+export const SEGMENTAL_REGIONS=Object.freeze([
+ ['rightArm','Brazo derecho'],['leftArm','Brazo izquierdo'],['trunk','Tronco'],['rightLeg','Pierna derecha'],['leftLeg','Pierna izquierda'],
+].map(Object.freeze));
+export const SEGMENTAL_FIELDS=Object.freeze(['muscleKg','fatKg','muscleReferencePercent','fatReferencePercent']);
+export function segmentalFieldName(region,field){return `segmental_${region}_${field}`;}
+export function normalizeSegmentalForm(raw={},previous={}){
+ const result={};
+ for(const [region] of SEGMENTAL_REGIONS){
+  const entry={};
+  for(const field of SEGMENTAL_FIELDS){
+   const key=segmentalFieldName(region,field);
+   const prior=previous&&Object.hasOwn(previous,region)?previous[region]:null;
+   const value=Object.hasOwn(raw,key)?raw[key]:prior&&Object.hasOwn(prior,field)?prior[field]:undefined;
+   const n=measuredNumber(value,0,field.endsWith('Kg')?350:1000);
+   if(n!==null)entry[field]=n;
+  }
+  if(Object.keys(entry).length)result[region]=Object.freeze(entry);
+ }
+ return Object.freeze(result);
+}
+export function segmentalReportView(body={}){
+ if(body.skipped===true)return [];
+ const source=normalizeSegmentalForm({},body.segmental);
+ const weight=measuredNumber(body.weightKg,1,350);
+ return SEGMENTAL_REGIONS.flatMap(([key,label])=>{
+  if(!source[key])return [];
+  const values={...source[key]};
+  const inconsistent=weight!==null&&['muscleKg','fatKg'].some(field=>values[field]>weight);
+  return [{key,label,values,inconsistent}];
+ });
+}
+
+// Shared schematic geometry. Front-facing figure: the person's right is on the reader's left.
+// The shape and colour encode only region and data availability, never anatomy or risk.
+export const SEGMENTAL_SHAPES=Object.freeze({
+ head:'M 60 4 C 45 4 40 17 43 30 C 46 41 53 46 60 46 C 67 46 74 41 77 30 C 80 17 75 4 60 4 Z',
+ rightArm:'M 36 53 Q 22 55 17 76 L 4 134 Q 2 144 10 148 Q 19 150 23 139 L 41 89 L 43 58 Z',
+ leftArm:'M 84 53 Q 98 55 103 76 L 116 134 Q 118 144 110 148 Q 101 150 97 139 L 79 89 L 77 58 Z',
+ trunk:'M 45 50 Q 60 56 75 50 L 82 77 Q 75 102 79 122 L 82 137 Q 60 149 38 137 L 41 122 Q 45 102 38 77 Z',
+ rightLeg:'M 38 143 Q 48 149 57 149 L 54 193 L 48 239 L 46 254 L 33 254 L 31 239 L 29 190 Q 26 163 38 143 Z',
+ leftLeg:'M 82 143 Q 72 149 63 149 L 66 193 L 72 239 L 74 254 L 87 254 L 89 239 L 91 190 Q 94 163 82 143 Z',
+});
+
+// Single report projection shared by browser and official PDF. A skipped test
+// never exposes retained historical inputs. Negative posterior distances are valid.
+export function mobilitySideValues(test={},min=-Infinity){
+ return {left:test?.skipped===true?null:measuredNumber(test?.leftBest,min),right:test?.skipped===true?null:measuredNumber(test?.rightBest,min),skipped:test?.skipped===true};
+}
+export function bilateralEvidence(test={},min=-Infinity){
+ const {left,right,skipped}=mobilitySideValues(test,min);
+ const comparable=left!==null&&right!==null;
+ return {left,right,skipped,comparable,delta:comparable?Math.round(Math.abs(left-right)*10)/10:null,showBars:comparable&&left>=0&&right>=0,max:Math.max(left??0,right??0,10)};
+}
+// Regular intermediate ticks, never implying interpolation between absent samples.
+export function recoveryAxisTicks(graph){
+ const span=graph.max-graph.min;
+ const step=span<=40?10:span<=100?20:50;
+ const ticks=[graph.min];
+ for(let v=Math.ceil((graph.min+1)/step)*step;v<graph.max;v+=step){if(v-graph.min>=step*.5&&graph.max-v>=step*.5)ticks.push(v);}
+ return [...ticks,graph.max];
+}

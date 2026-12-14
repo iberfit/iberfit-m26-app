@@ -271,3 +271,63 @@ test('NG02F rest hero and guidance remain translated across supported languages'
   const labels=['Descanso entre series','En entrenamiento','Serie registrada en este dispositivo. Comprueba el estado de sincronización.','Tu serie ya está guardada. Continúa cuando estés preparado.','Última serie guardada. Revísala o continúa al cierre.','Tu serie ya está guardada. Descansa o continúa cuando estés preparado.','Siguiente paso','Recuperación','Serie registrada','Preparar siguiente serie','Recupera y continúa','Revisa el resultado y continúa con la siguiente serie.','La última serie está resuelta. Continúa al cierre de la sesión.','Revisa el resultado anterior y prepara el siguiente ejercicio.','Descansa el tiempo necesario. Continúa cuando estés listo.'];
   for(const language of ['en','fr','pt'])for(const label of labels)assert.notEqual(iberfitSurfaceTranslate(label,{language}),label,language+': '+label);
 });
+
+// A cleared callback can already be queued; it must not touch a later mount or
+// restart a clock on a page that has not received pageshow yet.
+test('ULTIMATE pagehide fences shell renders, visible events and stale callbacks until pageshow',async()=>{
+  const elapsed=makeNode(),root=makeRoot({'[data-session-elapsed]':elapsed});
+  const visibility=new FakeTarget(),lifecycle=new FakeTarget(),clock=makeClock();
+  const now=Date.now();
+  const context={actor:{role:'client',userId:'clock'},execution:{id:'e',status:'active',syncStatus:'clean',activeSince:new Date(now).toISOString()}};
+  const controller=createSessionController({root,getContext:()=>context,render:()=>{},liveTelemetryController:telemetryStub,lifecycleTarget:lifecycle,visibilityTarget:visibility,clockTarget:clock});
+  try{
+    controller.mount();const stale=[...clock.intervals.values()][0].fn;
+    lifecycle.emit('pagehide');assert.equal(clock.intervals.size,0);
+    elapsed.textContent='suspended';stale();assert.equal(elapsed.textContent,'suspended');
+    root.emit('m26:shell-rendered');visibility.emit('visibilitychange');
+    assert.equal(clock.intervals.size,0);assert.equal(elapsed.textContent,'suspended');
+    lifecycle.emit('pageshow');assert.equal(clock.intervals.size,1);
+    elapsed.textContent='fresh mount';stale();assert.equal(elapsed.textContent,'fresh mount');assert.equal(clock.intervals.size,1);
+    const live=[...clock.intervals.values()][0].fn;live();assert.notEqual(elapsed.textContent,'fresh mount');
+    controller.destroy();elapsed.textContent='destroyed';live();assert.equal(elapsed.textContent,'destroyed');
+  }finally{controller.destroy();}
+});
+
+test('ULTIMATE hidden callbacks do not touch timer DOM or the next foreground clock',()=>{
+  const elapsed=makeNode(),root=makeRoot({'[data-session-elapsed]':elapsed});
+  const visibility=new FakeTarget(),lifecycle=new FakeTarget(),clock=makeClock();
+  const context={actor:{role:'client',userId:'clock'},execution:{id:'e',status:'active',syncStatus:'clean',activeSince:new Date().toISOString()}};
+  const controller=createSessionController({root,getContext:()=>context,render:()=>{},liveTelemetryController:telemetryStub,lifecycleTarget:lifecycle,visibilityTarget:visibility,clockTarget:clock});
+  try{controller.mount();const stale=[...clock.intervals.values()][0].fn;
+    visibility.visibilityState='hidden';visibility.emit('visibilitychange');elapsed.textContent='hidden';stale();
+    assert.equal(elapsed.textContent,'hidden');
+    visibility.visibilityState='visible';visibility.emit('visibilitychange');elapsed.textContent='new';stale();
+    assert.equal(elapsed.textContent,'new');assert.equal(clock.intervals.size,1);
+  }finally{controller.destroy();}
+});
+
+test('ULTIMATE rest expiry feedback belongs to the same client, step and command workspace',()=>{
+  const root=makeRoot({'[data-session-elapsed]':makeNode(),'[data-session-rest]':makeNode(),'[data-session-live-state]':makeNode()});
+  const events=[];root.ownerDocument.defaultView={CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail;}}};root.dispatchEvent=event=>events.push(event.detail.kind);
+  const clock=makeClock(),originalNow=Date.now;let now=Date.parse('2026-12-04T10:00:00Z');Date.now=()=>now;
+  const execution={id:'e',clientId:'a',index:0,setIndex:0,status:'active',syncStatus:'clean',activeSince:new Date(now).toISOString(),restUntil:new Date(now+1000).toISOString()};
+  const context={actor:{role:'client',userId:'clock'},execution,commandBus:{}};
+  const controller=createSessionController({root,getContext:()=>context,render:()=>{},liveTelemetryController:telemetryStub,lifecycleTarget:new FakeTarget(),visibilityTarget:new FakeTarget(),clockTarget:clock});
+  try{controller.mount();const tick=[...clock.intervals.values()][0].fn;
+    for(const change of [()=>{execution.setIndex++},()=>{execution.clientId='b'},()=>{context.commandBus={}}]){
+      execution.restUntil=new Date(now+1000).toISOString();tick();change();now+=1000;tick();
+      assert.deepEqual(events,[]);
+    }
+    execution.restUntil=new Date(now+1000).toISOString();tick();now+=1000;tick();assert.deepEqual(events,['restComplete']);
+  }finally{controller.destroy();Date.now=originalNow;}
+});
+
+test('ULTIMATE equal clock samples avoid redundant text mutations',()=>{
+  let writes=0;const counted=()=>{let text='';return {get textContent(){return text;},set textContent(value){writes++;text=value;}};};
+  const root=makeRoot({'[data-session-elapsed]':counted(),'[data-session-rest]':counted()});
+  const clock=makeClock(),originalNow=Date.now;let now=Date.parse('2026-12-04T10:00:00Z');Date.now=()=>now;
+  const context={actor:{role:'client',userId:'clock'},execution:{id:'e',status:'active',syncStatus:'clean',activeSince:new Date(now).toISOString(),restUntil:new Date(now+1000).toISOString()}};
+  const controller=createSessionController({root,getContext:()=>context,render:()=>{},liveTelemetryController:telemetryStub,lifecycleTarget:new FakeTarget(),visibilityTarget:new FakeTarget(),clockTarget:clock});
+  try{controller.mount();const initial=writes;const tick=[...clock.intervals.values()][0].fn;tick();tick();assert.equal(writes,initial);now+=1000;tick();assert.equal(writes,initial+2);}
+  finally{controller.destroy();Date.now=originalNow;}
+});

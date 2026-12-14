@@ -62,8 +62,9 @@ test('checkin antiguo con puntuaciones nulas queda sin datos comparables',()=>{
 });
 test('el cero real y el valor numérico textual sí aparecen en checkin',()=>{
  const html=renderCheckin({pain:0,sleep:'7',energy:null});
- assert.match(html,/<strong>0<\/strong>/);
- assert.match(html,/<strong>7<\/strong>/);
+ assert.match(html,/Dolor<\/small><strong>0\/10<\/strong>/);
+ assert.match(html,/Sueño<\/small><strong>7\/10<\/strong>/);
+ assert.match(html,/Fecha no verificable/);
 });
 test('Booleanos/arrays no pasan a puntuaciones de checkin mediante coerción',()=>{
  const html=renderCheckin({pain:false,energy:[],sleep:[0],stress:true});

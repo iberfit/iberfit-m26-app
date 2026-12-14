@@ -139,3 +139,43 @@ test('U80 Coach route commit bypasses a stalled decorative transition without ch
   assert.equal(routeViewTransitionsEnabled({documentLike,windowLike}),true,
     'native transitions remain available to other roles');
 });
+
+test('AE360 stalled callback commits once at deadline and ignores a late native callback',()=>{
+  let update,deadline,commits=0,skips=0;
+  const token={finished:new Promise(()=>{}),skipTransition(){skips++;}};
+  const documentLike={startViewTransition(fn){update=fn;return token;}};
+  const windowLike={matchMedia:()=>media(false),setTimeout(fn){deadline=fn;return 1;},clearTimeout(){}};
+  runRouteViewTransition(()=>{commits++;},{documentLike,windowLike});
+  assert.equal(commits,0);
+  deadline();assert.equal(commits,1);assert.equal(skips,1);
+  update();update();assert.equal(commits,1);
+});
+
+test('AE360 absent native handle commits immediately even when callback never arrived',()=>{
+  let commits=0,late;
+  const documentLike={startViewTransition(fn){late=fn;return null;}};
+  runRouteViewTransition(()=>{commits++;},{documentLike,windowLike:{matchMedia:()=>media(false)}});
+  assert.equal(commits,1);late();assert.equal(commits,1);
+});
+
+test('AE360 settled native transition without callback recovers without waiting for deadline',async()=>{
+  for(const reject of [false,true]){
+    let commits=0,late,cleared=0;
+    const finished=reject?Promise.reject(new Error('skip')):Promise.resolve();
+    const documentLike={startViewTransition(fn){late=fn;return {finished};}};
+    const windowLike={matchMedia:()=>media(false),setTimeout(){return 1;},clearTimeout(){cleared++;}};
+    runRouteViewTransition(()=>{commits++;},{documentLike,windowLike});
+    await Promise.resolve();await Promise.resolve();
+    assert.equal(commits,1);assert.equal(cleared,1);late();assert.equal(commits,1);
+  }
+});
+
+test('AE360 hidden document and throwing media query bypass native transitions safely',()=>{
+  let commits=0;
+  const fail=()=>{throw new Error('unavailable');};
+  for(const options of [
+    {documentLike:{visibilityState:'hidden',startViewTransition:fail},windowLike:{matchMedia:()=>media(false)}},
+    {documentLike:{startViewTransition:fail},windowLike:{matchMedia:fail}},
+  ])runRouteViewTransition(()=>{commits++;},options);
+  assert.equal(commits,2);
+});

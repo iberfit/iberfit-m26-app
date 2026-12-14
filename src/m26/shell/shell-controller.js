@@ -35,6 +35,10 @@ function clientMoreMenuItems(disclosure){
   return [...(disclosure?.querySelectorAll?.('.m26-client-bottom-nav-menu [role="menuitem"]')||[])]
     .filter(item=>!item.disabled&&item.getAttribute?.('aria-disabled')!=='true'&&!item.closest?.('[hidden]'));
 }
+function professionalMoreItems(disclosure){
+  return [...(disclosure?.querySelectorAll?.('.m26-mobile-more-menu [data-m26-area]')||[])]
+    .filter(item=>!item.disabled&&item.getAttribute?.('aria-disabled')!=='true'&&!item.closest?.('[hidden]'));
+}
 function handleClientMoreNavigationKey(event){
   if(event?.defaultPrevented||event?.altKey||event?.ctrlKey||event?.metaKey||event?.shiftKey)return false;
   const key=event?.key;
@@ -226,6 +230,8 @@ export function createShellController({ root, store, renderRoute = () => '', get
   let cancelPendingCoachActionFocus=null;
   let lastMarkup='';
   let renderedWorkspaceScope=null;
+  let observedInteractionScope=null;
+  let scopeReplacementPending=false;
   let adaptiveWindow=null;
   let interactionPointerTarget=null;
   let interactionPointerId=null;
@@ -295,7 +301,37 @@ export function createShellController({ root, store, renderRoute = () => '', get
     if(palette.contains?.(active))active?.blur?.();
     return false;
   }
-  function shellInteractionActive(){return Boolean(commandPaletteInteractionActive()||interactionPointerTarget||focusedInteractiveControl()||(formInteractionTarget&&root.contains?.(formInteractionTarget)));}
+  function interactionScope(){
+    const snapshot=store.getWorkspaceScopeSnapshot?.();
+    // Canonical revision is constant-size and distinguishes A→B→A and reset.
+    if(Number.isSafeInteger(snapshot?.workspaceRevision))return `revision:${snapshot.workspaceRevision}`;
+    const state=snapshot||store.getState();
+    return JSON.stringify([state.identity?.id||'',state.identity?.role||'',state.identity?.clientId||'',
+      state.activeArea||'',state.selectedClientId||'',state.hydration?.status||'',state.admin?.organization?.id||'']);
+  }
+  function observeInteractionScope(){
+    const next=interactionScope();
+    if(observedInteractionScope===null){observedInteractionScope=next;return;}
+    if(observedInteractionScope===next)return;
+    observedInteractionScope=next;
+    // A native control can hold a normal content refresh, never a retired
+    // workspace. Do not blur explicitly: that could dispatch a save event
+    // against the new context. The replacement removes the obsolete DOM.
+    scopeReplacementPending=true;
+    renderedWorkspaceScope=null;
+    releasePointerInteraction({deferRender:false});
+    releaseFormInteraction({deferRender:false});
+    interactionFocusTarget=null;
+    markTextEntryActive(null);
+    pendingI18nContinuitySnapshot=null;
+    closeCoachCommandPalette(root.ownerDocument,{restoreFocus:false});
+    commandPaletteScope=null;
+  }
+  function shellInteractionActive(){
+    observeInteractionScope();
+    if(scopeReplacementPending)return false;
+    return Boolean(commandPaletteInteractionActive()||interactionPointerTarget||focusedInteractiveControl()||(formInteractionTarget&&root.contains?.(formInteractionTarget)));
+  }
   function touchTextEntry(node){
     const direct=node?.closest?.(SHELL_TOUCH_TEXT_ENTRY_SELECTOR)||null;
     if(direct)return direct;
@@ -582,16 +618,20 @@ export function createShellController({ root, store, renderRoute = () => '', get
     markQaShellStage('route-markup',area,Date.now()-shellStartedAt);
     const markup=renderM26Shell(viewModel, routeMarkup);
     markQaShellStage('shell-markup',area,Date.now()-shellStartedAt);
-    if(markup===lastMarkup){clearClientSwitchBusy();return false;}
+    // A visually identical frame can belong to a different account or Client.
+    // Never use markup equality alone to retain a previous workspace's DOM.
+    const workspaceScope=JSON.stringify([viewModel.mode,state?.identity?.id||'',viewModel.identity?.role||'',area,
+      viewModel.identity?.clientId||'',state?.selectedClientId||'',state?.admin?.organization?.id||'']);
+    const sameWorkspace=renderedWorkspaceScope===workspaceScope;
+    if(markup===lastMarkup&&sameWorkspace){clearClientSwitchBusy();return false;}
     // An external route/role transition can arrive while "Más" is expanded.
     // Never resurrect that old drawer (and its inert workspace) on the new route.
     // Same-route state refreshes still preserve the reader's disclosure state.
     const previousRole=String(root.querySelector?.('.m26-shell')?.getAttribute?.('data-m26-role')||'');
     const previousArea=String(root.querySelector?.('[data-m26-area][aria-current="page"]')?.getAttribute?.('data-m26-area')||'');
-    const workspaceScope=JSON.stringify([state?.identity?.id||'',viewModel.identity?.role||'',area,state?.selectedClientId||'']);
-    const sameWorkspace=renderedWorkspaceScope===workspaceScope;
     const active=root.ownerDocument?.activeElement;
-    const focusedMore=active?.closest?.('details.m26-client-bottom-nav-more');
+    const focusedMore=active?.closest?.('details.m26-client-bottom-nav-more,details.m26-mobile-more');
+    const professionalMore=focusedMore?.matches?.('details.m26-mobile-more')===true;
     const focusedMoreKey=sameWorkspace&&focusedMore&&root.contains?.(focusedMore)
       ?active.matches?.('summary')?'summary':active.hasAttribute?.('data-m26-client-context-guide-open')?'guide':active.getAttribute?.('data-m26-area')||null
       :null;
@@ -608,12 +648,20 @@ export function createShellController({ root, store, renderRoute = () => '', get
         oldClientMore.querySelector?.(':scope > summary')?.setAttribute?.('aria-expanded','false');
       }
     }
-    const disclosureSnapshot=captureDisclosureContinuity();
+    // Any event delivered after invalidation still belongs to the retired DOM.
+    if(scopeReplacementPending){
+      releasePointerInteraction({deferRender:false});
+      releaseFormInteraction({deferRender:false});
+      interactionFocusTarget=null;
+      markTextEntryActive(null);
+    }
+    const disclosureSnapshot=sameWorkspace&&viewModel.mode==='authenticated'?captureDisclosureContinuity():[];
     closeCoachCommandPalette(root.ownerDocument,{restoreFocus:false});
     root.innerHTML = markup;
     lastMarkup=markup;
     restoreDisclosureContinuity(disclosureSnapshot);
     renderedWorkspaceScope=workspaceScope;
+    scopeReplacementPending=false;
     markQaShellStage('dom-committed',area,Date.now()-shellStartedAt);
     syncAdaptiveLayout();
     enhanceCoachActionCenter({root,shellVm:viewModel,state,coachCockpit:getCoachCockpit()});
@@ -628,13 +676,15 @@ export function createShellController({ root, store, renderRoute = () => '', get
     // The old DOM can be replaced by a same-route background refresh while
     // the user navigates the disclosure. Restore only that exact focus.
     if(focusedMoreKey){
-      const more=root.querySelector?.('details.m26-client-bottom-nav-more');
+      const more=root.querySelector?.(professionalMore?'details.m26-mobile-more':'details.m26-client-bottom-nav-more');
       const summary=more?.querySelector?.(':scope > summary');
+      const items=professionalMore?professionalMoreItems(more):clientMoreMenuItems(more);
       const destination=focusedMoreKey==='summary'?summary:
-        more?.open?clientMoreMenuItems(more).find(item=>focusedMoreKey==='guide'
+        more?.open?items.find(item=>focusedMoreKey==='guide'
           ?item.hasAttribute?.('data-m26-client-context-guide-open')
           :item.getAttribute?.('data-m26-area')===focusedMoreKey):null;
-      (destination||summary)?.focus?.({preventScroll:true});
+      const target=destination||summary;
+      if(target&&(!target.getClientRects||target.getClientRects().length>0))target.focus?.({preventScroll:true});
     }
     markQaShellStage('enhancements-complete',area,Date.now()-shellStartedAt);
     root.dispatchEvent(new CustomEvent('m26:shell-rendered',{bubbles:false,detail:{role:viewModel.identity?.role||'',area:viewModel.activeArea||''}}));
@@ -689,6 +739,10 @@ export function createShellController({ root, store, renderRoute = () => '', get
       if(token!==generation)return;
       renderQueued=false;
       if(shellInteractionActive())return;
+      // A synchronous render may already have consumed this invalidation.
+      // Never render the null sentinel as an unauthenticated workspace. A
+      // newer invalidation, if present, still belongs to this queued task.
+      if(!needsFreshState&&!queuedState)return;
       const next=needsFreshState?readShellSnapshot():queuedState;
       needsFreshState=false;
       queuedState=null;
@@ -1037,7 +1091,14 @@ export function createShellController({ root, store, renderRoute = () => '', get
       const details=mobileMoreSummary.closest?.('details.m26-mobile-more');
       if(details){
         event.preventDefault?.();
-        setMobileMoreOpen(details,!(details.open||details.hasAttribute?.('open')));
+        const open=setMobileMoreOpen(details,!(details.open||details.hasAttribute?.('open')));
+        // The open summary becomes the dimmed backdrop on compact screens.
+        // Keyboard activation needs a visible focus target inside the drawer.
+        if(open&&event.detail===0){
+          const first=professionalMoreItems(details)[0];
+          first?.focus?.({preventScroll:true});
+          first?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+        }
         return;
       }
     }
@@ -1137,23 +1198,32 @@ export function createShellController({ root, store, renderRoute = () => '', get
       const expectedRole=String(current.identity?.role||'');
       const previousArea=String(current.activeArea||'');
       const expectedClientId=String(current.selectedClientId||'');
+      const expectedOwnClientId=String(current.identity?.clientId||'');
+      const expectedWorkspaceRevision=current.workspaceRevision;
       const intentStillCurrent=()=>{
         if(ticket!==touchRouteTicket||version!==generation||!unsubscribe)return false;
         const latest=store.getWorkspaceScopeSnapshot?.()??store.getState();
         if(String(latest.identity?.id||'')!==ownerId
           ||String(latest.identity?.role||'')!==expectedRole
           ||String(latest.activeArea||'')!==previousArea
-          ||String(latest.selectedClientId||'')!==expectedClientId)return false;
+          ||String(latest.selectedClientId||'')!==expectedClientId
+          ||String(latest.identity?.clientId||'')!==expectedOwnClientId
+          ||(expectedWorkspaceRevision!==undefined&&latest.workspaceRevision!==expectedWorkspaceRevision))return false;
         return true;
       };
       const commitRoute=()=>runRouteViewTransition(
         ()=>{
           // Native desktop ViewTransition may invoke this after a newer action.
           if(!intentStillCurrent())return;
-          if(continuationIntent){
-            const latest=store.getRouteAuthorizationSnapshot?.()??store.getState();
-            if(!workContinuationIntentMatches(latest,continuationIntent))return;
-          }
+          // Authorization may change while the scheduler/animation is pending,
+          // even when actor, route and selected client are unchanged. Recheck
+          // the original request; never commit a stale destination or an
+          // unexpected fallback from a newly restricted service.
+          const latest=store.getRouteAuthorizationSnapshot?.()??store.getState();
+          const freshDecision=resolveM26Route(latest,roleScopedArea(latest,rawNextArea));
+          if(freshDecision.area!==decision.area||freshDecision.allowed!==decision.allowed
+            ||freshDecision.reason!==decision.reason||freshDecision.contextClientId!==decision.contextClientId)return;
+          if(continuationIntent&&!workContinuationIntentMatches(latest,continuationIntent))return;
           markQaShellStage('route-commit',decision.area);
           // Canonical navigation still emits the same subscribed render.
           // Avoid the unused full-history clone returned by navigate().
@@ -1300,6 +1370,8 @@ export function createShellController({ root, store, renderRoute = () => '', get
   function mount({progressive=false}={}) {
     if (unsubscribe) return;
     generation+=1;
+    observedInteractionScope=interactionScope();
+    scopeReplacementPending=false;
     adaptiveWindow=root.ownerDocument?.defaultView||globalThis.window||null;
     root.addEventListener('click', onRoleChoiceClick, true);
     root.addEventListener('click', onClick);
@@ -1381,6 +1453,8 @@ export function createShellController({ root, store, renderRoute = () => '', get
     teardownSessionFocus({root});
     lastMarkup='';
     renderedWorkspaceScope=null;
+    observedInteractionScope=null;
+    scopeReplacementPending=false;
     clearClientSwitchBusy();
   }
 

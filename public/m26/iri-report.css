@@ -1,5 +1,5 @@
 @import url('/src/m26/design/tokens.css');
-@import url('/src/m26/design/typography.css');
+@import url('/m26/report-typography.css');
 
 @page{size:A4;margin:0}
 *{box-sizing:border-box}
@@ -770,7 +770,7 @@ th{color:var(--iberfit-color-forest-700);font-size:5.4pt;text-transform:uppercas
   .iri-report-toolbar button:focus-visible,.iri-report-error button:focus-visible{outline-color:Highlight}
   .iri-report-toolbar,.iri-report-error>div,.iri-report-toolbar button,.iri-report-error button{border-color:CanvasText}
 }
-@media screen and (max-width:720px){
+@media screen and (max-width:825px){
   body{padding:12px 0 28px}
   .pdf-page{width:calc(100vw - 16px);min-height:0;overflow:visible}
   .pdf-page main{min-height:0;padding:0 8vw 10vw}
@@ -963,7 +963,7 @@ th{color:var(--iberfit-color-forest-700);font-size:5.4pt;text-transform:uppercas
 }
 .summary-human{grid-template-columns:repeat(2,minmax(0,1fr))}
 
-@media(max-width:760px){
+@media screen and (max-width:825px){
   .iri-area-ratings,.human-priority-grid{grid-template-columns:1fr}
   .domain-rating-line{justify-content:stretch}
   .domain-rating-line .iri-area-rating{width:100%}
@@ -980,3 +980,184 @@ th{color:var(--iberfit-color-forest-700);font-size:5.4pt;text-transform:uppercas
 .section-copy p{color:#485e51}.section-copy h1{color:#13221c}.section-index{color:#8c6b30}
 
 .iri-recovery-note{font-size:7pt;line-height:1.35;color:var(--iberfit-color-forest-700);margin:1mm 0 0}.iri-effort-curve svg{height:49mm}.iri-effort-path{stroke-dasharray:4 2}
+
+
+/* Ultimate editorial reading: keep identity, content and paper geometry distinct. */
+.iri-report-layout-preflight{position:absolute!important;left:-12000px!important;top:-12000px!important;width:1000px!important;height:1200px!important;opacity:0!important;pointer-events:none!important;border:0!important}
+@media screen and (max-width:825px){
+  .pdf-page{width:calc(100vw - 16px);min-height:0;overflow:visible}
+  .pdf-page main{min-height:0;padding:0 clamp(18px,6vw,40px) 20px}
+  .pdf-page footer{position:relative;left:auto;right:auto;bottom:auto;margin:18px clamp(18px,6vw,40px);padding:12px 0;font-size:12px;line-height:1.45}
+  .pdf-page .report-page-content{transform:none;width:100%}
+  .section-copy p,.iri-area-rating>span,.iri-area-rating>small,.iri-area-ratings-note,.iri-bilateral-row>span,.iri-bilateral-row>small,.iri-mobility-comparison>p{font-size:12px;line-height:1.45}
+  .report-page-content p,.report-page-content li{font-size:14px;line-height:1.5}
+  .cover{overflow:hidden;min-height:0}
+  .cover main{min-height:0;padding:0 clamp(22px,7vw,42px) 30px}
+  .cover-lockup{padding-top:32px}
+  .cover-lockup small,.cover-copy>p,.cover-person span,.cover-data span{font-size:12px;line-height:1.4;letter-spacing:.08em}
+  .cover-copy{margin-top:clamp(36px,11vw,68px)}
+  .cover-copy h1{font-size:clamp(40px,11vw,64px);line-height:.98}
+  .cover-claim{font-size:17px;line-height:1.5}
+  .cover-person,.cover-data{position:relative;inset:auto;margin-top:32px}
+  .cover-person strong{font-size:26px;line-height:1.15}
+  .cover-person p{font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+  .cover-data{grid-template-columns:1fr;gap:14px}
+  .cover-data strong,.cover-service strong{font-size:15px;line-height:1.45}
+  .cover footer{display:none}
+  .followup-plan article{grid-template-columns:minmax(0,1fr);gap:6px}
+  .followup-plan article>span{grid-row:auto;font-size:12px}
+  .followup-plan strong,.followup-plan small{font-size:14px;line-height:1.45}
+  .iri-report-toolbar button{min-height:48px}
+}
+
+/* Exact A4 proof: the same box geometry as @media print, even on a phone. */
+.iri-report-paper-proof body{padding:0}
+.iri-report-paper-proof .pdf-page{width:210mm;height:297mm;min-height:297mm;margin:0;overflow:hidden;box-shadow:none}
+.iri-report-paper-proof .pdf-page main{height:229mm;min-height:229mm;padding:0 17mm 20mm}
+.iri-report-paper-proof .cover main{height:297mm;min-height:297mm;padding:0 18mm}
+.iri-report-paper-proof .pdf-page footer{position:absolute;left:17mm;right:17mm;bottom:7mm;margin:0}
+/* Cardiorespiratory sheet: give the data, explanation and source equal space
+   without reducing type or deleting the assessment's interpretation. */
+@media print, screen and (min-width:826px){
+  .pdf-page:not(.internal):has(.cardio) .premium-header{min-height:35mm;margin-bottom:5mm;padding-top:8mm;padding-bottom:4mm}
+  .pdf-page:not(.internal):has(.cardio) .domain-rating-line .iri-area-rating{margin-bottom:0;padding-bottom:1.5mm}
+  .pdf-page:not(.internal):has(.cardio) .card{margin-bottom:2mm;padding-block:2.8mm}
+  .pdf-page:not(.internal):has(.cardio) .client-test-explanation{margin-top:3mm;padding-top:3mm}
+  .pdf-page:not(.internal):has(.cardio) .method-note{margin-top:3mm;padding-top:2mm}
+}
+@media screen and (max-width:825px){
+  .pdf-page:not(.cover) .watermark{right:0;width:min(47mm,35%);height:auto}
+  .pdf-page .raw-data{max-height:none;overflow:visible;font-size:12px;line-height:1.45}
+  .pdf-page .iri-signature-slot{max-width:100%}
+  .pdf-page .iri-signature-image{max-width:100%}
+  .pdf-page .protocol-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pdf-page .client-test-explanation>div{grid-template-columns:1fr}
+  .pdf-page .client-test-explanation span,.pdf-page .metric span,.pdf-page .metric small{font-size:12px;line-height:1.4}
+  .pdf-page .client-test-explanation strong{font-size:14px;line-height:1.45}
+}
+
+@media print{.iri-report-layout-preflight{display:none!important}}
+
+/* Reference-led editorial masthead: identity on each sheet, left-aligned title
+   and separate index. Keeps the previous A4 header budget. */
+.pdf-page:not(.cover) .premium-header{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;column-gap:5mm;row-gap:3mm;align-content:end;align-items:end;padding-top:5mm;padding-bottom:4mm}
+.iri-editorial-masthead{grid-column:1/-1;display:flex;align-items:center;gap:2mm;min-width:0;color:#13221c}
+.iri-editorial-masthead img{display:block;width:7mm;height:7mm;object-fit:contain;flex:none}
+.iri-editorial-masthead span{display:grid;gap:.6mm;line-height:1.1}
+.iri-editorial-masthead b{font-size:8pt;letter-spacing:.1em}
+.iri-editorial-masthead small{font-size:6.3pt;letter-spacing:.08em;color:#485e51}
+.pdf-page:not(.cover) .section-copy{grid-column:1;grid-row:2}
+.pdf-page:not(.cover) .section-index{grid-column:2;grid-row:2;align-self:center;text-align:right}
+.pdf-page:not(.cover) .section-copy h1{font-weight:var(--iberfit-font-weight-semibold);line-height:1.12}
+.pdf-page:not(.cover) .section-copy p{letter-spacing:.1em}
+.pdf-page:not(.internal) .composition-hero{justify-content:center;min-height:0}
+@media print, screen and (min-width:826px){
+  .pdf-page:not(.cover) .premium-header{margin-bottom:7mm}
+  .pdf-page:not(.internal):has(.cardio) .premium-header{margin-bottom:4mm;row-gap:2mm;padding-top:4mm;padding-bottom:3mm}
+}
+@media screen and (max-width:825px){
+  .pdf-page:not(.cover) .premium-header{margin:0 clamp(18px,6vw,40px) 22px;padding:22px 0 14px;row-gap:14px;column-gap:10px}
+  .iri-editorial-masthead img{width:30px;height:30px}
+  .iri-editorial-masthead b{font-size:12px}
+  .iri-editorial-masthead small{font-size:12px;letter-spacing:.03em}
+  .pdf-page:not(.cover) .section-copy h1{font-size:26px;overflow-wrap:anywhere}
+  .pdf-page:not(.cover) .section-index{font-size:21px}
+}
+
+/* Editorial turning point: the decision is visually distinct from the evidence.
+   The sheet remains readable even when printed without backgrounds (print-color-adjust). */
+.pdf-page:not(.internal):has(.human-priority){background:var(--iberfit-color-forest-950);color:var(--iberfit-color-cream-100)}
+.pdf-page:not(.internal):has(.human-priority)::before{background:var(--iberfit-color-gold-500)}
+.pdf-page:has(.human-priority) .premium-header,.pdf-page:has(.human-priority) footer{border-color:#586b61}
+.pdf-page:has(.human-priority) :is(.section-copy h1,.iri-editorial-masthead,footer b,.human-priority h2,.human-priority-grid strong,.decision-matrix h3){color:var(--iberfit-color-cream-100)}
+.pdf-page:has(.human-priority) :is(.section-copy p,.iri-editorial-masthead small,footer,.human-priority>p,.human-priority-grid span,.decision-matrix small,.decision-matrix p){color:#cdd4d0;opacity:1}
+.pdf-page:has(.human-priority) :is(.section-index,.human-priority>span,.human-priority-grid b,.decision-matrix article>span){color:var(--iberfit-color-gold-300)}
+.pdf-page:has(.human-priority) .human-priority{min-height:0;padding:7mm 0 0;max-width:none}
+.pdf-page:has(.human-priority) .human-priority-grid{margin-top:8mm;gap:5mm}
+.pdf-page:has(.human-priority) .human-priority-grid section{min-height:0;border-color:#586b61;padding-bottom:4mm}
+.pdf-page:has(.human-priority) .decision-matrix{margin-top:8mm}
+.pdf-page:has(.human-priority) .decision-empty{border-color:#586b61}
+@media screen and (max-width:825px){
+  .pdf-page:has(.human-priority) .human-priority{padding:4px 0 0}
+  .pdf-page:has(.human-priority) .human-priority h2{font-size:clamp(28px,7vw,40px)}
+  .pdf-page:has(.human-priority) .human-priority-grid{margin-top:22px;gap:12px}
+  .pdf-page:has(.human-priority) .human-priority-grid section{padding:12px 0 8px}
+  .pdf-page:has(.human-priority) .human-priority-grid span,.pdf-page:has(.human-priority) .decision-matrix small{font-size:12px;line-height:1.4}
+  .pdf-page:has(.human-priority) .human-priority-grid strong{font-size:16px}
+  .pdf-page:has(.human-priority) .decision-matrix p{font-size:14px;line-height:1.5}
+}
+
+/* Masterpiece: editorial metrics and vector data marks, never rasterized charts. */
+.iri-composition-master{margin:5mm 0 4mm}
+.iri-composition-headline{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5mm;margin:0 0 6mm}
+.iri-composition-headline .metric{min-width:0;border:0;border-top:.35mm solid var(--iberfit-color-gold-500);border-radius:0;background:none;padding:3mm 0 0;box-shadow:none}
+.iri-composition-headline .metric span{display:block;font-size:7.5pt;letter-spacing:.055em}
+.iri-composition-headline .metric strong{font-family:var(--iberfit-font-family-editorial);font-size:27pt;line-height:1.12;font-weight:600;letter-spacing:-.025em;white-space:normal}
+.iri-composition-headline .metric small{font-size:7.5pt;color:var(--iberfit-color-forest-700)}
+.iri-composition-distribution{margin:0 0 5mm;padding:3mm 0;border-top:.2mm solid #c8cec6;border-bottom:.2mm solid #c8cec6}
+.iri-composition-distribution figcaption,.iri-composition-reading>span{display:block;font-size:8pt;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--iberfit-color-forest-700);margin-bottom:3mm}
+.iri-composition-distribution svg{display:block;width:100%;height:auto}
+.iri-comp-lean,.iri-comp-lean-key{fill:#244b39;background:#244b39}
+.iri-comp-fat,.iri-comp-fat-key{fill:#b08a46;background:#b08a46}
+.iri-composition-legend{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2mm 5mm;margin-top:2mm;font-size:8.5pt;line-height:1.35}
+.iri-composition-legend i{display:inline-block;width:2.5mm;height:2.5mm;margin-right:1mm}
+.iri-composition-distribution p{font-size:7pt;line-height:1.35;color:var(--iberfit-color-forest-700);margin:2mm 0 0}
+.iri-composition-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:7mm;margin-bottom:5mm}
+.iri-composition-details p{display:flex;justify-content:space-between;align-items:baseline;gap:2mm;margin:0;padding:3mm 0;border-bottom:.2mm solid #c8cec6;font-size:8.5pt}
+.iri-composition-details strong{font-family:var(--iberfit-font-family-editorial);font-size:13pt;white-space:nowrap;color:var(--iberfit-color-forest-950)}
+.iri-composition-reading{padding:4mm 5mm;background:#e8ede6;border-left:1mm solid var(--iberfit-color-gold-500);break-inside:avoid}
+.iri-composition-reading>span{margin:0 0 1.5mm}
+.iri-composition-reading p{font-size:8pt;line-height:1.4;margin:0 0 1.5mm}
+.iri-composition-master .composition-context{margin-top:4mm;padding-top:3mm}
+.iri-followup-baseline{display:block;margin-top:1mm;font-family:var(--iberfit-font-family-editorial);font-size:10pt;font-weight:600;line-height:1.3;letter-spacing:0;text-transform:none;color:var(--iberfit-color-forest-950)}
+@media print, screen and (min-width:826px){.followup-plan article{padding-block:8px}.followup-plan{gap:6px}}
+@media screen and (max-width:825px){
+ .iri-composition-headline{gap:12px;grid-template-columns:repeat(auto-fit,minmax(95px,1fr))}
+ .iri-composition-headline .metric span,.iri-composition-headline .metric small,.iri-composition-distribution figcaption,.iri-composition-reading>span{font-size:12px}
+ .iri-composition-headline .metric strong{font-size:clamp(22px,6vw,34px)}
+ .iri-composition-details{grid-template-columns:1fr}
+ .iri-composition-legend{font-size:13px}.iri-composition-details strong{font-size:18px}
+ .iri-followup-baseline{font-size:16px}
+}
+/* Give the individual's declared goal the editorial prominence it deserves. */
+.iri-personal-objective{padding:4mm 0 5mm;margin:2mm 0 6mm;border-top:.35mm solid var(--iberfit-color-gold-500);border-bottom:.2mm solid #c8cec6;break-inside:avoid}
+.iri-personal-objective>span{display:block;font-size:8pt;letter-spacing:.09em;text-transform:uppercase;font-weight:700;color:var(--iberfit-color-forest-700);margin-bottom:3mm}
+.iri-personal-objective h2{margin:0;max-width:155mm;font-family:var(--iberfit-font-family-editorial);font-size:24pt;line-height:1.22;letter-spacing:-.02em;font-weight:500;overflow-wrap:anywhere}
+.iri-personal-context .card{margin:0}
+@media print, screen and (min-width:826px){.pdf-page:not(.internal) .closing-page{justify-content:flex-start;min-height:0;padding-top:9mm}.pdf-page:not(.internal) .closing-page .iri-signature-slot{margin-top:16mm}.iri-personal-context{gap:3mm 9mm}}
+@media screen and (max-width:825px){.iri-personal-objective>span{font-size:12px}.iri-personal-objective h2{font-size:clamp(24px,6vw,34px)}.pdf-page:not(.internal) .closing-page{padding:12px 0 24px}}
+
+/* Segmental evidence: vector silhouettes are schematic; colour denotes availability only. */
+.iri-segment-panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6mm;margin:6mm 0 4mm}
+.iri-segment-figure{margin:0;min-width:0;border-top:.35mm solid #b08a46;padding:3mm 0 0;--segment-colour:#315b47}
+.iri-segment-fat{--segment-colour:#b08a46}
+.iri-segment-figure figcaption{font-family:var(--iberfit-font-family-editorial);font-size:15pt;font-weight:600;margin:0 0 3mm}
+.iri-segment-figure svg{display:block;width:100%;height:66mm;margin:0 auto 3mm;max-width:38mm}
+.iri-segment-figure path{stroke:#f5f5f0;stroke-width:1.5;stroke-linejoin:round}
+.iri-segment-recorded{fill:var(--segment-colour)}.iri-segment-missing{fill:#d5d9d0}.iri-segment-review{fill:#8b7770}
+.iri-segment-data>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.6mm 2mm;padding:2mm 0;border-bottom:.2mm solid #c8cec6;align-items:baseline}
+.iri-segment-data span{font-size:8pt;font-weight:600}.iri-segment-data strong{font-family:var(--iberfit-font-family-editorial);font-size:13pt;white-space:nowrap}.iri-segment-data small{grid-column:2;text-align:right;font-size:8pt;color:#485e51}
+.iri-segment-key{font-size:8pt;color:#485e51;margin:0 0 4mm;line-height:1.45}
+@media screen and (max-width:825px){.iri-segment-panels{grid-template-columns:1fr;gap:24px}.iri-segment-figure svg{height:230px;max-width:120px}.iri-segment-figure figcaption{font-size:22px}.iri-segment-data span,.iri-segment-data small,.iri-segment-key{font-size:13px}.iri-segment-data strong{font-size:18px}.iri-segment-data>div{padding:10px 0}}
+
+/* Functional evidence: restrained editorial hierarchy, exact labels remain text. */
+.iri-bilateral-values strong{font-size:12pt;line-height:1.2}
+.iri-bilateral-row>small{font-size:7.5pt;line-height:1.35}
+.iri-bilateral-axis>i{height:1.8mm;background:#315b47;border-radius:.4mm}
+.iri-bilateral-axis>b{height:4mm;width:1mm;background:#b3bdb1}
+.iri-effort-axis{stroke:#c5cec3;stroke-width:.75}
+.iri-effort-value{font-size:11px;font-weight:600}
+.iri-effort-label{font-size:9px}
+.iri-strength-observation .iri-strength-status{font-weight:600;color:#755238}
+@media screen and (max-width:825px){.iri-bilateral-values strong{font-size:17px}.iri-bilateral-row>small{font-size:13px}.iri-effort-value{font-size:12px}.iri-effort-label{font-size:10px}}
+
+/* The lead and rating belong to one editorial composition, not two isolated rows. */
+.iri-domain-editorial{display:grid;grid-template-columns:minmax(0,1fr) 49mm;gap:8mm;align-items:center;margin:0 0 5mm}
+.iri-domain-editorial .compact-lead{max-width:none;margin:0;line-height:1.38}
+.iri-domain-editorial .domain-rating-line{margin:0;min-width:0}
+.iri-domain-editorial .domain-rating-line .iri-area-rating{width:100%;margin:0}
+.iri-bilateral-values strong{font-size:11pt}
+.pdf-page:not(.internal) .cardio .metrics.compact{grid-template-columns:repeat(2,minmax(0,1fr));gap:3mm 4mm}
+.pdf-page:not(.internal) .cardio .metrics.compact .metric{min-width:0}
+.pdf-page:not(.internal) .cardio .metrics.compact .metric strong{font-size:15pt;line-height:1.14}
+@media screen and (max-width:825px){.iri-domain-editorial{grid-template-columns:1fr;gap:12px;margin-bottom:18px}.iri-domain-editorial .compact-lead{font-size:16px}.iri-bilateral-values strong{font-size:16px}.pdf-page:not(.internal) .cardio .metrics.compact .metric strong{font-size:20px}}

@@ -105,5 +105,6 @@ export const ROUTE_SURFACE_ROWS_A=Object.freeze([
 ['Sin dos referencias comparables para esta métrica','Fewer than two comparable references for this metric','Moins de deux références comparables pour cette métrique','Menos de duas referências comparáveis para esta métrica'],
 ['Tendencia confirmada','Confirmed trend','Tendance confirmée','Tendência confirmada'],
 ['La evolución aparecerá cuando existan al menos dos registros confirmados.','Progress will appear when there are at least two confirmed records.','L’évolution apparaîtra lorsqu’il y aura au moins deux enregistrements confirmés.','A evolução aparecerá quando existirem pelo menos dois registos confirmados.'],
+['Ver todas las áreas de evidencia','View all evidence areas','Voir tous les domaines de données','Ver todas as áreas de evidência'],
 ['Ver datos del gráfico','View chart data','Voir les données du graphique','Ver dados do gráfico']
 ]);

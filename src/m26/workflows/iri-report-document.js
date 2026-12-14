@@ -1,4 +1,5 @@
-import {bodyMeasurements,measuredNumber,recoveryReportView} from './iri-report-measurements.js';
+import {waitForReportTypefaces} from './report-print-fonts.js';
+import {bodyMeasurements,measuredNumber,recoveryReportView,segmentalReportView,SEGMENTAL_SHAPES,SEGMENTAL_REGIONS} from './iri-report-measurements.js';
 import {firstSessionCompletion} from './iri-first-session.js';
 import {scoreIriPerformance} from '../norms/iri-scoring.js';
 import {clientIriAreaRatings} from './iri-client-area-ratings.js';
@@ -48,7 +49,7 @@ function page({number,title,eyebrow='INFORME IRI',content,logoUrl,cover=false,in
   const sectionLabel=sectionMatch?.[2]||String(eyebrow||'INFORME IRI');
   const norte=(logoUrl==='/public/isotipo-iberfit.png'||logoUrl==='/m26/assets/brand/2027/iberfit-isotipo-dorado.svg')?' srcset="/m26/assets/brand/2027/iberfit-isotipo-dorado.svg 1x"':'';
   const watermark=!cover?`<img class="watermark premium-watermark" src="${escapeHtml(norte?'/m26/assets/brand/2027/iberfit-isotipo-dorado.svg':logoUrl)}"${norte} alt="" aria-hidden="true">`:'';
-  const header=cover?'':`<header class="premium-header"><span class="section-index">${escapeHtml(sectionNumber)}</span><div class="section-copy"><p>${escapeHtml(sectionLabel)}</p><h1>${escapeHtml(title)}</h1></div></header>`;
+  const header=cover?'':`<header class="premium-header"><div class="iri-editorial-masthead"><img src="${escapeHtml(norte?'/m26/assets/brand/2027/iberfit-isotipo-dorado.svg':logoUrl)}"${norte} alt="" aria-hidden="true"><span><b>IBERFIT</b><small>${internal?'EXPEDIENTE TÉCNICO':'DIAGNÓSTICO IRI'}</small></span></div><div class="section-copy"><p>${escapeHtml(sectionLabel)}</p><h1>${escapeHtml(title)}</h1></div><span class="section-index">${escapeHtml(sectionNumber)}</span></header>`;
   const pageCount=internal?`Página ${number}`:`${String(number).padStart(2,'0')}`;
   return `<section class="pdf-page m26-premium-report-v3 report-page-${number}${cover?' cover':''}${internal?' internal':''}${annex?' annex':''}">${watermark}${header}<main><div class="report-page-content">${content}</div></main><footer><span><b>IBERFIT</b> · Diagnóstico, planificación, control y seguimiento</span><span>${pageCount}</span></footer></section>`;
 }
@@ -166,12 +167,14 @@ function clientCardioValue(value){
     'seated-90-90':'Sentada 90/90',
     'counterbalance-support':'Apoyo con contrapeso',
     'bioimpedancia-tetrapolar':'Bioimpedancia tetrapolar',
+    'standard-arms-crossed':'Brazos cruzados', 'standing-row-standard':'Remo de pie estándar', 'front-and-side-standard':'Plancha frontal y lateral estándar', 'treadmill-3min-field':'Cinta · 3 minutos',
   };
   return labels[raw]||original.replaceAll('-',' ');
 }
 function clientProtocolName(value){
   const raw=clean(value,180);
   const lower=raw.toLocaleLowerCase('es');
+  if(lower.includes('chair stand'))return 'Sentarse y levantarse · 30 segundos';
   if(lower.includes('back-saver')||lower.includes('sit-and-reach'))return 'Flexión anterior sentado unilateral';
   if(lower.includes('thomas'))return 'Thomas modificado';
   if(lower.includes('1msts'))return 'Sentarse y levantarse · 1 minuto';
@@ -235,25 +238,41 @@ function renderClientDecisionMatrix(diagnosis={},iriOnly=false){
   if(!rows.length)return '<div class="decision-empty"><strong>Sin prioridades confirmadas</strong><p>El informe conserva los resultados sin inventar una decisión que todavía no ha sido validada.</p></div>';
   return `<div class="decision-matrix">${rows.map((item,index)=>`<article><span>${String(index+1).padStart(2,'0')}</span><div><small>${escapeHtml(item.domain==='general'?'Prioridad':item.domain)}</small><h3>${escapeHtml(item.title)}</h3>${item.target&&distinctText(item.title,item.target)?`<p><b>Objetivo:</b> ${escapeHtml(item.target)}</p>`:''}${item.strategy?`<p><b>${iriOnly?'Orientación':'Aplicación'}:</b> ${escapeHtml(item.strategy)}</p>`:''}${item.reviewDate?`<p><b>Revisión:</b> ${escapeHtml(dateLabel(item.reviewDate,'Por definir'))}</p>`:''}</div></article>`).join('')}</div>`;
 }
+function followUpResult(record={}){
+  const r=record.result||{},id=record.testId;
+  const value=(v,unit,min=0,max=1000)=>{const n=measuredNumber(v,min,max);return n===null?'':number(n,n%1?1:0)+' '+unit;};
+  if(id==='weight-bearing-lunge'||id==='back-saver')return value(r.bestCm,'cm',id==='back-saver'?-100:0,200);
+  if(['chair-stand-30s','push-test','trx-row','bodyweight-squat-60s','one-minute-sit-to-stand'].includes(id))return value(r.repetitions,'rep.');
+  if(id==='core-plank')return value(r.frontPlankSeconds,'s',0,1800);
+  if(id==='posterior-chain-endurance')return value(r.seconds,'s',0,1800);
+  if(['ymca-three-minute-step','treadmill-three-minute-field','legacy-iberfit-three-minute-step-adapted'].includes(id))return [['Final',r.finalHr],['1 min',r.oneMinuteHr],['2 min',r.twoMinuteHr]].map(([label,n])=>{const v=value(n,'lpm',1,300);return v?label+' '+v:'';}).filter(Boolean).join(' · ');
+  return '';
+}
 function comparableFollowUpItems(draft={},photogrammetryReport=null){
   const items=[];
   const seen=new Set();
-  for(const record of Array.isArray(draft?.protocolRecords)?draft.protocolRecords:[]){
-    if(record?.valid!==true)continue;
+  const records=Array.isArray(draft?.protocolRecords)?draft.protocolRecords:[];
+  for(const record of records){
+    if(record?.valid!==true||record.testId==='body-composition')continue;
     const name=clientProtocolName(record.testName||record.testId);
     if(!name||seen.has(name))continue;
     seen.add(name);
-    const configuration=[...new Set([record.variant,record.configuration].map((value)=>clientCardioValue(clean(value,180))).filter(Boolean))].join(' · ');
+    const related=records.filter(r=>r?.valid===true&&r.testId===record.testId);
+    const setup=r=>[...new Set([r.variant,r.configuration].flatMap(value=>clean(value,180).split(' · ')).map(clientCardioValue).filter(Boolean))].join(' · ');
+    const setups=[...new Set(related.map(setup))];
+    const configuration=setups.length>1?related.map(r=>(r.side==='left'?'I: ':r.side==='right'?'D: ':'')+setup(r)).join(' / '):setups[0];
     items.push(Object.freeze({
       name,
+      baseline:related.map(r=>{const result=followUpResult(r);return result?((r.side==='left'?'I · ':r.side==='right'?'D · ':'')+result):'';}).filter(Boolean).join(' / '),
       method:configuration||'Repetir la misma variante y configuración',
-      reason:record.normEligible===true?'Permite comparar con la misma referencia compatible.':'Sirve como referencia inicial individual si se repite igual.',
+      reason:related.every(r=>r.normEligible===true)?'Permite comparar con la misma referencia compatible.':'Sirve como referencia inicial individual si se repite igual.',
     }));
   }
   const body=draft?.bodyComposition||{};
-  if((finiteValue(body.weightKg)||finiteValue(body.bodyFatPercent))&&clean(body.method,120)){
+  if(!body.skipped&&!records.some(r=>r?.testId==='body-composition'&&r.valid===false)&&(finiteValue(body.weightKg)||finiteValue(body.bodyFatPercent))&&clean(body.method,120)){
     items.push(Object.freeze({
       name:'Composición corporal',
+      baseline:[measuredNumber(body.weightKg,1,1000)!==null?number(body.weightKg,1)+' kg':'',measuredNumber(body.bodyFatPercent,0,100)!==null?number(body.bodyFatPercent,1)+' % grasa':''].filter(Boolean).join(' · '),
       method:[...new Set([body.method,body.device,body.measurementConditions].map((value)=>clientCardioValue(clean(value,180))).filter(Boolean))].join(' · '),
       reason:'Comparar sólo con condiciones suficientemente equivalentes de medición.',
     }));
@@ -265,12 +284,11 @@ function comparableFollowUpItems(draft={},photogrammetryReport=null){
       reason:'Los cambios pequeños sólo son interpretables si la captura es reproducible.',
     }));
   }
-  return items.slice(0,7);
+  return items;
 }
-function renderClientFollowUpPlan(draft={},photogrammetryReport=null){
-  const items=comparableFollowUpItems(draft,photogrammetryReport);
+function renderClientFollowUpPlan(items=[]){
   if(!items.length)return '<div class="decision-empty"><strong>Sin pruebas comparables definidas</strong><p>El seguimiento se configurará cuando exista una referencia suficientemente reproducible.</p></div>';
-  return `<div class="followup-plan">${items.map((item)=>`<article><span>${escapeHtml(item.name)}</span><strong>${escapeHtml(item.method)}</strong><small>${escapeHtml(item.reason)}</small></article>`).join('')}</div>`;
+  return `<div class="followup-plan">${items.map((item)=>`<article><span>${escapeHtml(item.name)}${item.baseline?`<b class="iri-followup-baseline">${escapeHtml(item.baseline)}</b>`:''}</span><strong>${escapeHtml(item.method)}</strong><small>${escapeHtml(item.reason)}</small></article>`).join('')}</div>`;
 }
 
 function iriExternalReportAppUrl(assessmentId,{origin}={}){
@@ -338,6 +356,21 @@ function coachIriExternalReportPages(draft,report,logoUrl,startNumber,appOrigin)
 }
 
 function bodyCompositionView(body={}){return Object.freeze(bodyMeasurements(body));}
+// Editorial projection only: no invented measurements, targets or classifications.
+function renderClientComposition(body={}){
+  const m=bodyCompositionView(body);
+  const metricValue=(value,unit='',digits=1)=>finiteValue(value)?number(value,digits)+unit:'—';
+  const bmi=m.skipped?null:measuredNumber(body.bmi,0.1,200);
+  const weight=m.weightKg;
+  const fat=m.bodyFatPercent;
+  const facts=[['Masa grasa',m.fatMassKg,' kg'],['Masa libre de grasa',m.leanMassKg,' kg'],['Masa muscular',m.muscleMassKg,' kg'],['Agua corporal',m.bodyWaterPercent,' %'],['Cintura',m.waistCm,' cm'],['Índice de grasa visceral',m.visceralFatLevel,'']];
+  const validDistribution=!m.skipped&&!m.fatConflict&&!m.leanConflict&&!m.rawLeanInconsistent&&weight!==null&&fat!==null&&m.fatMassKg!==null&&m.leanMassKg!==null;
+  const fatLabel=metricValue(fat,' %'),leanLabel=metricValue(fat===null?null:100-fat,' %');
+  const distribution=validDistribution?`<figure class="iri-composition-distribution"><figcaption>Distribución estimada del peso</figcaption><svg viewBox="0 0 1000 34" role="img" aria-label="${escapeHtml('Masa libre de grasa '+leanLabel+'; grasa corporal '+fatLabel)}"><rect width="1000" height="34" class="iri-comp-lean"/><rect x="${(100-fat)*10}" width="${fat*10}" height="34" class="iri-comp-fat"/></svg><div class="iri-composition-legend"><span><i class="iri-comp-lean-key"></i><b>${escapeHtml(leanLabel)}</b> Masa libre de grasa</span><span><i class="iri-comp-fat-key"></i><b>${escapeHtml(fatLabel)}</b> Grasa corporal</span></div><p>Proporciones estimadas a partir del porcentaje de grasa registrado; no representan distribución anatómica.</p></figure>`:'';
+  const discordance=m.fatConflict||m.leanConflict||m.rawLeanInconsistent;
+  const measurementNote=discordance?'Hay mediciones de composición discordantes; requieren revisión profesional. No se representa la distribución hasta aclararlas.':m.skipped?'La composición corporal no fue evaluada.':validDistribution?'La masa libre de grasa incluye componentes distintos del músculo. Las estimaciones dependen del método y las condiciones de medición.':'Se presentan únicamente los resultados disponibles. No se representa una distribución sin datos suficientes.';
+  return `<p class="lead">La composición corporal describe el punto de partida medido y las condiciones de esa medición. Se utiliza para seguimiento, no como juicio estético ni como nota funcional.</p><section class="iri-composition-master" data-composition-state="${m.skipped?'skipped':discordance?'review':validDistribution?'complete':'partial'}"><div class="iri-composition-headline">${metric('Peso corporal',metricValue(weight,' kg'),'Medición inicial')}${metric('IMC',metricValue(bmi),'Índice de masa corporal')}${metric('Grasa corporal',fatLabel,'Estimación registrada')}</div>${distribution}<div class="iri-composition-details">${facts.map(([name,value,unit])=>`<p><span>${escapeHtml(name)}</span><strong>${escapeHtml(metricValue(value,unit))}</strong></p>`).join('')}</div><div class="iri-composition-reading"><span>${discordance?'Revisión de las mediciones':'Cómo interpretar estos datos'}</span><p>${escapeHtml(measurementNote)}</p></div><div class="composition-context"><span>Condiciones registradas</span><p>${escapeHtml(excerpt(m.skipped?'':body.measurementConditions,420,m.skipped?'Prueba no realizada.':'Sin condiciones especiales registradas.'))}</p><small>${escapeHtml(m.skipped?'':label(body.method,'Método no registrado')+' · '+label(body.device,'Equipo no registrado'))}${m.fatMassDerived?' · masa grasa calculada a partir de las mediciones disponibles.':''}${m.leanMassDerived?' · masa libre de grasa calculada; no equivale a masa muscular.':''}</small></div></section>`;
+}
 function hasPhotogrammetryReport(report={}){
   const hasPhoto=Array.isArray(report?.photos)&&report.photos.some((item)=>clean(item?.url,4000));
   const hasMeasurements=Array.isArray(report?.measurements?.metrics)&&report.measurements.metrics.length>0;
@@ -345,6 +378,19 @@ function hasPhotogrammetryReport(report={}){
   return report?.available===true&&(hasPhoto||hasMeasurements||hasDecision);
 }
 
+// The map marks documented segments; exact values and units remain selectable text.
+function renderSegmentalComposition(body){
+ const rows=segmentalReportView(body);if(!rows.length)return '';
+ const byKey=new Map(rows.map(row=>[row.key,row]));
+ const value=(n,unit)=>n===undefined?'—':number(n,1)+unit;
+ const fields=[['muscleKg','muscleReferencePercent','Masa muscular','muscle'],['fatKg','fatReferencePercent','Masa grasa','fat']];
+ const figures=fields.map(([mass,reference,title,kind])=>{
+  const paths=Object.entries(SEGMENTAL_SHAPES).map(([key,path])=>{const r=byKey.get(key);const state=r?.inconsistent?'review':r?.values[mass]!==undefined||r?.values[reference]!==undefined?'recorded':'missing';return `<path d="${path}" class="iri-segment-${state}"/>`;}).join('');
+  const cells=SEGMENTAL_REGIONS.map(([key,label])=>{const row=byKey.get(key);return `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value(row?.values[mass],' kg'))}</strong><small>${escapeHtml(value(row?.values[reference],' %'))}${row?.inconsistent?' · Revisar':''}</small></div>`;}).join('');
+  return `<figure class="iri-segment-figure iri-segment-${kind}"><figcaption>${title}</figcaption><svg viewBox="0 0 120 264" aria-hidden="true">${paths}</svg><div class="iri-segment-data">${cells}</div></figure>`;
+ }).join('');
+ return `<section class="iri-segmental" data-iri-segmental-report><p class="lead">Una lectura por regiones de las estimaciones registradas por el equipo. No se deducen valores segmentales a partir del peso ni de la composición corporal total.</p><div class="iri-segment-panels">${figures}</div><p class="iri-segment-key">Vista frontal: derecha e izquierda corresponden a la persona evaluada. El color señala regiones registradas, no una clasificación de salud. — = sin registro.</p><div class="iri-composition-reading"><span>Interpretación y procedencia</span><p>${rows.some(r=>r.inconsistent)?'Hay una masa segmental superior al peso registrado. Revisar los valores antes de interpretarlos. ':''}Los porcentajes corresponden a las referencias del equipo, no a la proporción del peso corporal. La similitud de masa no demuestra igualdad de fuerza.</p><p>${escapeHtml(label(body.method,'Método no registrado'))} · ${escapeHtml(label(body.device,'Equipo no registrado'))}</p></div></section>`;
+}
 function reportCover({clientName,date,coachName,logoUrl,internal,clientId='',iriOnly=false}){const norte=(logoUrl==='/public/isotipo-iberfit.png'||logoUrl==='/m26/assets/brand/2027/iberfit-isotipo-dorado.svg')?' srcset="/m26/assets/brand/2027/iberfit-isotipo-dorado.svg 1x"':'';return page({number:1,cover:true,internal,logoUrl,title:'',content:`<img class="cover-watermark" src="${escapeHtml(norte?'/m26/assets/brand/2027/iberfit-isotipo-dorado.svg':logoUrl)}"${norte} alt="" aria-hidden="true"><div class="cover-accent" aria-hidden="true"></div><div class="cover-lockup">${norte?'<img class="cover-isotipo cover-norte-signature" src="/m26/assets/brand/2027/iberfit-firma-oscuro.png" srcset="/m26/assets/brand/2027/iberfit-firma-oscuro.svg 1x" width="660" height="140" alt="IBERFIT">':'<img class="cover-isotipo" src="'+escapeHtml(logoUrl)+'" alt="Isotipo oficial IBERFIT">'}<div>${norte?'':'<span>IBERFIT</span>'}<small>${internal?'DOSSIER TÉCNICO':'INFORME<br>IRI'}</small></div></div><div class="cover-copy"><p>${iriOnly?'EVALUACIÓN INDEPENDIENTE · SOLO IRI':internal?'EVIDENCIA · INTERPRETACIÓN · TRAZABILIDAD':'DIAGNÓSTICO · CRITERIO · DIRECCIÓN'}</p><h1>${internal?'Expediente IRI':'Tu punto<br>de partida.'}</h1><div class="gold-line"></div><span class="cover-claim">${internal?'Las mediciones de partida y su interpretación profesional, como referencia para decidir.':'Conocer cómo te mueves, qué capacidades tienes y qué necesita atención para empezar a entrenar con criterio.'}</span></div><div class="cover-person"><span>PERSONA EVALUADA</span><strong>${escapeHtml(clientName)}</strong><p>${escapeHtml(dateLabel(date,'Fecha no disponible'))} · ${escapeHtml(coachName)}</p></div><div class="cover-data"><div><span>Documento</span><strong>${iriOnly?'IRI independiente':internal?'Uso interno Coach / Admin':'Diagnóstico IRI'}</strong></div>${internal?`<div><span>Expediente</span><strong>${escapeHtml(label(clientId,'Sin identificador'))}</strong></div>`:''}<div class="cover-service"><span>IBERFIT</span><strong>Entrenamiento personal con criterio · diagnóstico · planificación · control · seguimiento</strong></div></div>`});}
 function clientPages(draft,context){
   const {clientName,coachName,logoUrl,signatureUrl='',externalReport,appOrigin,photogrammetryReport=null,iriOnly=false}=context;
@@ -354,16 +400,16 @@ function clientPages(draft,context){
   const sideLabel=value=>value===null?'no medido':number(value,1)+' cm';
   pages.push(reportCover({clientName,date:draft.assessmentDate,coachName,logoUrl,internal:false,iriOnly}));
   pages.push(page({number:2,title:'Tu punto de partida',eyebrow:'01 · SÍNTESIS',logoUrl,content:`<div class="editorial-intro"><p class="lead">Este informe resume dónde estás hoy y qué merece la pena trabajar primero.</p><p class="coverage-note">Tu IRI es una referencia inicial. El seguimiento y la evolución se registran por separado. Las notas por áreas son una ayuda para entender el punto de partida.</p><p class="coverage-note"><strong>Perfil funcional disponible:</strong> ${clientFunctionalSummary(scoring)}. ${Number(scoring?.global?.coverage?.scoredDomains||0)<3?'La cobertura normativa no permite construir un perfil completo sin fingir comparabilidad.':''} <span class="norm-domain-legend">Dominios normativos: Movilidad · Fuerza funcional · Capacidad funcional.</span></p></div>${clientAreaRatingsPanel(ratings)}<div class="summary-editorial summary-human"><div class="summary-copy"><section><span>Lo mejor de hoy</span><h2>${escapeHtml(safeList(d.strengths)[0]||'Fortaleza pendiente de interpretación')}</h2></section><section><span>Dónde puedes ganar más</span><h2>${escapeHtml(safeList(d.priorities)[0]||'Prioridad pendiente de interpretación')}</h2></section></div><div class="summary-copy"><section class="summary-caution"><span>Cómo leer estas notas</span><p>Cuando existe un baremo compatible, IBERFIT lo utiliza. Cuando la prueba es individual o de campo, la valoración es orientativa y no pretende compararte con una población que no corresponde.</p></section><section><span>Lectura del entrenador</span><p>${escapeHtml(excerpt(d.coachInterpretation,420,'Interpretación pendiente de revisión'))}</p></section></div></div>`}));
-  pages.push(page({number:3,title:'Contexto y objetivos',eyebrow:'02 · TU CONTEXTO',logoUrl,content:`<p class="lead">Comprender tu realidad permite planificar con más precisión y continuidad.</p><div class="context-grid">${card('Objetivo principal',`<p>${escapeHtml(label(p.primaryObjective))}</p>`)}${card('Objetivos secundarios',`<ul>${listItems(p.secondaryObjectives,5)}</ul>`)}${card('Experiencia y actividad actual',`<p><strong>${escapeHtml(label(i.trainingExperience))}</strong></p><p>${escapeHtml(excerpt(i.currentTraining,380,'Sin entrenamiento actual registrado'))}</p>`)}${card('Disponibilidad',`<p><strong>${escapeHtml(label(i.availability))}</strong></p>${distinctText(i.availability,p.preferredSchedule)?`<p>${escapeHtml(distinctText(i.availability,p.preferredSchedule))}</p>`:''}`)}${card('Entorno de entrenamiento',`<p><strong>${escapeHtml(label(p.modality))}</strong></p><p>${escapeHtml(label(p.locationType,'Tipo de lugar por definir'))}</p>`)}${card('Material disponible',`<p>${escapeHtml(safeList(p.equipment).join(' · ')||'Sin registro')}</p>`)}${card('Preferencias',`<p>${escapeHtml(excerpt(i.preferences,460,'Sin preferencias especiales registradas'))}</p>`,'wide')}${card('Consideraciones declaradas',`<p>${escapeHtml(excerpt(i.restrictions,460,'Sin restricciones declaradas'))}</p>`,'wide soft')}</div>`}));
-  const bodyView=bodyCompositionView(b);
-  const bm=bodyView;
-  pages.push(page({number:4,title:'Composición corporal',eyebrow:'03 · COMPOSICIÓN CORPORAL',logoUrl,content:`<p class="lead">La composición corporal describe el punto de partida medido y las condiciones de esa medición. Se utiliza para seguimiento, no como juicio estético ni como nota funcional.</p><div class="composition-editorial"><div class="composition-hero"><span>${bm.skipped?'No evaluada':finiteValue(bm.bodyFatPercent)?'Grasa corporal':finiteValue(bm.weightKg)?'Peso':'Composición'}</span><strong>${finiteValue(bm.bodyFatPercent)?number(bm.bodyFatPercent,1)+'%':finiteValue(bm.weightKg)?number(bm.weightKg,1)+' kg':'—'}</strong><small>${escapeHtml(b.method?('Método · '+label(b.method)):'Método no registrado')}</small></div><div class="composition-facts"><p><span>Peso</span><strong>${finiteValue(bm.weightKg)?number(bm.weightKg,1)+' kg':'—'}</strong></p><p><span>Masa grasa</span><strong>${finiteValue(bodyView.fatMassKg)?number(bodyView.fatMassKg,1)+' kg':'—'}</strong></p><p><span>Masa libre de grasa</span><strong>${finiteValue(bodyView.leanMassKg)?number(bodyView.leanMassKg,1)+' kg':'—'}</strong></p><p><span>Masa muscular</span><strong>${finiteValue(bm.muscleMassKg)?number(bm.muscleMassKg,1)+' kg':'—'}</strong></p><p><span>Agua corporal</span><strong>${finiteValue(bm.bodyWaterPercent)?number(bm.bodyWaterPercent,1)+'%':'—'}</strong></p><p><span>Cintura</span><strong>${finiteValue(bm.waistCm)?number(bm.waistCm,1)+' cm':'—'}</strong></p><p><span>Grasa visceral</span><strong>${finiteValue(bm.visceralFatLevel)?number(bm.visceralFatLevel):'—'}</strong></p></div></div>${clientIriExternalReportComplement(draft,externalReport,appOrigin)}<div class="composition-context"><span>Condiciones registradas</span><p>${escapeHtml(excerpt(b.measurementConditions,420,'Sin condiciones especiales registradas.'))}</p><small>${escapeHtml(label(b.device,'Equipo no registrado'))}${bodyView.fatMassDerived?' · masa grasa calculada a partir de las mediciones disponibles.':''}${bodyView.leanMassDerived?' · masa libre de grasa calculada; no equivale a masa muscular.':''}${bodyView.fatConflict||bodyView.leanConflict?' · Mediciones de composición discordantes; requieren revisión profesional.':''}</small></div>`}));
+  pages.push(page({number:3,title:'Contexto y objetivos',eyebrow:'02 · TU CONTEXTO',logoUrl,content:`<p class="lead">Comprender tu realidad permite planificar con más precisión y continuidad.</p><section class="iri-personal-objective"><span>Objetivo principal</span><h2>${escapeHtml(label(p.primaryObjective,'Objetivo pendiente de definir'))}</h2></section><div class="context-grid iri-personal-context">${card('Objetivos secundarios',`<ul>${listItems(p.secondaryObjectives,5)}</ul>`)}${card('Experiencia y actividad actual',`<p><strong>${escapeHtml(label(i.trainingExperience))}</strong></p><p>${escapeHtml(excerpt(i.currentTraining,380,'Sin entrenamiento actual registrado'))}</p>`)}${card('Disponibilidad',`<p><strong>${escapeHtml(label(i.availability))}</strong></p>${distinctText(i.availability,p.preferredSchedule)?`<p>${escapeHtml(distinctText(i.availability,p.preferredSchedule))}</p>`:''}`)}${card('Entorno de entrenamiento',`<p><strong>${escapeHtml(label(p.modality))}</strong></p><p>${escapeHtml(label(p.locationType,'Tipo de lugar por definir'))}</p>`)}${card('Material disponible',`<p>${escapeHtml(safeList(p.equipment).join(' · ')||'Sin registro')}</p>`)}${card('Preferencias',`<p>${escapeHtml(excerpt(i.preferences,460,'Sin preferencias especiales registradas'))}</p>`,'wide')}${card('Consideraciones declaradas',`<p>${escapeHtml(excerpt(i.restrictions,460,'Sin restricciones declaradas'))}</p>`,'wide soft')}</div>`}));
+  pages.push(page({number:4,title:'Composición corporal',eyebrow:'03 · COMPOSICIÓN CORPORAL',logoUrl,content:renderClientComposition(b)+clientIriExternalReportComplement(draft,externalReport,appOrigin)}));
   let nextPage=5;
+  const segmental=renderSegmentalComposition(b);
+  if(segmental)pages.push(page({number:nextPage++,title:'Distribución corporal',eyebrow:'BIOIMPEDANCIA · DATOS SEGMENTALES',logoUrl,content:segmental}));
   const bioimpPages=clientIriExternalReportPages(draft,externalReport,logoUrl,nextPage,appOrigin);
   pages.push(...bioimpPages);nextPage+=bioimpPages.length;
-  pages.push(page({number:nextPage++,title:'Movimiento y movilidad',eyebrow:'04 · MOVIMIENTO Y MOVILIDAD',logoUrl,content:`<div class="domain-rating-line">${clientAreaRatingCard('Valoración IBERFIT',ratings.movement,'Equilibrio, rango y control observados')}</div><p class="lead compact-lead">Aquí importa menos “llegar más lejos” y más moverte con equilibrio, control y sin síntomas.</p><div class="movement-editorial">${renderMobilityMap(m)}<div class="movement-reading"><section><span>Tobillo</span><strong>Izquierda ${sideLabel(ankleValues.left)} · derecha ${sideLabel(ankleValues.right)}</strong><p>${m.ankle?.skipped?escapeHtml('No realizado: '+label(m.ankle.skipReason)):escapeHtml(m.ankle?.pain?('Dolor/síntoma: '+label(m.ankle.pain)):'Síntomas: sin información registrada')}</p></section><section><span>Cadena posterior</span><strong>Izquierda ${sideLabel(posteriorValues.left)} · derecha ${sideLabel(posteriorValues.right)}</strong></section><section><span>Sentadilla observada</span><strong>${escapeHtml(label(m.assistedSquat?.depth,'No registrada'))}</strong><p>${escapeHtml(m.assistedSquat?.assistanceResponse?('Respuesta a asistencia: '+m.assistedSquat.assistanceResponse):'')}</p></section><section class="movement-coach"><span>Qué nos llevamos de esta parte</span><p>${escapeHtml(excerpt(d.coachInterpretation,360,'Las mediciones disponibles sirven como referencia inicial; su interpretación profesional está pendiente.'))}</p></section></div></div>${clientTestExplanation({title:'Rodilla a pared',observed:'Distancia máxima alcanzada manteniendo el talón apoyado y la rodilla orientada hacia la pared.',importance:'Aporta una referencia de movilidad de tobillo útil para interpretar sentadilla, zancadas y otras tareas.',result:m.ankle?.skipped?'No realizada':`Izquierda ${sideLabel(ankleValues.left)} · derecha ${sideLabel(ankleValues.right)}`,decision:excerpt(d.trainingImplications,360,'Usar el resultado para ajustar selección y progresión de ejercicios.')})}`}));
+  pages.push(page({number:nextPage++,title:'Movimiento y movilidad',eyebrow:'04 · MOVIMIENTO Y MOVILIDAD',logoUrl,content:`<div class="iri-domain-editorial"><p class="lead compact-lead">Aquí importa menos “llegar más lejos” y más moverte con equilibrio, control y sin síntomas.</p><div class="domain-rating-line">${clientAreaRatingCard('Valoración IBERFIT',ratings.movement,'Equilibrio, rango y control observados')}</div></div><div class="movement-editorial">${renderMobilityMap(m)}<div class="movement-reading"><section><span>Tobillo</span><strong>Izquierda ${sideLabel(ankleValues.left)} · derecha ${sideLabel(ankleValues.right)}</strong><p>${m.ankle?.skipped?escapeHtml('No realizado: '+label(m.ankle.skipReason)):escapeHtml(m.ankle?.pain?('Dolor/síntoma: '+label(m.ankle.pain)):'Síntomas: sin información registrada')}</p></section><section><span>Cadena posterior</span><strong>Izquierda ${sideLabel(posteriorValues.left)} · derecha ${sideLabel(posteriorValues.right)}</strong></section><section><span>Sentadilla observada</span><strong>${escapeHtml(label(m.assistedSquat?.depth,'No registrada'))}</strong><p>${escapeHtml(m.assistedSquat?.assistanceResponse?('Respuesta a asistencia: '+m.assistedSquat.assistanceResponse):'')}</p></section><section class="movement-coach"><span>Qué nos llevamos de esta parte</span><p>${escapeHtml(excerpt(d.coachInterpretation,360,'Las mediciones disponibles sirven como referencia inicial; su interpretación profesional está pendiente.'))}</p></section></div></div>${clientTestExplanation({title:'Rodilla a pared',observed:'Distancia máxima alcanzada manteniendo el talón apoyado y la rodilla orientada hacia la pared.',importance:'Aporta una referencia de movilidad de tobillo útil para interpretar sentadilla, zancadas y otras tareas.',result:m.ankle?.skipped?'No realizada':`Izquierda ${sideLabel(ankleValues.left)} · derecha ${sideLabel(ankleValues.right)}`,decision:excerpt(d.trainingImplications,360,'Usar el resultado para ajustar selección y progresión de ejercicios.')})}`}));
   if(hasPhotogrammetryReport(photogrammetryReport))pages.push(page({number:nextPage++,title:'Análisis fotogramétrico',eyebrow:'EVIDENCIA VISUAL · REGISTRO FOTOGRÁFICO',logoUrl,content:`<p class="lead">La fotogrametría documenta el punto de partida y se interpreta junto con movilidad, fuerza, síntomas y repetibilidad. Las fotografías sólo se muestran cuando existe permiso explícito para incorporarlas al informe Cliente; las conclusiones validadas pueden conservarse sin publicar los originales.</p>${renderPhotogrammetryReport(photogrammetryReport)}`}));
-  pages.push(page({number:nextPage++,title:'Fuerza',eyebrow:'06 · FUERZA POR PATRONES',logoUrl,content:`<div class="domain-rating-line">${clientAreaRatingCard('Valoración IBERFIT',ratings.strength,'Punto de partida según las variantes realizadas')}</div><p class="lead compact-lead">La fuerza se mira por patrones. La idea es aprovechar lo que ya haces bien y detectar dónde tienes más recorrido.</p>${renderStrengthPatterns(s)}<div class="strength-reading"><section><span>Lectura sencilla</span><p>${escapeHtml(excerpt(d.coachInterpretation,420,'La interpretación de los patrones registrados está pendiente de revisión profesional.'))}</p></section><section><span>Qué haríamos con esto</span><p>${escapeHtml(excerpt(d.trainingImplications,420,'La progresión se adapta a la técnica y al nivel actual.'))}</p></section></div>`}));
+  pages.push(page({number:nextPage++,title:'Fuerza',eyebrow:'06 · FUERZA POR PATRONES',logoUrl,content:`<div class="iri-domain-editorial"><p class="lead compact-lead">La fuerza se mira por patrones. La idea es aprovechar lo que ya haces bien y detectar dónde tienes más recorrido.</p><div class="domain-rating-line">${clientAreaRatingCard('Valoración IBERFIT',ratings.strength,'Punto de partida según las variantes realizadas')}</div></div>${renderStrengthPatterns(s)}<div class="strength-reading"><section><span>Lectura sencilla</span><p>${escapeHtml(excerpt(d.coachInterpretation,420,'La interpretación de los patrones registrados está pendiente de revisión profesional.'))}</p></section><section><span>Qué haríamos con esto</span><p>${escapeHtml(excerpt(d.trainingImplications,420,'La progresión se adapta a la técnica y al nivel actual.'))}</p></section></div>`}));
   const clientCardioContent=c.skipped
     ?`<div class="two-col cardio"><div>${card('Capacidad de esfuerzo',`<div class="not-evaluated-panel"><span>NO EVALUADO</span><h3>La prueba no se realizó</h3><p>${escapeHtml(label(c.skipReason,'Motivo no registrado'))}</p></div>`,'chart-card')}</div><div>${card('Qué significa',`<p>No se inventa ningún resultado ni se sustituye la prueba por una estimación.</p><p>La ausencia queda documentada para que el entrenador decida cuándo completarla.</p>`,'highlight')}</div></div>`
     :c.protocol==='1msts-standard'
@@ -378,14 +424,19 @@ function clientPages(draft,context){
     result:cardioResultDetail(c),
     decision:excerpt(d.trainingImplications,420,'Ajustar la progresión a la respuesta funcional observada.'),
   });
-  pages.push(page({number:nextPage++,title:'Capacidad de esfuerzo',eyebrow:'07 · CAPACIDAD DE ESFUERZO',logoUrl,content:`<div class="domain-rating-line">${clientAreaRatingCard('Valoración IBERFIT',ratings.recovery,'Respuesta observada tras el esfuerzo realizado')}</div><p class="lead compact-lead">Esta prueba deja una referencia sencilla y repetible de cómo respondes y cómo recuperas tras el esfuerzo realizado.</p>${clientCardioContent}${c.recoveryEvidenceNote?'<p class="method-note">'+escapeHtml(c.recoveryEvidenceNote==='conflict'?'Diferencia de frecuencia cardiaca discordante; requiere revisión profesional.':'Diferencia histórica sin ambas mediciones de frecuencia cardiaca.')+'</p>':''}${clientCardioExplanation}<p class="method-note">La interpretación respeta el protocolo realizado. Las pruebas de campo se usan como referencia individual y no heredan puntos de corte de protocolos distintos. Una prueba de cinta no hereda baremos YMCA.</p>`}));
+  pages.push(page({number:nextPage++,title:'Capacidad de esfuerzo',eyebrow:'07 · CAPACIDAD DE ESFUERZO',logoUrl,content:`<div class="iri-domain-editorial"><p class="lead compact-lead">Esta prueba deja una referencia sencilla y repetible de cómo respondes y cómo recuperas tras el esfuerzo realizado.</p><div class="domain-rating-line">${clientAreaRatingCard('Valoración IBERFIT',ratings.recovery,'Respuesta observada tras el esfuerzo realizado')}</div></div>${clientCardioContent}${c.recoveryEvidenceNote?'<p class="method-note">'+escapeHtml(c.recoveryEvidenceNote==='conflict'?'Diferencia de frecuencia cardiaca discordante; requiere revisión profesional.':'Diferencia histórica sin ambas mediciones de frecuencia cardiaca.')+'</p>':''}${clientCardioExplanation}<p class="method-note">La interpretación respeta el protocolo realizado. Las pruebas de campo se usan como referencia individual y no heredan puntos de corte de protocolos distintos. Una prueba de cinta no hereda baremos YMCA.</p>`}));
   const preservedStrength=safeList(d.strengths)[0]||'Fortaleza pendiente de revisión';
   pages.push(page({number:nextPage++,title:iriOnly?'Qué merece atención':'Qué cambia en tu entrenamiento',eyebrow:'08 · DECISIÓN',logoUrl,content:`<div class="priority-page human-priority"><span>UNA PRIORIDAD CLARA</span><h2>${escapeHtml(safeList(d.priorities)[0]||'Prioridades pendientes de revisión')}</h2><p>${escapeHtml(excerpt(d.trainingImplications,440,iriOnly?'Las prioridades quedan documentadas para orientar decisiones posteriores.':'La aplicación práctica se define a partir de los resultados confirmados.'))}</p><div class="human-priority-grid"><section><b>01</b><span>Mantener</span><strong>${escapeHtml(preservedStrength)}</strong></section><section><b>02</b><span>Mejorar</span><strong>${escapeHtml(safeList(d.priorities)[0]||'Prioridad pendiente')}</strong></section><section><b>03</b><span>Cómo empezar</span><strong>${escapeHtml(excerpt(d.trainingImplications,260,'Progresar poco a poco y priorizar una buena técnica.'))}</strong></section></div></div>${renderClientDecisionMatrix(d,iriOnly)}`}));
-  pages.push(page({number:nextPage++,title:'Qué repetiremos para saber si mejoras',eyebrow:'09 · COMPARABILIDAD FUTURA',logoUrl,content:`<p class="lead">El seguimiento sólo tiene valor cuando repetimos pruebas y condiciones suficientemente equivalentes. Este IRI define qué merece convertirse en referencia individual.</p>${renderClientFollowUpPlan(draft,photogrammetryReport)}<div class="method-note"><strong>Importante.</strong> Esta página no muestra evolución: define cómo deberá medirse en el futuro. El seguimiento permanece separado del Diagnóstico IRI inicial.</div>`}));
+  const followUp=comparableFollowUpItems(draft,photogrammetryReport);
+  // A continuation sheet preserves all recorded references instead of truncating the list.
+  // Group by an upper bound on count and content length; the A4 preflight remains authoritative.
+  const followUpSheets=[[]];let followUpChars=0;
+  for(const item of followUp){let sheet=followUpSheets.at(-1);const chars=item.name.length+item.method.length+item.reason.length+(item.baseline||'').length;if(sheet.length&&(sheet.length>=7||followUpChars+chars>1450)){sheet=[];followUpSheets.push(sheet);followUpChars=0;}sheet.push(item);followUpChars+=chars;}
+  followUpSheets.forEach((items,index)=>pages.push(page({number:nextPage++,title:index?'Pruebas de referencia · continuación':'Qué repetiremos para saber si mejoras',eyebrow:'09 · COMPARABILIDAD FUTURA',logoUrl,content:`<p class="lead">${index?'Conservamos las pruebas adicionales y sus condiciones de repetición.':'El seguimiento sólo tiene valor cuando repetimos pruebas y condiciones suficientemente equivalentes. Este IRI define qué merece convertirse en referencia individual.'}</p>${renderClientFollowUpPlan(items)}<div class="method-note"><strong>Importante.</strong> Esta página no muestra evolución: define cómo deberá medirse en el futuro. El seguimiento permanece separado del Diagnóstico IRI inicial.</div>`})));
   const closingBody=iriOnly
     ?`<div class="closing-page"><span>QUÉ SABEMOS AHORA</span><h2>Tu punto de partida queda documentado.</h2><p>${escapeHtml(excerpt(d.coachInterpretation,720,'El diagnóstico resume los resultados disponibles y las prioridades identificadas.'))}</p><div class="next-step"><span>Siguiente paso</span><strong>Conservar este informe como referencia y decidir, si procede, cómo abordar las prioridades identificadas.</strong><p>Este documento corresponde a un servicio Solo IRI. No implica planificación, frecuencia contractual ni seguimiento de entrenamiento activo.</p></div>${renderSignatureSlot(coachName,signatureUrl)}</div>`
     :`<div class="closing-page"><span>QUÉ SABEMOS AHORA</span><h2>El diagnóstico orienta la planificación.</h2><p>${escapeHtml(excerpt(d.coachInterpretation,620,'La interpretación profesional queda vinculada a este punto de partida.'))}</p><div class="next-step"><span>Impacto sobre la planificación</span><strong>${escapeHtml(excerpt(d.initialPlan,620,'Plan inicial pendiente de definición'))}</strong><p>Frecuencia orientativa registrada: ${escapeHtml(label(d.recommendedFrequency,'Por definir'))}. Próxima revisión: ${escapeHtml(dateLabel(d.reevaluationDate,'Por definir'))}.</p></div>${renderSignatureSlot(coachName,signatureUrl)}</div>`;
-  pages.push(page({number:nextPage++,title:'Cierre',eyebrow:'10 · SIGUIENTE PASO',logoUrl,content:closingBody}));
+  pages.push(page({number:nextPage++,title:'Valoración del entrenador',eyebrow:'10 · SIGUIENTE PASO',logoUrl,content:closingBody}));
   return pages;
 }
 
@@ -454,6 +505,8 @@ function coachPages(draft,context){
   const photoCount=hasPhotogrammetryReport(photogrammetryReport)?photogrammetryReport.photos.filter((item)=>clean(item?.url,4000)).length:0;
   pages.push(page({number:15,title:'Registro de evidencias',eyebrow:'14 · EVIDENCIA DOCUMENTAL Y CALIDAD',logoUrl,internal:true,content:`<p class="lead">Inventario técnico de las evidencias utilizadas para construir este expediente. La ausencia se documenta como ausencia; nunca se convierte en cero ni en normalidad.</p><div class="two-col">${card('Bioimpedancia / documento externo',`<div class="mini-list">${row('Vinculado',externalReport?'Sí':'No')}${row('Formato',externalReport?.mimeType||'—')}${row('Versión',externalReport?.version??'—')}${row('Nombre registrado',b.attachmentName||externalReport?.fileName||'—')}</div>`)}${card('Fotogrametría',`<div class="mini-list">${row('Capturas incorporadas',photoCount)}${row('Calidad',photogrammetryReport?.quality?.level||'—')}${row('Análisis validado',photogrammetryReport?.quality?.validated===true?'Sí':photogrammetryReport?.quality?.validated===false?'No':'—')}${row('Regla',photoCount?'Anexo técnico incluido':'Sin página fotográfica vacía')}</div>`)}${card('Coherencia de composición',`<div class="mini-list">${row('Masa grasa',bodyView.fatMassKg!==null?number(bodyView.fatMassKg,1)+' kg':'—')}${row('Masa libre de grasa',bodyView.leanMassKg!==null?number(bodyView.leanMassKg,1)+' kg':'—')}${row('Discordancia grasa / peso',yesNo(bodyView.fatConflict))}${row('Valor magro inconsistente detectado',yesNo(bodyView.rawLeanInconsistent))}${row('Cálculo derivado aplicado',yesNo(bodyView.leanMassDerived))}</div>`)}${card('Criterio de trazabilidad',`<p>Los anexos mantienen el archivo original o las capturas consentidas separados de la interpretación. Cada prueba conserva protocolo, variante, configuración y validez.</p>`,'wide highlight')}</div>`}));
   let nextAnnexPage=16;
+  const segmental=renderSegmentalComposition(b);
+  if(segmental)pages.push(page({number:nextAnnexPage++,title:'Distribución corporal',eyebrow:'BIOIMPEDANCIA · DATOS SEGMENTALES',logoUrl,internal:true,content:segmental}));
   if(hasPhotogrammetryReport(photogrammetryReport))pages.push(page({number:nextAnnexPage++,title:'Fotogrametría · registro técnico',eyebrow:'ANEXO TÉCNICO · FOTOGRAMETRÍA',logoUrl,internal:true,annex:true,content:`<p class="lead">Registro visual privado del punto de partida. Se muestran todas las capturas consentidas y, cuando existen, los puntos y mediciones validados por el entrenador.</p>${renderPhotogrammetryReport(photogrammetryReport)}`}));
   const bioimpedanceAnnex=coachIriExternalReportPages(draft,externalReport,logoUrl,nextAnnexPage,appOrigin);
   pages.push(...bioimpedanceAnnex);nextAnnexPage+=bioimpedanceAnnex.length;
@@ -461,7 +514,7 @@ function coachPages(draft,context){
   return pages;
 }
 
-const REPORT_TOKEN_IMPORTS="@import url('/src/m26/design/tokens.css');\n@import url('/src/m26/design/typography.css');\n";
+const REPORT_TOKEN_IMPORTS="@import url('/src/m26/design/tokens.css');\n@import url('/m26/report-typography.css');\n";
 const REPORT_CSS=REPORT_TOKEN_IMPORTS;
 const PREMIUM_RC36_CSS='';
 const REPORT_DYNAMIC_CSS='';
@@ -475,7 +528,7 @@ export function buildIriReportHtml({draft,variant='client',clientName='Cliente I
   if(variant==='coach'&&pages.length<16)throw new Error('M26_IRI_REPORT_COACH_PAGE_COUNT');
   const title=`Informe IRI IBERFIT · ${variant==='client'?'Cliente':'Coach / Admin'} · ${context.clientName}`;
   const externalStylesheet=clean(stylesheetHref,2048);
-  const stylesheetHrefSafe=externalStylesheet||'/m26/iri-report.css?v=m26-iri-report-premium-v2-elite';
+  const stylesheetHrefSafe=externalStylesheet||'/m26/iri-report.css?v=m26-iri-report-premium-v2-elite-type';
   const stylesheet=`<link rel="stylesheet" href="${escapeHtml(stylesheetHrefSafe)}" data-iri-report-stylesheet>`;
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>${stylesheet}</head><body>${pages.join('')}</body></html>`;
 }
@@ -483,12 +536,12 @@ export function buildIriReportHtml({draft,variant='client',clientName='Cliente I
 function reportStylesheetUrl(locationLike=globalThis.location){
   const origin=clean(locationLike?.origin,512);
   if(!/^https?:\/\//u.test(origin))throw new Error('M26_IRI_REPORT_ORIGIN_UNAVAILABLE');
-  const url=new URL('/m26/iri-report.css?v=m26-iri-report-premium-v1',origin);
+  const url=new URL('/m26/iri-report.css?v=m26-iri-report-premium-v1-type',origin);
   if(url.origin!==origin)throw new Error('M26_IRI_REPORT_STYLESHEET_ORIGIN_INVALID');
   return url.href;
 }
 function directIriReportHtml(html,variant){
-  const toolbar=`<nav class="iri-report-toolbar" aria-label="Acciones del informe"><span data-iri-report-status>Cargando y ajustando el informe a A4…</span><button type="button" data-iri-report-print disabled>Imprimir o guardar como PDF</button><button type="button" data-iri-report-close>Cerrar</button></nav>`;
+  const toolbar=`<nav class="iri-report-toolbar" aria-label="Acciones del informe"><span data-iri-report-status role="status" aria-live="polite">Cargando y ajustando el informe a A4…</span><button type="button" data-iri-report-print disabled>Imprimir o guardar como PDF</button><button type="button" data-iri-report-close>Cerrar</button></nav>`;
   return String(html).replace('<body>',`<body>${toolbar}`);
 }
 function reportPageNumber(page,index){
@@ -496,7 +549,13 @@ function reportPageNumber(page,index){
   return Number(match?.[1])||index+1;
 }
 function reportPageContentFits(page,index=0){
-  if(!page||String(page.className||'').split(/\s+/u).includes('cover'))return true;
+  if(!page)return false;
+  if(String(page.className||'').split(/\s+/u).includes('cover')){
+    const copy=page.querySelector?.('.cover-copy'),person=page.querySelector?.('.cover-person'),data=page.querySelector?.('.cover-data');
+    if(!copy||!person||!data)return false;
+    const bounds=page.getBoundingClientRect(),a=copy.getBoundingClientRect(),b=person.getBoundingClientRect(),c=data.getBoundingClientRect();
+    return a.bottom<=b.top-4&&b.bottom<=c.top-4&&c.bottom<=bounds.bottom-4;
+  }
   const content=page.querySelector?.('.report-page-content');
   const footer=page.querySelector?.('footer');
   if(!content||!footer||typeof content.getBoundingClientRect!=='function'||typeof footer.getBoundingClientRect!=='function')return false;
@@ -505,7 +564,9 @@ function reportPageContentFits(page,index=0){
   const pageRect=typeof page.getBoundingClientRect==='function'?page.getBoundingClientRect():null;
   const verticalOk=Number.isFinite(contentRect.bottom)&&Number.isFinite(footerRect.top)&&contentRect.bottom<=footerRect.top-6;
   const horizontalOk=!pageRect||!Number.isFinite(contentRect.right)||!Number.isFinite(pageRect.right)||contentRect.right<=pageRect.right+1;
-  return verticalOk&&horizontalOk&&reportPageNumber(page,index)>0;
+  const clippedRaw=page.querySelector?.('.raw-data');
+  const rawOk=!clippedRaw||clippedRaw.scrollHeight<=clippedRaw.clientHeight+2;
+  return verticalOk&&horizontalOk&&rawOk&&reportPageNumber(page,index)>0;
 }
 function clearReportFitClass(page){
   if(!page?.classList)return;
@@ -543,12 +604,12 @@ function reportLayoutReady(popup,doc){
     const style=popup.getComputedStyle(page);
     const width=Number.parseFloat(style?.width||'0');
     const height=Number.parseFloat(style?.height||'0');
-    return style?.position==='relative'&&Number.isFinite(width)&&width>=700&&Number.isFinite(height)&&height>=1050;
+    return style?.position==='relative'&&Math.abs(width-210*96/25.4)<2&&Math.abs(height-297*96/25.4)<2;
   });
   return dimensionsOk&&pages.every((page,index)=>reportPageContentFits(page,index));
 }
 function waitForReportAssets(doc){
-  const fontsReady=doc?.fonts?.ready&&typeof doc.fonts.ready.then==='function'?doc.fonts.ready:Promise.resolve();
+  const fontsReady=doc?.fonts?.ready&&typeof doc.fonts.ready.then==='function'?new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('M26_IRI_REPORT_FONTS_TIMEOUT')),5000);doc.fonts.ready.then(()=>{clearTimeout(timer);resolve();},error=>{clearTimeout(timer);reject(error);});}):Promise.resolve();
   const assets=Array.from(doc?.querySelectorAll?.('img,svg image')||[]);
   const assetsReady=Promise.all(assets.map((asset)=>{
     if(asset?.tagName?.toLowerCase?.()==='img'&&asset.complete)return Promise.resolve();
@@ -559,7 +620,45 @@ function waitForReportAssets(doc){
       timer=setTimeout(done,5000);
     });
   }));
-  return Promise.all([fontsReady,assetsReady]);
+  return Promise.all([fontsReady,assetsReady,waitForReportTypefaces(doc).then(ok=>{if(!ok)throw new Error('M26_IRI_REPORT_TYPEFACES_UNAVAILABLE');})]);
+}
+// Screen reading and A4 export are separate layouts. Never shrink the live
+// mobile document to fit a paper-sized footer. Proof the same pages in a
+// private, non-interactive viewport and carry only the approved fit classes.
+async function verifyIriReportLayout(popup,doc){
+  if(!doc.createElement||!doc.body?.append){
+    const fit=fitReportPages(popup,doc);
+    return {...fit,ok:fit.ok&&reportLayoutReady(popup,doc)};
+  }
+  const frame=doc.createElement('iframe');
+  frame.className='iri-report-layout-preflight';
+  frame.setAttribute('aria-hidden','true');frame.setAttribute('tabindex','-1');frame.setAttribute('inert','');
+  doc.body.append(frame);
+  try{
+    const target=frame.contentDocument,view=frame.contentWindow;
+    if(!target?.head||!target?.body||!view)return {ok:false,failed:[]};
+    target.documentElement.classList.add('iri-report-paper-proof');
+    const link=target.createElement('link');link.rel='stylesheet';link.href=doc.querySelector('[data-iri-report-stylesheet]').href;
+    const ready=new Promise(resolve=>{
+      const timer=setTimeout(()=>resolve(false),5000);
+      link.addEventListener('load',()=>{clearTimeout(timer);resolve(true);},{once:true});
+      link.addEventListener('error',()=>{clearTimeout(timer);resolve(false);},{once:true});
+    });
+    target.head.append(link);
+    const originals=[...doc.querySelectorAll('.pdf-page')];
+    target.body.replaceChildren(...originals.map(page=>target.importNode(page,true)));
+    if(!await ready)return {ok:false,failed:[]};
+    await waitForReportAssets(target);
+    if([...doc.images,...target.images].some(img=>!img.complete||!img.naturalWidth||!img.naturalHeight))return {ok:false,failed:[]};
+    const fit=fitReportPages(view,target);
+    if(!fit.ok||!reportLayoutReady(view,target))return {...fit,ok:false};
+    originals.forEach((page,index)=>{
+      clearReportFitClass(page);
+      const level=fit.fitted.find(item=>item.page===reportPageNumber(page,index))?.level;
+      if(level)page.classList.add(`iri-report-fit-${level}`);
+    });
+    return fit;
+  }finally{frame.remove();}
 }
 function bindDirectIriReportWindow(popup){
   const doc=popup?.document;if(!doc?.querySelector)throw new Error('M26_IRI_REPORT_WINDOW_UNAVAILABLE');
@@ -581,9 +680,9 @@ function bindDirectIriReportWindow(popup){
       await waitForReportAssets(doc);
       const schedule=typeof popup.requestAnimationFrame==='function'?popup.requestAnimationFrame.bind(popup):(callback)=>setTimeout(callback,0);
       await new Promise((resolve)=>schedule(()=>schedule(resolve)));
-      const fit=fitReportPages(popup,doc);
+      const fit=await verifyIriReportLayout(popup,doc);
       await new Promise((resolve)=>schedule(()=>schedule(resolve)));
-      if(!fit.ok||!reportLayoutReady(popup,doc)){
+      if(!fit.ok){
         printButton.disabled=true;
         const pages=fit.failed.length?` Páginas: ${fit.failed.join(', ')}.`:'';
         setState('error',`El contenido no cabe con calidad en A4.${pages} Cierra esta ventana y vuelve a abrir el informe.`);
@@ -593,7 +692,7 @@ function bindDirectIriReportWindow(popup){
       setState('ready','Informe A4 listo · En «Más ajustes», desactiva «Encabezados y pies de página».');
       popup.focus?.();
       return true;
-    })().finally(()=>{verification=null;});
+    })().catch(()=>{printButton.disabled=true;setState('error','No se pudo verificar el diseño y los recursos del informe. Cierra esta ventana y vuelve a abrirlo.');return false;}).finally(()=>{verification=null;});
     return verification;
   };
   stylesheet.addEventListener?.('load',verifyAndEnable,{once:true});
@@ -608,8 +707,8 @@ function bindDirectIriReportWindow(popup){
     setState('preparing','Verificando el ajuste A4 antes de imprimir…');
     try{
       await waitForReportAssets(doc);
-      const fit=fitReportPages(popup,doc);
-      if(!fit.ok||!reportLayoutReady(popup,doc))throw new Error(`M26_IRI_REPORT_LAYOUT_NOT_READY:${fit.failed.join(',')}`);
+      const fit=await verifyIriReportLayout(popup,doc);
+      if(!fit.ok)throw new Error(`M26_IRI_REPORT_LAYOUT_NOT_READY:${fit.failed.join(',')}`);
       popup.focus?.();
       popup.print?.();
       setState('ready','Informe A4 listo · En «Más ajustes», desactiva «Encabezados y pies de página».');
@@ -653,4 +752,4 @@ export function openIriReportPrint({draft,variant='client',clientName,coachName,
   return {ok:true,variant,pages:pageCount,mode:'direct-window'};
 }
 
-export const __iriReportInternals=Object.freeze({escapeHtml,clean,label,excerpt,distinctText,number,dateLabel,ratioBar,symmetryRow,compositionDonut,fileSize,heartRateChart,coverageScore,bodyCompositionView,hasPhotogrammetryReport,clientIriExternalReportComplement,REPORT_CSS,PREMIUM_RC36_CSS,REPORT_DYNAMIC_CSS,REPORT_STYLESHEET,REPORT_FIT_LEVELS,widthClass,percentWidthClass,reportStylesheetUrl,directIriReportHtml,reportPageNumber,reportPageContentFits,fitLevelForRatio,fitReportPages,reportLayoutReady,waitForReportAssets,bindDirectIriReportWindow,mountIriReportDocument,rawDataPages});
+export const __iriReportInternals=Object.freeze({escapeHtml,clean,label,excerpt,distinctText,number,dateLabel,ratioBar,symmetryRow,compositionDonut,fileSize,heartRateChart,coverageScore,bodyCompositionView,hasPhotogrammetryReport,clientIriExternalReportComplement,REPORT_CSS,PREMIUM_RC36_CSS,REPORT_DYNAMIC_CSS,REPORT_STYLESHEET,REPORT_FIT_LEVELS,widthClass,percentWidthClass,reportStylesheetUrl,directIriReportHtml,reportPageNumber,reportPageContentFits,fitLevelForRatio,fitReportPages,reportLayoutReady,waitForReportAssets,verifyIriReportLayout,bindDirectIriReportWindow,mountIriReportDocument,rawDataPages});

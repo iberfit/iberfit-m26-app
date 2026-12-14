@@ -1,0 +1,3 @@
+import {renderAccessUi} from '../../src/m26/app/access-ui.js';
+const scenarios={login:{mode:'login'},recovery:{mode:'request-recovery',message:'No fue posible conectar. Comprueba tu conexión e inténtalo de nuevo.',noticeKind:'error'},reset:{mode:'update-password'},retry:{mode:'recoverable-session',sessionIdentity:{email:'synthetic@example.test'}},blocked:{mode:'recoverable-session',message:'M26_ROLE_CONTEXT_MISSING',noticeKind:'error'},mfa:{mode:'mfa-challenge',mfa:{emailOtpAvailable:true}},otp:{mode:'mfa-email-code',mfa:{emailOtpAvailable:true}}};
+console.log(JSON.stringify(Object.fromEntries(Object.entries(scenarios).map(([key,props])=>[key,renderAccessUi({host:'app.iberfit.cl',...props})]))));

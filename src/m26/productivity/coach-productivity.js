@@ -46,6 +46,12 @@ export function rankCoachClientDocuments(documents=[],{query='',filters={},sort=
     return true;
   });
   const q=foldCoachSearch(query);
+  if(q.length===1){
+    // Fuse requires two matching characters. A single typed character is a
+    // literal search, not an empty result while the user is still typing.
+    const rank=item=>foldCoachSearch(item.name).startsWith(q)?0:foldCoachSearch(item.name).includes(q)?1:item.text.includes(q)?2:3;
+    return Object.freeze(filtered.filter(item=>rank(item)<3).sort((a,b)=>rank(a)-rank(b)||a.priority-b.priority||a.name.localeCompare(b.name,'es',{sensitivity:'base'})||a.index-b.index));
+  }
   if(q){
     const fuse=new Fuse(filtered,{...DEFAULT_FUSE_OPTIONS,keys:[{name:'name',weight:0.44},{name:'text',weight:0.56}]});
     return Object.freeze(fuse.search(q).map((result)=>result.item));

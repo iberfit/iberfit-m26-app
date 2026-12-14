@@ -83,9 +83,9 @@ test('viewer stylesheet stays out of global elevation, loads on demand and remai
   assert.match(uiSource,/VIEWER_STYLE_TIMEOUT_MS=1200/);
   assert.match(swSource,/\/src\/m26\/library\/exercise-media-viewer\.css/);
   assert.match(viewerCss,/object-fit:contain/);
-  assert.match(viewerCss,/aspect-ratio:4\/5/);
-  assert.match(viewerCss,/min-width:44px/);
-  assert.match(viewerCss,/min-height:44px/);
+  assert.match(viewerCss,/aspect-ratio:auto 4\/5/);
+  assert.match(viewerCss,/min-width:48px/);
+  assert.match(viewerCss,/min-height:48px/);
   assert.match(viewerCss,/safe-area-inset-top/);
   assert.match(viewerCss,/safe-area-inset-bottom/);
   assert.match(viewerCss,/@media\(max-width:719px\)/);
@@ -99,7 +99,8 @@ test('GX viewer fences pending requests and restores focus safely when media is 
   assert.match(uiSource,/request!==viewerRequest\|\|!trigger\.isConnected/);
   assert.match(uiSource,/pendingViewerTrigger&&this\.contains\(pendingViewerTrigger\)/);
   assert.match(uiSource,/if\(dialog\.open\)return;\s*restoreViewerFocus\(\)/);
-  assert.ok(uiSource.indexOf("image.addEventListener?.('load',ready)")<uiSource.indexOf('if(src){image.src=src;'));
+  assert.ok(uiSource.indexOf("image.addEventListener?.('load',ready)")<uiSource.indexOf('// Register listeners before the first request'));
+  assert.match(uiSource,/\/\/ Register listeners before the first request[^\n]*\n  startAttempt\(\);/);
   assert.match(viewerCss,/\.m26-exercise-media-viewer-error\[hidden\],\.m26-exercise-media-viewer-image\[hidden\],\.m26-exercise-media-viewer-retry\[hidden\]\{display:none\}/);
   assert.match(renderLibraryExerciseCard(exercise,approvedManifest(),{role:'client'}),/aria-haspopup="dialog"/);
 });

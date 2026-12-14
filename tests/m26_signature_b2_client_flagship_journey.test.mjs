@@ -87,7 +87,8 @@ test('B2 CSS covers five Client journey surfaces with role-scoped, accessible st
   assert.match(cssB2,/max-width:390px/u);
   assert.match(cssB2,/prefers-reduced-motion:reduce/u);
   assert.match(cssB2,/forced-colors:active/u);
-  assert.doesNotMatch(cssB2,/!important/u);
+  // An explicit hidden no-results message must stay hidden until search actually has no matches.
+  assert.doesNotMatch(cssB2.replace('.m26-client-directory-route .m26-directory-no-matches[hidden]{display:none!important}',''),/!important/u);
   assert.doesNotMatch(cssB2,/position:\\s*fixed|backdrop-filter|animation:\\s*infinite/u);
 });
 

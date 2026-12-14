@@ -1,9 +1,9 @@
 // Branded, server-owned M44 evolution PDF renderer. pdf-lib injected by Edge.
 // Rendering is based on the canonical, redacted, published server snapshot.
 import {embedNorteSignature,drawNorteSignature,embedNorteMark,drawNorteMark} from './norte-signature.js';
-import {readDatedTrends,trendGeometry,readTrainingCalendar,calendarDescription,WELLBEING_BUNDLE_LABEL,wellbeingBundleDescription} from './report-trend-contract.js';
-export const M44_PDF_TEMPLATE='iberfit-evolution-a4-brand-v3';
-export const M44_ACCEPTED_REPLAY_TEMPLATES=Object.freeze(['iberfit-evolution-a4-brand-v2',M44_PDF_TEMPLATE]);
+import {readDatedTrends,trendGeometry,trendReading,formatTrendNumber,readTrainingCalendar,calendarDescription,WELLBEING_BUNDLE_LABEL,wellbeingBundleDescription} from './report-trend-contract.js';
+export const M44_PDF_TEMPLATE='iberfit-evolution-a4-brand-v5';
+export const M44_ACCEPTED_REPLAY_TEMPLATES=Object.freeze(['iberfit-evolution-a4-brand-v2','iberfit-evolution-a4-brand-v3','iberfit-evolution-a4-brand-v4',M44_PDF_TEMPLATE]);
 const W=595.28,H=841.89;
 // Keep the public report vocabulary aligned with the existing A4 preview.
 const REPORT_LABELS=Object.freeze({'post-session':'Informe post-sesión',weekly:'Resumen semanal',monthly:'Informe mensual',quarterly:'Informe trimestral','year-in-iberfit':'Tu año en IBERFIT',reassessment:'Informe de reevaluación'});
@@ -15,6 +15,14 @@ const C={forest:[11/255,19/255,16/255],forest2:[19/255,34/255,28/255],gold:[197/
 function safe(v,n=2500){
  return String(v??'').replace(/[–—]/gu,'-').replace(/[“”]/gu,'"').replace(/[‘’]/gu,"'").replace(/[\u{10000}-\u{10ffff}]/gu,'')
  .replace(/[^\x20-\xff\n]/gu,' ').replace(/[ \t]+/gu,' ').trim().slice(0,n);
+}
+// Keep intentional line breaks in professional narrative. The canonical
+// database limits each field to 2500 characters; do not silently cut a longer
+// snapshot accepted from a future producer.
+function narrative(v,fallback){
+ const raw=String(v??'').replace(/\r\n?/gu,'\n');
+ if(raw.length>2500)throw Error('M44_PDF_NARRATIVE_VOLUME_REVIEW_REQUIRED');
+ return safe(raw)||fallback;
 }
 function validCivilDate(value){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/u.test(value))return false;
@@ -55,8 +63,8 @@ export function validateOfficialReassessmentSource(source){
  }
  return earliest===source.periodStart&&latest===source.periodEnd;
 }
-function wrap(font,size,v,width){
- const words=safe(v).split(/\s+/u).filter(Boolean),lines=[];let line='';
+function wrap(font,size,v,width,max=2500){
+ const words=safe(v,max).split(/\s+/u).filter(Boolean),lines=[];let line='';
  for(let word of words){
   while(font.widthOfTextAtSize(word,size)>width){
    if(line){lines.push(line);line='';}
@@ -151,8 +159,27 @@ export async function renderEvolutionReportPdf({source,sourceFingerprint,pdfLib,
    ensure(leading);text(row,M,y,size,font,c);y-=leading;
   }y-=gap;
  }
+ // Draw bounded lines with intentional paragraph spacing. A blank line is
+ // never allowed to generate a page on its own. Every new page has its header.
+ function narrativeBlock(v,fallback,{dark=false}={}){
+  const rows=narrative(v,fallback).split('\n');
+  let blank=false;
+  for(const raw of rows){
+   if(!raw.trim()){blank=true;continue;}
+   const lines=wrap(sans,10.5,raw,WIDTH-(dark?30:0));
+   for(let i=0;i<lines.length;i++){
+    const gap=blank&&i===0?8:0,leading=15;
+    ensure(leading+gap+(dark?12:0));
+    y-=gap;
+    if(dark)rect(M,y-7,WIDTH,leading+gap+1,'forest');
+    text(lines[i],M+(dark?15:0),y-1,10.5,sans,dark?'cream':'ink');
+    y-=leading;blank=false;
+   }
+  }
+  y-=14;
+ }
  function heading(v){ensure(43);line(M,y+7,R);text(safe(v,90).toUpperCase(),M,y-7,8.8,bold,'darkGold');y-=25;}
- const rowText=item=>safe(item?.text,2500)||'Sin registro';
+ const rowText=item=>{const raw=String(item?.text??'');if(raw.length>2500)throw Error('M44_PDF_EVIDENCE_VOLUME_REVIEW_REQUIRED');return safe(raw)||'Sin registro';};
  const rowBy=(labels,src)=>source.evidence.find(e=>labels.includes(e?.label)&&e?.source===src);
  const countValue=item=>{const raw=rowText(item);return /^\d+$/u.test(raw)&&Number.isSafeInteger(Number(raw))?Number(raw):null;};
  const sessions=countValue(rowBy(['Sesiones confirmadas','Sesiones ejecutadas','Sesiones del último año'],'sessionExecutions'));
@@ -173,12 +200,12 @@ export async function renderEvolutionReportPdf({source,sourceFingerprint,pdfLib,
   if(!metrics.length)return;
   const cell=WIDTH/metrics.length;rect(M,y-64,WIDTH,72,'soft');
   metrics.forEach(([v,label],i)=>{const x=M+i*cell+13;if(i)current.drawLine({start:{x:x-13,y:y-53},end:{x:x-13,y:y-4},thickness:.65,color:color('rule')});
-   text(v,x,y-23,27,serifBold,'forest');
+   const size=Math.min(27,27*(cell-26)/Math.max(1,serifBold.widthOfTextAtSize(v,27)));text(v,x,y-23,size,serifBold,'forest');
    for(const [j,t] of wrap(sans,8.8,label,cell-26).entries())text(t,x,y-41-j*11,8.8,sans,'muted');
   });y-=84;
  }
  add('Tu seguimiento',true);metricBand();
- heading('El periodo en perspectiva');block(source.summary||'Sin resumen confirmado.');
+ heading('El periodo en perspectiva');narrativeBlock(source.summary,'Sin resumen confirmado.');
  const goal=source.evidence.find(r=>r.label==='Objetivo del ciclo vigente'&&r.source==='trainingCycles');
  if(goal){ensure(150);heading('Tu objetivo acordado');block(rowText(goal),{font:serif,size:12,leading:16,gap:10});}
  if(series.length){
@@ -219,21 +246,44 @@ export async function renderEvolutionReportPdf({source,sourceFingerprint,pdfLib,
   y-=8;
  }
  for(const trend of trends){
-  if(y<295)add('Evolución registrada');
-  ensure(232);heading('Tendencia: '+trend.label);
-  const g=trendGeometry(trend,{width:WIDTH-46,height:100}),left=M+37,top=y-44,bottom=top-100;
-  const a=trend.points[0],b=trend.points.at(-1);
-  text(fmt(a.value)+' '+trend.unit,M,y-4,17,serifBold,'forest');
-  text('Primera · '+humanDate(a.date),M,y-20,8,sans,'muted');
-  text(fmt(b.value)+' '+trend.unit,M+WIDTH*.55,y-4,17,serifBold,'forest');
-  text('Última · '+humanDate(b.date),M+WIDTH*.55,y-20,8,sans,'muted');
-  [0,.5,1].forEach(r=>{const at=top-r*100;line(left,at,R-9);text(fmt(g.max*(1-r)),M,at-3,7.5,sans,'muted');});
+  if(y<325)add('Evolución registrada');
+  ensure(272);heading('Tendencia: '+trend.label);
+  const reading=trendReading(trend),a=reading.first,b=reading.last;
+  const axis=trendGeometry(trend),axisLabels=[0,.5,1].map(r=>formatTrendNumber(axis.max*(1-r)));
+  const left=M+Math.max(37,...axisLabels.map(t=>sans.widthOfTextAtSize(t,7.5)+8));
+  const g=trendGeometry(trend,{width:R-9-left,height:100}),top=y-76,bottom=top-100;
+  const half=WIDTH/2-12;
+  function valueAt(value,x){const label=formatTrendNumber(value)+' '+trend.unit;const size=Math.min(17,17*half/Math.max(1,serifBold.widthOfTextAtSize(label,17)));text(label,x,y-4,size,serifBold,'forest');}
+  valueAt(a.value,M);text('Primera · '+humanDate(a.date),M,y-20,8,sans,'muted');
+  valueAt(b.value,M+WIDTH*.55);text('Última · '+humanDate(b.date),M+WIDTH*.55,y-20,8,sans,'muted');
+  line(M,y-28,R);
+  text('Diferencia entre mediciones',M,y-39,8,sans,'muted');
+  text(reading.deltaLabel,M,y-53,11,bold,'forest');
+  text(reading.rangeCaption,M+WIDTH*.48,y-39,8,sans,'muted');
+  const rangeSize=Math.min(10,10*(WIDTH*.52)/Math.max(1,bold.widthOfTextAtSize(reading.rangeLabel,10)));
+  text(reading.rangeLabel,M+WIDTH*.48,y-53,rangeSize,bold,'forest');
+  [0,.5,1].forEach((r,i)=>{const at=top-r*100;line(left,at,R-9);const label=axisLabels[i];text(label,left-6-sans.widthOfTextAtSize(label,7.5),at-3,7.5,sans,'muted');});
   for(const [a,b] of g.segments)current.drawLine({start:{x:left+a.x,y:top-a.y},end:{x:left+b.x,y:top-b.y},thickness:1.6,color:color('forest2'),dashArray:[3,2]});
   g.coords.forEach((p,i)=>current.drawCircle({x:left+p.x,y:top-p.y,size:2.7,color:color(i===g.coords.length-1?'gold':'forest2')}));
   text(humanDate(source.periodStart),left,bottom-13,7.8,sans,'muted');
   const end=humanDate(source.periodEnd);text(end,R-9-sans.widthOfTextAtSize(end,7.8),bottom-13,7.8,sans,'muted');
   y=bottom-29;
-  block(trend.points.length+' de '+trend.total+' días registrados; medias diarias. Líneas discontinuas: guía visual, no medición continua. Huecos superiores a '+g.gapDays+' días no se unen.',{size:8.5,leading:11,c:'muted',gap:7});
+  block(trend.points.length+' de '+trend.total+' días registrados; medias diarias. La diferencia no acredita por sí sola una mejora. Líneas discontinuas: guía visual, no medición continua. Huecos superiores a '+g.gapDays+' días no se unen.',{size:8.5,leading:11,c:'muted',gap:7});
+ }
+ // The compact wellbeing bundle may contain multiple series. Preserve each
+ // exact displayed daily mean in readable vector text, not only chart points.
+ for(let i=0;i<trends.length;i+=2){
+  add('Lecturas de referencia');
+  block('Valores exactos de las medias diarias incluidas en las gráficas. No se reconstruyen días no disponibles ni se infieren mediciones entre puntos.',{size:9.5,leading:13,c:'muted',gap:16});
+  const cell=(WIDTH-22)/2;
+  trends.slice(i,i+2).forEach((t,col)=>{
+   const x=M+col*(cell+22),right=x+cell;
+   text(t.label,x,y,15,serifBold,'forest');text(t.unit,x,y-18,9,sans,'muted');
+   rect(x,y-47,cell,19,'soft');text('Fecha',x+6,y-41,8,bold,'muted');
+   const label='Media diaria';text(label,right-6-bold.widthOfTextAtSize(label,8),y-41,8,bold,'muted');
+   t.points.forEach((p,j)=>{const at=y-66-j*19,v=formatTrendNumber(p.value);text(humanDate(p.date),x+6,at,9,sans,'ink');text(v,right-6-bold.widthOfTextAtSize(v,9),at,9,bold,'forest');line(x,at-5,right);});
+  });
+  y-=85+Math.max(...trends.slice(i,i+2).map(t=>t.points.length))*19;
  }
  // Preserve every approved evidence row; compact typography and measured
  // keep-together layout replace arbitrary page breaks and orphan rows.
@@ -258,22 +308,27 @@ export async function renderEvolutionReportPdf({source,sourceFingerprint,pdfLib,
  for(const [i,item] of source.evidence.entries()){
   const title=safe(item?.label,120);
  const parsedTrend=trends.find(t=>'Tendencia: '+t.label===item?.label);
- const value=item?.label===WELLBEING_BUNDLE_LABEL?wellbeingBundleDescription(source.evidence,source.periodStart,source.periodEnd):parsedTrend?parsedTrend.points.length+' de '+parsedTrend.total+' días registrados ('+parsedTrend.unit+'). '+parsedTrend.points.map(p=>humanDate(p.date)+': '+fmt(p.value)).join(' · '):item?.label==='Calendario de entrenamiento'?(calendar?calendarDescription(calendar):'Registro diario no interpretable; requiere revisión.'):rowText(item);
+ const value=item?.label===WELLBEING_BUNDLE_LABEL?wellbeingBundleDescription(source.evidence,source.periodStart,source.periodEnd):parsedTrend?parsedTrend.points.length+' de '+parsedTrend.total+' días registrados ('+parsedTrend.unit+'). '+parsedTrend.points.map(p=>humanDate(p.date)+': '+formatTrendNumber(p.value)).join(' · '):item?.label==='Calendario de entrenamiento'?(calendar?calendarDescription(calendar):'Registro diario no interpretable; requiere revisión.'):rowText(item);
   const provenance='Fuente: '+(professionalSource(item?.source)&&item?.quality==='revisada'?'Comparación profesional contrastada':publicLabel(SOURCE_LABELS,item?.source,safe(item?.source,100)))+' / '+(safe(item?.quality,70)||'registrada');
-  const titleLines=wrap(bold,10,title,WIDTH-26),valueLines=wrap(sans,10.2,value,WIDTH-26),sourceLines=wrap(sans,8,provenance,WIDTH-26);
-  const h=titleLines.length*13+valueLines.length*14+sourceLines.length*10+15;
-  ensure(h);line(M,y+6,R);
-  text(String(i+1).padStart(2,'0'),M,y-5,8,bold,'darkGold');
-  let yy=y-5;
-  for(const t of titleLines){text(t,M+26,yy,10,bold,'forest');yy-=13;}
-  for(const t of valueLines){text(t,M+26,yy,10.2,sans);yy-=14;}
-  for(const t of sourceLines){text(t,M+26,yy,8,sans,'muted');yy-=10;}
-  y=yy-9;
+  const titleLines=wrap(bold,10,title,WIDTH-26),valueLines=wrap(sans,10.2,value,WIDTH-26,Math.max(2500,value.length)),sourceLines=wrap(sans,8,provenance,WIDTH-26);
+  // Preserve the evidence title and first reading together; then flow
+  // every value and provenance line across pages. A single tall row must
+  // never be positioned below the page footer.
+  ensure(titleLines.length*13+14+15);line(M,y+6,R);
+  text(String(i+1).padStart(2,'0'),M,y-5,8,bold,'darkGold');y-=5;
+  for(const t of titleLines){text(t,M+26,y,10,bold,'forest');y-=13;}
+  function evidenceLine(t,size,font,c,leading){
+   if(y-leading<BASE){next();text(String(i+1).padStart(2,'0')+' / CONT.',M,y,8,bold,'darkGold');y-=18;}
+   text(t,M+26,y,size,font,c);y-=leading;
+  }
+  for(const t of valueLines)evidenceLine(t,10.2,sans,'ink',14);
+  for(const t of sourceLines)evidenceLine(t,8,sans,'muted',10);
+  y-=9;
  }
  if(y<260)add('Tu siguiente paso');
  section='Tu siguiente paso';
- heading('Interpretación profesional');block(source.conclusions||'Interpretación pendiente.');
- heading('Próximo paso propuesto');block(source.recommendations||'Propuesta pendiente.');
+ heading('Interpretación profesional');narrativeBlock(source.conclusions,'Interpretación pendiente.');
+ heading('Próximo paso propuesto');narrativeBlock(source.recommendations,'Propuesta pendiente.',{dark:true});
  heading('Transparencia');block('Fuente principal: '+publicLabel(SOURCE_LABELS,source.sourceType,reassessment?'Comparaciones profesionales revisadas':'Evidencia canónica IBERFIT')+'. Periodo: '+interval+'. El diagnóstico inicial IRI se mantiene separado. Los datos de dispositivos no sustituyen una sesión confirmada.',{size:8.5,leading:12,c:'muted',gap:4});
  for(let i=0;i<pages.length;i++){
   current=pages[i];line(M,51,R);text('IBERFIT / EVOLUCIÓN Y SEGUIMIENTO',M,35,7.5,bold,'muted');

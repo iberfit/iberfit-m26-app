@@ -246,7 +246,7 @@ test('informe directo ajusta cada página a A4, verifica la maquetación y solo 
   const originalDocumentElement={dataset:{}};
   const popup={
     document:{
-      documentElement:originalDocumentElement,fonts:{ready:Promise.resolve()},images:[],
+      documentElement:originalDocumentElement,fonts:{ready:Promise.resolve(),load:async()=>[{status:"loaded"}]},images:[],
       importNode(node,deep){assert.equal(deep,true);written=node.html;return {...node,dataset:originalDocumentElement.dataset};},
       replaceChild(next,current){assert.equal(current,originalDocumentElement);this.documentElement=next;},
       querySelector:(selector)=>controls[selector]||null,
@@ -259,8 +259,8 @@ test('informe directo ajusta cada página a A4, verifica la maquetación y solo 
   };
   const result=openIriReportPrint({draft:validReportDraft(),variant:'client',locationLike:{origin:'https://m26-canary.iberfit.cl'},openWindow:(url)=>{openedUrl=url;return popup;}});
   await new Promise((resolve)=>setTimeout(resolve,0));
-  assert.equal(result.mode,'direct-window');assert.equal(result.pages,10);assert.equal(openedUrl,'about:blank');
-  assert.match(written,/rel="stylesheet" href="https:\/\/m26-canary\.iberfit\.cl\/m26\/iri-report\.css\?v=m26-iri-report-premium-v1"/);
+  assert.equal(result.mode,'direct-window');assert.equal(result.pages,11);assert.match(written,/Pruebas de referencia · continuación/u);assert.equal(openedUrl,'about:blank');
+  assert.match(written,/rel="stylesheet" href="https:\/\/m26-canary\.iberfit\.cl\/m26\/iri-report\.css\?v=m26-iri-report-premium-v1-type"/);
   assert.match(written,/data-iri-report-print disabled/);assert.doesNotMatch(written,/<style>/);
   assert.ok(classes.has('iri-report-fit-96'));
   assert.equal(printButton.disabled,false);assert.match(status.textContent,/Informe A4 listo/);assert.match(status.textContent,/Encabezados y pies de página/);

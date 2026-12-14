@@ -166,3 +166,10 @@ test('SIGNATURE status motion remains distinct from speculative session tap feed
   assert.match(source,/generation!==epoch\|\|!mounted/u);
   assert.match(source,/Promise\.resolve\(animation\.finished\)\.then\(clear,clear\)/u);
 });
+
+test('AE360 status inside a hidden or inert ancestor is not a visible animation state',()=>{
+  const node=mockNode({matches:['.m26-sync-banner'],text:'Revisar sincronización'});
+  node.closest=()=>({});
+  assert.equal(describeM26MotionState(node).visible,false);
+  assert.equal(shouldAnimateM26StateTransition(null,describeM26MotionState(node)),false);
+});

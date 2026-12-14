@@ -16,8 +16,6 @@ const STYLE_ID='m27-cliente-360-core-styles';
 
 const CLIENTE_360_CSS=`
 .m26-cliente-360-activo [data-client-bottom-nav-route="progreso"] > .m26-route > .m26-route-intro::before{display:none!important;content:none!important}
-.m26-cliente-360-activo .m26-client-bottom-nav-item[data-m26-area="progreso"] .m26-client-bottom-nav-label{font-size:.66rem!important;font-weight:620!important;letter-spacing:-.025em!important}
-.m26-cliente-360-activo .m26-client-bottom-nav-item[data-m26-area="progreso"] .m26-client-bottom-nav-label::after{display:none!important;content:none!important}
 .m27-cliente-360{display:grid;gap:.9rem;padding:1.05rem;border:1px solid rgba(216,185,111,.18);border-radius:1.2rem;background:linear-gradient(145deg,rgba(12,45,31,.94),rgba(6,26,17,.96));box-shadow:0 20px 48px rgba(0,0,0,.16)}
 .m27-cliente-360-header{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;padding:.15rem .1rem .3rem}
 .m27-cliente-360-identidad{display:grid;gap:.2rem;min-width:0}
@@ -392,9 +390,6 @@ export function enhanceCliente360({root,viewModel,state,now=new Date()}={}){
       ?'Tu evolución reunida en una sola vista: entrenamiento, recuperación, IRI, actividad y calidad del dato.'
       :'Vista integral del cliente con entrenamiento, recuperación, IRI, actividad y calidad del dato confirmados.';
   }
-
-  const bottomLabel=root.querySelector('.m26-client-bottom-nav-item[data-m26-area="progreso"] .m26-client-bottom-nav-label');
-  if(bottomLabel)bottomLabel.textContent='Cliente 360';
 
   const previous=route.querySelector('[data-m27-cliente-360]');
   previous?.remove?.();

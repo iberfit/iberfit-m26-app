@@ -2,15 +2,16 @@ const DEFAULT_VISIBLE_STATE='visible';
 
 // Compare only ephemeral in-memory session credentials. Never log, persist or
 // include a token in diagnostics. A rotated token makes old failures obsolete.
-function captureSessionLease(session){
+function captureSessionLease(session,owner){
   return {
+    owner,
     token:session?.token||null,
     refreshToken:session?.refreshToken||null,
     userId:session?.user?.id||null,
   };
 }
-function stillOwnsSession(session,lease){
-  return Boolean(session?.token)&&session.token===lease?.token&&
+function stillOwnsSession(session,lease,owner){
+  return Boolean(session?.token)&&owner===lease?.owner&&session.token===lease?.token&&
     (session.refreshToken||null)===lease?.refreshToken&&
     (session.user?.id||null)===lease?.userId;
 }
@@ -32,6 +33,7 @@ export function createSessionForegroundRefreshCoordinator({
   scope=globalThis,
   documentLike=scope?.document||globalThis.document,
   getSession=()=>null,
+  getSessionOwner=()=>null,
   refreshSession=async()=>null,
   isBusy=()=>false,
   isPermanentFailure=()=>false,
@@ -55,34 +57,34 @@ export function createSessionForegroundRefreshCoordinator({
 
   const run=(reason='foreground')=>{
     if(!canAttempt())return Promise.resolve(false);
-    const ownerLease=captureSessionLease(getSession?.());
+    const ownerLease=captureSessionLease(getSession?.(),getSessionOwner?.());
     // Coalesce storms for one identity, never block a new account with an
     // obsolete request from the account previously signed in on this device.
-    if(inFlight&&stillOwnsSession(getSession?.(),inFlightLease))return inFlight;
+    if(inFlight&&stillOwnsSession(getSession?.(),inFlightLease,getSessionOwner?.()))return inFlight;
     // Hidden/background/focus storms during an outage must not issue multiple
     // refresh requests. A genuine browser-online event and any new user/token
     // bypass the short cooldown for prompt recovery.
     const ms=now();
     if(!Number.isFinite(ms))return Promise.resolve(false);
     if(reason!=='online'&&lastTransientFailure
-      &&stillOwnsSession(getSession?.(),lastTransientFailure.lease)
+      &&stillOwnsSession(getSession?.(),lastTransientFailure.lease,getSessionOwner?.())
       &&ms>=lastTransientFailure.at
       &&ms-lastTransientFailure.at<transientRetryMs)return Promise.resolve(false);
 
     const pending=Promise.resolve()
       .then(()=>{
-        if(!canAttempt()||!stillOwnsSession(getSession?.(),ownerLease))return false;
+        if(!canAttempt()||!stillOwnsSession(getSession?.(),ownerLease,getSessionOwner?.()))return false;
         return refreshSession();
       })
       .then((result)=>{
         // A superseded account cannot clear the new account's outage cooldown.
-        if(result!==false&&!destroyed&&stillOwnsSession(getSession?.(),ownerLease))
+        if(result!==false&&!destroyed&&stillOwnsSession(getSession?.(),ownerLease,getSessionOwner?.()))
           lastTransientFailure=null;
         return result!==false;
       })
       .catch(async(error)=>{
         // A late 401 for account A must NEVER log account B out.
-        if(destroyed||!stillOwnsSession(getSession?.(),ownerLease))return false;
+        if(destroyed||!stillOwnsSession(getSession?.(),ownerLease,getSessionOwner?.()))return false;
         if(isPermanentFailure?.(error)===true){
           try{await onPermanentFailure?.(error,reason);}catch{}
         }else{

@@ -77,6 +77,7 @@ export const M26_ACTION_REGISTRY=Object.freeze({
   'complete-iri':{roles:['admin','coach'],domain:'workflow'},
   'save-iri-draft':{roles:['admin','coach'],domain:'workflow'},
   'save-report-draft':{roles:['admin','coach'],domain:'workflow'},
+  'copy-report-conflict':{roles:['admin','coach'],domain:'workflow'},
   'prepare-document-draft':{roles:['coach'],domain:'workflow'},
   'iri-prev':{roles:['admin','coach'],domain:'workflow'},
   'iri-next':{roles:['admin','coach'],domain:'workflow'},
@@ -88,6 +89,9 @@ export const M26_ACTION_REGISTRY=Object.freeze({
   'open-issued-iri-report':{roles:['admin','coach','client'],domain:'workflow'},
   'withdraw-issued-iri-report':{roles:['admin','coach'],domain:'workflow'},
   'save-plan-draft':{roles:['admin','coach'],domain:'workflow'},
+  'copy-plan-conflict':{roles:['admin','coach'],domain:'workflow'},
+  'restore-draft-recovery':{roles:['admin','coach'],domain:'workflow'},
+  'discard-draft-recovery':{roles:['admin','coach'],domain:'workflow'},
   'validate-plan':{roles:['admin','coach'],domain:'workflow'},
   'create-appointment':{roles:['admin','coach'],domain:'workflow'},
   'confirm-appointment':{roles:['admin','coach'],domain:'workflow'},
@@ -139,7 +143,7 @@ export const M26_ACTION_REGISTRY=Object.freeze({
   'withdraw-issued-evolution-pdf':{roles:['admin','coach'],domain:'report-evolution'},
 });
 
-const ACTION_ATTRIBUTE=/data-(?:session-action|m26-action|engagement-action|verification-action|workflow-action)=["']([^"']+)["']/;
+const ACTION_ATTRIBUTE=/data-(?:session-action|m26-action|engagement-action|verification-action|workflow-action|draft-recovery-action)=["']([^"']+)["']/;
 
 function stripTags(value=''){return value.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();}
 function hasAccessibleName(attrs,body){return Boolean(stripTags(body)||/aria-label=["'][^"']+["']/.test(attrs)||/aria-labelledby=["'][^"']+["']/.test(attrs));}

@@ -68,8 +68,8 @@ test('Constructor muestra resumen vivo y acción de duplicar',()=>{
   addCatalogExercise(draft,'ex-1',catalog,{sets:3,reps:'8',restSeconds:75,targetRpe:7,targetRir:3});
   const html=renderSessionBuilder({draft,catalog,mediaMap:null,role:'coach'});
   assert.match(html,/Resumen de sesión/);
-  assert.match(html,/1 ejercicio/);
-  assert.match(html,/3 series\/rondas/);
+  assert.match(html,/<span>Ejercicios<\/span><strong>1<\/strong>/);
+  assert.match(html,/<span>Pasos previstos<\/span><strong>3<\/strong>/);
   assert.match(html,/Duplicar/);
 });
 

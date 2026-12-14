@@ -26,9 +26,15 @@ function preciseInstant(value){
   if(!Number.isFinite(day.getTime())||day.toISOString().slice(0,10)!==match[1])return Number.NaN;
   return Date.parse(value);
 }
-function recentTime(when,now,hours){
-  const at=preciseInstant(when);
-  return Number.isFinite(at)&&Number.isFinite(now)&&at<=now&&now-at<=hours*3600000;
+// Use the same freshness boundary for advice and the underlying evidence display.
+export function classifyPreparationCheckin(prep){
+  const row=prep?.progress?.latestCheckin;
+  if(!row||typeof row!=='object'||Array.isArray(row))return 'missing';
+  const when=prep.progress.latestCheckinAt;
+  if(when==null||when==='')return 'missing';
+  const at=preciseInstant(when),now=preciseInstant(prep.generatedAt);
+  if(!Number.isFinite(at)||!Number.isFinite(now)||at>now)return 'unverified';
+  return now-at<=MAX_CHECKIN_AGE_HOURS*3600000?'recent':'historical';
 }
 function comparableAdverseTrends(comparison){
   // The canonical preparer compares exactly four confirmed check-ins and
@@ -42,8 +48,10 @@ function comparableAdverseTrends(comparison){
   }
   return comparison.signals.filter(row=>occurrences.get(row?.key)===1&&isAdverseTrend(row));
 }
-function entry(kind,title,detail,source){
-  return Object.freeze({kind,title,detail,source});
+const METRIC_LABELS=Object.freeze({energy:'Energía',sleep:'Sueño',stress:'Estrés',fatigue:'Fatiga',motivation:'Motivación'});
+function entry(kind,title,detail,source,sourceLabel,observations=[]){
+  return Object.freeze({kind,title,detail,source,sourceLabel,
+    observations:Object.freeze(observations.map(row=>Object.freeze(row)))});
 }
 export function buildCoachSessionReviewCues(prep){
   const noEvidence=()=>Object.freeze({
@@ -54,13 +62,13 @@ export function buildCoachSessionReviewCues(prep){
   const now=preciseInstant(prep.generatedAt);
   if(!Number.isFinite(now))return noEvidence();
   const items=[];
-  const recent=recentTime(prep.progress?.latestCheckinAt,now,MAX_CHECKIN_AGE_HOURS);
+  const recent=classifyPreparationCheckin(prep)==='recent';
   const checkin=prep.progress?.latestCheckin||{};
   const pain=recent?score(checkin.pain):null;
   if(pain!==null&&pain>0){
     items.push(entry('pain','Dolor comunicado',
       'Preguntar por localización, evolución y movimientos que producen molestias. Revisar alternativas o la conveniencia de entrenar antes de confirmar la sesión.',
-      'Check-in confirmado reciente · dolor '+pain+'/10'));
+      'Check-in confirmado reciente · dolor '+pain+'/10','Registro de las últimas 72 horas',[{label:'Dolor',value:pain}]));
   }
   const factors=recent?[
     ['energía',score(checkin.energy),value=>value<=3],
@@ -69,15 +77,17 @@ export function buildCoachSessionReviewCues(prep){
     ['fatiga',score(checkin.fatigue),value=>value>=7],
   ].filter(([,value,adverse])=>value!==null&&adverse(value)):[];
   if(factors.length){
-    items.push(entry('wellbeing','Condiciones del día',
+    items.push(entry('wellbeing','Condiciones recientes',
       'Confirmar con la persona cómo se encuentra; si procede, valorar menos exigencia, más descanso o una variante antes de prescribir cualquier cambio.',
-      'Percepción voluntaria confirmada: '+factors.map(([label,value])=>label+' '+value+'/10').join(' · ')));
+      'Percepción voluntaria confirmada: '+factors.map(([label,value])=>label+' '+value+'/10').join(' · '),
+      'Percepción voluntaria confirmada',factors.map(([label,value])=>({label:label[0].toUpperCase()+label.slice(1),value}))));
   }
   const signals=recent?comparableAdverseTrends(prep.wellbeingShift):[];
   if(signals.length){
     items.push(entry('trend','Cambio respecto a registros anteriores',
       'Contrastar el cambio de bienestar con el Cliente. Revisar intensidad, volumen o recuperación solo después de escuchar su contexto.',
-      'Comparación de cuatro check-ins · '+signals.slice(0,2).map(row=>String(row.key)).join(', ')));
+      'Comparación de cuatro check-ins · '+signals.slice(0,2).map(row=>String(row.key)).join(', '),
+      'Comparación de cuatro registros de bienestar',signals.map(row=>({label:METRIC_LABELS[row.key],previous:row.previous,recent:row.recent}))));
   }
   // Wearable summaries are single-provider contextual daily records; even
   // recent data must never be treated as a medical recovery threshold.
@@ -87,7 +97,7 @@ export function buildCoachSessionReviewCues(prep){
       wearable.metrics.sleepMinutes>=0&&wearable.metrics.sleepMinutes<=1440){
     items.push(entry('wearable','Descanso registrado',
       'Contrastar la percepción del descanso antes de decidir. Un valor diario no equivale a una medición clínica ni justifica por sí solo cambiar las cargas.',
-      'Registro diario reciente de una sola fuente autorizada'));
+      'Registro diario reciente de una sola fuente autorizada','Registro diario reciente de una sola fuente autorizada'));
   }
   return Object.freeze({
     state:items.length?'review-suggested':'insufficient-evidence',

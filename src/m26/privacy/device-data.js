@@ -192,6 +192,7 @@ export async function clearOwnerDeviceData({
   clearPreferences,
   encryptedRecovery,
   ordinaryJournal,
+  isCurrent=()=>true,
 }={}){
   const cleared=[];
   const failures=[];
@@ -209,15 +210,22 @@ export async function clearOwnerDeviceData({
 
   if(encryptedRecovery!==undefined)targets.push(['encryptedRecovery',availableMethod(encryptedRecovery,'clearOwner')]);
 
+  const scopeCurrent=()=>{
+    try{if(isCurrent()===true)return true;}catch{}
+    failures.push(Object.freeze({source:'owner',code:'M26_DEVICE_CLEAR_OWNER_CHANGED'}));
+    return false;
+  };
   // Do not partially erase other recovery data when ordinary journal safety
   // is unresolved. A staged adapter always refuses generic destructive cleanup.
   if(ordinaryJournal!==undefined){
-    await clearTarget('ordinaryJournal',availableMethod(ordinaryJournal,'clearOwner'),cleared,failures);
+    if(scopeCurrent())await clearTarget('ordinaryJournal',availableMethod(ordinaryJournal,'clearOwner'),cleared,failures);
     if(failures.length)return Object.freeze({ok:false,attempted:1,cleared:Object.freeze(cleared),failures:Object.freeze(failures)});
   }
   for(const [name,fn] of targets){
+    if(!scopeCurrent())break;
     await clearTarget(name,fn,cleared,failures);
   }
+  if(!failures.some(failure=>failure.code==='M26_DEVICE_CLEAR_OWNER_CHANGED'))scopeCurrent();
 
   return Object.freeze({
     ok:failures.length===0,

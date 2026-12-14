@@ -214,8 +214,13 @@ export function createSessionHapticsController({root=globalThis.document?.queryS
       root.addEventListener('change',onChange);
       root.addEventListener('m26:session-haptic',onSessionHaptic);
       if(typeof scope?.MutationObserver==='function'){
-        observer=new scope.MutationObserver(schedule);
-        observer.observe(root,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['data-session-live-state']});
+        observer=new scope.MutationObserver((records)=>{
+          // Timer and counter text changes cannot create or remove controls.
+          // Avoid a workspace-wide selector scan on every training tick.
+          if(records.some(record=>record.type==='attributes'||
+            [...record.addedNodes||[],...record.removedNodes||[]].some(node=>node.nodeType===1)))schedule();
+        });
+        observer.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['data-session-live-state','data-workflow-action','data-publication-entity','data-publication-action','data-entity-id']});
       }
       schedule();
     },

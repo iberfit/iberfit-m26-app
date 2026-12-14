@@ -75,9 +75,11 @@
 .m26-shell .m26-sidebar .m26-nav-group h2{
   margin:.85rem .7rem .42rem;
   color:rgba(248,242,230,.42);
-  font-size:.61rem;
+  font-size:var(--iberfit-font-size-xs,.75rem);
   font-weight:760;
-  letter-spacing:.13em;
+  letter-spacing:.075em;
+  line-height:1.4;
+  overflow-wrap:anywhere;
 }
 .m26-shell .m26-sidebar .m26-nav-item{
   min-height:2.85rem;
@@ -367,9 +369,11 @@
 }
 .m26-shell .m26-workspace :is(.m26-stat span,.m26-mini-metric span,.m26-admin-stat span,.iberfit-metric-label){
   color:var(--iberfit-vision-ink-3);
-  font-size:.66rem;
+  font-size:var(--iberfit-font-size-xs,.75rem);
   font-weight:760;
-  letter-spacing:.055em;
+  letter-spacing:.045em;
+  line-height:1.4;
+  overflow-wrap:anywhere;
 }
 .m26-shell .m26-workspace :is(.m26-stat strong,.m26-mini-metric strong,.m26-admin-stat strong,.iberfit-metric-value){
   color:var(--iberfit-vision-ink);

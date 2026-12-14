@@ -78,7 +78,10 @@ test('SIGNATURE 360 responsive finish does not replace interactions or introduce
  for(const breakpoint of [1024,680])assert.match(finish,new RegExp('@media\\(max-width:'+breakpoint+'px\\)'));
  assert.match(finish,/@media\(forced-colors:active\)/);
  assert.match(finish,/@media\(prefers-reduced-motion:reduce\)/);
- assert.doesNotMatch(finish,/content:url\(|pointer-events:none|visibility:hidden|display:none|!important/);
+ // Native details marker and state-driven hidden search notice are not interactive content.
+ assert.match(render,/data-client-search-empty hidden/);
+ const interactiveFinish=finish.replace('.m26-client-directory-route .m26-directory-disclosure-summary::-webkit-details-marker{display:none}','').replace('.m26-client-directory-route .m26-directory-no-matches[hidden]{display:none!important}','');
+ assert.doesNotMatch(interactiveFinish,/content:url\(|pointer-events:none|visibility:hidden|display:none|!important/);
  assert.match(render,/data-workflow-action="start-published-session"/);
  assert.match(html,/\/src\/m26\/design\/iberfit-premium-v3\.css/);
 });

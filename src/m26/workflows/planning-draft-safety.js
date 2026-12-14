@@ -67,24 +67,37 @@ export function planningFormSignature(fields={}){
 // Remote ACK does not authorize discarding later local changes. Check both
 // before and AFTER asynchronous deletion: a user may type during cleanup.
 // A rescue writes only the same client's same cycle, never another identity.
-export async function finalizeConfirmedPlanningDraft(repository,clientId,entityId,{isCurrent,readEditedDraft}={}){
+export async function finalizeConfirmedPlanningDraft(repository,clientId,entityId,{isCurrent,readEditedDraft,receipt,legacyReceipt,isUnchanged=isCurrent,onStoredRecord=()=>{}}={}){
   if(typeof isCurrent!=='function'||typeof readEditedDraft!=='function')
     throw new Error('M43_PLAN_CONFIRM_GUARD_REQUIRED');
-  if(!repository?.remove||!repository?.save)
-    return Object.freeze({cleaned:false,reason:'storage-unavailable'});
+  const pending=reason=>Object.freeze({cleaned:false,reason});
   const scope=planningDraftScope(entityId);
-  async function guard(){
-    if(!isCurrent())return Object.freeze({cleaned:false,reason:'context-changed'});
-    const edited=readEditedDraft();
-    if(!edited)return null;
-    if(String(edited.id||'')!==String(entityId)||String(edited.clientId||'')!==String(clientId))
-      return Object.freeze({cleaned:false,reason:'scope-changed'});
-    await repository.save(clientId,scope,edited);
-    return Object.freeze({cleaned:false,reason:'edited-after-ack'});
+  const matches=(record,expectedScope)=>validRecord(record,clientId)&&record.scope===expectedScope&&String(record.value.id)===String(entityId);
+  if(!isCurrent())return pending('context-changed');
+  if(!repository?.removeIfEqual||!repository?.saveIfEqual||!matches(receipt,scope))return pending('storage-unverified');
+  const editedBefore=readEditedDraft();
+  const validEdit=edited=>String(edited?.id||'')===String(entityId)&&String(edited?.clientId||'')===String(clientId);
+  if(editedBefore){
+    if(!validEdit(editedBefore))return pending('scope-changed');
+    // Preserve this edit without overwriting a newer saved version.
+    onStoredRecord(await repository.saveIfEqual(clientId,scope,receipt,editedBefore));
+    return pending('edited-after-ack');
   }
-  const before=await guard();
-  if(before)return before;
-  await removeConfirmedPlanningDraft(repository,clientId,entityId);
-  const after=await guard();
-  return after||Object.freeze({cleaned:true,reason:'confirmed'});
+  if(!isUnchanged())return pending('intent-changed');
+  // A legacy record can only be removed if captured before validation. Do
+  // not delete a different cycle or a later record discovered during cleanup.
+  if(legacyReceipt&&matches(legacyReceipt,LEGACY_PLANNING_DRAFT_SCOPE)){
+    await repository.removeIfEqual(clientId,LEGACY_PLANNING_DRAFT_SCOPE,legacyReceipt);
+    if(!isUnchanged()||readEditedDraft())return pending('context-or-edit-changed');
+  }
+  await repository.removeIfEqual(clientId,scope,receipt);
+  onStoredRecord(undefined);
+  if(!isCurrent())return pending('context-changed');
+  const editedAfter=readEditedDraft();
+  if(editedAfter){
+    if(!validEdit(editedAfter))return pending('scope-changed');
+    onStoredRecord(await repository.saveIfEqual(clientId,scope,undefined,editedAfter));
+    return pending('edited-after-ack');
+  }
+  return Object.freeze({cleaned:true,reason:'confirmed'});
 }

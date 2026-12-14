@@ -100,6 +100,11 @@
   color:var(--iberfit-color-text-secondary);
 }
 
+/* The arrow inherits a light-surface color from brand-vision; use the dark-surface accent. */
+.m26-shell .m26-workspace .m26-workspace-action > b{
+  color:var(--iberfit-color-accent-strong);
+}
+
 .m26-shell .m26-workspace .m26-workspace-action-icon{
   color:var(--iberfit-color-accent-strong);
   background:rgba(185,152,86,.09);
@@ -943,6 +948,14 @@
   font-weight:650;
   color:var(--iberfit-color-text-secondary);
 }
+/* Actionable recovery follows the main action, before optional content. */
+.m26-shell[data-m26-role="client"] .m26-client-home-feature > .m26-client-sync-disclosure{
+  grid-column:1/-1;margin-block:0;
+}
+.m26-shell[data-m26-role="client"] .m26-client-sync-disclosure[data-recovery-required] > summary{
+  color:var(--iberfit-color-warning);
+  gap:var(--iberfit-space-2);
+}
 .m26-shell[data-m26-role="client"] .m26-client-sync-disclosure > summary::-webkit-details-marker{display:none}
 .m26-shell[data-m26-role="client"] .m26-client-sync-disclosure > summary::after{
   content:'＋';color:var(--iberfit-color-accent-strong);padding-inline:.3rem;
@@ -1427,8 +1440,8 @@
 }
 
 .m26-client360-header-action > small{
-  color:rgba(248,242,230,.58) !important;
-  font-size:.72rem;
+  color:var(--iberfit-color-text-secondary) !important;
+  font-size:.75rem;
   font-weight:700;
   letter-spacing:.035em;
 }
@@ -1789,7 +1802,8 @@
 .m26-builder-template-drawer > summary small,
 .m26-builder-template-drawer > summary > span:last-child{
   color:var(--iberfit-color-text-secondary);
-  font-size:.72rem;
+  font-size:.875rem;
+  overflow-wrap:anywhere;
 }
 
 .m26-builder-template-drawer > summary::after{
@@ -3048,12 +3062,11 @@
   background:color-mix(in srgb,var(--iberfit-color-surface-raised) 70%,transparent);
 }
 .m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-session-builder-v2 .m26-builder-block-index>summary{
-  display:flex;
-  flex-wrap:wrap;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto auto;
   align-items:center;
-  justify-content:space-between;
   min-height:48px;
-  gap:.5rem;
+  gap:.35rem;
   padding:.65rem .8rem;
   color:var(--iberfit-color-text-primary);
   cursor:pointer;
@@ -3064,6 +3077,19 @@
   color:var(--iberfit-color-accent-strong);
   font-size:.8rem;
   font-variant-numeric:tabular-nums;
+}
+.m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-session-builder-v2 .m26-builder-block-index>summary::after{
+  content:"";
+  display:block;
+  width:.5rem;
+  height:.5rem;
+  border-inline-end:2px solid currentColor;
+  border-block-end:2px solid currentColor;
+  transform:rotate(45deg);
+  margin-inline-end:.25rem;
+}
+.m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-session-builder-v2 .m26-builder-block-index[open]>summary::after{
+  transform:rotate(225deg);
 }
 .m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-session-builder-v2 .m26-builder-block-index-links{
   display:grid;
@@ -3091,6 +3117,27 @@
   overflow-wrap:anywhere;
   cursor:pointer;
   touch-action:manipulation;
+  display:grid;
+  align-content:start;
+  gap:.25rem;
+  line-height:1.45;
+}
+.m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-session-builder-v2 .m26-builder-block-index-links>button>strong{
+  font-size:1rem;
+  font-weight:650;
+}
+.m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-session-builder-v2 .m26-builder-block-index-links>button>small,
+.m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-session-builder-v2 .m26-builder-index-members{
+  font-size:.875rem;
+  font-weight:450;
+  color:var(--iberfit-color-text-secondary);
+  font-variant-numeric:tabular-nums;
+}
+.m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-session-builder-v2 .m26-builder-index-members{
+  display:grid;
+  gap:.2rem;
+  border-inline-start:1px solid var(--iberfit-color-border);
+  padding-inline-start:.65rem;
 }
 .m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-session-builder-v2 .m26-builder-block-index :is(summary,button):focus-visible{
   outline:3px solid var(--iberfit-color-focus);

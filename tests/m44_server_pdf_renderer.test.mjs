@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {renderEvolutionReportPdf,M44_PDF_TEMPLATE,validateOfficialActivitySeries,validateOfficialReassessmentSource} from '../supabase/functions/iberfit-evolution-report-emission-v1/pdf-renderer.js';
 test('M44 server PDF renderer rejects unsigned input and missing execution evidence',async()=>{
- assert.equal(M44_PDF_TEMPLATE,'iberfit-evolution-a4-brand-v3');
+ assert.equal(M44_PDF_TEMPLATE,'iberfit-evolution-a4-brand-v5');
  await assert.rejects(()=>renderEvolutionReportPdf({}),/M44_PDF_RENDER_INPUT_INVALID/);
  await assert.rejects(()=>renderEvolutionReportPdf({source:{},pdfLib:{PDFDocument:{},StandardFonts:{},rgb:()=>{}}}),
   /M44_PDF_SOURCE_NOT_CANONICAL/);
@@ -82,7 +82,7 @@ test('GX05 official report uses public labels, civil dates and bounded chart/tit
 
 test('Signature V3 keeps all report modes, verified activity and no private Coach comment',async()=>{
  const {M44_ACCEPTED_REPLAY_TEMPLATES}=await import('../supabase/functions/iberfit-evolution-report-emission-v1/pdf-renderer.js');
- assert.deepEqual(M44_ACCEPTED_REPLAY_TEMPLATES,['iberfit-evolution-a4-brand-v2','iberfit-evolution-a4-brand-v3']);
+ assert.deepEqual(M44_ACCEPTED_REPLAY_TEMPLATES,['iberfit-evolution-a4-brand-v2','iberfit-evolution-a4-brand-v3','iberfit-evolution-a4-brand-v4','iberfit-evolution-a4-brand-v5']);
 });
 
 const reevaluationSource={reportId:'11111111-1111-4111-8111-111111111111',reportType:'reassessment',periodStart:'2026-10-01',periodEnd:'2026-11-20',

@@ -1066,6 +1066,10 @@ m26-evolution-explorer .m26-data-metric-card[hidden] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.m26-data-grid-professional[data-metric-selection]:not([data-metric-selection="all"]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .m26-data-metric-card {
   display: grid;
   align-content: start;
@@ -1167,6 +1171,20 @@ m26-evolution-explorer .m26-data-metric-card[hidden] {
   width: 100%;
   min-width: 420px;
   border-collapse: collapse;
+}
+
+/* The longitudinal table has exactly three columns; retain readable values on
+   narrow screens without a second horizontal scroll gesture. */
+m26-evolution-explorer .m26-data-table-wrap table {
+  min-width: 0;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+m26-evolution-explorer .m26-data-table-wrap :is(th,td) {
+  overflow-wrap: anywhere;
+  font-size: .875rem;
+  line-height: 1.5;
 }
 
 .m26-data-table-wrap th,
@@ -2973,3 +2991,20 @@ m26-echart[data-density="compact"][data-chart-state="pending"]{
 }
 
 /* RC67_6_STATUS_ACTION_EMPTY_END */
+
+/* ULTIMATE360: one reserved chart footprint during the deferred engine import.
+   The canvas stays measurable for ECharts; the loading message is an overlay. */
+.m26-echart[data-chart-state="pending"] {
+  position: relative;
+}
+.m26-echart[data-chart-state="pending"]::before {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: 1;
+}
+.m26-echart[data-chart-state="pending"] > .m26-echart-canvas {
+  visibility: hidden;
+}

@@ -4,6 +4,8 @@ import {parseCivilDate,reportCivilDate,parseDateValue} from '../domain/civil-dat
 import {normalizeAppointmentStatus} from '../domain/appointment.js';
 import {appointmentCalendarEvent,googleCalendarUrl} from './calendar.js';
 import {renderCompletedSessionHistory} from './completed-session-history.js';
+import {renderPeriodizationBoard} from '../planning/periodization-workbench.js';
+import {isVisibleClientCycle} from '../security/role-projection.js';
 import {clientModalityLabel,normalizeClientModality,resolveSessionExperience} from '../domain/modality.js';
 import {getIberfitLanguage} from '../ui/i18n.js';
 import {coachAvailabilityClock,COACH_AVAILABILITY_DAYS} from '../admin/coach-capacity.js';
@@ -541,6 +543,11 @@ function renderClientPlanning(vm){
         ?`<details class="m26-signature-session-archive" data-signature-planning-archive><summary>Ver otras ${display.history.length} sesiones publicadas</summary><div class="m26-signature-archive-list">${display.history.map(makePlanningCard).join('')}</div></details>`:''}`
     :'';
   const completedHistory=renderCompletedSessionHistory(vm,{hideEmpty:true});
+  // The Client sees the published goal and confirmed weekly evidence only after
+  // available workouts and appointments. Never expose a private draft or add
+  // a parallel start path. The same authorized projection feeds Evolution.
+  const cycleBoard=vm.serviceKind==='training'&&vm.clientId&&vm.periodization?.clientId===vm.clientId&&isVisibleClientCycle(vm.currentCycle,vm.clientId)
+    ?renderPeriodizationBoard(vm.periodization,{role:'client',compact:true}):'';
   const overview=`<section class="m30-planning-overview${hasPublished?'':' is-pending'}" data-m30-planning-overview data-m30-planning-state="${hasPublished?'published':'pending'}" aria-label="Resumen de tu planificación">
     <div class="m30-planning-overview-copy">
       <p class="m26-eyebrow">Tu planificación de un vistazo</p>
@@ -565,7 +572,7 @@ function renderClientPlanning(vm){
   const planningIntro=hasPublished
     ?'Consulta tus sesiones publicadas, cuándo realizarlas y cuáles puedes iniciar desde la aplicación.'
     :'Aquí tendrás tus sesiones y próximas citas cuando estén confirmadas.';
-  return `<div class="m26-route m26-rc39-planning" data-m27-session-surface="planning"><section class="m26-route-intro"><div><p class="m26-eyebrow">Tu plan IBERFIT</p><h2>${escape(planningTitle)}</h2><p>${escape(planningIntro)}</p></div>${hasPublished?statusBadge(sessionCountShort,'neutral'):''}</section>${focus}${overview}${training360Summary}${nextAppointmentPanel}${hasPublished?`<section class="m26-rc39-week">${cards}</section>`:''}${completedHistory?`<div id="m26-planning-completed" class="m26-planning-completed" tabindex="-1">${completedHistory}</div>`:''}</div>`;
+  return `<div class="m26-route m26-rc39-planning" data-m27-session-surface="planning"><section class="m26-route-intro"><div><p class="m26-eyebrow">Tu plan IBERFIT</p><h2>${escape(planningTitle)}</h2><p>${escape(planningIntro)}</p></div>${hasPublished?statusBadge(sessionCountShort,'neutral'):''}</section>${focus}${overview}${training360Summary}${nextAppointmentPanel}${hasPublished?`<section class="m26-rc39-week">${cards}</section>`:''}${cycleBoard}${completedHistory?`<div id="m26-planning-completed" class="m26-planning-completed" tabindex="-1">${completedHistory}</div>`:''}</div>`;
 }
 function renderCoachToday(vm){
   const items=vm.rc39?.sessionProjections||[];
@@ -748,7 +755,7 @@ export function coachAgendaSections(appointments=[],now=new Date()){
     const section=terminal?'history':
       ['propuesta','pendiente'].includes(status)?'pending':
       !valid||!Number.isFinite(clock)||!['confirmada','reprogramada'].includes(status)?'review':
-      end<=clock?'history':day===reportCivilDate(new Date(clock))?'today':'future';
+      end<=clock?'history':start<=clock||day===reportCivilDate(new Date(clock))?'today':'future';
     buckets[section].push({item,index,time:Number.isFinite(start)?start:null});
   }
   const labels={pending:'Propuestas por resolver',today:'Resto de hoy',future:'Próximas citas',review:'Citas por revisar',history:'Historial de citas'};

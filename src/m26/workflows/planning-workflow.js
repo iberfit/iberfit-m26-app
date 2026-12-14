@@ -4,7 +4,7 @@ import {reportCivilDate} from '../domain/civil-date.js';
 import {validateGoalMeasurement} from '../planning/goal-measurement.js';
 import {evidenceNumber,stableEvidenceJson} from '../domain/evidence-signal.js';
 import {unambiguousTrainingRecordOwner} from '../domain/training-operational-truth.js';
-function cycleCivilDate(value){
+export function cycleCivilDate(value){
   if(value instanceof Date){
     if(!Number.isFinite(value.getTime()))return null;
     return Date.UTC(value.getUTCFullYear(),value.getUTCMonth(),value.getUTCDate());

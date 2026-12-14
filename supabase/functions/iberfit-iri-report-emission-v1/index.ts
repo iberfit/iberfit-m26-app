@@ -5,7 +5,7 @@ import {embedLosslessPng,drawIriPhoto} from './lossless-png.js';
 import {documentFontkit,wrapReportWords} from './layout-budget.js';
 import fontkit from 'npm:@pdf-lib/fontkit@1.1.1';
 import {embedNorteSignature,drawNorteSignature,embedNorteMark,drawNorteMark} from './norte-signature.js';
-import {recoveryObservations,bodyMeasurements,recoveryReportView} from './vendor/workflows/iri-report-measurements.js';
+import {recoveryObservations,bodyMeasurements,recoveryReportView,segmentalReportView,SEGMENTAL_REGIONS,SEGMENTAL_SHAPES,bilateralEvidence,recoveryAxisTicks} from './vendor/workflows/iri-report-measurements.js';
 import {confirmedFirstSessionDraft,firstSessionCompletion,validateFirstSessionDraft} from './vendor/workflows/iri-first-session.js';
 import {iriProtocolById} from './vendor/workflows/iri-protocol-catalog.js';
 import {scoreIriPerformance} from './vendor/norms/iri-scoring.js';
@@ -571,6 +571,35 @@ function pdfClientPage(doc:any,fonts:any,n:number,kicker:string,title:string,sub
   pdfClientFooter(page,fonts,n);
   return page;
 }
+// Same segmental evidence contract as the browser. This page is optional and
+// does not alter historical reports or the functional scoring engine.
+function pdfSegmentalPage(page:any,fonts:any,body:any){
+  const rows=segmentalReportView(body),byKey=new Map(rows.map(row=>[row.key,row]));
+  const value=(n:any,unit:string)=>n===undefined?'—':pdfNum(n,1)+unit;
+  const columns=[{mass:'muscleKg',reference:'muscleReferencePercent',title:'Masa muscular',color:PDF_C.ink2},{mass:'fatKg',reference:'fatReferencePercent',title:'Masa grasa',color:PDF_C.gold}];
+  columns.forEach((column,index)=>{
+    const x=PDF_M+index*250;
+    page.drawLine({start:{x,y:640},end:{x:x+230,y:640},thickness:.7,color:PDF_C.gold});
+    page.drawText(column.title,{x,y:619,size:15,font:fonts.serifBold,color:PDF_C.ink});
+    for(const [key,path] of Object.entries(SEGMENTAL_SHAPES)){
+      const row=byKey.get(key),values:any=row?.values;
+      const color=row?.inconsistent?rgb(.54,.47,.44):values&&(values[column.mass]!==undefined||values[column.reference]!==undefined)?column.color:rgb(.83,.85,.82);
+      page.drawSvgPath(path,{x:x+72,y:600,scale:.72,color,borderColor:PDF_C.cream,borderWidth:1});
+    }
+    let y=390;
+    for(const [key,label] of SEGMENTAL_REGIONS){
+      const row=byKey.get(key),values:any=row?.values;
+      page.drawLine({start:{x,y:y+12},end:{x:x+230,y:y+12},thickness:.4,color:PDF_C.ink,opacity:.16});
+      page.drawText(label,{x,y,size:8,font:fonts.regular,color:PDF_C.ink2});
+      page.drawText(value(values?.[column.mass],' kg'),{x:x+110,y,size:12,font:fonts.serifBold,color:PDF_C.ink});
+      page.drawText(value(values?.[column.reference],' %')+(row?.inconsistent?' · Revisar':''),{x:x+110,y:y-14,size:7.5,font:fonts.regular,color:PDF_C.muted});
+      y-=37;
+    }
+  });
+  pdfText(page,fonts.regular,'Vista frontal: derecha e izquierda corresponden a la persona evaluada. El color indica disponibilidad del dato, no una clasificación de salud. — = sin registro.',PDF_M,180,487,8,11,PDF_C.ink2,3);
+  pdfText(page,fonts.regular,(rows.some(r=>r.inconsistent)?'Hay una masa segmental superior al peso registrado. Revisar antes de interpretar. ':'')+'Los porcentajes son referencias del equipo, no proporciones del peso. La similitud de masa no demuestra igualdad de fuerza.',PDF_M,130,487,8,11,PDF_C.ink2,4);
+  pdfText(page,fonts.regular,pdfJoin([body?.method,body?.device],'Método y equipo no registrados'),PDF_M,72,487,7.5,10,PDF_C.muted,2);
+}
 function pdfClientLabel(page:any,fonts:any,label:string,value:unknown,x:number,y:number,w:number){
   page.drawLine({start:{x,y:y+8},end:{x:x+w,y:y+8},thickness:.45,color:PDF_C.ink,opacity:.18});
   page.drawText(pdfSafe(label,72).toUpperCase(),{x,y,size:6.1,font:fonts.bold,color:PDF_C.gold});
@@ -582,11 +611,27 @@ function pdfClientAreaMetric(page:any,fonts:any,label:string,rating:any,x:number
   page.drawText(pdfAreaRating(rating),{x:x+w-55,y:y-2,size:14.5,font:fonts.serifBold,color:PDF_C.ink});
   page.drawText(pdfClientBasisLabel(rating),{x,y:y-20,size:6.2,font:fonts.regular,color:PDF_C.muted});
 }
+// Vector comparison uses the same zero/missing/skipped/signed evidence as the browser.
+function pdfBilateralReading(page:any,fonts:any,label:string,e:any,y:number){
+  page.drawText(label.toUpperCase(),{x:PDF_M,y,size:7,font:fonts.bold,color:PDF_C.gold});
+  const val=(n:any)=>n===null?'—':pdfNum(n,1)+' cm';
+  const entries=[{label:'Izquierda',value:e.left,x:PDF_M},{label:'Derecha',value:e.right,x:PDF_M+250}];
+  for(const item of entries){
+    page.drawText(item.label,{x:item.x,y:y-17,size:7,font:fonts.regular,color:PDF_C.muted});
+    page.drawText(val(item.value),{x:item.x,y:y-40,size:16,font:fonts.serifBold,color:PDF_C.ink});
+    if(e.showBars){
+      page.drawRectangle({x:item.x,y:y-51,width:210,height:4,color:PDF_C.ink,opacity:.08});
+      if(item.value>0)page.drawRectangle({x:item.x,y:y-51,width:210*item.value/e.max,height:4,color:PDF_C.ink2});
+    }
+  }
+  const note=e.skipped?'Prueba no realizada':!e.comparable?'Sin comparación bilateral':e.delta===0?'Mismo valor registrado en ambos lados':'Diferencia observada: '+pdfNum(e.delta,1)+' cm';
+  page.drawText(note,{x:PDF_M,y:y-68,size:8,font:fonts.regular,color:PDF_C.muted});
+}
 function pdfClientRecoveryGraph(page:any,fonts:any,cardio:any,x:number,y:number,w:number,h:number){
   const g=recoveryObservations(cardio);
   if(!g.points.length){pdfText(page,fonts.regular,'Sin mediciones de frecuencia cardiaca disponibles.',x,y+40,w,8.5,12,PDF_C.muted,3);return;}
   const px=(i:number)=>x+i*w/3,py=(v:number)=>y+(v-g.min)/Math.max(1,g.max-g.min)*h;
-  for(const value of [g.min,g.max]){
+  for(const value of recoveryAxisTicks(g)){
     const at=py(value);page.drawLine({start:{x,y:at},end:{x:x+w,y:at},thickness:.45,color:PDF_C.ink,opacity:.2});
     page.drawText(String(value),{x:x-19,y:at-2,size:6,font:fonts.regular,color:PDF_C.muted});
   }
@@ -714,23 +759,18 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
     pdfText(page,fonts.regular,body?.measurementConditions||'Sin condiciones de medición adicionales registradas.',PDF_M,96,487,7.4,10,PDF_C.ink2,3);
   }
 
+  if(segmentalReportView(draft?.bodyComposition||{}).length){
+    n+=1;const page=pdfClientPage(doc,fonts,n,'Bioimpedancia segmental','Distribución corporal','Estimaciones por región registradas en el equipo. No se extrapolan datos ausentes.');
+    pdfSegmentalPage(page,fonts,draft.bodyComposition);
+  }
+
   n+=1;
   {
     const page=pdfClientPage(doc,fonts,n,'Movimiento y movilidad','Movimiento y movilidad','Las mediciones se interpretan junto con control, calidad de movimiento y simetría. El objetivo es saber qué conviene preservar y qué merece trabajo.');
     const mobility=draft?.mobility||{};
-    const al=pdfClientFinite(mobility?.ankle?.leftBest),ar=pdfClientFinite(mobility?.ankle?.rightBest);
-    const pl=pdfClientFinite(mobility?.posteriorChain?.leftBest),pr=pdfClientFinite(mobility?.posteriorChain?.rightBest);
     pdfClientAreaMetric(page,fonts,'Valoración de movimiento',ratings.movement,PDF_M,646,205);
-    page.drawText('RODILLA A PARED',{x:PDF_M,y:568,size:6.2,font:fonts.bold,color:PDF_C.gold});
-    page.drawText('Izquierda',{x:PDF_M,y:542,size:6.2,font:fonts.regular,color:PDF_C.muted});
-    page.drawText(al===null?'—':pdfNum(al,1)+' cm',{x:PDF_M,y:513,size:18,font:fonts.serifBold,color:PDF_C.ink});
-    page.drawText('Derecha',{x:170,y:542,size:6.2,font:fonts.regular,color:PDF_C.muted});
-    page.drawText(ar===null?'—':pdfNum(ar,1)+' cm',{x:170,y:513,size:18,font:fonts.serifBold,color:PDF_C.ink});
-    page.drawText('Diferencia',{x:285,y:542,size:6.2,font:fonts.regular,color:PDF_C.muted});
-    page.drawText(al!==null&&ar!==null?pdfNum(Math.abs(al-ar),1)+' cm':'—',{x:285,y:513,size:18,font:fonts.serifBold,color:PDF_C.ink});
-    page.drawLine({start:{x:PDF_M,y:477},end:{x:535,y:477},thickness:.45,color:PDF_C.ink,opacity:.16});
-    page.drawText('FLEXIÓN ANTERIOR SENTADO UNILATERAL',{x:PDF_M,y:451,size:6.2,font:fonts.bold,color:PDF_C.gold});
-    pdfText(page,fonts.serif,pl!==null&&pr!==null?'Izquierda '+pdfNum(pl,1)+' cm · Derecha '+pdfNum(pr,1)+' cm · diferencia '+pdfNum(Math.abs(pl-pr),1)+' cm':'No evaluado o sin datos comparables',PDF_M,427,487,10,13.5,PDF_C.ink,4);
+    pdfBilateralReading(page,fonts,'Rodilla a pared',bilateralEvidence(mobility.ankle,0),565);
+    pdfBilateralReading(page,fonts,'Flexión anterior sentado unilateral',bilateralEvidence(mobility.posteriorChain),460);
     page.drawText('SENTADILLA OBSERVADA',{x:PDF_M,y:361,size:6.2,font:fonts.bold,color:PDF_C.gold});
     pdfText(page,fonts.serif,pdfJoin([mobility?.assistedSquat?.depth,mobility?.assistedSquat?.knees,mobility?.assistedSquat?.trunk]),PDF_M,337,487,10,13.5,PDF_C.ink,5);
     page.drawText('LECTURA DEL ENTRENADOR',{x:PDF_M,y:252,size:6.2,font:fonts.bold,color:PDF_C.gold});
@@ -779,8 +819,8 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
   {
     const page=pdfClientPage(doc,fonts,n,'Fuerza por patrones','Fuerza','Cada prueba conserva su variante y configuración real. Las cifras se presentan como resultados observados y solo son comparables cuando se repite una referencia equivalente.');
     const strength=draft?.strength||draft?.strengthAssessment||{};
-    const squat=strength?.skipped||strength?.lowerBody?.skipped?null:pdfClientFinite(strength?.squat60?.repetitions);
-    const chair=strength?.skipped||strength?.lowerBody?.skipped?null:pdfClientFinite(strength?.chairStand?.repetitions);
+    const squat=strength?.skipped||strength?.lowerBody?.skipped||strength?.squat60?.skipped?null:pdfClientFinite(strength?.squat60?.repetitions);
+    const chair=strength?.skipped||strength?.lowerBody?.skipped||strength?.chairStand?.skipped?null:pdfClientFinite(strength?.chairStand?.repetitions);
     const lowerLabel=chair!==null?'Silla · 30 s':squat!==null?'Sentadilla libre · 60 s':'Tren inferior';
     const lowerValue=chair??squat;
     const push=strength?.skipped||strength?.push?.skipped?null:pdfClientFinite(strength?.push?.repetitions),trx=strength?.skipped||strength?.trxRow?.skipped?null:pdfClientFinite(strength?.trxRow?.repetitions),plank=strength?.skipped||strength?.core?.skipped?null:pdfClientFinite(strength?.core?.frontPlankSeconds);
@@ -800,8 +840,8 @@ async function renderClientPdf({draft,clientName,coachName,iriOnly,photoReport,a
     page.drawText('CÓMO SE HIZO',{x:PDF_M,y:278,size:6.1,font:fonts.bold,color:PDF_C.gold});
     const method=[
       !strength?.skipped&&!strength?.push?.skipped&&strength?.push?.variant&&'Empuje: '+pdfStrengthVariant(strength.push.variant),
-      strength?.trxRow?.handleHeightCm&&'TRX: asas '+pdfNum(strength.trxRow.handleHeightCm)+' cm',
-      strength?.trxRow?.bodyAngleDeg&&'ángulo '+pdfNum(strength.trxRow.bodyAngleDeg)+'°',
+      !strength?.skipped&&!strength?.trxRow?.skipped&&strength?.trxRow?.handleHeightCm&&'TRX: asas '+pdfNum(strength.trxRow.handleHeightCm)+' cm',
+      !strength?.skipped&&!strength?.trxRow?.skipped&&strength?.trxRow?.bodyAngleDeg&&'ángulo '+pdfNum(strength.trxRow.bodyAngleDeg)+'°',
       !strength?.skipped&&!strength?.core?.skipped&&strength?.core?.quality&&'Plancha: '+pdfSafe(strength.core.quality,120),
       chair!==null&&strength?.chairStand?.valid===false&&'Silla: prueba no válida',
       squat!==null&&strength?.squat60?.valid===false&&'Sentadilla: prueba no válida',
@@ -1177,6 +1217,11 @@ async function renderPdf({draft,audience,clientName,coachName,iriOnly,photoRepor
         'Un síntoma, restricción o cambio relevante posterior debe registrarse antes de decidir una progresión.',
         'Las pruebas omitidas permanecen visibles para evitar que la ausencia de dato se interprete como normalidad.',
       ],PDF_M,Math.min(y-4,300),PDF_W-PDF_M*2);
+    }
+
+    if(segmentalReportView(body).length){
+      n+=1;const page=pdfPage(doc,fonts,n,audience,sectionIndex(),'Distribución corporal','Estimaciones segmentales registradas · referencias del equipo');
+      pdfSegmentalPage(page,fonts,body);
     }
 
     n+=1;

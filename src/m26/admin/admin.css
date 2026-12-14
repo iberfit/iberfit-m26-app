@@ -2014,10 +2014,27 @@ html:has(.m26-shell[data-m26-role="admin"] form[data-client-create-wizard]){
 .m30-admin-command-route .m26-admin-command-urgent-row small,
 .m30-admin-command-route .m26-admin-command-more,
 .m30-admin-command-route .m26-admin-command-client-heading span{
-  color:var(--iberfit-color-text-secondary);font-size:.83rem;line-height:1.45;
+  color:var(--iberfit-color-text-secondary);font-size:.875rem;line-height:1.45;
 }
 .m30-admin-command-route .m26-admin-command-urgent-row button{min-height:44px;flex:none}
 .m30-admin-command-route .m26-admin-command-more{margin:.45rem 0 .2rem}
+.m30-admin-command-route .m26-admin-command-disclosure{min-width:0;margin-block:.5rem;}
+.m30-admin-command-route .m26-admin-command-disclosure>summary{
+  display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-height:48px;
+  padding:.65rem .8rem;cursor:pointer;list-style:none;border:1px solid var(--iberfit-color-border);
+  border-radius:var(--iberfit-radius-md);color:var(--iberfit-color-text-primary);font-size:.875rem;line-height:1.45;
+}
+.m30-admin-command-route .m26-admin-command-disclosure>summary::after{
+  content:"";width:.5rem;height:.5rem;flex:none;border-inline-end:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);
+}
+.m30-admin-command-route .m26-admin-command-disclosure[open]>summary::after{transform:rotate(225deg)}
+.m30-admin-command-route .m26-admin-command-disclosure>summary:focus-visible{outline:3px solid var(--iberfit-color-focus);outline-offset:3px}
+.m30-admin-command-route .m26-admin-command-count{margin-inline-start:auto;font-variant-numeric:tabular-nums;color:var(--iberfit-color-text-secondary)}
+.m30-admin-command-route .m26-admin-command-disclosure[open]>:is(ol,.m26-admin-priority-list){margin-block-start:.65rem}
+.m30-admin-command-route .m26-admin-priority>div{min-width:0;overflow-wrap:anywhere}
+.m30-admin-command-route .m26-admin-priority>button{white-space:normal;overflow-wrap:anywhere;min-height:48px}
+.m30-admin-command-route .m26-admin-priority small{font-size:.875rem;line-height:1.45;overflow-wrap:anywhere}
+
 .m30-admin-command-route .m26-admin-command-client-heading{
   display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.4rem;
   margin:.2rem 0 .6rem;
@@ -2040,6 +2057,8 @@ html:has(.m26-shell[data-m26-role="admin"] form[data-client-create-wizard]){
   .m30-admin-command-route .m30-admin-kpis .m26-admin-stat:nth-child(n + 4){border-top:1px solid var(--iberfit-color-border,rgba(199,164,105,.17))}
 }
 @media(max-width:620px){
+  .m30-admin-command-route .m26-admin-command-urgent-row{align-items:stretch;flex-direction:column}
+  .m30-admin-command-route .m26-admin-command-urgent-row button{width:100%}
   .m30-admin-command-route .m30-admin-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   .m30-admin-command-route .m30-admin-kpis .m26-admin-stat:nth-child(3n + 1){border-inline-start:1px solid var(--iberfit-color-border,rgba(199,164,105,.17))}
   .m30-admin-command-route .m30-admin-kpis .m26-admin-stat:nth-child(2n + 1){border-inline-start:0}
@@ -2048,8 +2067,6 @@ html:has(.m26-shell[data-m26-role="admin"] form[data-client-create-wizard]){
 @media(max-width:390px){
   .m30-admin-command-route .m30-admin-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   .m30-admin-command-route .m26-admin-command-urgent{padding:.7rem}
-  .m30-admin-command-route .m26-admin-command-urgent-row{align-items:stretch;flex-direction:column}
-  .m30-admin-command-route .m26-admin-command-urgent-row button{width:100%}
 }
 @media(forced-colors:active){
   .m30-admin-command-route .m26-admin-command-urgent{border-color:CanvasText}

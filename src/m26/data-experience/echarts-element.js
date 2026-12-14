@@ -104,14 +104,19 @@ function formatChartCategory(value){
     :text;
 }
 
-function formatMetricValue(value,unit=''){
+const CHART_LOCALES=Object.freeze({es:'es-CL',en:'en-GB',fr:'fr-FR',pt:'pt-PT'});
+const CHART_REGIONAL_LOCALES=new Set(['es-CL','es-ES','en-GB','en-US','fr-FR','pt-PT','pt-BR']);
+function chartLocale(value){
+  const locale=String(value||'').trim();
+  return CHART_REGIONAL_LOCALES.has(locale)?locale:CHART_LOCALES[locale]||'es-CL';
+}
+function metricFormatter(locale,maximumFractionDigits=1){
+  return new Intl.NumberFormat(chartLocale(locale),{maximumFractionDigits});
+}
+function formatMetricValue(value,unit='',formatter=metricFormatter('es-CL')){
   const number=finite(value);
   if(number===null)return '—';
-  const formatted=new Intl.NumberFormat('es-CL',{
-    maximumFractionDigits:1,
-    minimumFractionDigits:0,
-  }).format(number);
-  return `${formatted}${unit?` ${unit}`:''}`;
+  return `${formatter.format(number)}${unit?` ${unit}`:''}`;
 }
 
 function referenceLineData({
@@ -124,6 +129,7 @@ function referenceLineData({
   axisText='currentColor',
   currentColor='#888',
   comparisonColor='#999',
+  formatter=metricFormatter('es-CL'),
 }={}){
   const lines=[];
   const current=finite(referenceValue);
@@ -144,7 +150,7 @@ function referenceLineData({
         position:'insideEndTop',
         color:axisText,
         fontSize:10,
-        formatter:`${String(referenceLabel||'Media 28 días')}: ${formatMetricValue(current,unit)}`,
+        formatter:`${String(referenceLabel||'Media 28 días')}: ${formatMetricValue(current,unit,formatter)}`,
       }),
     }));
   }
@@ -164,7 +170,7 @@ function referenceLineData({
         position:'insideEndBottom',
         color:axisText,
         fontSize:10,
-        formatter:`${String(comparisonLabel||'28 días previos')}: ${formatMetricValue(previous,unit)}`,
+        formatter:`${String(comparisonLabel||'28 días previos')}: ${formatMetricValue(previous,unit,formatter)}`,
       }),
     }));
   }
@@ -221,6 +227,7 @@ export function buildLongitudinalLineOption({
   comparisonLabel='28 días previos',
   calendarStart=null,
   calendarEnd=null,
+  locale='es-CL',
 }={}){
   const normalized=(Array.isArray(points)?points:[])
     .map(chartInputPoint)
@@ -247,6 +254,8 @@ export function buildLongitudinalLineOption({
   const axisText=
     semantic.textSecondary;
 
+  const valueFormatter=metricFormatter(locale);
+  const tickFormatter=metricFormatter(locale,6);
   const references=referenceLineData({
     referenceValue,
     referenceLabel,
@@ -257,6 +266,7 @@ export function buildLongitudinalLineOption({
     axisText,
     currentColor:dataViz.series3,
     comparisonColor:dataViz.series6,
+    formatter:valueFormatter,
   });
 
   const latest=(calendar?[...normalized].sort((a,b)=>a.date.localeCompare(b.date)):normalized).at(-1)||null;
@@ -296,11 +306,11 @@ export function buildLongitudinalLineOption({
           containLabel:false,
         })
       :Object.freeze({
-          left:48,
-          right:16,
+          left:12,
+          right:24,
           top:26,
-          bottom:36,
-          containLabel:false,
+          bottom:16,
+          containLabel:true,
         }),
 
     tooltip:Object.freeze({
@@ -315,7 +325,7 @@ export function buildLongitudinalLineOption({
           width:1,
         }),
       }),
-      valueFormatter:(value)=>formatMetricValue(value,unit),
+      valueFormatter:(value)=>formatMetricValue(value,unit,valueFormatter),
       textStyle:Object.freeze({
         color:semantic.textPrimary,
       }),
@@ -369,6 +379,7 @@ export function buildLongitudinalLineOption({
           nameGap:8,
           axisLabel:Object.freeze({
             color:axisText,
+            formatter:(value)=>formatMetricValue(value,'',tickFormatter),
           }),
           axisLine:Object.freeze({
             show:false,
@@ -488,7 +499,7 @@ if(canRegister()&&!globalThis.customElements.get('m26-echart')){
           this.#intersectionObserver=
             new globalThis.IntersectionObserver(
               (entries)=>{
-                if(entries.some((entry)=>entry.isIntersecting)){
+                if(lifecycleVersion===this.#lifecycleVersion&&entries.some((entry)=>entry.isIntersecting)){
                   const observer=this.#intersectionObserver;
                   this.#intersectionObserver=null;
                   safeChartOperation(()=>observer?.disconnect?.());
@@ -527,13 +538,13 @@ if(canRegister()&&!globalThis.customElements.get('m26-echart')){
       this.#started=false;
     }
 
-    // Reuse a ready chart; pending offscreen charts can take the new attributes
-    // without starting the engine. Empty/unavailable/in-flight charts use the
-    // caller's existing replacement path, retaining lifecycle cancellation.
+    // Reuse a ready or pending chart. The async initializer reads the latest
+    // attributes after the shared engine is available. Empty/unavailable
+    // charts retain the caller's existing replacement path.
     updateSeries(points,description){
       if(!Array.isArray(points))return false;
       const ready=this.getAttribute('data-chart-state')==='ready'&&this.#chart;
-      const deferred=!this.#started&&this.getAttribute('data-chart-state')==='pending';
+      const deferred=this.getAttribute('data-chart-state')==='pending';
       if(!deferred&&(!ready||!points.some(chartInputPoint)))return false;
       this.setAttribute('data-points',JSON.stringify(points));
       this.setAttribute('aria-label',String(description||'Serie temporal'));
@@ -577,6 +588,7 @@ if(canRegister()&&!globalThis.customElements.get('m26-echart')){
           ||'28 días previos',
         calendarStart:this.getAttribute('data-calendar-start'),
         calendarEnd:this.getAttribute('data-calendar-end'),
+        locale:globalThis.document?.documentElement?.lang||'es-CL',
       }),
       {
         notMerge:true,
@@ -609,7 +621,7 @@ if(canRegister()&&!globalThis.customElements.get('m26-echart')){
       this.#started=true;
 
       const points=parsePoints(this);
-      if(!points.length){
+      if(!points.some(chartInputPoint)){
         this.setAttribute('data-chart-state','empty');
         this.textContent='Sin datos suficientes para dibujar este gráfico.';
         return;
@@ -628,6 +640,14 @@ if(canRegister()&&!globalThis.customElements.get('m26-echart')){
       try{
         const echarts=await loadEchartsModule();
         if(lifecycleVersion!==this.#lifecycleVersion)return;
+        // A period may have changed while the shared engine was loading.
+        // Do not draw obsolete observations or instantiate an empty series.
+        const latestPoints=parsePoints(this);
+        if(!latestPoints.some(chartInputPoint)){
+          this.setAttribute('data-chart-state','empty');
+          this.textContent='Sin datos suficientes para dibujar este gráfico.';
+          return;
+        }
         if(typeof echarts?.init!=='function'){
           throw new Error('M26_ECHARTS_INIT_UNAVAILABLE');
         }
@@ -638,22 +658,22 @@ if(canRegister()&&!globalThis.customElements.get('m26-echart')){
           {renderer:'svg'}
         );
 
-        this.#applySeriesOption(points);
+        this.#applySeriesOption(latestPoints);
 
         if(typeof globalThis.ResizeObserver==='function'){
           try{
             this.#resizeObserver=
               new globalThis.ResizeObserver(
                 ()=>{
-                  if(this.#resizeFrame)return;
+                  if(lifecycleVersion!==this.#lifecycleVersion||!this.#chart||this.#resizeFrame)return;
                   const chart=this.#chart;
                   const scheduled=safeChartOperation(()=>{
                     this.#resizeFrame=requestFrame(()=>{
-                      this.#resizeFrame=null;
                       if(
                         lifecycleVersion!==this.#lifecycleVersion
                         ||chart!==this.#chart
                       )return;
+                      this.#resizeFrame=null;
                       const resized=safeChartOperation(
                         ()=>chart?.resize?.()
                       );
@@ -683,7 +703,7 @@ if(canRegister()&&!globalThis.customElements.get('m26-echart')){
 
         this.setAttribute('data-chart-state','ready');
       }catch{
-        this.#renderUnavailable();
+        if(lifecycleVersion===this.#lifecycleVersion)this.#renderUnavailable();
       }
     }
   }

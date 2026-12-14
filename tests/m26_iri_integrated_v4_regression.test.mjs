@@ -37,10 +37,10 @@ test('masa grasa y masa libre de grasa no se confunden aunque exista un dato his
   assert.equal(view.rawLeanInconsistent,true);
 });
 
-test('cliente conserva diez páginas útiles sin una página fotográfica vacía',()=>{
+test('cliente conserva las páginas útiles y su continuación de pruebas sin una página fotográfica vacía',()=>{
   const draft=normalizeFirstSessionDraft(raw(),{id:'11111111-1111-4111-8111-111111111111'},'CLIENT-QA');
   const html=buildIriReportHtml({draft,variant:'client',clientName:'Patricia QA',coachName:'Carlos'});
-  assert.equal((html.match(/class="pdf-page/g)||[]).length,10);
+  assert.equal((html.match(/class="pdf-page/g)||[]).length,11);assert.match(html,/Pruebas de referencia · continuación/u);
   assert.doesNotMatch(html,/No hay capturas disponibles|Fotogrametría no incorporada/u);
   assert.match(html,/Qué repetiremos para saber si mejoras/u);
   assert.doesNotMatch(html,/Análisis fotogramétrico/u);
@@ -55,7 +55,7 @@ test('fotogrametría real añade evidencia y no sustituye el núcleo del informe
     interpretation:{reproducibleSignals:[],observations:[]},
   };
   const html=buildIriReportHtml({draft,variant:'client',clientName:'Patricia QA',coachName:'Carlos',photogrammetryReport});
-  assert.equal((html.match(/class="pdf-page/g)||[]).length,11);
+  assert.equal((html.match(/class="pdf-page/g)||[]).length,12);
   assert.match(html,/REGISTRO FOTOGRÁFICO/u);
 });
 
