@@ -1,0 +1,62 @@
+name: IBERFIT ULTIMATE 360 canonical QA evolution certification
+on:
+  push:
+    branches: ['ops/ultimate360-qa-evolution-20261214']
+    paths: ['.github/workflows/ultimate360-qa-evolution.yml','scripts/ops/ultimate360-qa-evolution*','scripts/ops/ultimate360-qa-evolution-prior/**']
+permissions:
+  contents: read
+concurrency:
+  group: iberfit-ultimate360-qa-evolution
+  cancel-in-progress: false
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check scripts/ops/ultimate360-qa-evolution.mjs
+          node scripts/ops/ultimate360-qa-evolution.mjs --static
+  canonical-qa:
+    needs: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    environment: m26-canary-readonly
+    concurrency:
+      group: iberfit-qa-shared-auth-readonly
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Certify exact canonical QA evolution emitter and rollback on verified failure
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          M26_PROJECT_REF: gjztkdwfmunnzhtvxrsu
+          M26_QA_ONLY: 'true'
+          M26_SUPABASE_URL: https://gjztkdwfmunnzhtvxrsu.supabase.co
+          M26_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.M26_SUPABASE_PUBLISHABLE_KEY }}
+          M26_QA_COACH_EMAIL: ${{ secrets.M26_QA_COACH_EMAIL }}
+          M26_QA_COACH_PASSWORD: ${{ secrets.M26_QA_COACH_PASSWORD }}
+          M26_QA_CLIENT_A_EMAIL: ${{ secrets.M26_QA_CLIENT_A_EMAIL }}
+          M26_QA_CLIENT_A_PASSWORD: ${{ secrets.M26_QA_CLIENT_A_PASSWORD }}
+          M26_QA_CLIENT_B_EMAIL: ${{ secrets.M26_QA_CLIENT_B_EMAIL }}
+          M26_QA_CLIENT_B_PASSWORD: ${{ secrets.M26_QA_CLIENT_B_PASSWORD }}
+        run: node scripts/ops/ultimate360-qa-evolution.mjs
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: ultimate360-qa-evolution-${{ github.run_id }}
+          path: recovery/ultimate360-qa-evolution.json
+          if-no-files-found: error
+          retention-days: 14
