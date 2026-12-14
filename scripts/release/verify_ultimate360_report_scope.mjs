@@ -1,9 +1,9 @@
 // ULTIMATE 360 independent exact report-only scope. No generic backend exception.
 import {execFileSync} from 'node:child_process';
-import {ultimatePackages,CANDIDATE,PREVIOUS} from '../ops/ultimate360-report-scope.mjs';
+import {ultimatePackages,CANDIDATE,PREVIOUS,ULTIMATE_REHEARSAL_SHA} from '../ops/ultimate360-report-scope.mjs';
 export {PREVIOUS as ULTIMATE_PREVIOUS};
 export const ULTIMATE_REHEARSAL=Object.freeze({
- sha:'8d94d01784a9de3f906b97628206fa6016a29203',run:49309638780,branch:'ops/ultimate360-report-edge-recovery-20261214',
+ sha:ULTIMATE_REHEARSAL_SHA,run:49309638780,branch:'ops/ultimate360-report-edge-recovery-20261214',
  name:'IBERFIT ULTIMATE 360 isolated report Edge rollback',artifactId:16764129341,
  artifactDigest:'sha256:a8fcb91041c8192935c2b5dec98435481dfdcab73fca321bf41f4d34d72e98c4',
  artifactName:'ultimate360-report-edge-recovery-49309638780'
@@ -15,8 +15,7 @@ export const ULTIMATE_EDGE_PATHS=Object.freeze([
  'supabase/functions/iberfit-evolution-report-emission-v1/pdf-renderer.js'
 ]);
 const CONTRACT='src/m26/workflows/report-trend-contract.js';
-const OPS=new Set(["scripts/release/verify_signature_report_edges.mjs","scripts/ops/signature-report-prod-activation.mjs","scripts/release/verify_backend_preactivated.mjs","tests/signature_report_release.test.mjs",".github/workflows/m44-encrypted-disaster-recovery.yml",".github/workflows/connected360-android-native-qa.yml","scripts/release/verify_ultimate360_report_scope.mjs","scripts/ops/ultimate360-report-scope.mjs","scripts/ops/ultimate360-report-edge-recovery.json","scripts/ops/ultimate360-report-edge-recovery.mjs",".github/workflows/ultimate360-report-edge-recovery.yml"]);
-const REHEARSED=Object.freeze({'scripts/ops/ultimate360-report-scope.mjs':'b645e294b6675e91e2e11f0064900ef3b6870f73','scripts/ops/ultimate360-report-edge-recovery.json':'3cdfcfd0c18d11e6f270bb1a371a4646109eda9d'});
+const OPS=new Set(["scripts/release/verify_signature_report_edges.mjs","scripts/ops/signature-report-prod-activation.mjs","scripts/release/verify_backend_preactivated.mjs","tests/signature_report_release.test.mjs",".github/workflows/m44-encrypted-disaster-recovery.yml",".github/workflows/connected360-android-native-qa.yml","scripts/release/verify_ultimate360_report_scope.mjs","scripts/ops/ultimate360-report-scope.mjs"]);
 const fail=c=>{throw Error('SIGNATURE_REPORT_RELEASE_ULTIMATE_'+c)};
 const git=args=>execFileSync('/usr/bin/git',args,{stdio:['ignore','pipe','pipe'],timeout:20000,maxBuffer:16*1024*1024});
 const diff=(a,b)=>git(['diff','--name-only','--no-renames',a,b]).toString().trim().split(/\r?\n/u).filter(Boolean);
@@ -38,7 +37,8 @@ export function verifyUltimateScope(m,ctx){
  const backend=diff(PREVIOUS,sourceSha).filter(p=>/^(supabase\/|backend\/|scripts\/auth\/|security\/)/u.test(p));
  verifyUltimatePaths(backend,diff(CANDIDATE,sourceSha));
  for(const path of [...ULTIMATE_EDGE_PATHS,CONTRACT])if(git(['rev-parse',sourceSha+':'+path]).toString().trim()!==git(['rev-parse',CANDIDATE+':'+path]).toString().trim())fail('BLOB_DRIFT');
- for(const [path,sha] of Object.entries(REHEARSED))if(git(['rev-parse',sourceSha+':'+path]).toString().trim()!==sha)fail('REHEARSED_SOURCE_DRIFT');
+ // The isolated drill is retained in its immutable Git ancestry, not duplicated in the product tree.
+ git(['merge-base','--is-ancestor',ULTIMATE_REHEARSAL_SHA,sourceSha]);
  ultimatePackages();
  return Object.freeze({paths:ULTIMATE_EDGE_PATHS,sourceSha,ultimate360:true,backendMutationsAuthorized:false});
 }
