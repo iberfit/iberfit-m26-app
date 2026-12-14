@@ -122,6 +122,10 @@ export function metricPrescriptionSummary(p={},exercise={}){
     if(p.plannedCooldownMinutes)parts.push(p.plannedCooldownMinutes+' min vuelta a la calma');
   }else{
     if(p.reps)parts.push(p.reps);
+    if(['isometric','mobility'].includes(profile.kind)&&metricValueValid('plannedDurationMinutes',p.plannedDurationMinutes)){
+      const minutes=evidenceNumber(typeof p.plannedDurationMinutes==='string'?p.plannedDurationMinutes.replace(',','.'):p.plannedDurationMinutes,{min:0,max:1440});
+      if(minutes!==null&&minutes>0)parts.push(String(p.plannedDurationMinutes).trim()+' min');
+    }
     const warmup=strengthWarmupMinutes(p,profile);
     if(warmup!==null)parts.push(warmup+' min calentamiento');
   }

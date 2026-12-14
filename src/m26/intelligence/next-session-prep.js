@@ -7,7 +7,7 @@ import {listExercisePerformanceMemories} from '../engagement/exercise-performanc
 import {confirmedSessionExecutionsForClient,sessionExecutionCompletionDate,sessionExecutionId,sessionExecutionIsCompleted,sessionExecutionIsConfirmed,sessionCompletionPlanEvidence} from '../domain/session-execution-truth.js';
 import {summarizeActionOutcomes,actionOutcomeReviewQuality} from './action-outcome.js';
 import {selectInitialIriBaseline,initialIriMeasurementDate} from '../workflows/iri-2-longitudinal.js';
-import {evidenceNumber,currentWearableEvidence,observedSet} from '../domain/evidence-signal.js';
+import {evidenceNumber,currentWearableEvidence,observedSet,stableEvidenceJson} from '../domain/evidence-signal.js';
 import {executionResultForStep,skippedSetForStep} from '../workflows/session-execution.js';
 import {connected360RecentTrainingRows,connected360ActivityContinuity} from '../wearables/v46-production-summary.js';
 import {coachPreparationProgression,coachPreparationStrengthHistory} from '../workflows/coach-progression-review.js';
@@ -94,7 +94,11 @@ function nextAppointment(state,clientId,now){
     if(!Number.isFinite(start)||
       !(start>=nowMs||(Number.isFinite(end)&&end>start&&end>nowMs)))continue;
     // Equal start times preserve the original stable source order.
-    if(selected===null||start<earliest){selected=item;earliest=start;}
+    if(selected===null||start<earliest){
+      const links=preparationAliases(raw,['sessionId','session_id']);
+      selected=links.size>1||links.has(null)?Object.freeze({...item,sessionLinkUnverified:true}):item;
+      earliest=start;
+    }
   }
   return selected;
 }
@@ -107,16 +111,56 @@ function latestRecord(records,when=dateOf){
   }
   return chosen;
 }
+// A preparation is not an authorization to execute. Treat contradictory
+// identity and lifecycle evidence as unresolved, not as a newer prescription.
+const UNAVAILABLE_PREPARATION_STATES=new Set(['cancelada','cancelado','cancelled','canceled','revocada','revocado','revoked','archived','archivada','archivado','deleted','eliminada','eliminado']);
+function preparationAliases(record,keys){
+  const values=new Set();
+  for(const source of [record,record?.body]){
+    if(!source||typeof source!=='object'||Array.isArray(source))continue;
+    for(const key of keys){
+      const raw=source[key];
+      if(raw==null||raw==='')continue;
+      if(typeof raw!=='string'&&!(Number.isSafeInteger(raw)&&raw>0)){values.add(null);continue;}
+      const value=String(raw).trim();
+      if(value)values.add(value);
+    }
+  }
+  return values;
+}
+function preparationLifecycleValid(record){
+  const statuses=preparationAliases(record,['status','estado']);
+  if(statuses.has(null))return false;
+  const categories=new Set();
+  for(const raw of statuses){
+    const status=raw.toLowerCase();
+    if(UNAVAILABLE_PREPARATION_STATES.has(status))return false;
+    categories.add(STARTABLE_SESSION_STATES.has(status)?'ready':
+      ['draft','borrador','borradora'].includes(status)?'draft':status);
+  }
+  return categories.size<=1;
+}
 function sessionForPreparation(state,clientId,appointment){
-  const sessions=forClient(state,'sessions',clientId);
+  if(appointment?.sessionLinkUnverified===true)return null;
+  const byId=new Map();
+  // Index the loaded directory once. A divergent duplicate or inconsistent
+  // owner/ID cannot win by array order. Identical JSON replicas are harmless.
+  for(const item of arr(state?.collections?.sessions)){
+    const ids=preparationAliases(item,['id','entityId','entity_id']);
+    const eligible=ids.size===1&&!ids.has(null)&&clientIdOf(item)===clientId&&preparationLifecycleValid(item);
+    for(const id of ids){
+      if(id===null)continue;
+      if(!eligible){byId.set(id,null);continue;}
+      if(!byId.has(id))byId.set(id,item);
+      else if(byId.get(id)!==null&&stableEvidenceJson(byId.get(id))!==stableEvidenceJson(item))byId.set(id,null);
+    }
+  }
   const appointmentSessionId=String(field(appointment,'sessionId','session_id')||'').trim();
   if(appointmentSessionId){
-    // A confirmed appointment references one exact prescription. Never
-    // substitute the newest unrelated session (even for the same client):
-    // the Coach could review or adapt the wrong training instructions.
-    // Missing, revoked or cross-client references must remain unresolved.
-    return sessions.find(item=>idOf(item)===appointmentSessionId)||null;
+    // An explicit link never falls back to another session.
+    return byId.get(appointmentSessionId)||null;
   }
+  const sessions=[...byId.values()].filter(Boolean);
   let newestPublished=null,publishedTime=-Infinity;
   let newestAny=null,anyTime=-Infinity;
   for(const item of sessions){
@@ -504,7 +548,7 @@ export function buildNextSessionPreparation(state,clientId,{now=new Date(),exerc
     }));
   }
   const sessionId=idOf(session)||null;
-  const appointmentMismatch=Boolean(appointmentSessionId&&appointmentSessionId!==sessionId);
+  const appointmentMismatch=Boolean(appointment?.sessionLinkUnverified===true||(appointmentSessionId&&appointmentSessionId!==sessionId));
   if(appointmentMismatch)reasons.push(Object.freeze({kind:'appointment-session-mismatch',label:'La cita confirmada apunta a una sesión diferente o no disponible. Revisa la vinculación antes de iniciar.'}));
   const appointmentStart=field(appointment,'startAt','start_at')||null;
   const appointmentEnd=field(appointment,'endAt','end_at')||null;

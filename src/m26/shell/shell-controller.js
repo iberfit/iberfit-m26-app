@@ -523,7 +523,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     queuedState=null;
     needsFreshState=false;
     lastMarkup='';
-    const rendered=renderNow(store.getState(),{force:true});
+    const rendered=renderNow(readShellSnapshot(),{force:true});
     if(snapshot?.kind==='locale'||snapshot?.kind==='language'){
       pendingI18nContinuitySnapshot={snapshot,version:generation,ticket:touchRouteTicket,before:root.ownerDocument?.activeElement};
       restoreControlContinuity(snapshot,{defer:true});
@@ -954,7 +954,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
 
   function switchClient(rawClientId,{openExpediente=false,source=null,preserveSourceFocus=false}={}){
     touchRouteTicket+=1;
-    const current=store.getState();
+    const current=store.getRouteAuthorizationSnapshot?.()??store.getState();
     const requested=String(rawClientId||'').trim();
     if(!requested){
       if(source&&'value' in source)source.value=current.selectedClientId||'';
@@ -970,14 +970,16 @@ export function createShellController({ root, store, renderRoute = () => '', get
         return false;
       }
       markClientSwitchBusy(source);
-      if(!sameClient)store.selectClient(clientId);
-      if(openExpediente&&!alreadyOpen)store.navigate('expediente');
+      if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(clientId);
+      else if(!sameClient)store.selectClient(clientId);
+      if(openExpediente&&!alreadyOpen&&typeof store.navigateFast==='function')store.navigateFast('expediente');
+      else if(openExpediente&&!alreadyOpen)store.navigate('expediente');
       if(preserveSourceFocus&&source)rerenderPreservingControl(source);
       else focusMain();
       return true;
     }catch(error){
       clearClientSwitchBusy();
-      if(source&&'value' in source)source.value=store.getState().selectedClientId||'';
+      if(source&&'value' in source)source.value=(store.getRouteAuthorizationSnapshot?.()??store.getState()).selectedClientId||'';
       root.dispatchEvent(new CustomEvent('m26:access-denied',{bubbles:true,detail:{code:error.message}}));
       return false;
     }
@@ -985,7 +987,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
 
   function openCoachAction(source){
     touchRouteTicket+=1;
-    const current=store.getState();
+    const current=store.getRouteAuthorizationSnapshot?.()??store.getState();
     let cancelTargetFocus=null;
     try{
       const decision=resolveCoachActionNavigation(current,{
@@ -1001,8 +1003,10 @@ export function createShellController({ root, store, renderRoute = () => '', get
       }
       markClientSwitchBusy(source);
       cancelTargetFocus=targetFocus?scheduleCoachActionTargetFocus(targetFocus):null;
-      if(!sameClient)store.selectClient(decision.clientId);
-      if(!sameArea)store.navigate(decision.area);
+      if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(decision.clientId);
+      else if(!sameClient)store.selectClient(decision.clientId);
+      if(!sameArea&&typeof store.navigateFast==='function')store.navigateFast(decision.area);
+      else if(!sameArea)store.navigate(decision.area);
       if(!targetFocus)focusMain();
       return true;
     }catch(error){
@@ -1015,7 +1019,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
 
   function openClientArea(source){
     touchRouteTicket+=1;
-    const current=store.getState();
+    const current=store.getRouteAuthorizationSnapshot?.()??store.getState();
     try{
       const requestedClientId=source?.getAttribute?.('data-m26-client-id')||source?.getAttribute?.('data-m26-select-client');
       const clientId=guardClientSelection(current,requestedClientId);
@@ -1031,8 +1035,10 @@ export function createShellController({ root, store, renderRoute = () => '', get
         return false;
       }
       markClientSwitchBusy(source);
-      if(!sameClient)store.selectClient(clientId);
-      if(!sameArea)store.navigate(decision.area);
+      if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(clientId);
+      else if(!sameClient)store.selectClient(clientId);
+      if(!sameArea&&typeof store.navigateFast==='function')store.navigateFast(decision.area);
+      else if(!sameArea)store.navigate(decision.area);
       focusMain();
       return true;
     }catch(error){

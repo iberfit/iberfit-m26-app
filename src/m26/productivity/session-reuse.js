@@ -18,8 +18,10 @@ function normalizeName(value){return text(value,60).normalize('NFD').replace(/[\
 
 function safePrescription(input={},exercise={}){
   const profile=exerciseMeasurementProfile({...exercise,measurementProfile:input.measurementProfile});
-  const supportsNonRepWork=['endurance','intervals','carry'].includes(profile.kind);
-  // Do not silently invent strength repetitions for running/cycling or intervals.
+  const duration=numeric(typeof input.plannedDurationMinutes==='string'?input.plannedDurationMinutes.replace(',','.'):input.plannedDurationMinutes);
+  const timedGoal=['isometric','mobility'].includes(profile.kind)&&duration!==null&&duration>0&&duration<=1440;
+  const supportsNonRepWork=['endurance','intervals','carry'].includes(profile.kind)||timedGoal;
+  // Preserve duration-only prescriptions rather than inventing repetitions.
   const reps=String(input.reps??'').trim()===''&&supportsNonRepWork
     ?'':text(input.reps||'8–12',40)||'8–12';
   return {
@@ -65,7 +67,8 @@ function safeTemplateBlock(block={}){
 function instantiateBlocks(blocks=[]){
   return (Array.isArray(blocks)?blocks:[]).map((block)=>({
     id:createM26Id(),
-    ...structuredClone(safeTemplateBlock(block)),
+    // safeTemplateBlock creates independent arrays and scalar-only prescriptions.
+    ...safeTemplateBlock(block),
   }));
 }
 
@@ -81,7 +84,7 @@ export function createReusableSessionDraft(record,{clientId,catalog,titleSuffix=
   const source=recordBody(record);
   const titleBase=text(source.title||source.name||'Sesión IBERFIT',120)||'Sesión IBERFIT';
   const suffix=text(titleSuffix,24);
-  const title=suffix?`${titleBase} · ${suffix}`.slice(0,120):titleBase;
+  const title=suffix?`${titleBase.slice(0,117-suffix.length).replace(/[\uD800-\uDBFF]$/u,'').trimEnd()} · ${suffix}`:titleBase;
   const draft=createSessionDraft({
     clientId,
     title,
@@ -124,6 +127,11 @@ function safeWorkspaceVersion(version,index=0){
     };
   }catch{return null;}
 }
+// Keep version identities within the existing integer selection contract.
+function boundedVersionTip(value){
+  const n=numeric(value);
+  return Number.isSafeInteger(n)&&n>0?Math.min(n,1_000_000):0;
+}
 function mergeWorkspaceTemplateRecords(left,right){
   const leftUpdated=safeIso(left?.updatedAt)||new Date(0).toISOString();
   const rightUpdated=safeIso(right?.updatedAt)||new Date(0).toISOString();
@@ -141,12 +149,12 @@ function mergeWorkspaceTemplateRecords(left,right){
     deduped.push(version);
   }
   const retained=deduped.slice(-SESSION_TEMPLATE_MAX_VERSIONS);
-  const versionTip=Math.max(
+  const versionTip=Math.min(1_000_000,Math.max(
     retained.length,
-    Math.min(1_000_000,Number(left?.latestVersion)||0),
-    Math.min(1_000_000,Number(right?.latestVersion)||0),
+    boundedVersionTip(left?.latestVersion),
+    boundedVersionTip(right?.latestVersion),
     retained.length ? Math.min(...retained.map((entry)=>entry.version))+retained.length-1 : 0,
-  );
+  ));
   const kept=retained.map((version,index)=>({
     ...version,
     version:versionTip-retained.length+index+1,
@@ -172,7 +180,7 @@ function safeWorkspaceTemplate(template){
   if(!versions.length)return null;
   const versionTip=Math.max(
     versions.length,
-    Math.min(1_000_000,Number(template.latestVersion)||0),
+    boundedVersionTip(template.latestVersion),
     ...versions.map((entry)=>entry.version),
   );
   const renumbered=versions.map((version,index)=>({...version,version:versionTip-versions.length+index+1}));
@@ -295,14 +303,16 @@ export function appendSessionTemplateBlocks(draft,template,indices,catalog){
     indices.some(i=>!Number.isSafeInteger(i)||i<0||i>=source.length)||draft.blocks.length+indices.length>100)
     throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');
   const selected=[...indices].sort((a,b)=>a-b).map(i=>safeTemplateBlock(source[i]));
-  const signature=block=>JSON.stringify(safeTemplateBlock(block));
-  const existing=new Set(draft.blocks.map(signature));
+  const existing=new Set(draft.blocks.map(block=>JSON.stringify(safeTemplateBlock(block))));
   // Refuse a repeated identical block across operations; the explicit duplicate
   // action in the builder is still available for intentional repetitions.
-  if(selected.some(block=>existing.has(signature(block))))throw new Error('M26_SESSION_TEMPLATE_APPEND_DUPLICATE');
-  const imported=instantiateBlocks(selected);
+  if(selected.some(block=>existing.has(JSON.stringify(block))))throw new Error('M26_SESSION_TEMPLATE_APPEND_DUPLICATE');
+  // Selected blocks are freshly normalized and independent of the source.
+  const imported=selected.map(block=>({id:createM26Id(),...block}));
   try{assertReusableDraft({...draft,blocks:imported},catalog);}catch{throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');}
-  const next={...structuredClone(draft),blocks:[...structuredClone(draft.blocks),...imported],previewAccepted:false};
+  const next=structuredClone(draft);
+  next.blocks.push(...imported);
+  next.previewAccepted=false;
   if(new Set(next.blocks.map(b=>b.id)).size!==next.blocks.length)throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');
   return next;
 }
@@ -353,7 +363,12 @@ export function createSessionTemplateRepository({
     const workspace=state();
     const normalized=normalizeName(safeName);
     const existing=workspace.templates.find((item)=>normalizeName(item.name)===normalized)||null;
-    const timestamp=now() instanceof Date?now().toISOString():new Date(now()).toISOString();
+    const observed=now();
+    if(!(observed instanceof Date)&&typeof observed!=='number'&&typeof observed!=='string')
+      throw new Error('M26_SESSION_TEMPLATE_CLOCK_INVALID');
+    const instant=observed instanceof Date?observed:new Date(observed);
+    if(!Number.isFinite(instant.getTime()))throw new Error('M26_SESSION_TEMPLATE_CLOCK_INVALID');
+    const timestamp=instant.toISOString();
     const nextVersion=Number(existing?.latestVersion||0)+1;
     if(nextVersion>1_000_000)throw new Error('M26_SESSION_TEMPLATE_VERSION_LIMIT');
     const versionEntry={

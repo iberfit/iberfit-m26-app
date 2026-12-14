@@ -17,7 +17,7 @@ function filesUnder(dir,out=[]){
   for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
     const target=path.join(dir,entry.name);
     if(entry.isDirectory())filesUnder(target,out);
-    else if(/\.(?:js|mjs)$/u.test(entry.name))out.push(target);
+    else if(/\.(?:js|mjs)$/u.test(entry.name))out.push(target.split(path.sep).join('/'));
   }
   return out;
 }
@@ -64,6 +64,11 @@ test('M44 A4 report copy is classified as a document template, not an unlocalize
  assert.match(business,/<html lang="es">/);
  assert.match(business,/IBERFIT · Informe agregado de consulta interna, no archivado ni firmado\./u);
  assert.ok(EXCLUDES.some(pattern=>pattern.test('src/m26/admin/business-report.js')));
+  // Exercise the actual walker, including Windows path separators. Exact
+  // printable-document exceptions still exclude no interactive controller.
+  assert.ok(filesUnder('src/m26/admin').includes('src/m26/admin/business-report.js'));
+  assert.ok(filesUnder('src/m26/workflows').includes('src/m26/workflows/report-print-fonts.js'));
+  assert.ok(filesUnder('src/m26/workflows').includes('src/m26/workflows/session-controller.js'));
  assert.ok(!EXCLUDES.some(pattern=>pattern.test('src/m26/admin/controller.js')));
  assert.ok(EXCLUDES.some(pattern=>pattern.test('src/m26/workflows/evolution-report-document.js')));
  // Only the fixed-language printable prescription is classified as a document.

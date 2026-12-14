@@ -1811,7 +1811,7 @@ function exerciseEvidenceScope(state,clientId,now,{from=null,civilPeriod=false}=
     (executionConfirmed(record,blocked)?confirmed:unconfirmed).push(unwrap(record));
   }
   confirmed.sort((a,b)=>safeDate(executionDate(b)).getTime()-safeDate(executionDate(a)).getTime());
-  return {confirmed,unconfirmed,conflicts:reconciliation.conflicts.filter(group=>group.some(eligible)),setIndex:new WeakMap()};
+  return {confirmed,unconfirmed,conflicts:reconciliation.conflicts.filter(group=>group.some(eligible)),setIndex:new WeakMap(),confirmedLookupStarted:false,confirmedByExercise:null};
 }
 
 export function listExercisePerformanceMemories(
@@ -1942,8 +1942,30 @@ export function createExercisePerformanceMemoryReader(
   };
 }
 
+// A single exercise keeps the original scan. On the second distinct lookup,
+// reuse normalized sets to build an inverted index confined to this scope.
+// Preserve the order and multiplicity of the reconciled execution list.
+function confirmedExecutionsForExercise(scope,exerciseId){
+  if(!scope.confirmedLookupStarted){
+    scope.confirmedLookupStarted=true;
+    return scope.confirmed;
+  }
+  if(scope.confirmedByExercise===null){
+    const index=new Map();
+    for(const execution of scope.confirmed){
+      for(const id of indexedExerciseSets(execution,scope.setIndex).keys()){
+        let executions=index.get(id);
+        if(!executions){executions=[];index.set(id,executions);}
+        executions.push(execution);
+      }
+    }
+    scope.confirmedByExercise=index;
+  }
+  return scope.confirmedByExercise.get(exerciseId)||[];
+}
+
 function buildScopedExercisePerformanceMemory(scope,safeClientId,safeExerciseId,limit){
-  const confirmed=scope.confirmed.map(execution=>exposureFrom(execution,safeExerciseId,scope.setIndex)).filter(Boolean);
+  const confirmed=confirmedExecutionsForExercise(scope,safeExerciseId).map(execution=>exposureFrom(execution,safeExerciseId,scope.setIndex)).filter(Boolean);
   const excludedUnconfirmedExposures=scope.unconfirmed.filter(execution=>exposureFrom(execution,safeExerciseId,scope.setIndex)).length;
   const excludedConflictingExposures=scope.conflicts.filter(group=>group.some(execution=>
     exposureFrom(execution,safeExerciseId,scope.setIndex))).length;

@@ -312,6 +312,125 @@ async function navigateViaActualControl(page,role,area){
   return true;
 }
 
+// WC01H: QA-only physical client selection to exact-owner available content.
+// Two rendering opportunities are a proxy, not compositor or hit-test proof.
+// No history demand is triggered by this probe.
+export function installCoachExpedienteProbe(clientId){
+  const key='__IBERFIT_QA_WC01H_EXPEDIENTE__';
+  globalThis[key]?.stop?.();
+  const nav=()=>globalThis.__IBERFIT_M26_APP__?.getNavigationSnapshot?.();
+  const now=()=>performance.now();
+  let pending=null,proof=null,frame=0,stopped=false;
+  function cancel(){
+    pending=null;proof=null;
+    if(frame)cancelAnimationFrame(frame);
+    frame=0;
+  }
+  function visible(node){
+    if(!node||node.closest('[hidden],[inert],[aria-hidden="true"]'))return false;
+    const rect=node.getBoundingClientRect(),style=getComputedStyle(node);
+    return rect.width>0&&rect.height>0&&style.visibility==='visible'&&style.display!=='none';
+  }
+  function available(control){
+    return control&&!control.disabled&&control.getAttribute('aria-disabled')!=='true'&&
+      !control.closest('[aria-busy="true"],[inert],[hidden]');
+  }
+  function candidate(){
+    const state=nav();
+    if(!pending||document.visibilityState!=='visible'||state?.identity?.role!=='coach'||
+      state.identity.id!==pending.actor||state.activeArea!=='expediente')return null;
+    const shell=document.querySelector('.m26-shell[data-m26-role="coach"]');
+    const main=shell?.querySelector('#m26-main');
+    if(!main||main.closest('[inert],[aria-busy="true"]')||main.querySelector('.m26-route-placeholder'))return null;
+    const gate=main.querySelector('[data-m26-coach-history-gate]');
+    const gateStatus=gate?.getAttribute('data-status');
+    if(gate){
+      if(!['idle','error'].includes(gateStatus))return null;
+      const control=gate.querySelector('button[data-m26-qa-coach-history-load]');
+      return available(control)?{kind:gateStatus==='error'?'history-retry':'history-demand',root:gate,control}:null;
+    }
+    const workspace=main.querySelector('[data-m26-expediente] [data-coach-client-workspace]');
+    if(!workspace||workspace.getAttribute('data-client-id')!==clientId)return null;
+    const control=workspace.querySelector('button.m26-primary-action[data-m26-area]');
+    return available(control)?{kind:'workspace',root:workspace,control}:null;
+  }
+  function check(){
+    if(stopped||!pending||frame||!candidate())return;
+    const ticket=pending;
+    frame=requestAnimationFrame(()=>{
+      frame=0;
+      if(pending!==ticket)return;
+      const first=candidate();
+      if(!first||!visible(first.root)||!visible(first.control))return;
+      frame=requestAnimationFrame(()=>{
+        frame=0;
+        if(pending!==ticket)return;
+        const last=candidate();
+        if(!last||last.kind!==first.kind||last.root!==first.root||last.control!==first.control||
+          !visible(last.root)||!visible(last.control)){check();return;}
+        const elapsedMs=now()-ticket.at;
+        if(Number.isFinite(elapsedMs)&&elapsedMs>=0)
+          proof=Object.freeze({kind:last.kind,elapsedMs,trusted:true,frameProxy:true});
+        pending=null;
+      });
+    });
+  }
+  function onPointer(event){
+    if(event.isTrusted!==true)return;
+    cancel();
+    const state=nav(),target=event.target?.closest?.('[data-m26-select-client]');
+    if(document.visibilityState!=='visible'||state?.identity?.role!=='coach'||
+      !state.identity.id||state.activeArea!=='clientes'||
+      target?.getAttribute('data-m26-select-client')!==clientId||
+      !target.closest('.m26-shell[data-m26-role="coach"] #m26-main')||!available(target))return;
+    pending={actor:state.identity.id,at:now()};check();
+  }
+  const observer=new MutationObserver(check);
+  observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,
+    attributeFilter:['class','style','hidden','inert','disabled','aria-disabled','aria-busy','aria-hidden','data-status','data-client-id']});
+  document.addEventListener('pointerdown',onPointer,true);
+  document.addEventListener('visibilitychange',cancel);
+  globalThis.addEventListener('pagehide',cancel);
+  globalThis[key]=Object.freeze({read:()=>proof,stop(){
+    stopped=true;cancel();observer.disconnect();
+    document.removeEventListener('pointerdown',onPointer,true);
+    document.removeEventListener('visibilitychange',cancel);
+    globalThis.removeEventListener('pagehide',cancel);
+  }});
+}
+
+async function auditCoachExpediente(page){
+  // Keep the existing QA selected client. This measures opening the dossier,
+  // not changing to a second client or forcing a new history RPC.
+  const clientId=await page.evaluate(()=>globalThis.__IBERFIT_M26_APP__?.getState?.()?.selectedClientId||null);
+  if(typeof clientId!=='string'||!clientId)return Object.freeze({kind:'not-exposed'});
+  const escaped=await page.evaluate(id=>CSS.escape(id),clientId);
+  const target=page.locator('.m26-shell[data-m26-role="coach"] #m26-main button[data-m26-select-client='+escaped+']:visible:not([disabled])').first();
+  if(!await target.count())return Object.freeze({kind:'not-exposed'});
+  await page.evaluate(installCoachExpedienteProbe,clientId);
+  try{
+    const coarse=await page.evaluate(()=>matchMedia('(pointer:coarse)').matches);
+    if(coarse)await target.tap({noWaitAfter:true,timeout:12000});
+    else await target.click({noWaitAfter:true,timeout:12000});
+    await page.waitForFunction(()=>Boolean(globalThis.__IBERFIT_QA_WC01H_EXPEDIENTE__?.read?.()),null,{timeout:12000,polling:'raf'});
+    const receipt=await page.evaluate(expected=>{
+      const app=globalThis.__IBERFIT_M26_APP__;
+      const proof=globalThis.__IBERFIT_QA_WC01H_EXPEDIENTE__?.read?.();
+      // Independent canonical selection check OUTSIDE the measured interval.
+      // Never serialize the selected ID or the returned full state.
+      const selected=app?.getState?.()?.selectedClientId;
+      const state=app?.getNavigationSnapshot?.();
+      return {proof,correctClient:selected===expected&&state?.identity?.role==='coach'&&state?.activeArea==='expediente'};
+    },clientId);
+    expect(receipt.correctClient,'WC01H exact selected client').toBe(true);
+    expect(receipt.proof?.trusted,'WC01H physical input required').toBe(true);
+    expect(receipt.proof?.elapsedMs,'WC01H available content or explicit history gate within 5s').toBeLessThanOrEqual(5000);
+    return Object.freeze(receipt.proof);
+  }finally{
+    await page.evaluate(()=>{globalThis.__IBERFIT_QA_WC01H_EXPEDIENTE__?.stop?.();delete globalThis.__IBERFIT_QA_WC01H_EXPEDIENTE__;}).catch(()=>{});
+  }
+}
+
 export async function auditAuthenticatedProfessionalRoutes(page,{role,viewport}){
   if(!Object.hasOwn(PROFESSIONAL_U26_AREAS,role))throw Error('SIGNATURE_U26_ROLE_INVALID');
   if(!['desktop','mobile'].includes(viewport))throw Error('SIGNATURE_U26_VIEWPORT_INVALID');
@@ -338,6 +457,7 @@ export async function auditAuthenticatedProfessionalRoutes(page,{role,viewport})
   }
   await installTrustedRoutePaintProbe(page,role);
   const observed=[],notExposed=[];
+  let coachExpediente=null;
   for(const area of config[viewport]){
     // Technical route labels only: no identity, free text, credentials or health data.
     const started=Date.now();
@@ -371,6 +491,10 @@ export async function auditAuthenticatedProfessionalRoutes(page,{role,viewport})
     expect(state.appInert,area+': shell must not stay frozen').toBe(false);
     observed.push(area);
     console.log('SIGNATURE_U26_ROUTE_PASS '+role+'/'+viewport+'/'+area+' '+(Date.now()-started)+'ms');
+    if(role==='coach'&&area==='clientes'){
+      coachExpediente=await auditCoachExpediente(page);
+      console.log('WC01H_COACH_EXPEDIENTE '+JSON.stringify({viewport,...coachExpediente}));
+    }
   }
   for(const required of config.required){
     expect(observed,role+' '+viewport+': required protected route not verified').toContain(required);
@@ -382,6 +506,7 @@ export async function auditAuthenticatedProfessionalRoutes(page,{role,viewport})
     schema:'iberfit.signature.u26.professional-authenticated-readonly.v1',
     role,viewport,authenticated:true,webauthnRequired:true,readOnly:true,
     inspected:observed,notExposed,fullFunctionalAcceptance:false,
+    ...(role==='coach'?{coachExpediente:coachExpediente||{kind:'not-exposed'}}:{}),
     excludedStates:['write-success','write-error','populated-contrast','offline','conflict','session-expired'],
   });
 }

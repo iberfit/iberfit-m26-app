@@ -3,6 +3,7 @@ import {finiteOptionalNumber} from '../domain/optional-number.js';
 export const QUALITY_RUNTIME_OBSERVABILITY_SCHEMA_VERSION='iberfit.quality-runtime-observability.v1';
 
 const DEFAULT_LIMIT=32;
+const COACH_ACK_OPERATIONS=Object.freeze(['training_start','session_publish','set_complete','training_finish']);
 const DIAGNOSTIC_CODE=/^M26_[A-Z0-9_:-]{2,120}$/u;
 
 function finite(value){
@@ -48,6 +49,7 @@ export function createQualityRuntimeObservability({
 }={}){
   const cap=Math.max(1,Math.min(128,Math.trunc(Number(limit)||DEFAULT_LIMIT)));
   const diagnostics=[];
+  const coachAckSamples=new Map(COACH_ACK_OPERATIONS.map(operation=>[operation,[]]));
   const observers=[];
   let started=false;
   let generation=0;
@@ -223,6 +225,26 @@ export function createQualityRuntimeObservability({
     return api;
   }
 
+  // Same local runtime observer; no storage, transport, identifiers or raw events.
+  function recordCoachOperationTiming(operation,elapsedMs){
+    if(!started||!coachAckSamples.has(operation)||typeof elapsedMs!=='number'||
+       !Number.isFinite(elapsedMs)||elapsedMs<0||elapsedMs>3_600_000)return false;
+    const samples=coachAckSamples.get(operation);
+    samples.push(Math.round(elapsedMs*100)/100);
+    if(samples.length>cap)samples.shift();
+    return true;
+  }
+  function coachAckTimingSnapshot(){
+    const operations={};
+    for(const [operation,samples] of coachAckSamples){
+      const sorted=[...samples].sort((a,b)=>a-b),n=sorted.length;
+      const medianMs=n?(n%2?sorted[(n-1)/2]:(sorted[n/2-1]+sorted[n/2])/2):null;
+      operations[operation]={samples:n,medianMs:medianMs===null?null:rounded(medianMs,2)};
+    }
+    return {measurement:'controller-accepted-to-observed-fresh-server-ack',aggregation:'bounded-local-median',storage:'memory-only',
+      transport:'none',includesLocalDurability:false,includesVisualReadiness:false,
+      maxSamplesPerOperation:cap,operations};
+  }
   function snapshot(){
     return deepFreeze({
       schemaVersion:QUALITY_RUNTIME_OBSERVABILITY_SCHEMA_VERSION,
@@ -258,6 +280,7 @@ export function createQualityRuntimeObservability({
         observerTypes:[...activeObservers],
       },
       diagnostics:[...diagnostics],
+      coachAckTiming:coachAckTimingSnapshot(),
     });
   }
 
@@ -276,13 +299,14 @@ export function createQualityRuntimeObservability({
       started=false;
       generation+=1;
       activeObservers.clear();
+      for(const samples of coachAckSamples.values())samples.length=0;
     }
     for(const observer of observers.splice(0)){
       try{observer?.disconnect?.();}catch{}
     }
   }
 
-  const api=Object.freeze({start,snapshot,destroy});
+  const api=Object.freeze({start,snapshot,destroy,recordCoachOperationTiming});
   return api;
 }
 
