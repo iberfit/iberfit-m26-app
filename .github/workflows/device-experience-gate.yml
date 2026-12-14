@@ -24,6 +24,9 @@ on:
       - 'tests/m26_coach_webauthn_recurring_contract.test.mjs'
       - '.github/workflows/device-experience-gate.yml'
       - 'scripts/release/verify_frontend_only_promotion.mjs'
+      - 'scripts/release/verify_backend_preactivated.mjs'
+      - 'scripts/release/verify_signature_report_edges.mjs'
+      - 'scripts/release/verify_ultimate360_report_scope.mjs'
       # Release pipeline/runtime changes must obtain fresh exact-SHA device QA.
       - '.github/workflows/production-promote.yml'
       - 'scripts/release/enforce_frontend_only_release_boundary.mjs'
@@ -52,6 +55,9 @@ on:
       - 'tests/m26_coach_webauthn_recurring_contract.test.mjs'
       - '.github/workflows/device-experience-gate.yml'
       - 'scripts/release/verify_frontend_only_promotion.mjs'
+      - 'scripts/release/verify_backend_preactivated.mjs'
+      - 'scripts/release/verify_signature_report_edges.mjs'
+      - 'scripts/release/verify_ultimate360_report_scope.mjs'
       # Release pipeline/runtime changes must obtain fresh exact-SHA device QA.
       - '.github/workflows/production-promote.yml'
       - 'scripts/release/enforce_frontend_only_release_boundary.mjs'
