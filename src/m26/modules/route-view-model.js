@@ -1,3 +1,4 @@
+import {confirmedCheckinRecordsForClient,confirmedCheckinDate} from '../engagement/progress-engine.js';
 import {buildFollowUpClientScopeIndex} from './client-followup-scope.js';
 import {buildIberfitDecisionBrief} from '../intelligence/decision-brief.js';
 import {buildNextSessionPreparation} from '../intelligence/next-session-prep.js';
@@ -5,6 +6,7 @@ import {selectCurrentTrainingCycle} from '../workflows/planning-workflow.js';
 import {linkableSessionsForCoachAgenda} from '../workflows/agenda-workflow.js';
 export {linkableSessionsForCoachAgenda} from '../workflows/agenda-workflow.js';
 import {buildPeriodizationSnapshot} from '../planning/periodization-workbench.js';
+import {isVisibleClientCycle} from '../security/role-projection.js';
 import {buildGoalBaselineOptions} from '../workflows/report-reassessment-evidence.js';
 import { deriveCoachCockpit} from '../experience/coach-cockpit.js';
 import {createCommunicationRouteViewModel} from '../communication/view-model.js';
@@ -46,6 +48,7 @@ import {
 import {
   civilDateInTimeZone,
   formatIberfitDate,
+  reportCivilDate,isWithinCivilPeriod,parseDateValue,
 } from '../domain/civil-date.js';
 import { deriveAgeYears } from '../workflows/iri-profile.js';
 import {confirmedFirstSessionDraft} from '../workflows/iri-first-session.js';
@@ -483,6 +486,18 @@ function compactActivity(record) {
   };
 }
 
+// Use the same revision/ownership/confirmation gate as longitudinal evidence.
+// A pending, cancelled or future observation must not become "latest confirmed".
+export function projectActivityCheckins(state,clientId,now=new Date()){
+  const today=reportCivilDate(now);
+  if(!today)return [];
+  return confirmedCheckinRecordsForClient(state,clientId)
+    .map(record=>({record,date:confirmedCheckinDate(record)}))
+    .filter(({date})=>isWithinCivilPeriod(date,'0001-01-01',today,now))
+    .sort((a,b)=>reportCivilDate(b.date).localeCompare(reportCivilDate(a.date))||parseDateValue(b.date).getTime()-parseDateValue(a.date).getTime())
+    .map(({record,date})=>({...compactActivity(record),date,dateLabel:dateLabel(date),body:record}));
+}
+
 // Coach planning must behave as a usable chronological list, not depend on
 // whichever order a paged bootstrap happened to deliver. This is presentation
 // only: all records and their original server revisions are preserved.
@@ -819,6 +834,7 @@ if (area === 'clientes') {
       );
     const canReview=trainingActive&&['coach','admin'].includes(role)&&state?.identity?.role===role&&String(state?.selectedClientId||'')===String(clientId||'')&&Boolean(clientId);
     const review=canReview?buildReassessmentReview(state,clientId,{now}):null;
+    const currentCycle=clientId&&trainingActive?selectCurrentTrainingCycle(recordsForClient(state,'trainingCycles',clientId),{clientId,now}):null;
     const reassessmentReview=review?Object.freeze({periodStart:review.periodStart,periodEnd:review.periodEnd,comparisons:Object.freeze(review.comparisons.map(({label,previous,value,delta,unit,deltaUnit})=>Object.freeze({label,previous,value,delta,unit,deltaUnit})))}):null;
     return Object.freeze({reassessmentReview,exerciseProgress:buildExerciseLongitudinalProgress(state,routeClientId(shellVm,state),{limitPerExercise:36}),
       kind: 'progreso',
@@ -830,7 +846,7 @@ if (area === 'clientes') {
       exercisePerformance,
       planExecution,
       longitudinal,
-      periodization:clientId&&trainingActive?buildPeriodizationSnapshot(state,clientId,{cycle:selectCurrentTrainingCycle(recordsForClient(state,'trainingCycles',clientId),{clientId,now}),now}):null,
+      periodization:clientId&&trainingActive&&(role!=='client'||isVisibleClientCycle(currentCycle,clientId))?buildPeriodizationSnapshot(state,clientId,{cycle:currentCycle,now}):null,
       timeline: Object.freeze(!trainingActive?[]:buildProgressTimeline(state, clientId, { now,confirmedIriOnly:role==='client' })),
       alerts: Object.freeze(alerts),
       signal: Object.freeze(adherenceSignal(alerts)),
@@ -857,7 +873,7 @@ if (area === 'clientes') {
       capabilities,
       wearables,
       checkins: Object.freeze(
-        recordsForClient(state, 'checkins', clientId).map(compactActivity)
+        projectActivityCheckins(state,clientId,now)
       ),
       habits: Object.freeze(
         recordsForClient(state, 'habits', clientId).map(compactActivity)
@@ -995,7 +1011,7 @@ if (area === 'clientes') {
       sessionCounts: publicationCounts(sessions),
       currentCycle: clone(currentCycle),
       nextCycle:canEdit&&!currentCycle?clone(selectCurrentTrainingCycle(cycles,{clientId,now,futureOnly:true})):null,
-      periodization:clientId&&trainingActive?buildPeriodizationSnapshot(state,clientId,{cycle:currentCycle,now}):null,
+      periodization:clientId&&trainingActive&&(role!=='client'||isVisibleClientCycle(currentCycle,clientId))?buildPeriodizationSnapshot(state,clientId,{cycle:currentCycle,now}):null,
     });
   }
 

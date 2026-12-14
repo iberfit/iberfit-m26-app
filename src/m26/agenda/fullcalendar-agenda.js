@@ -41,11 +41,15 @@ function safeClass(value){
 }
 
 const clockInSantiago=new Intl.DateTimeFormat('en-GB',{
-  timeZone:RC62_AGENDA_TIME_ZONE,hour:'2-digit',hourCycle:'h23',
+  timeZone:RC62_AGENDA_TIME_ZONE,hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',
 });
 const dayInSantiago=new Intl.DateTimeFormat('en-CA',{
   timeZone:RC62_AGENDA_TIME_ZONE,year:'numeric',month:'2-digit',day:'2-digit',
 });
+function agendaCivilDay(date){
+  const parts=Object.fromEntries(dayInSantiago.formatToParts(date).map(part=>[part.type,part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
 function agendaLocalHour(value){
   const date=value?new Date(value):null;
   if(!date||!Number.isFinite(date.getTime()))return null;
@@ -57,9 +61,20 @@ export function agendaVisibleHourWindow(events=[]){
   for(const event of Array.isArray(events)?events:[]){
     const start=event?.start?new Date(event.start):null;
     const end=event?.end?new Date(event.end):null;
-    const midnightEnd=start&&end&&Number.isFinite(start.getTime())&&
-      Number.isFinite(end.getTime())&&end>start&&
-      agendaLocalHour(end)===0&&dayInSantiago.format(start)!==dayInSantiago.format(end);
+    const validInterval=start&&end&&Number.isFinite(start.getTime())&&
+      Number.isFinite(end.getTime())&&end>start;
+    const startDay=validInterval?agendaCivilDay(start):null;
+    const endDay=validInterval?agendaCivilDay(end):null;
+    const crossesDay=validInterval&&startDay!==endDay;
+    const midnightEnd=crossesDay&&clockInSantiago.format(end)==='00:00:00'&&end.getUTCMilliseconds()===0;
+    // A next-day midnight endpoint is exclusive; an interval extending
+    // beyond it occupies the early hours as well as the preceding evening.
+    if(crossesDay){
+      max=24;
+      const nextDay=new Date(Date.parse(startDay+'T00:00:00Z')+86400000);
+      const endsAtNextMidnight=midnightEnd&&Number.isFinite(nextDay.getTime())&&nextDay.toISOString().slice(0,10)===endDay;
+      if(!endsAtNextMidnight)min=0;
+    }
     for(const [kind,value] of [['start',event?.start],['end',event?.end]]){
       const hour=agendaLocalHour(value);
       if(hour===null)continue;

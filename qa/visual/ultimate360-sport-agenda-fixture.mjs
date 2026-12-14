@@ -1,0 +1,21 @@
+// Synthetic offline agenda projection: no authenticated or remote data.
+import {createProductionState} from '../../src/m26/production-state.js';
+import {createShellViewModel} from '../../src/m26/shell/shell-view-model.js';
+import {renderM26Shell} from '../../src/m26/shell/shell-render.js';
+import {createRouteViewModel} from '../../src/m26/modules/route-view-model.js';
+import {renderRouteView} from '../../src/m26/modules/route-render.js';
+import {resolveAdaptiveLayout} from '../../src/m26/shell/shell-controller.js';
+const language=process.argv[2]||'es';
+if(!['es','en','fr','pt'].includes(language))throw Error('fixture invalid');
+Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>k==='iberfit:m26:ui-language'?language:null,setItem(){}}});
+const now=new Date('2026-12-08T00:15:00-03:00');Date.now=()=>now.getTime();
+const owner='57339e70-7a99-48d6-820f-7d4a51f89d9d';
+const base=createProductionState();
+const state=createProductionState({hydration:{status:'ready',error:null,confirmedAt:now.toISOString(),serverTime:now.toISOString()},identity:{id:'11111111-1111-4111-8111-111111111111',role:'coach',name:'Coach de prueba',email:'signature.qa@example.test',authorizedRoles:['coach']},selectedClientId:owner,activeArea:'agenda',environment:'QA',canary:{active:true,scope:'allowlist',version:'ULTIMATE-LOCAL'},collections:{...base.collections,clients:[{id:owner,name:'Cliente sintético',modalidad:'Híbrido',trainingServiceStatus:'active'}]}});
+const shellVm=createShellViewModel(state),vm=createRouteViewModel(shellVm,state,now);
+if(shellVm.route.area!=='agenda'||!shellVm.route.allowed)throw Error('route invalid');
+const appointment=(id,title,status,startAt,endAt,extra={})=>({id,clientId:owner,title,status,startAt,endAt,modality:'guiada_en_app',revision:1,...extra});
+const appointments=[appointment('night','Entrenamiento activo nocturno','confirmada','2026-12-07T23:30:00-03:00','2026-12-08T00:30:00-03:00'),appointment('proposal','Preparación de fuerza','propuesta','2026-12-08T10:00:00-03:00','2026-12-08T11:00:00-03:00'),appointment('future','Movilidad y resistencia','confirmada','2026-12-09T12:00:00-03:00','2026-12-09T13:00:00-03:00'),appointment('history','Sesión anterior','realizada','2026-12-07T10:00:00-03:00','2026-12-07T11:00:00-03:00')];
+const view={...vm,rc39:{...vm.rc39,appointments,confirmationOpen:12,changeRequests:3,needsPreparation:8}};
+const widths=[320,390,768,1440];
+process.stdout.write(JSON.stringify({shell:renderM26Shell(shellVm,renderRouteView(view)),layout:Object.fromEntries(widths.map(width=>[width,resolveAdaptiveLayout({width,coarsePointer:width<1180,touchPoints:width<1180?1:0})]))}));

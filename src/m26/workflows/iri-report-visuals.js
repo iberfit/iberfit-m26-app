@@ -1,8 +1,8 @@
-import {recoveryObservations,measuredNumber} from './iri-report-measurements.js';
+import {recoveryObservations,measuredNumber,mobilitySideValues,bilateralEvidence,recoveryAxisTicks} from './iri-report-measurements.js';
 function esc(value){return String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');}
 function finite(value){return measuredNumber(value)!==null;}
 function clamp(value,min=0,max=100){if(!finite(value))return null;const n=Number(value);return Number.isFinite(n)?Math.max(min,Math.min(max,n)):null;}
-function fmt(value,digits=0){return finite(value)?Number(value).toLocaleString('es-ES',{minimumFractionDigits:digits,maximumFractionDigits:digits}):'—';}
+function fmt(value,digits=0){return finite(value)?measuredNumber(value).toLocaleString('es-ES',{minimumFractionDigits:digits,maximumFractionDigits:digits}):'—';}
 
 const DOMAIN_LABELS=Object.freeze({mobility:'Movilidad',strength:'Fuerza funcional',cardio:'Capacidad funcional'});
 
@@ -20,31 +20,22 @@ export function renderFunctionalProfile(scoring={}){
   return `<figure class="iri-functional-profile is-partial"><figcaption>Perfil funcional disponible</figcaption><div class="iri-profile-list">${domains.map((item)=>`<div><span>${esc(item.label)}</span><strong>${item.score===null?'No puntuable':esc(fmt(item.score/10,1)+'/10')}</strong><i aria-hidden="true"><b class="w-pct-${item.score===null?0:Math.round(item.score)}"></b></i></div>`).join('')}</div><p>La cobertura actual no permite construir un perfil completo sin fingir comparabilidad. Los dominios ausentes permanecen como no puntuables. La composición corporal y la fotogrametría no alteran esta puntuación.</p></figure>`;
 }
 
-export function mobilitySideValues(test={},min=-Infinity){
-  return {
-    left:test?.skipped===true?null:measuredNumber(test?.leftBest,min),
-    right:test?.skipped===true?null:measuredNumber(test?.rightBest,min),
-    skipped:test?.skipped===true,
-  };
-}
+export {mobilitySideValues};
 function bilateralValue(value){
   return value===null?'Sin medición':fmt(value,1)+' cm';
 }
-function bilateralRow(label,{left,right,skipped}){
-  const comparable=left!==null&&right!==null;
-  const showBars=comparable&&left>=0&&right>=0;
-  const max=Math.max(left??0,right??0,10);
-  const note=skipped?'Prueba no realizada':!comparable?'Sin comparación bilateral':left===right?'Mismo valor registrado en ambos lados':`Diferencia observada: ${fmt(Math.abs(left-right),1)} cm`;
+function bilateralRow(label,{left,right,skipped,comparable,showBars,max,delta}){
+  const note=skipped?'Prueba no realizada':!comparable?'Sin comparación bilateral':left===right?'Mismo valor registrado en ambos lados':`Diferencia observada: ${fmt(delta,1)} cm`;
   const axis=showBars?`<div class="iri-bilateral-axis" aria-hidden="true"><i class="iri-bilateral-left w-pct-${Math.round(left/max*100)}"></i><b></b><i class="iri-bilateral-right w-pct-${Math.round(right/max*100)}"></i></div>`:'';
   return `<article class="iri-bilateral-row" data-bilateral-state="${skipped?'skipped':!comparable?'partial':showBars?'nonnegative':'signed'}"><span>${esc(label)}</span><div class="iri-bilateral-values"><strong>Izquierda ${esc(bilateralValue(left))}</strong><strong>Derecha ${esc(bilateralValue(right))}</strong></div>${axis}<small>${esc(note)}</small></article>`;
 }
 export function renderMobilityMap(mobility={}){
-  const ankle=mobilitySideValues(mobility?.ankle,0),posterior=mobilitySideValues(mobility?.posteriorChain);
+  const ankle=bilateralEvidence(mobility?.ankle,0),posterior=bilateralEvidence(mobility?.posteriorChain);
   return `<figure class="iri-mobility-comparison"><figcaption>Mapa funcional · comparación bilateral</figcaption><div>${bilateralRow('Tobillo · rodilla a pared',ankle)}${bilateralRow('Cadena posterior',posterior)}</div><p>Las barras comparan distancias no negativas dentro de cada prueba. Los valores con signo se leen directamente. Una diferencia entre lados no demuestra por sí sola un problema.</p></figure>`;
 }
 function strengthVariantLabel(value){
   const raw=String(value??'').trim().toLowerCase();
-  if(raw==='knees'||raw==='knee'||raw.includes('rodilla'))return 'Rodillas apoyadas';
+  if(raw==='knees'||raw==='knees-supported'||raw==='knee'||raw.includes('rodilla'))return 'Rodillas apoyadas';
   if(raw==='standard'||raw==='full'||raw.includes('completa'))return 'Variante estándar';
   if(raw==='incline'||raw.includes('inclin'))return 'Con apoyo elevado';
   return String(value??'').trim();
@@ -87,7 +78,7 @@ export function renderEffortCurve(cardio={}){
  const g=recoveryObservations(cardio);
  if(!g.points.length)return '<div class="iri-effort-empty">Datos insuficientes para representar la recuperación.</div>';
  const x=i=>48+i*108,y=v=>24+(g.max-v)*112/Math.max(1,g.max-g.min);
- const lines=[g.min,g.max].map(v=>'<line x1="48" y1="'+y(v)+'" x2="372" y2="'+y(v)+'" class="iri-effort-axis"/><text x="36" y="'+(y(v)+3)+'" text-anchor="end" class="iri-effort-label">'+v+'</text>').join('');
+ const lines=recoveryAxisTicks(g).map(v=>'<line x1="48" y1="'+y(v)+'" x2="372" y2="'+y(v)+'" class="iri-effort-axis"/><text x="36" y="'+(y(v)+3)+'" text-anchor="end" class="iri-effort-label">'+v+'</text>').join('');
  const segments=g.segments.map(([a,b])=>'<path d="M '+x(a.index)+' '+y(a.value)+' L '+x(b.index)+' '+y(b.value)+'" class="iri-effort-path"/>').join('');
  const points=g.points.map(p=>'<g><circle cx="'+x(p.index)+'" cy="'+y(p.value)+'" r="4.5"/><text x="'+x(p.index)+'" y="'+(y(p.value)-10)+'" text-anchor="middle" class="iri-effort-value">'+p.value+'</text></g>').join('');
  const labels=['Reposo','Final','1 min','2 min'].map((label,i)=>'<text x="'+x(i)+'" y="156" text-anchor="middle" class="iri-effort-label">'+label+'</text>').join('');

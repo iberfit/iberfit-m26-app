@@ -1,3 +1,4 @@
+import {waitForReportTypefaces} from './report-print-fonts.js';
 const MAX_AGE_MS=120_000;
 const CLIENT_MIN_PAGE_COUNT=10;
 const COACH_MIN_PAGE_COUNT=16;
@@ -57,8 +58,9 @@ async function load(){
   if(!pages.length)return reportFailure('El documento no superó la comprobación de páginas. No se mostrará un informe incompleto.');
   document.title=parsed.title||'Informe IRI IBERFIT';
   document.body.replaceChildren(...pages.map((page)=>page.cloneNode(true)));
-  installToolbar(record.variant);
   await waitForAssets();
+  if(!await waitForReportTypefaces(document))return reportFailure('No se pudo cargar la tipografía oficial. Vuelve a abrir el informe con conexión.');
+  installToolbar(record.variant);
   document.documentElement.dataset.iriReportState='ready';
   document.dispatchEvent(new CustomEvent('m26:iri-report-ready',{detail:{variant:record.variant,pages:pages.length}}));
   if(autoPrint)requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(()=>globalThis.print?.(),250)));

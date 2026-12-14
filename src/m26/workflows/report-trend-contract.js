@@ -92,6 +92,19 @@ export function readDatedTrends(evidence,start,end){
   }
   return result;
 }
+// The sampled series preserves its endpoints, not necessarily its extrema.
+// Present changes as signed observations, never as an inferred achievement.
+const trendNumberFormatter=new Intl.NumberFormat('es-CL',{maximumFractionDigits:2});
+export function formatTrendNumber(value){return trendNumberFormatter.format(value);}
+export function trendReading(series){
+  const first=series.points[0],last=series.points.at(-1);
+  const delta=Math.round((last.value-first.value)*100)/100;
+  const values=series.points.map(p=>p.value);
+  const unit=series.unit==='/10'?(Math.abs(delta)===1?'punto':'puntos'):series.unit;
+  return {first,last,delta,deltaLabel:(delta>0?'+':'')+formatTrendNumber(delta)+' '+unit,
+    rangeLabel:formatTrendNumber(Math.min(...values))+' a '+formatTrendNumber(Math.max(...values))+' '+series.unit,
+    rangeCaption:series.points.length===series.total?'Rango de días registrados':'Rango de mediciones mostradas'};
+}
 export function trendGeometry(series,{width=400,height=100}={}){
   const {points,from,to}=series,values=points.map(p=>p.value);
   const min=0,max=series.unit==='/10'?10:Math.max(1,Math.ceil(Math.max(...values)/100)*100);

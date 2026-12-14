@@ -288,7 +288,35 @@ registerInstallElement();
 function connectivityEvent(online){try{return new CustomEvent('m26:connectivity',{detail:{online}});}catch{const event=new Event('m26:connectivity');Object.defineProperty(event,'detail',{value:{online}});return event;}}
 export function observeConnectivity(target=globalThis,{navigatorLike=globalThis.navigator,onOnline,onOffline,emitInitial=false,baselineCurrentState=false}={}){
   let running=null,rerun=false,stopped=false,lastDelivered=baselineCurrentState?(navigatorLike?.onLine!==false):null,forceNext=false;
-  const run=(_event,{force=false}={})=>{if(force)forceNext=true;rerun=true;if(running)return running;running=(async()=>{do{rerun=false;if(stopped)break;const online=navigatorLike?.onLine!==false;const shouldDeliver=forceNext||lastDelivered!==online;forceNext=false;if(!shouldDeliver)continue;lastDelivered=online;target.dispatchEvent?.(connectivityEvent(online));if(online)await onOnline?.();else await onOffline?.();}while(rerun&&!stopped);})().finally(()=>{running=null;});return running;};
+  const run=(_event,{force=false}={})=>{
+    if(stopped)return Promise.resolve();
+    if(force)forceNext=true;
+    rerun=true;
+    if(running)return running;
+    // Publish the flight before dispatching a synchronous connectivity event.
+    // Subscribers may emit another event or stop this observer reentrantly.
+    running=Promise.resolve().then(async()=>{
+      try{
+        do{
+          rerun=false;
+          if(stopped)break;
+          const online=navigatorLike?.onLine!==false;
+          const shouldDeliver=forceNext||lastDelivered!==online;
+          forceNext=false;
+          if(!shouldDeliver)continue;
+          lastDelivered=online;
+          target.dispatchEvent?.(connectivityEvent(online));
+          if(stopped)break;
+          if(online)await onOnline?.();else await onOffline?.();
+        }while(rerun&&!stopped);
+      }finally{
+        // Release within the drain, not in a later promise reaction that
+        // could swallow an event between loop exit and flight cleanup.
+        running=null;
+      }
+    });
+    return running;
+  };
   target.addEventListener?.('online',run);target.addEventListener?.('offline',run);
   if(emitInitial)void run(null,{force:true});
   const stop=()=>{stopped=true;target.removeEventListener?.('online',run);target.removeEventListener?.('offline',run);};

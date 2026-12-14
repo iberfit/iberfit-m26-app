@@ -41,10 +41,14 @@ test('B9 Coach decisions, Admin density, Client clarity and live states keep rol
   assert.match(css,/@media\(prefers-contrast:more\)/u);
   assert.match(css,/@media\(forced-colors:active\)/u);
   assert.match(css,/touch-action:manipulation/u);
-  assert.match(css,/background:#DDC091;/u);
-  assert.ok(contrast('#173629','#DDC091')>=7,'warm caramel heading AAA');
-  assert.ok(contrast('#304736','#DDC091')>=5.5,'warm caramel secondary copy');
-  assert.ok(contrast('#5D4316','#DDC091')>=5,'warm caramel status');
+  const journey=css.match(/\.m26-shell\[data-m26-role="client"\] \.m26-workspace \.m26-client-home-editorial-v3 \.m26-client-home-journey\{[^}]*\}/u)?.[0]||'';
+  assert.match(journey,/background:var\(--iberfit-color-cream-100\)/u);
+  const tokens=readFileSync(new URL('../src/m26/design/tokens.css',import.meta.url),'utf8');
+  const paper=tokens.match(/--iberfit-color-cream-100:\s*(#[0-9A-F]{6});/iu)?.[1];
+  assert.equal(paper,'#F5F5F0');
+  assert.ok(contrast('#173629',paper)>=7,'mineral cream heading AAA');
+  assert.ok(contrast('#304736',paper)>=5.5,'mineral cream secondary copy');
+  assert.ok(contrast('#5D4316',paper)>=5,'mineral cream status');
   assert.match(css,/box-shadow:inset 0 1px 0 rgba\(245,245,240,\.025\)!important;/u);
   assert.match(css,/\.m26-nav-item\.is-active\{[\s\S]*?background:rgba\(197,160,89,\.095\)!important;/u);
   assert.match(css,/\.m26-admin-route :is\([\s\S]*?\[data-admin-form="user-delete"\]/u);

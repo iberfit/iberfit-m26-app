@@ -190,7 +190,7 @@
 .m26-empty h3 { margin: .8rem 0 .2rem; }
 @media (max-width: 980px) { .m26-stat-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } .m26-content-grid { grid-template-columns: 1fr; } }
 @media (max-width: 680px) { .m26-hero-panel { grid-template-columns: 1fr; } .m26-hero-signal { border-left: 0; border-top: 1px solid var(--m26-line); padding-left: 0; } .m26-client-grid, .m26-field-grid, .m26-action-grid { grid-template-columns: 1fr; } .m26-client-card button { grid-template-columns: auto minmax(0,1fr); } .m26-client-meta { grid-column: 2; justify-items: start; } .m26-stat-grid { grid-template-columns: 1fr 1fr; } }
-.m26-builder-grid,.m26-guided-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,.8fr);gap:1rem}.m26-session-builder>header,.m26-guided>header{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1rem}.m26-exercise-results,.m26-builder-blocks{display:grid;gap:.65rem;max-height:60vh;overflow:auto}.m26-exercise-result,.m26-builder-block{display:flex;justify-content:space-between;align-items:center;text-align:left;border:1px solid rgba(184,145,66,.25);border-radius:14px;padding:.85rem;background:var(--m26-cream,#f5f0e4)}.m26-builder-block{display:grid;grid-template-columns:auto 1fr auto}.m26-builder-toolbar{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.75rem}.m26-progress{display:block;width:100%;height:8px;border:0;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;margin-bottom:1rem;accent-color:currentColor}.m26-progress::-webkit-progress-bar{background:rgba(255,255,255,.12)}.m26-progress::-webkit-progress-value{background:currentColor}.m26-progress::-moz-progress-bar{background:currentColor}.m26-guided aside{display:grid;gap:.6rem;align-content:start}@media(max-width:760px){.m26-builder-grid,.m26-guided-main{grid-template-columns:1fr}.m26-session-builder>header,.m26-guided>header{align-items:flex-start;flex-direction:column}}
+.m26-builder-grid,.m26-guided-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,.8fr);gap:1rem}.m26-session-builder>header,.m26-guided>header:not(.m26-session-live-hero){display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1rem}.m26-exercise-results,.m26-builder-blocks{display:grid;gap:.65rem;max-height:60vh;overflow:auto}.m26-exercise-result,.m26-builder-block{display:flex;justify-content:space-between;align-items:center;text-align:left;border:1px solid rgba(184,145,66,.25);border-radius:14px;padding:.85rem;background:var(--m26-cream,#f5f0e4)}.m26-builder-block{display:grid;grid-template-columns:auto 1fr auto}.m26-builder-toolbar{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.75rem}.m26-progress{display:block;width:100%;height:8px;border:0;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;margin-bottom:1rem;accent-color:currentColor}.m26-progress::-webkit-progress-bar{background:rgba(255,255,255,.12)}.m26-progress::-webkit-progress-value{background:currentColor}.m26-progress::-moz-progress-bar{background:currentColor}.m26-guided aside{display:grid;gap:.6rem;align-content:start}@media(max-width:760px){.m26-builder-grid,.m26-guided-main{grid-template-columns:1fr}.m26-session-builder>header,.m26-guided>header{align-items:flex-start;flex-direction:column}}
 
 /* RC8 · Estados funcionales, accesibilidad táctil y PWA */
 .m26-shell button,.m26-shell input,.m26-shell select,.m26-shell textarea{font:inherit}.m26-shell button{min-height:44px;touch-action:manipulation}.m26-shell input,.m26-shell select,.m26-shell textarea{width:100%;min-height:44px;border:1px solid var(--m26-line);border-radius:.7rem;padding:.7rem;color:var(--m26-cream-100);background:rgba(5,18,13,.72)}.m26-shell textarea{min-height:88px;resize:vertical}.m26-shell button[aria-busy="true"],.m26-shell button:disabled{opacity:.62;cursor:wait}/* HX17 · Honest status feedback. No additional live region or animation. */
@@ -288,12 +288,13 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 
 /* RC14 · Navegación móvil completa */
 .m26-mobile-more { position: relative; min-width: 0; }
-.m26-mobile-more > summary { min-height: 3.1rem; display: grid; place-items: center; padding: .45rem .25rem; border: 1px solid transparent; border-radius: .7rem; color: var(--m26-cream-300); font-size: .7rem; cursor: pointer; list-style: none; }
+.m26-mobile-more > summary { min-height: 3.1rem; display: grid; place-content: center; justify-items: center; gap: .2rem; padding: .45rem .25rem; border: 1px solid transparent; border-radius: .7rem; color: var(--m26-cream-300); font-size: .75rem; line-height: 1.15; cursor: pointer; list-style: none; }
+.m26-mobile-more[open] > summary > svg { visibility: hidden; }
 .m26-mobile-more > summary::-webkit-details-marker { display: none; }
 .m26-mobile-more > summary:focus-visible { outline: 3px solid rgba(228,205,152,.44); outline-offset: 2px; }
 .m26-mobile-more[open] > summary { color: var(--m26-cream-100); border-color: rgba(228,205,152,.22); background: rgba(200,166,93,.12); }
 .m26-mobile-more-menu { position: absolute; right: 0; bottom: calc(100% + .65rem); width: min(20rem, calc(100vw - 1rem)); max-height: min(70dvh, 34rem); overflow-y: auto; display: grid; gap: .3rem; padding: .65rem; border: 1px solid var(--m26-line); border-radius: 1rem; background: rgba(7,21,15,.99); box-shadow: var(--m26-shadow); z-index: 30; }
-.m26-mobile-more-menu .m26-nav-item { min-height: 3rem; padding: .65rem .8rem; text-align: left; font-size: .78rem; }
+.m26-mobile-more-menu .m26-nav-item { min-height: 3rem; padding: .65rem .8rem; text-align: left; font-size: .875rem; }
 @media (max-width: 900px) {
   /* Viewport position is owned by the canonical mobile rule above. Never reset it after long route content. */
   .m26-mobile-nav { z-index: 60; isolation: isolate; }
@@ -2022,7 +2023,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   border-bottom:1px solid var(--journey-line);
 }
 .m26-shell .m26-journey-heading{display:flex;align-items:baseline;gap:.6rem 1rem;flex-wrap:wrap;min-width:0}
-.m26-shell .m26-journey-heading .m26-eyebrow{margin:0;color:var(--m26-gold-300,#d8b96f);font-size:.72rem;letter-spacing:.13em;text-transform:uppercase}
+.m26-shell .m26-journey-heading .m26-eyebrow{margin:0;color:var(--m26-gold-300,#d8b96f);font-size:var(--iberfit-font-size-xs,.75rem);letter-spacing:.085em;text-transform:uppercase}
 .m26-shell .m26-journey-person{max-width:30ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--m26-cream-300,#e8deca);font-size:.88rem}
 .m26-shell .m26-journey-steps{display:flex;align-items:stretch;gap:.2rem;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;grid-column:1;grid-row:2}
 .m26-shell .m26-journey-step{
@@ -2090,3 +2091,43 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .m26-shell [data-session-capture] :is(button,select,textarea,summary,input):focus-visible{outline:3px solid var(--m26-gold-300);outline-offset:3px}
 @media(max-width:640px){.m26-shell .m26-capture-body{gap:.7rem}.m26-shell .m26-capture-review ol{padding-left:1.1rem}}
 @media(prefers-reduced-motion:reduce){.m26-shell [data-session-capture]{scroll-behavior:auto}}
+
+/* A conflict action is absent from the visual flow until a CAS mismatch. */
+.m26-shell [data-draft-conflict-copy][hidden]{display:none!important}
+
+
+/* ULTIMATE 360 · Private recovery: quiet, legible, explicitly actionable. */
+.m26-shell .m26-draft-recovery[hidden]{display:none!important}
+.m26-shell .m26-draft-recovery:not([hidden]){display:grid;gap:.85rem;min-width:0;padding:1rem;border:1px solid var(--m26-line);border-inline-start:3px solid var(--m26-gold-300);background:var(--m26-panel,#192e24)}
+.m26-shell .m26-draft-recovery-message{min-width:0}
+.m26-shell .m26-draft-recovery-message>strong{display:block;color:var(--m26-cream-100);font-size:1rem;line-height:1.35;font-weight:700}
+.m26-shell .m26-draft-recovery-message>p{margin:.4rem 0 0;color:var(--m26-cream-300);font-size:1rem;line-height:1.55;overflow-wrap:anywhere}
+.m26-shell .m26-draft-recovery>.m26-inline-actions{justify-content:flex-start;align-items:stretch;gap:.6rem;margin:0}
+.m26-shell .m26-draft-recovery [data-draft-recovery-action]{display:inline-flex;align-items:center;justify-content:center;min-height:44px;max-width:100%;margin:0;white-space:normal;text-align:center;line-height:1.35;touch-action:manipulation}
+.m26-shell .m26-draft-recovery [data-draft-recovery-action]:focus-visible{outline:3px solid var(--m26-gold-300);outline-offset:3px}
+@media(max-width:600px){.m26-shell .m26-draft-recovery>.m26-inline-actions{display:grid;grid-template-columns:minmax(0,1fr)}.m26-shell .m26-draft-recovery [data-draft-recovery-action]{width:100%}}
+
+/* ULTIMATE 360 · Professional overflow is a list of destinations, not a
+ * second compact dock. Preserve every action and use the existing scroll area. */
+@media(max-width:640px){
+  .m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-workspace .m26-mobile-nav .m26-mobile-more-menu > .m26-nav-item{
+    display:flex;flex-direction:row;align-items:center;justify-content:flex-start;
+    gap:.75rem;min-height:48px;min-width:0;padding:.6rem .75rem;text-align:start;
+    font-size:.9375rem;line-height:1.35;border-radius:.65rem;white-space:normal;
+  }
+  .m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-workspace .m26-mobile-nav .m26-mobile-more-menu > .m26-nav-item > span{
+    flex:1;min-width:0;font-size:inherit;line-height:inherit;text-align:start;overflow-wrap:anywhere;white-space:normal;
+  }
+  .m26-shell:is([data-m26-role="coach"],[data-m26-role="admin"]) .m26-workspace .m26-mobile-nav .m26-mobile-more-menu > .m26-nav-item > svg{
+    flex:0 0 1.25rem;width:1.25rem;height:1.25rem;
+  }
+}
+
+/* ULTIMATE360: honest, quiet authenticated first-paint state. */
+.m26-shell .m26-workspace-preparing {min-height:0;padding:clamp(1.25rem,3vw,2.25rem);}
+.m26-shell .m26-workspace-preparing h2 {font-size:clamp(1.5rem,3vw,2.25rem);line-height:1.2;}
+.m26-shell .m26-workspace-preparing .m26-workspace-preparing-status {display:flex;align-items:baseline;gap:.65rem;margin:.75rem 0 0;font-size:.9375rem;line-height:1.5;}
+.m26-workspace-preparing-mark {width:.5rem;height:.5rem;border-radius:50%;background:#C5A059;flex:0 0 .5rem;align-self:center;}
+
+/* Optional segmental intake: compact until needed, legible and keyboard-accessible. */
+[data-iri-segmental]{min-width:0;margin-top:.65rem;padding:.8rem 1rem}[data-iri-segmental]>summary{min-height:48px;cursor:pointer;color:var(--m26-cream-100);font-weight:700;font-size:.95rem;line-height:1.45;padding:.7rem 0}[data-iri-segmental]>p{font-size:.875rem;line-height:1.5;color:var(--m26-muted)}[data-iri-segmental]>fieldset{min-width:0;margin:1rem 0 0;padding:.75rem 0 0;border:0;border-top:1px solid var(--m26-line)}[data-iri-segmental]>fieldset legend{padding-right:.6rem;color:var(--m26-gold-300);font-weight:600;font-size:.875rem}[data-iri-segmental]>summary:focus-visible{outline:2px solid var(--m26-gold-300);outline-offset:3px}

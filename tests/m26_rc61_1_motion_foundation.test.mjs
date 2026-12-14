@@ -184,3 +184,8 @@ test('UX08C status mutation batch visits changed nodes once and avoids rescannin
  node.isConnected=false;callback([{type:'childList',target:root,removedNodes:[node]}]);assert.equal(cancelled,1);assert.equal(scans,1);
  c.destroy();
 });
+
+test('AE360 status stays fully legible throughout feedback and filters avoid excessive dimming',()=>{
+  assert.ok(M26_MOTION_PRESETS.status.keyframes.every(frame=>frame.opacity===1));
+  assert.ok(M26_MOTION_PRESETS.filter.keyframes.every(frame=>frame.opacity>=.95));
+});

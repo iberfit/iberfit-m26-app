@@ -65,13 +65,13 @@ test('M43: controller always saves and removes an individual cycle identity',()=
   const save=workflow.slice(workflow.indexOf('async function savePlanDraft('),workflow.indexOf('function queuePlanSave('));
   assert.match(save,/planningDraftScope\(stableId\)/);
   assert.match(save,/entityControl\.value=stableId/);
-  assert.match(save,/draftRepository\.save\(clientId,scope,draft\)/);
+  assert.match(save,/persistObservedDraft\(form,clientId,scope,draft\)/);
   assert.doesNotMatch(save,/ensureValidForm\(/);
   assert.doesNotMatch(save,/draftRepository\.save\(clientId,'planning-cycle'/);
   const validate=workflow.slice(workflow.indexOf('async function performValidatePlan('),workflow.indexOf('async function createAppointment('));
   assert.match(validate,/restorePlanningDraft\(draftRepository,clientId,visibleId\)/);
-  assert.match(validate,/settleConfirmedPlanDraft\(form,clientId,stableId,validatedFormSnapshot\)/);
-  assert.match(validate,/draftRepository\?\.save\?\.\(clientId,scoped,draft\)/);
+  assert.match(validate,/settleConfirmedPlanDraft\(form,clientId,stableId,validatedFormSnapshot,cleanupOptions\)/);
+  assert.match(validate,/persistObservedDraft\(form,clientId,scoped,draft\)/);
   assert.match(workflow,/async function selectPlanDraft\(form,selectedId\)/);
   assert.match(workflow,/if\(editedPlanForms\.has\(form\)\)\{\s*await savePlanDraft/);
   assert.match(workflow,/data-plan-draft-choice/);
@@ -79,7 +79,8 @@ test('M43: controller always saves and removes an individual cycle identity',()=
   assert.match(validate,/if\(localDraftOk\)editedPlanForms\.delete\(form\)/);
   assert.match(validate,/editedPlanForms\.delete\(form\)/);
 
-  assert.ok(workflow.includes('if(planForm&&editedPlanForms.has(planForm))'));
+  assert.match(workflow,/if\(planForm&&editedPlanForms\.has\(planForm\)&&!draftConflictForms\.has\(planForm\)\)/);
+  assert.match(workflow,/queueConflictRecovery\(planForm,'planning',\{immediate:true\}\)/);
 
   const route=source('src/m26/modules/route-render.js');
   assert.match(route,/data-plan-draft-choice/);
@@ -97,18 +98,17 @@ test('M43 ACK guard compares semantic form values, not object key enumeration or
 test('M43 confirmed plan cleanup rescues edits typed during asynchronous deletion',async()=>{
   const storage=createMemoryEngagementDraftRepository({ownerId:'coach-m43-late-write'});
   const original=cycle('late-cycle'),revised={...original,goal:'Carrera y fuerza'};
-  await storage.save('client-1',planningDraftScope(original.id),original);
+  const receipt=await storage.save('client-1',planningDraftScope(original.id),original);
   let current=null;
   const repository={
-    save:(...args)=>storage.save(...args),
-    load:(...args)=>storage.load(...args),
-    remove:async(...args)=>{
+    ...storage,
+    removeIfEqual:async(...args)=>{
       current=revised; // Input event fired while delete awaited.
-      return storage.remove(...args);
+      return storage.removeIfEqual(...args);
     },
   };
   const settled=await finalizeConfirmedPlanningDraft(repository,'client-1',original.id,{
-    isCurrent:()=>true,readEditedDraft:()=>current,
+    isCurrent:()=>true,readEditedDraft:()=>current,receipt,
   });
   assert.equal(settled.cleaned,false);
   assert.equal((await restorePlanningDraft(storage,'client-1',original.id)).value.goal,'Carrera y fuerza');
@@ -127,12 +127,49 @@ test('M43 confirmed plan cleanup preserves draft if the active cycle or client c
 
 test('M43 clean ACK removes only the exact confirmed cycle, leaving other drafts',async()=>{
   const storage=createMemoryEngagementDraftRepository({ownerId:'coach-m43-ack-clean'});
-  await storage.save('client-1',planningDraftScope('confirm'),cycle('confirm'));
+  const receipt=await storage.save('client-1',planningDraftScope('confirm'),cycle('confirm'));
   await storage.save('client-1',planningDraftScope('keep'),cycle('keep'));
   const settled=await finalizeConfirmedPlanningDraft(storage,'client-1','confirm',{
-    isCurrent:()=>true,readEditedDraft:()=>null,
+    isCurrent:()=>true,readEditedDraft:()=>null,receipt,
   });
   assert.equal(settled.cleaned,true);
   assert.equal(await restorePlanningDraft(storage,'client-1','confirm'),null);
   assert.ok(await restorePlanningDraft(storage,'client-1','keep'));
+});
+
+test('AE360 planning cleanup never deletes a newer exact-scope record',async()=>{
+  const repo=createMemoryEngagementDraftRepository({ownerId:'coach-plan-cas'}),original=cycle('race');
+  const receipt=await repo.save(original.clientId,planningDraftScope(original.id),original);
+  const newer=await repo.save(original.clientId,planningDraftScope(original.id),{...original,goal:'Otro dispositivo'});
+  await assert.rejects(()=>finalizeConfirmedPlanningDraft(repo,original.clientId,original.id,{receipt,isCurrent:()=>true,readEditedDraft:()=>null}),/CONFLICT/);
+  assert.deepEqual(await repo.load(original.clientId,planningDraftScope(original.id)),newer);
+});
+test('AE360 planning cleanup never deletes a changed legacy record',async()=>{
+  const repo=createMemoryEngagementDraftRepository({ownerId:'coach-plan-legacy-cas'}),original=cycle('legacy-race');
+  const receipt=await repo.save(original.clientId,planningDraftScope(original.id),original);
+  const legacyReceipt=await repo.save(original.clientId,LEGACY_PLANNING_DRAFT_SCOPE,original);
+  const newer=await repo.save(original.clientId,LEGACY_PLANNING_DRAFT_SCOPE,{...original,goal:'Nuevo objetivo'});
+  await assert.rejects(()=>finalizeConfirmedPlanningDraft(repo,original.clientId,original.id,{receipt,legacyReceipt,isCurrent:()=>true,readEditedDraft:()=>null}),/CONFLICT/);
+  assert.deepEqual(await repo.load(original.clientId,LEGACY_PLANNING_DRAFT_SCOPE),newer);
+  assert.deepEqual(await repo.load(original.clientId,planningDraftScope(original.id)),receipt);
+});
+test('AE360 missing receipt never authorizes cleanup',async()=>{
+  const repo=createMemoryEngagementDraftRepository({ownerId:'coach-plan-missing-receipt'}),original=cycle('missing');
+  const receipt=await repo.save(original.clientId,planningDraftScope(original.id),original);
+  const result=await finalizeConfirmedPlanningDraft(repo,original.clientId,original.id,{isCurrent:()=>true,readEditedDraft:()=>null});
+  assert.equal(result.cleaned,false);
+  assert.deepEqual(await repo.load(original.clientId,planningDraftScope(original.id)),receipt);
+});
+test('AE360 rescue during cleanup cannot overwrite another tab',async()=>{
+  const repo=createMemoryEngagementDraftRepository({ownerId:'coach-plan-rescue-cas'}),original=cycle('rescue');
+  const receipt=await repo.save(original.clientId,planningDraftScope(original.id),original);
+  let edited=null;
+  const newer={...original,goal:'Otra pestaña'};
+  const wrapped={...repo,removeIfEqual:async(...args)=>{
+    await repo.removeIfEqual(...args);
+    edited={...original,goal:'Edición local'};
+    await repo.save(original.clientId,planningDraftScope(original.id),newer);
+  }};
+  await assert.rejects(()=>finalizeConfirmedPlanningDraft(wrapped,original.clientId,original.id,{receipt,isCurrent:()=>true,readEditedDraft:()=>edited}),/CONFLICT/);
+  assert.deepEqual((await repo.load(original.clientId,planningDraftScope(original.id))).value,newer);
 });

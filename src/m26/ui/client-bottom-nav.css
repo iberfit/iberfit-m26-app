@@ -395,13 +395,23 @@
   }
 
   .m26-client-bottom-nav-label {
-    font-size: 0.75rem;
-    line-height:1.15;
+    font-size: clamp(.75rem, 3.3vw, .875rem);
+    line-height:1.2;
     font-weight: 620;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.018em;
     overflow-wrap:normal;
   }
 
+  .m26-client-bottom-nav-menu {
+    right: -2px;
+    bottom: calc(100% + 10px);
+  }
+}
+
+/* AE01 · The real translated caption owns the dock at every width.
+ * Five-column docks need the compact names on tablets too, particularly with
+ * a touch rail. No CSS-generated words or route-specific font shrinking. */
+@media (max-width: 1100px) {
   button.m26-client-bottom-nav-item .m26-client-bottom-nav-label-full {
     display:none;
   }
@@ -409,11 +419,14 @@
   button.m26-client-bottom-nav-item .m26-client-bottom-nav-label-compact {
     display:block;
   }
+}
 
-  .m26-client-bottom-nav-menu {
-    right: -2px;
-    bottom: calc(100% + 10px);
-  }
+/* IRI-only destinations do not have abbreviated captions. Preserve the entire
+ * translated word or wrap it, rather than hiding part of an action name. */
+.m26-client-bottom-nav:is([data-client-nav-size="four"],[data-client-nav-size="three"],[data-client-nav-size="two"]) .m26-client-bottom-nav-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
 }
 
 @media (max-width: 370px) {
@@ -428,7 +441,7 @@
 
   .m26-client-bottom-nav-label {
     font-size:0.75rem;
-    line-height:1.15;
+    line-height:1.2;
   }
 }
 

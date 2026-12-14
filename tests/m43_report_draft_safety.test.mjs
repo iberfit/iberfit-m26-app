@@ -6,6 +6,7 @@ import {
   isStandaloneTrainingReportDraft,localReportDraftCompatibleWithAssessment,prepareLocalReportDraft,
 } from '../src/m26/workflows/report-draft-safety.js';
 import {createMemoryEngagementDraftRepository} from '../src/m26/engagement/activity-drafts.js';
+import {iberfitSurfaceTranslate} from '../src/m26/ui/i18n-surface.js';
 import {buildApproveReportDraftCommand} from '../src/m26/workflows/report-workflow.js';
 
 const clientId='client-1',assessmentId='iri-1';
@@ -85,7 +86,8 @@ test('M43: controller guards remote approval with a fresh revision and checks ac
   assert.match(approval,/remote\.kind==='already-approved'/);
   assert.match(approval,/remote\.kind==='new-version-required'/);
   assert.match(approval,/refreshAndFind\('reports',stableId,clientId/);
-  assert.match(approval,/draftRepository\?\.remove\?\.\(clientId,reportDraftScope\(stableId\)\)/);
+  assert.match(approval,/confirmedMaterial=readback\.kind==='already-approved'&&readback\.baseRevision>baseRevision/);
+  assert.match(approval,/draftRepository\.removeIfEqual\(clientId,reportDraftScope\(stableId\),receipt\)/);
   assert.doesNotMatch(approval,/buildApproveReportDraftCommand\(\{id:stableId,\.\.\.content\},0\)[\s\S]*?commandBus\.execute\(prepared\)/);
   assert.match(code,/updateReportDraftChoices\(form,\{restoreSingle:true\}\)/);
   assert.match(code,/onBeforeReportSwitch/);
@@ -258,4 +260,10 @@ test('GX14 report approval follows latest revision and rejects contradictory evi
  for(const rows of [[latest,conflict],[conflict,latest]])assert.throws(()=>reportApprovalDecision(rows,clientId,normalized),/REMOTE_REVISION_CONFLICT/);
  assert.throws(()=>reportApprovalDecision([latest,{...old,clientId:'other'}],clientId,normalized),/REMOTE_CLIENT_CONFLICT/);
  assert.throws(()=>reportApprovalDecision([{...latest,revision:'0x8'}],clientId,normalized),/REMOTE_REVISION_UNKNOWN/);
+});
+
+
+test('AE360 approval cleanup and context-change messages are localized',()=>{
+ const texts=['El contexto del informe cambió. Revisa el borrador del cliente seleccionado antes de continuar.','Informe aprobado y confirmado. La limpieza local no se ha completado. Revisa el editor y los borradores antes de volver a aprobar.'];
+ for(const text of texts){assert.equal(iberfitSurfaceTranslate(text,{language:'es'}),text);for(const language of ['en','fr','pt'])assert.notEqual(iberfitSurfaceTranslate(text,{language}),text,language);}
 });

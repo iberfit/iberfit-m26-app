@@ -12,7 +12,8 @@ function e(value) {
     .replaceAll("'", '&#039;');
 }
 
-export const REMEMBERED_EMAIL_STORAGE_KEY='iberfit.m26.remembered-email.v1';
+import {normalizeRememberedEmail,applyRememberedEmail,saveRememberedEmail,forgetRememberedEmail} from './preauth-start-policy.js';
+export {REMEMBERED_EMAIL_STORAGE_KEY,normalizeRememberedEmail} from './preauth-start-policy.js';
 
 const ACCESS_MODES=new Set([
   'login',
@@ -26,12 +27,6 @@ const ACCESS_MODES=new Set([
   'post-mfa-loading',
 ]);
 
-export function normalizeRememberedEmail(value=''){
-  const email=String(value||'').trim();
-  if(!email||email.length>254||!email.includes('@'))return '';
-  return email;
-}
-
 export function maskAccessEmail(value=''){
   const email=normalizeRememberedEmail(value);
   const [local='',domain='']=email.split('@');
@@ -39,23 +34,6 @@ export function maskAccessEmail(value=''){
   const visible=local.length<=2?local.slice(0,1):local.slice(0,2);
   const hiddenCount=Math.max(2,Math.min(6,local.length-visible.length));
   return `${visible}${'*'.repeat(hiddenCount)}@${domain}`;
-}
-
-function safeStorage(storageLike){
-  if(storageLike)return storageLike;
-  try{return globalThis.localStorage||null;}catch{return null;}
-}
-
-function safeGet(storage,key){
-  try{return storage?.getItem?.(key)||'';}catch{return '';}
-}
-
-function safeSet(storage,key,value){
-  try{storage?.setItem?.(key,value);return true;}catch{return false;}
-}
-
-function safeRemove(storage,key){
-  try{storage?.removeItem?.(key);return true;}catch{return false;}
 }
 
 async function registerCurrentDevice(button){
@@ -150,6 +128,16 @@ function enhancePasswordVisibility(root){
   return enhanced;
 }
 
+/** Preserve only the current form email on an explicit recovery transition or retry.
+ * No persistence, credentials, event dispatch or HTML interpolation. */
+export function preserveRecoveryEmail(root,render){
+  const before=root?.querySelector?.('[data-auth-form="request-recovery"]')||root?.querySelector?.('[data-auth-form="login"]');
+  const email=String(before?.querySelector?.('input[name="email"]')?.value||'').slice(0,254);
+  render();
+  const next=root?.querySelector?.('[data-auth-form="request-recovery"]')?.querySelector?.('input[name="email"]');
+  if(next&&email&&!next.value)next.value=email;
+}
+
 export function enhanceAccessUi(root=globalThis.document,{storage:providedStorage=null}={}){
   const deviceEnhanced=enhanceDeviceRegistration(root);
   const passwordEnhanced=enhancePasswordVisibility(root);
@@ -157,30 +145,12 @@ export function enhanceAccessUi(root=globalThis.document,{storage:providedStorag
   if(!form||form.dataset?.iberfitAccessEnhanced==='true')return deviceEnhanced||passwordEnhanced;
   if(form.dataset)form.dataset.iberfitAccessEnhanced='true';
 
-  const emailInput=form.querySelector?.('input[name="email"]');
   const rememberInput=form.querySelector?.('input[name="rememberEmail"]');
-  const storage=safeStorage(providedStorage);
-  const remembered=normalizeRememberedEmail(safeGet(storage,REMEMBERED_EMAIL_STORAGE_KEY));
-
-  if(emailInput&&remembered&&!String(emailInput.value||'').trim()){
-    emailInput.value=remembered;
-  }
-  if(rememberInput&&remembered){
-    rememberInput.checked=true;
-  }
-
+  applyRememberedEmail(form,{storage:providedStorage});
   rememberInput?.addEventListener('change',()=>{
-    if(!rememberInput.checked)safeRemove(storage,REMEMBERED_EMAIL_STORAGE_KEY);
+    if(!rememberInput.checked)forgetRememberedEmail({storage:providedStorage});
   });
-
-  form.addEventListener('submit',()=>{
-    const email=normalizeRememberedEmail(emailInput?.value||'');
-    if(rememberInput?.checked&&email){
-      safeSet(storage,REMEMBERED_EMAIL_STORAGE_KEY,email);
-    }else{
-      safeRemove(storage,REMEMBERED_EMAIL_STORAGE_KEY);
-    }
-  },{capture:true});
+  form.addEventListener('submit',()=>saveRememberedEmail(form,{storage:providedStorage}),{capture:true});
 
   return true;
 }
@@ -339,22 +309,23 @@ export function renderAccessUi({
   } else if (recoverableSession) {
     content = `
       <div class="m26-auth-copy m26-auth-copy-compact">
-        <p class="m26-auth-kicker">Tu acceso está preparado</p>
+        <p class="m26-auth-kicker">${contextBlocked?'Acceso privado':'Tu acceso está preparado'}</p>
         <h1 id="m26-auth-title" tabindex="-1">Continuar en IBERFIT</h1>
-        <p>No hemos podido completar la conexión. Tu sesión sigue protegida en este dispositivo; continúa sin volver a escribir la contraseña.</p>
+        ${contextBlocked?'':'<p>No hemos podido completar la conexión. Tu sesión sigue protegida en este dispositivo; continúa sin volver a escribir la contraseña.</p>'}
       </div>
 
       ${rememberedSessionEmail
         ? `<p class="m26-auth-account" aria-label="Cuenta guardada">${e(rememberedSessionEmail)}</p>`
         : ''}
       ${contextNotice}
+      ${contextBlocked?'':notice}
 
       <div class="m26-auth-actions m26-auth-actions-compact">
         <button
           type="button"
           class="m26-primary-action"
           data-auth-action="retry-session"
-          ${busy ? 'disabled aria-disabled="true"' : ''}
+          ${disabled ? 'disabled aria-disabled="true"' : ''}
         >${busy ? 'Continuando…' : 'Continuar'}</button>
 
         <button
@@ -774,11 +745,11 @@ export function renderAccessUi({
           <header class="m26-auth-brand">
             <img
               class="m26-auth-logo"
-              src="/public/isotipo-iberfit.png"
-              alt=""
-              aria-hidden="true"
+              src="/m26/assets/brand/2027/iberfit-firma-oscuro.png"
+              srcset="/m26/assets/brand/2027/iberfit-firma-oscuro.svg 1x"
+              width="660" height="140"
+              alt="IBERFIT"
             >
-            <p class="m26-eyebrow">IBERFIT</p>
           </header>
 
           ${content}

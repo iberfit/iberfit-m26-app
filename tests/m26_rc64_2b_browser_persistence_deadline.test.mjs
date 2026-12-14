@@ -4,6 +4,7 @@ import fs from 'node:fs';
 
 import {
   M26_BROWSER_PRIMARY_STORAGE_DEADLINE_MS,
+  M26_BROWSER_PRIMARY_STORAGE_RETRY_MS,
   createBrowserKeyValueStore,
 } from '../src/m26/platform/key-value-store.js';
 
@@ -40,7 +41,10 @@ test('RC64.2B browser primary persistence has a bounded production deadline',()=
   const source=read('src/m26/platform/key-value-store.js');
   assert.match(source,/M26_PRIMARY_STORAGE_TIMEOUT/u);
   assert.match(source,/primaryTimedOut=true/u);
-  assert.match(source,/if\(!primary\|\|primaryTimedOut\)return fallbackValue;/u);
+  assert.equal(M26_BROWSER_PRIMARY_STORAGE_RETRY_MS,30_000);
+  assert.match(source,/if\(!primary\)return fallbackValue;/u);
+  assert.match(source,/if\(probing&&retryClock\(\)<primaryRetryAt\)return fallbackValue;/u);
+  assert.match(source,/primaryRetryAt=retryClock\(\)\+M26_BROWSER_PRIMARY_STORAGE_RETRY_MS/u);
   assert.doesNotMatch(source,/RC64_2B_AUTH_TIMEOUT|AUTH_TIMEOUT/u);
 });
 

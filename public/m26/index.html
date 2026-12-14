@@ -94,15 +94,19 @@
             <button type="button" class="m26-tertiary-action" data-auth-action="back-to-login">Volver al acceso</button>
           </form>
           </template>
-          <div class="m26-auth-actions" role="status" aria-live="polite" aria-atomic="true"><button type="button" class="m26-primary-action" disabled aria-disabled="true">Preparando acceso seguro…</button></div>
+          <div class="m26-auth-actions" role="status" aria-live="polite" aria-atomic="true"><p class="m26-entry-progress"><span aria-hidden="true"></span>Preparando acceso seguro…</p></div>
+          <div class="m26-entry-fallback" data-entry-fallback hidden>
+            <p role="status">El inicio está tardando más de lo esperado. Puedes volver a cargar sin borrar tus datos.</p>
+            <button type="button" class="m26-auth-link" data-entry-retry>Reintentar carga</button>
+          </div>
           <small>Acceso protegido por autenticación y permisos de cuenta.</small>
         </section>
       </div>
     </main>
   </div>
   <noscript>IBERFIT necesita JavaScript para funcionar.</noscript>
-  <script src="/m26/runtime-config.js"></script>
   <script src="/m26/pwa-preflight.js"></script>
+  <script src="/m26/runtime-config.js"></script>
   <script type="module" src="/src/m26/experience/session-haptics.js"></script>
   <script type="module" async src="/src/m26/experience/invitation-install-offer.js"></script>
   <script type="module" src="/m26/app.js"></script>

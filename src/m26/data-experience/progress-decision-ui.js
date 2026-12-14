@@ -67,8 +67,7 @@ function prioritizedPillars(hub,role){
 
   const rank=Object.freeze({review:0,building:1,strong:2,insufficient:3});
   return [...pillars]
-    .sort((a,b)=>(rank[a?.status]??4)-(rank[b?.status]??4))
-    .slice(0,4);
+    .sort((a,b)=>(rank[meaningfulPillar(a)?a.status:'insufficient']??4)-(rank[meaningfulPillar(b)?b.status:'insufficient']??4));
 }
 
 function renderPillar(pillar,{professional=false}={}){
@@ -123,13 +122,16 @@ export function renderProgressDecisionLayer(hub,{role='client',includeDiagnostic
   const intro=professional
     ?`${hub.headline||'Evidencia reciente disponible'}. Señales ordenadas para decidir qué revisar primero.`
     :hub.headline||'Tu seguimiento se construye con datos confirmados.';
-  const primary=professional?pillars:pillars.slice(0,3);
-  const additional=professional?[]:pillars.slice(3);
+  // Keep every authorized area accessible. Never bury a valid review signal.
+  const visibleCount=professional?Math.max(4,pillars.filter(p=>meaningfulPillar(p)&&p.status==='review').length):3;
+  const primary=pillars.slice(0,visibleCount);
+  const additional=pillars.slice(visibleCount);
+  const additionalLabel=professional?'Ver todas las áreas de evidencia':`Ver ${additional.length} ${additional.length===1?'área adicional':'áreas adicionales'} con registros`;
   const cards=primary.length
-    ?`<div class="m26-list m26-progress-signal-list">${primary.map((pillar)=>renderPillar(pillar,{professional})).join('')}</div>${additional.length?`<details class="m26-progress-additional"><summary>Ver ${additional.length} ${additional.length===1?'área adicional':'áreas adicionales'} con registros</summary><div class="m26-list m26-progress-signal-list">${additional.map((pillar)=>renderPillar(pillar,{professional})).join('')}</div></details>`:''}`
+    ?`<div class="m26-list m26-progress-signal-list">${primary.map((pillar)=>renderPillar(pillar,{professional})).join('')}</div>${additional.length?`<details class="m26-progress-additional"><summary>${escapeHtml(additionalLabel)}</summary><div class="m26-list m26-progress-signal-list">${additional.map((pillar)=>renderPillar(pillar,{professional})).join('')}</div></details>`:''}`
     :'<p class="m26-empty-copy">Aún no hay señales comparables suficientes.</p>';
 
-  return `<section class="m26-card m26-progress-decision-signature" data-progress-decision-layer="true" data-progress-decision-role="${escapeHtml(normalizedRole)}" aria-label="${escapeHtml(title)}"><div class="m26-card-header"><p class="m26-eyebrow">Progreso con criterio</p><h2>${escapeHtml(title)}</h2><p>${escapeHtml(intro)}</p></div>${cards}${professional?reviewPriority(hub):''}${includeDiagnostic?renderDiagnosticBaseline(hub):''}</section>`;
+  return `<section class="m26-card m26-progress-decision-signature" data-progress-decision-layer="true" data-progress-decision-role="${escapeHtml(normalizedRole)}" aria-label="${escapeHtml(title)}"><div class="m26-card-header"><p class="m26-eyebrow">Progreso con criterio</p><h2>${escapeHtml(title)}</h2><p>${escapeHtml(intro)}</p></div>${professional?reviewPriority(hub):''}${cards}${includeDiagnostic?renderDiagnosticBaseline(hub):''}</section>`;
 }
 
 export function mountClientProgressDecisionLayer(node){

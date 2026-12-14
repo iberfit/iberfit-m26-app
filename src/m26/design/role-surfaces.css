@@ -1096,7 +1096,7 @@
     0 7px 16px rgba(0,0,0,.14);
 }
 
-.m26-message.is-coach {
+.m26-message.is-outgoing {
   background:
     radial-gradient(
       circle at 95% 0%,
@@ -3307,18 +3307,12 @@ m26-echart[data-density="compact"]{
 
 .m26-session-set-focus{
   display:grid;
-  grid-template-columns:minmax(7rem,.65fr) repeat(3,minmax(0,1fr));
+  grid-template-columns:minmax(6rem,.65fr) minmax(0,1.6fr) minmax(0,1fr) minmax(0,.75fr);
   gap:var(--iberfit-space-2);
-  padding:var(--iberfit-space-2);
+  padding:var(--iberfit-space-3);
   border:1px solid color-mix(in srgb,var(--iberfit-role-accent,var(--iberfit-color-accent)) 24%,var(--iberfit-color-border));
   border-radius:var(--iberfit-radius-lg);
-  background:
-    linear-gradient(
-      145deg,
-      color-mix(in srgb,var(--iberfit-color-surface-raised) 97%,transparent),
-      color-mix(in srgb,var(--iberfit-color-surface-base) 99%,transparent)
-    );
-  box-shadow:var(--iberfit-shadow-subtle);
+  background:var(--iberfit-color-surface-raised);
 }
 
 .m26-session-set-focus > div{
@@ -3328,20 +3322,20 @@ m26-echart[data-density="compact"]{
   min-width:0;
   min-height:4.5rem;
   padding:.7rem .8rem;
-  border-radius:var(--iberfit-radius-md);
-  background:color-mix(in srgb,var(--iberfit-color-surface-overlay) 58%,transparent);
+  border-radius:0;
+  background:transparent;
 }
 
 .m26-session-set-focus > div + div{
-  border-left:1px solid var(--iberfit-color-border);
+  border-inline-start:1px solid color-mix(in srgb,var(--iberfit-color-text-secondary) 18%,transparent);
 }
 
 .m26-session-set-focus span{
   color:var(--iberfit-color-text-secondary);
-  font-size:var(--iberfit-font-size-xs);
+  font-size:var(--iberfit-font-size-sm);
   font-weight:var(--iberfit-font-weight-semibold);
-  letter-spacing:.045em;
-  text-transform:uppercase;
+  letter-spacing:0;
+  line-height:1.35;
 }
 
 .m26-session-set-focus strong{
@@ -3349,7 +3343,8 @@ m26-echart[data-density="compact"]{
   overflow-wrap:anywhere;
   color:var(--iberfit-color-text-primary);
   font-size:var(--iberfit-font-size-md);
-  line-height:1.25;
+  line-height:1.4;
+  font-variant-numeric:tabular-nums;
 }
 
 .m26-session-set-focus-number strong{
@@ -3369,6 +3364,9 @@ m26-echart[data-density="compact"]{
 .m26-session-set-focus.is-rest{
   border-color:color-mix(in srgb,var(--iberfit-color-accent) 34%,var(--iberfit-color-border));
 }
+
+/* A missing optional rest target must not reserve an empty column. */
+.m26-session-set-focus:not(:has(>[data-session-focus-rest])){grid-template-columns:minmax(6rem,.65fr) minmax(0,1.6fr) minmax(0,1fr)}
 
 .m26-session-live-workbench{
   display:grid;
@@ -3528,7 +3526,7 @@ m26-echart[data-density="compact"]{
 
 @media(max-width:1024px){
   .m26-session-set-focus{
-    grid-template-columns:minmax(6.5rem,.55fr) repeat(3,minmax(0,1fr));
+    grid-template-columns:minmax(6rem,.65fr) minmax(0,1.6fr) minmax(0,1fr) minmax(0,.75fr);
   }
   .m26-session-live-workbench{
     grid-template-columns:minmax(0,1fr) minmax(18rem,.78fr);
@@ -3548,12 +3546,17 @@ m26-echart[data-density="compact"]{
   .m26-session-live-context{
     order:2;
   }
-  .m26-session-set-focus{
-    grid-template-columns:repeat(2,minmax(0,1fr));
+  .m26-session-set-focus,
+  .m26-session-set-focus:not(:has(>[data-session-focus-rest])){
+    grid-template-columns:repeat(3,minmax(0,1fr));
   }
-  .m26-session-set-focus > div + div{
-    border-left:0;
-  }
+  .m26-session-set-focus > div + div{border-inline-start:0}
+  .m26-session-set-focus-number{grid-column:span 1}
+  .m26-session-set-focus > [data-session-focus-target]{grid-column:span 2}
+  .m26-session-set-focus > [data-session-focus-reference]{grid-column:span 2}
+  .m26-session-set-focus > [data-session-focus-rest]{grid-column:span 1}
+  .m26-session-set-focus:not(:has(>[data-session-focus-rest])) > [data-session-focus-reference]{grid-column:1/-1}
+  .m26-session-set-focus > :is([data-session-focus-reference],[data-session-focus-rest]){border-block-start:1px solid color-mix(in srgb,var(--iberfit-color-text-secondary) 18%,transparent)}
   .m26-session-live-v2 .m26-session-set-fields input,
   .m26-session-live-v2 .m26-session-live-actions button,
   .m26-session-live-v2 .m26-session-live-options button{
@@ -3595,8 +3598,9 @@ m26-echart[data-density="compact"]{
     padding:.65rem;
   }
   .m26-session-set-focus-number strong{
-    font-size:2.8rem;
+    font-size:clamp(1.65rem,6vw,2.6rem);
   }
+  .m26-session-set-focus > :is(.m26-session-set-focus-number,[data-session-focus-rest]){padding-inline:.35rem}
   .m26-session-live-v2 .m26-session-live-entry,
   .m26-session-live-v2 .m26-session-rest-focus{
     padding:.9rem;
@@ -5217,6 +5221,7 @@ m26-echart[data-density="compact"]{
 /* SIGNATURE B27: one active action for the athlete, compact Coach workbench.
    No fixed overlays, no duplicated media, no fake completed exercise values. */
 .m26-shell .m26-session-live-v3 .m26-session-live-hero{
+  display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;
   padding:clamp(1rem,2.6vw,1.8rem);
   border:1px solid var(--iberfit-signature-rule,var(--iberfit-color-border));
   border-top:2px solid var(--iberfit-color-accent);
@@ -5646,7 +5651,7 @@ m26-echart[data-density="compact"]{
 }
 .m26-shell[data-m26-role="admin"] .m26-workspace .m26-admin-route > .m26-admin-hero .m26-eyebrow{
   margin-block-end:clamp(.45rem,1.2vw,.75rem);
-  font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;
+  font-size:var(--iberfit-font-size-xs,.75rem);letter-spacing:.1em;text-transform:uppercase;
   color:var(--iberfit-color-accent);
 }
 
@@ -5694,6 +5699,29 @@ m26-echart[data-density="compact"]{
 .m26-shell[data-m26-role="admin"] .m26-workspace .m26-admin-empty{
   border-radius:var(--iberfit-radius-md);
   padding:clamp(.8rem,1.5vw,1.25rem);
+}
+
+/* AE360: purely informational empty states are quiet, compact reading
+ * surfaces. Keep the existing actionable/illustrated layouts intact. The
+ * legacy decorative initial is not a status indicator. */
+.m26-shell[data-m26-role] .m26-workspace :is(.m26-empty,.m26-admin-empty):has(>h3):has(>p):not(:has(> :not(h3,p,.m26-empty-mark))):not(:has(a,button,input,select,textarea,summary,[tabindex],[contenteditable])){
+  min-height:0;
+  min-block-size:0;
+  justify-items:start;
+  align-content:start;
+  text-align:start;
+  gap:.35rem;
+  padding:clamp(.85rem,2vw,1.25rem);
+}
+.m26-shell[data-m26-role] .m26-workspace :is(.m26-empty,.m26-admin-empty):has(>h3):has(>p):not(:has(> :not(h3,p,.m26-empty-mark))):not(:has(a,button,input,select,textarea,summary,[tabindex],[contenteditable])) > .m26-empty-mark[aria-hidden="true"]{
+  display:none;
+}
+.m26-shell[data-m26-role] .m26-workspace :is(.m26-empty,.m26-admin-empty):has(>h3):has(>p):not(:has(> :not(h3,p,.m26-empty-mark))):not(:has(a,button,input,select,textarea,summary,[tabindex],[contenteditable])) > :is(h3,p){
+  margin:0;
+  overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role] .m26-workspace :is(.m26-empty,.m26-admin-empty):has(>h3):has(>p):not(:has(> :not(h3,p,.m26-empty-mark))):not(:has(a,button,input,select,textarea,summary,[tabindex],[contenteditable])) > p{
+  font-size:max(1rem,16px);
 }
 
 /* Existing status notices retain error/pending/warning semantics. Avoid a
@@ -5779,9 +5807,20 @@ m26-echart[data-density="compact"]{
 .m26-next-session-premium-review p{margin:.15rem 0;line-height:1.5}
 .m26-next-session-premium-review ul{list-style:none;margin:0;padding:0;display:grid;gap:.65rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))}
 .m26-next-session-premium-review li{min-width:0;border-left:2px solid #C5A059;padding:.14rem .75rem;display:grid;align-content:start;gap:.24rem}
-.m26-next-session-premium-review li strong{font-size:.89rem}
-.m26-next-session-premium-review li p{font-size:.83rem}
-.m26-next-session-premium-review small{display:block;opacity:.82;font-size:.72rem;line-height:1.5}
+.m26-next-session-premium-review li strong{font-size:1rem}
+.m26-next-session-premium-review li p{font-size:.9rem}
+.m26-next-session-premium-review small{display:block;color:var(--iberfit-color-text-secondary);font-size:.875rem;line-height:1.5}
+.m26-coach-cue-observations{display:grid;gap:0;margin:.25rem 0 0;min-width:0;font-size:.875rem;line-height:1.45}
+.m26-coach-cue-observations>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:.5rem;padding:.4rem 0;border-top:1px solid var(--iberfit-color-border);min-width:0}
+.m26-coach-cue-observations dt{font-weight:600;overflow-wrap:anywhere}
+.m26-coach-cue-observations dd{margin:0;min-width:0;font-variant-numeric:tabular-nums}
+.m26-coach-cue-comparison{width:100%;table-layout:fixed;border-collapse:collapse;font-size:.875rem;line-height:1.45;font-variant-numeric:tabular-nums;margin-top:.25rem}
+.m26-coach-cue-comparison :is(th,td){padding:.4rem .2rem;text-align:start;vertical-align:top;overflow-wrap:anywhere;border-bottom:1px solid var(--iberfit-color-border)}
+.m26-coach-cue-comparison thead th{color:var(--iberfit-color-text-secondary);font-weight:500}
+.m26-coach-cue-comparison thead th:first-child{width:36%}
+.m26-coach-cue-comparison tbody th{font-weight:600}
+.m26-coach-cue-comparison tbody tr:last-child :is(th,td){border-bottom:0}
+.m26-next-session-checkin-status[data-checkin-freshness]:not([data-checkin-freshness="recent"]){color:var(--iberfit-color-text-secondary)}
 .m45-client-service-assists .m45-compose-assist-actions{flex-wrap:wrap}
 @media(max-width:520px){.m26-next-session-premium-review{gap:.8rem}.m26-next-session-premium-review ul{grid-template-columns:1fr}}
 
@@ -5935,21 +5974,21 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 /* SIGNATURE · period reading, one quiet editorial surface per metric. */
 .m26-period-story{min-width:0;margin-block:.8rem 1rem;padding:1rem 0;border-block:1px solid var(--iberfit-color-border)}
 .m26-period-story>.m26-eyebrow{margin:0;color:var(--iberfit-color-text-secondary)}
-.m26-period-story-dates{margin:.15rem 0 .65rem;color:var(--iberfit-color-text-subtle);font-size:.8rem;font-variant-numeric:tabular-nums}
+.m26-period-story-dates{margin:.15rem 0 .65rem;color:var(--iberfit-color-text-subtle);font-size:.875rem;font-variant-numeric:tabular-nums}
 .m26-period-story-lead{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .75rem;padding:.3rem 0 .9rem}
 .m26-period-story-lead>strong{font-size:clamp(1.65rem,3.4vw,2.45rem);line-height:1.1;color:var(--iberfit-color-text-primary);font-weight:650;font-variant-numeric:tabular-nums}
-.m26-period-story-lead>div{display:grid;gap:.15rem;color:var(--iberfit-color-text-secondary);font-size:.82rem}
+.m26-period-story-lead>div{display:grid;gap:.15rem;color:var(--iberfit-color-text-secondary);font-size:.875rem}
 .m26-period-story-lead small{color:var(--iberfit-color-text-subtle);font-variant-numeric:tabular-nums}
 .m26-period-coverage{width:100%;height:.55rem;appearance:none;background:transparent;border:0;accent-color:var(--iberfit-color-accent)}
 .m26-period-coverage:not([hidden]){display:block}
 .m26-period-coverage::-webkit-meter-bar{background:var(--iberfit-color-border);border:0;border-radius:2px}
 .m26-period-coverage::-webkit-meter-optimum-value{background:var(--iberfit-color-accent);border-radius:2px}
 .m26-period-coverage::-moz-meter-bar{background:var(--iberfit-color-accent);border-radius:2px}
-.m26-period-coverage-note{margin:.35rem 0 .8rem;font-size:.78rem;color:var(--iberfit-color-text-secondary);line-height:1.4}
+.m26-period-coverage-note{margin:.35rem 0 .8rem;font-size:.875rem;color:var(--iberfit-color-text-secondary);line-height:1.5}
 @media(forced-colors:active){.m26-period-coverage{appearance:auto;accent-color:auto}}
 .m26-period-story-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:.75rem;margin:0;padding:.8rem 0;border-block-start:1px solid var(--iberfit-color-border)}
 .m26-period-story-metrics>div{min-width:0;overflow-wrap:anywhere}
-.m26-period-story-metrics dt,.m26-period-story-metrics small{font-size:.76rem;color:var(--iberfit-color-text-subtle)}
+.m26-period-story-metrics dt,.m26-period-story-metrics small{font-size:.875rem;color:var(--iberfit-color-text-subtle)}
 .m26-period-story-metrics dd{margin:.22rem 0;color:var(--iberfit-color-text-primary);font-size:clamp(1rem,1.6vw,1.28rem);font-weight:650;line-height:1.25;font-variant-numeric:tabular-nums}
 .m26-period-story>.m26-data-footnote{margin:.15rem 0 0}
 [data-m26-period-trust]{min-width:0}
@@ -5973,10 +6012,10 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 .m26-live-set-journey-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.25rem .65rem;margin-block-end:.5rem}
 .m26-live-set-journey-heading strong{font-size:.8rem;font-weight:650;color:var(--iberfit-color-text-primary)}
 .m26-live-set-journey-heading small{font-size:.75rem;color:var(--iberfit-color-text-secondary);font-variant-numeric:tabular-nums}
-.m26-live-set-journey-marks{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,3.8rem),1fr));gap:.3rem;margin:0;padding:0}
+.m26-live-set-journey-marks{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,4.25rem),1fr));gap:.3rem;margin:0;padding:0}
 .m26-live-set-journey-marks>li{display:grid;justify-items:center;align-content:center;gap:.16rem;min-width:0;min-height:2.6rem;padding:.25rem .1rem;border:1px solid var(--iberfit-color-border);border-radius:.35rem;color:var(--iberfit-color-text-secondary);font-variant-numeric:tabular-nums}
 .m26-live-set-journey-marks>li>span{font-size:1rem;line-height:1;font-weight:650}
-.m26-live-set-journey-marks>li>small{font-size:.65rem;line-height:1.2;overflow-wrap:anywhere}
+.m26-live-set-journey-marks>li>small{font-size:.75rem;line-height:1.3;overflow-wrap:anywhere}
 .m26-live-set-journey-marks>[data-set-journey-state="recorded"]{background:color-mix(in srgb,var(--iberfit-color-accent) 12%,transparent);border-color:var(--iberfit-color-accent);color:var(--iberfit-color-text-primary)}
 .m26-live-set-journey-marks>[data-set-journey-state="skipped"]{border-style:dashed}
 .m26-live-set-journey-marks>[aria-current="step"]{outline:2px solid var(--iberfit-color-accent);outline-offset:1px}
@@ -6014,6 +6053,7 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 .m26-evolution-story-chapters>section>strong{font-size:clamp(1.85rem,3.6vw,2.8rem);letter-spacing:-.035em}
 .m26-evolution-training-window{display:grid;gap:.15rem;font-size:.78rem;color:var(--iberfit-color-text-secondary);font-variant-numeric:tabular-nums;margin:.3rem 0 .7rem}
 .m26-evolution-training-window>span{color:var(--iberfit-color-text-subtle)}
+.m26-evolution-training-window>small{font-size:var(--iberfit-font-size-xs,.75rem);line-height:1.4;overflow-wrap:anywhere}
 .m26-period-story-metrics dd>span,.m26-period-story-metrics dd>small{display:block}
 .m26-period-story-metrics dd>small{font-weight:400;margin-block-start:.25rem}
 .m26-period-story-lead>strong{letter-spacing:-.025em}
@@ -6180,3 +6220,11 @@ m26-exercise-anatomy{display:block;min-width:0;padding:.25rem 0 .65rem}
 /* Account for the shell's responsive visual scale, not only CSS box size. */
 .m26-shell[data-m26-role="client"] .m26-panel>.m26-confirmed-training-archive>summary,
 .m26-shell[data-m26-role="client"] .m26-panel>.m26-confirmed-training-archive :is(.m26-activity-history-navigation>button,.m26-activity-history-search>button,.m26-activity-history-search input[type="date"],.m26-activity-filter select,.m26-activity-reset){min-height:52px;min-block-size:52px}
+
+/* ULTIMATE · historical omission is a decision, never a pending set. */
+.m26-session-live-v3 .m26-session-omitted-review{display:grid;gap:.65rem;min-inline-size:0;padding:1rem;border:1px solid var(--iberfit-color-border);border-inline-start:3px solid var(--iberfit-color-accent);border-radius:.5rem;background:var(--iberfit-color-surface-raised);margin-block:.5rem .9rem}
+.m26-session-live-v3 .m26-session-omitted-review h3,.m26-session-live-v3 .m26-session-omitted-review p{margin:0;overflow-wrap:anywhere;color:var(--iberfit-color-text-primary)}
+.m26-session-live-v3 .m26-session-omitted-review p{font-size:.95rem;line-height:1.5;white-space:pre-wrap}
+.m26-shell:is([data-m26-role="client"],[data-m26-role="coach"]) .m26-workspace .m26-session-live-v3 .m26-session-omitted-review>button{min-height:48px;min-block-size:48px;min-inline-size:0;white-space:normal;overflow-wrap:anywhere}
+.m26-session-live-v3 .m26-session-omitted-review button:focus-visible{outline:2px solid var(--iberfit-color-focus);outline-offset:3px}
+@media(forced-colors:active){.m26-session-live-v3 .m26-session-omitted-review{border-color:CanvasText}.m26-session-live-v3 .m26-session-omitted-review button:focus-visible{outline-color:Highlight}}

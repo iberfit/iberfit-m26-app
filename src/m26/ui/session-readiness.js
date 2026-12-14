@@ -409,12 +409,13 @@ export function enhanceSessionReadiness({root,viewModel,state,now=new Date()}={}
   return true;
 }
 
-export function sessionFocusPlan({state='',hasCompleteSet=false,hasNext=false}={}){
+export function sessionFocusPlan({state='',hasCompleteSet=false,hasNext=false,hasOmitted=false}={}){
   const normalized=String(state||'').trim().toLowerCase();
   if(normalized==='ready')return Object.freeze({state:normalized,targetSelector:'[data-session-action="start"]',fallbackLabel:'Iniciar sesión'});
   if(normalized==='feedback')return Object.freeze({state:normalized,targetSelector:'[data-session-action="finish"]',fallbackLabel:'Finalizar y guardar'});
   if(normalized==='paused')return Object.freeze({state:normalized,targetSelector:'[data-session-action="resume"]',fallbackLabel:'Reanudar sesión'});
   if(['active','rest'].includes(normalized)){
+    if(hasOmitted&&hasNext)return Object.freeze({state:normalized,targetSelector:'[data-session-action="next"]',fallbackLabel:'Conservar omisión y continuar'});
     if(hasCompleteSet)return Object.freeze({state:normalized,targetSelector:'[data-session-action="complete-set"]',fallbackLabel:'Completar serie'});
     if(hasNext)return Object.freeze({state:normalized,targetSelector:'[data-session-action="next"]',fallbackLabel:normalized==='rest'?'Continuar ahora':'Continuar'});
   }
@@ -630,7 +631,7 @@ function buildFocusDock(document,live,plan,role='client'){
   const secondarySelectors=sessionFocusSecondarySelectors({
     state:plan.state,
     role,
-    hasRepeat:Boolean(live.querySelector?.('[data-session-action="repeat-previous-set"]')),
+    hasRepeat:!live.querySelector?.('[data-session-omitted-review]')&&Boolean(live.querySelector?.('[data-session-action="repeat-previous-set"]')),
     hasRestMinus:Boolean(live.querySelector?.('[data-session-action="rest-minus"]')),
     hasRestPlus:Boolean(live.querySelector?.('[data-session-action="rest-plus"]')),
   });
@@ -667,6 +668,7 @@ function refreshSessionFocus(root){
     state:liveState,
     hasCompleteSet:Boolean(live.querySelector('[data-session-action="complete-set"]')),
     hasNext:Boolean(live.querySelector('[data-session-action="next"]')),
+    hasOmitted:Boolean(live.querySelector('[data-session-omitted-review]')),
   });
   void syncWakeLock(root,ACTIVE_WAKE_STATES.has(liveState));
   if(!plan)return false;

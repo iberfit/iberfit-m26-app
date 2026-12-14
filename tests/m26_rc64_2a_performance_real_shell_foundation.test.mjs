@@ -105,7 +105,7 @@ test('RC64.2A disabled runtime uses external critical CSS and does not fetch ful
   assert.match(entry,/if\(runtime\.enabled\)\{\s*installMinimalAuthBootstrap\(\);/u);
   assert.match(entry,/if\(shouldLoadFullApplicationImmediately\([\s\S]*?startBootstrapWatchdog\(\);/u);
   assert.match(entry,/enableMinimalAuthShell\(\{reveal:true\}\)/u);
-  assert.match(entry,/if\(minimalAuthInstalled&&!minimalAuthBusy\)surfaceDeferredFullAppFailure\(error\)/u);
+  assert.match(entry,/if\(preauthDecisionKnown&&minimalAuthInstalled&&!minimalAuthBusy\)surfaceDeferredFullAppFailure\(error\)/u);
   assert.match(entry,/else renderBootstrapRecovery\(error\)/u);
   assert.doesNotMatch(index,/href="\/src\/m26\/design\/adaptive-layout\.css"/u);
   assert.match(entry,/const pendingHref=link\.getAttribute\('data-href'\)/u);
@@ -157,7 +157,7 @@ test('RC64.2A initial HTML starts in checking state and disabled runtime settles
   assert.match(entry,/function settleDisabledAuthShell\(\)/u);
   assert.match(entry,/data-auth-state','unavailable'/u);
   assert.match(entry,/Acceso no disponible temporalmente\./u);
-  assert.match(entry,/else\{\s*settleDisabledAuthShell\(\);/u);
+  assert.match(entry,/if\(!globalThis\.__IBERFIT_M26_RUNTIME__\)renderBootstrapRecovery\(new Error\('M26_RUNTIME_CONFIG_UNAVAILABLE'\)\);\s*else settleDisabledAuthShell\(\);/u);
   assert.match(entry,/import\('\/src\/m26\/app\/application\.js'\)/u);
   assert.match(entry,/M26_BOOTSTRAP_MODULE_TIMEOUT/u);
 });

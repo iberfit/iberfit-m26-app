@@ -11,7 +11,12 @@ test('login nativo usa el isotipo real, mostrar contraseña y recordar sólo cor
   const html=renderAccessUi({backendReady:true,qaOnly:false,host:'app.iberfit.cl'});
 
   assert.match(html,/class="m26-auth-brand"/u);
-  assert.match(html,/class="m26-auth-logo"[\s\S]*?src="\/public\/isotipo-iberfit\.png"/u);
+  assert.match(html,/class="m26-auth-logo"[\s\S]*?src="\/m26\/assets\/brand\/2027\/iberfit-firma-oscuro\.png"\s+srcset="\/m26\/assets\/brand\/2027\/iberfit-firma-oscuro\.svg 1x"/u);
+  const initial=fs.readFileSync('public/m26/index.html','utf8');
+  for(const asset of ['iberfit-firma-oscuro.png','iberfit-firma-oscuro.svg']){
+    assert.ok(initial.includes('/m26/assets/brand/2027/'+asset));
+    assert.ok(fs.existsSync('public/m26/assets/brand/2027/'+asset));
+  }
   assert.match(html,/data-password-toggle/u);
   assert.match(html,/aria-label="Mostrar contraseña"/u);
   assert.match(html,/name="rememberEmail"/u);

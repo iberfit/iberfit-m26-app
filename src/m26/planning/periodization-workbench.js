@@ -6,6 +6,7 @@ import {normalizeAppointmentStatus} from '../domain/appointment.js';
 import {readGoalMeasurement,GOAL_UNITS} from './goal-measurement.js';
 import {buildGoalMeasurementReview,goalReviewText} from './goal-review.js';
 import {buildReportCycleObjective} from '../workflows/report-cycle-objective.js';
+import {cycleCivilDate} from '../workflows/planning-workflow.js';
 const unwrap=x=>x?.body&&typeof x.body==='object'&&!Array.isArray(x.body)?{...x,...x.body}:x||{};
 const val=(x,...fields)=>fields.map(k=>x?.[k]).find(v=>v!==null&&v!==undefined&&v!=='')??null;
 const scopes=x=>[x,x?.body].filter(v=>v&&typeof v==='object'&&!Array.isArray(v));
@@ -79,7 +80,8 @@ export function buildPeriodizationSnapshot(state,clientId,{cycle,now=new Date()}
   const today=isoOf(now);
   if(!today)return null;
   const weeklyFrequency=consistentEvidence(cycleRows,['weeklyFrequency','weekly_frequency'],v=>evidenceNumber(v,{min:1,max:14,integer:true}));
-  const civilBoundary=v=>typeof v==='string'?dayMs(v.slice(0,10)):null;
+  // Match cycle validation, including historical ISO timestamps and Date values.
+  const civilBoundary=cycleCivilDate;
   const start=consistentEvidence(cycleRows,['startDate','start_date'],civilBoundary);
   const end=consistentEvidence(cycleRows,['endDate','end_date'],civilBoundary);
   if(start===null||end===null||end<start)return null;
@@ -270,38 +272,50 @@ function renderCycleFrequencyReview(review){
 export function renderPeriodizationBoard(snapshot,{role='coach',compact=false,datedDecision=null}={}){
   if(!snapshot)return '';
   const coach=['coach','admin'].includes(String(role||'').trim().toLowerCase());
+  // Keep the same scale across the entire cycle, but focus the chart on the
+  // current week (or the first/last weeks outside the cycle). Every exact
+  // observation remains available in a native, keyboard-accessible disclosure.
   const max=Math.max(1,...snapshot.weeks.map(w=>w.completed));
-  const bars=snapshot.weeks.map(w=>'<div class="m28-week'+(w.phase==='future'?' is-future':w.phase==='current'?' is-current':'')+'" aria-label="Semana '+w.index+': '+(w.phase==='future'?'Pendiente de comenzar':w.completed+' sesiones confirmadas')+'; '+w.scheduled+' citas confirmadas">'
-    +'<span class="m28-week-bar m28-week-bar-level-'+Math.max(0,Math.min(10,Math.round(10*w.completed/max)))+'" aria-hidden="true"></span>'
-    +'<small>'+w.index+'</small></div>').join('');
+  const windowSize=8;
+  const focus=snapshot.currentWeek??(snapshot.asOfLocalDate<snapshot.start?1:snapshot.weeks.length);
+  const first=Math.max(0,Math.min(snapshot.weeks.length-windowSize,focus-4));
+  const chartWeeks=snapshot.weeks.slice(first,first+windowSize);
+  const bars=chartWeeks.map(w=>'<li class="m28-week'+(w.phase==='future'?' is-future':w.phase==='current'?' is-current':'')+'" data-m28-chart-week="'+w.index+'"'+(w.phase==='current'?' aria-current="true"':'')+'>'
+    +(w.phase==='future'?'<span class="m28-week-value" data-m28-week-future title="Sin comenzar"><span aria-hidden="true">—</span><span class="m28-week-label">Sin comenzar</span></span>':'<span class="m28-week-value" data-m28-week-value>'+fmt(w.completed)+'</span>')
+    +'<span class="m28-week-bar m28-week-bar-level-'+Math.max(w.completed>0?1:0,Math.min(10,Math.round(10*w.completed/max)))+'" aria-hidden="true"></span>'
+    +'<small><span class="m28-week-label">Semana </span>'+w.index+'</small></li>').join('');
+  const chart='<div class="m28-week-figure"><div class="m28-week-chart-heading"><h3>Sesiones confirmadas por semana</h3><p data-m28-chart-range><span>Semanas mostradas</span> '+chartWeeks[0].index+'–'+chartWeeks.at(-1).index+' / '+snapshot.weeks.length+'</p></div>'
+    +'<ol class="m28-week-chart" aria-label="Sesiones confirmadas por semana">'+bars+'</ol>'
+    +'<p class="m26-data-footnote">Las barras muestran sesiones confirmadas; las semanas futuras no tienen resultados. Las citas son un conteo independiente.</p></div>';
   const parts=snapshot.blocks.map(b=>'<div class="m28-block"><strong>Bloque '+b.index+'</strong>'
     +'<span>'+escape(b.start)+' — '+escape(b.end)+'</span>'
     +'<small>'+b.completed+' sesiones realizadas · '+b.scheduled+' citas confirmadas</small></div>').join('');
   const weekly=snapshot.currentWeek?snapshot.weeks[snapshot.currentWeek-1]:null;
-  const selected=weekly?'<span>Semana actual '+weekly.index+' de '+snapshot.weeks.length+'</span>'
+  const selected=weekly?'<span>Semana actual</span> '+weekly.index+' / '+snapshot.weeks.length
     :'<span>Fuera de las fechas del ciclo</span>';
-  const totals='<div class="m28-period-stats"><span><strong>'+fmt(snapshot.completed)+'</strong> sesiones realizadas</span>'
-    +'<span><strong>'+fmt(snapshot.scheduled)+'</strong> citas confirmadas</span>'
-    +'<span><strong>'+snapshot.weeks.length+'</strong> semanas</span></div>';
+  const totals='<div class="m28-period-stats"><span><strong>'+fmt(snapshot.completed)+'</strong><small>Sesiones realizadas</small></span>'
+    +'<span><strong>'+fmt(snapshot.scheduled)+'</strong><small>Citas confirmadas</small></span>'
+    +'<span><strong>'+snapshot.weeks.length+'</strong><small>Semanas</small></span></div>';
   const frequency=Number.isSafeInteger(snapshot.weeklyFrequency)
-    ?'<p class="m28-frequency"><strong>Frecuencia acordada:</strong> '+fmt(snapshot.weeklyFrequency)+' / semana'
-      +(weekly&&Number.isSafeInteger(weekly.agreedFrequency)?'<span>'+fmt(weekly.completed)+' sesiones confirmadas esta semana</span>':'')+'</p>':'';
+    ?'<p class="m28-frequency"><strong>Frecuencia acordada:</strong> '+fmt(snapshot.weeklyFrequency)+' <span class="m28-frequency-unit">/ semana</span>'
+      +(weekly&&Number.isSafeInteger(weekly.agreedFrequency)?'<span>'+fmt(weekly.completed)+' <span class="m28-frequency-label">sesiones confirmadas esta semana</span></span>':'')+'</p>':'';
   const actions=coach&&!compact?'<div class="m26-inline-actions"><button type="button" data-m26-area="sesion">Preparar sesión</button><button type="button" data-m26-area="agenda">Asignar en agenda</button><button type="button" data-m26-area="progreso">Ver evolución</button></div>':'';
   const professionalBlockReview=String(role||'').trim().toLowerCase()==='coach'&&!compact;
   const datedCounts=coach&&!compact?datedWeekCounts(snapshot,datedDecision):null;
   const allBlocks='<div class="m28-block-grid">'+parts+'</div>';
   const overview=compact?'':professionalBlockReview?'<details class="m28-dated-days m28-all-blocks"><summary>Ver todos los bloques del ciclo</summary>'+allBlocks+'</details>':allBlocks;
-  const detailed=coach&&!compact?'<details class="m28-period-week-detail"><summary>Cargas y RPE por semana · evidencias confirmadas</summary>'
-    +'<div class="m28-week-rows">'+snapshot.weeks.map(w=>'<div><strong>S'+w.index+'</strong><span>'+(w.phase==='future'?'Pendiente de comenzar':w.completed+' sesiones')+'</span>'
-      +'<span>RPE '+(w.rpe===null?'—':fmt(w.rpe,{decimals:1}))+'<small>'+ (Number.isSafeInteger(w.rpeSamples)&&w.completed>0?' · '+fmt(w.rpeSamples)+' de '+fmt(w.completed)+' sesiones con RPE':'')+'</small></span>'
-      +'<span>Volumen registrado '+(w.strengthVolume===null?'Sin kg verificables':fmt(w.strengthVolume)+' kg·rep'+(w.strengthCoverage==='partial'?' (parcial)':''))+'<small> · '+ (Number.isSafeInteger(w.observedSets)&&w.observedSets>0?fmt(w.strengthSets)+' de '+fmt(w.observedSets)+' registros con kg y repeticiones':'Sin registros de series medidos')+'</small></span></div>').join('')+'</div></details>':'';
-  return '<section class="m26-panel m28-periodization" data-m28-periodization aria-label="Periodización del ciclo">'
-    +'<div class="m26-panel-heading"><div><p class="m26-eyebrow">Planificación por bloques</p><h2>'+escape(snapshot.cycleName)+'</h2>'
+  const detailed='<details class="m28-period-week-detail"><summary>Ver detalle de todas las semanas</summary>'
+    +'<div class="m28-week-rows">'+snapshot.weeks.map(w=>'<section class="m28-week-record" data-m28-week-record="'+w.index+'"'+(w.phase==='current'?' aria-current="true"':'')+'><header><h4><span>Semana</span> '+w.index+'</h4><p><time datetime="'+escape(w.start)+'">'+escape(w.start)+'</time> — <time datetime="'+escape(w.end)+'">'+escape(w.end)+'</time></p>'+(w.phase==='current'?'<small>Semana actual</small>':w.phase==='future'?'<small>Pendiente de comenzar</small>':'')+'</header>'
+      +'<dl><div><dt>Sesiones confirmadas</dt><dd>'+(w.phase==='future'?'—':fmt(w.completed))+'</dd></div><div><dt>Citas confirmadas visibles</dt><dd>'+fmt(w.scheduled)+'</dd></div>'
+      +(coach&&!compact?'<div><dt>RPE</dt><dd>'+(w.rpe===null?'—':fmt(w.rpe,{decimals:1}))+'<small>'+ (Number.isSafeInteger(w.rpeSamples)&&w.completed>0?' · '+fmt(w.rpeSamples)+' de '+fmt(w.completed)+' sesiones con RPE':'')+'</small></dd></div>'
+      +'<div><dt>Volumen registrado</dt><dd>'+(w.strengthVolume===null?'Sin kg verificables':fmt(w.strengthVolume)+' kg·rep'+(w.strengthCoverage==='partial'?' (parcial)':''))+'<small> · '+ (Number.isSafeInteger(w.observedSets)&&w.observedSets>0?fmt(w.strengthSets)+' de '+fmt(w.observedSets)+' registros con kg y repeticiones':'Sin registros de series medidos')+'</small></dd></div>':'')+'</dl></section>').join('')+'</div></details>';
+  return '<section class="m26-panel m28-periodization" data-m28-periodization aria-label="'+(coach?'Periodización del ciclo':'Tu ciclo de entrenamiento')+'">'
+    +'<div class="m26-panel-heading"><div><p class="m26-eyebrow">'+(coach?'Planificación por bloques':'Tu ciclo de entrenamiento')+'</p><h2>'+escape(snapshot.cycleName)+'</h2>'
     +'<p>'+escape(snapshot.start)+' — '+escape(snapshot.end)+' · '+selected+'</p></div></div>'
     +(snapshot.goal?'<p class="m28-cycle-goal"><strong>Objetivo acordado:</strong> '+escape(snapshot.goal)+'</p>':'')
     +renderMeasurableGoalSummary(snapshot.goalMeasurement)
     +renderGoalReview(snapshot.goalReview)
-    +totals+frequency+(coach?renderCycleFrequencyReview(snapshot.frequencyReview):'')+'<div class="m28-week-chart" role="img" aria-label="Sesiones terminadas y confirmadas por semana">'
-    +bars+'</div><p class="m26-data-footnote">Cada bloque contiene hasta cuatro semanas desde el inicio del ciclo. Barras: sesiones ejecutadas y confirmadas, no carga fisiológica. Las semanas futuras se muestran con trazo discontinuo; la frecuencia acordada no es una tasa de adherencia. Citas y ejecuciones son conteos independientes dentro de las fechas del ciclo, no una atribución a la prescripción. El volumen suma únicamente registros con kg y repeticiones verificables; no equivale a la carga externa total ni permite comparar bases de carga distintas.</p>'
+    +totals+frequency+(coach?renderCycleFrequencyReview(snapshot.frequencyReview):'')+chart
+    +'<p class="m26-data-footnote">Cada bloque contiene hasta cuatro semanas desde el inicio del ciclo. La frecuencia acordada no es una tasa de adherencia. Citas y ejecuciones son conteos independientes dentro de las fechas del ciclo, no una atribución a la prescripción.</p>'+(coach&&!compact?'<p class="m26-data-footnote">El volumen suma únicamente registros con kg y repeticiones verificables; no equivale a la carga externa total ni permite comparar bases de carga distintas.</p>':'')
     +(coach&&!compact?renderWeeklyPlanningReview(snapshot,datedCounts):'')+(professionalBlockReview?renderCoachBlockReview(snapshot,datedCounts):'')+overview+detailed+actions+'</section>';
 }

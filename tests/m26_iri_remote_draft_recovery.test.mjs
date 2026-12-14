@@ -139,10 +139,12 @@ test('conflicto remoto queda bloqueado hasta una elección explícita y nunca en
 test('IRI fuerza un último respaldo local antes de pagehide o desmontaje sin depender de red',()=>{
   const workflow=read('src/m26/app/workflow-controller.js');
   const application=read('src/m26/app/application.js');
+  assert.match(workflow,/const tasks=\[conflictSnapshots\]/);
   assert.match(workflow,/async function flushLocalDrafts\(\)/u);
   assert.match(workflow,/clearTimeout\(iriSaveTimer\)/u);
   assert.match(workflow,/clearTimeout\(iriRemoteSaveTimer\)/u);
   assert.match(workflow,/saveIriDraft\(\{silent:true,syncRemote:false\}\)/u);
+  assert.match(workflow,/async function flushLocalDrafts\(\)\{[^}]*const conflictSnapshots=snapshotConflictRecoveries\(\);/u);
   assert.match(workflow,/function onPageHide\(\)\{void flushLocalDrafts\(\);\}/u);
   assert.match(workflow,/flushLocalDrafts,/u);
   assert.match(application,/destroyControllers\(\{preserveWorkflowDrafts=true\}=\{\}\)/u);

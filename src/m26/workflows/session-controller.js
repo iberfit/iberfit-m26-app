@@ -7,7 +7,7 @@ import {
   finishExecution,buildExecutionCommand,buildStartExecutionCommand,
   buildProgressExecutionCommand,buildPauseExecutionCommand,buildResumeExecutionCommand,buildCancelExecutionCommand,
   markExecutionSync,previousSetDraftValues,quickRepeatDraftCompatible,previousSetReviewDraftValues,plannedSetDraftValues,suggestedSetDraftValues,repeatPreviousSet,addExtraSetAndAdvance,getActiveSetDraft,updateActiveSetDraft,getFinalFeedbackDraft,updateFinalFeedbackDraft,
-  currentStep,executionResultForStep,hasNextExecutionStep,advanceExpiredRest
+  currentStep,executionResultForStep,skippedSetForStep,hasNextExecutionStep,advanceExpiredRest
 } from './session-execution.js';
 import { runAction } from '../ui/action-state.js';
 import { createLiveTelemetryController } from '../wearables/live-telemetry.js';
@@ -809,10 +809,11 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   // Serialize shell auto-start and the explicit start action across renders.
   let startPending=false;
   let exitPending=false;
-  let sessionClockTimer=null,previousRestSample=null;
+  let sessionClockTimer=null,sessionClockLease=null,previousRestSample=null,pageSuspended=false;
+  function clockForeground(){return mounted&&!pageSuspended&&visibilityTarget?.visibilityState!=='hidden';}
   let coachRestTimer=null,coachRestTimerSignature=null,coachRestTimerContext=null,coachRestSuppressedSignature=null,coachRestAdvancePending=false;
   function emitSessionHaptic(kind){
-    if(!mounted||visibilityTarget?.visibilityState==='hidden')return;
+    if(!clockForeground())return;
     if(!root.querySelector?.('[data-session-live-state]'))return;
     try{
       const EventType=root.ownerDocument?.defaultView?.CustomEvent||globalThis.CustomEvent;
@@ -821,6 +822,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   }
   function stopSessionClockTicker(){
     previousRestSample=null;
+    sessionClockLease=null;
     if(sessionClockTimer===null)return;
     clockTarget?.clearInterval?.(sessionClockTimer);
     sessionClockTimer=null;
@@ -866,15 +868,16 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     const now=Date.now();
     const rest=restRemainingSeconds(execution,now);
     const eligible=execution.status==='active'&&execution.syncStatus==='clean'&&!execution.pendingOperationIds?.length
-      &&visibilityTarget?.visibilityState!=='hidden'&&Boolean(execution.restUntil);
+      &&clockForeground()&&Boolean(execution.restUntil)&&!execution.reviewingHistory;
     const owner=String(context?.actor?.userId||'')+':'+String(context?.actor?.role||'');
     const deadline=execution.restUntil;
     const previous=previousRestSample;
-    previousRestSample=eligible?{execution,owner,deadline,rest}:null;
-    if(eligible&&previous?.execution===execution&&previous.owner===owner&&previous.deadline===deadline
-      &&previous.rest>0&&rest===0)emitSessionHaptic('restComplete');
-    if(elapsedNode)elapsedNode.textContent=formatDuration(executionElapsedMs(execution,now));
-    if(restNode)restNode.textContent=rest>0?`${rest} s`:'—';
+    const position=JSON.stringify([execution.clientId,execution.id,execution.index,execution.setIndex]);
+    previousRestSample=eligible?{execution,owner,position,bus:context.commandBus,deadline,rest}:null;
+    if(eligible&&previous?.execution===execution&&previous.owner===owner&&previous.position===position
+      &&previous.bus===context.commandBus&&previous.deadline===deadline&&previous.rest>0&&rest===0)emitSessionHaptic('restComplete');
+    if(elapsedNode){const text=formatDuration(executionElapsedMs(execution,now));if(elapsedNode.textContent!==text)elapsedNode.textContent=text;}
+    if(restNode){const text=rest>0?`${rest} s`:'—';if(restNode.textContent!==text)restNode.textContent=text;}
     if(restCountdownNode){
       const text=rest>0?`${rest} s`:'0 s';
       if(restCountdownNode.textContent!==text)restCountdownNode.textContent=text;
@@ -937,6 +940,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     return true;
   }
   function ensureSessionClockTicker(context=getContext()){
+    if(!clockForeground()){stopSessionClockTicker();return;}
     const execution=context?.execution;
     const hasClock=syncSessionClock(context);
     if(!hasClock||execution?.status!=='active'||visibilityTarget?.visibilityState==='hidden'){
@@ -944,9 +948,12 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
       return;
     }
     if(sessionClockTimer!==null||typeof clockTarget?.setInterval!=='function')return;
+    const lease={};sessionClockLease=lease;
     sessionClockTimer=clockTarget.setInterval(()=>{
+      if(sessionClockLease!==lease)return;
+      if(!clockForeground()){stopSessionClockTicker();return;}
       const latest=getContext();
-      if(!syncSessionClock(latest)||latest?.execution?.status!=='active'||visibilityTarget?.visibilityState==='hidden'){
+      if(!syncSessionClock(latest)||latest?.execution?.status!=='active'){
         stopSessionClockTicker();
       }
     },1000);
@@ -1031,7 +1038,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   function scheduleCoachRestAutoAdvance(context=getContext()){
     if(coachRestAdvancePending)return;
     const execution=context?.execution;
-    if(!coachRestTransitionEligible(context,{hidden:visibilityTarget?.visibilityState==='hidden',busy:sessionActionPending||startPending||exitPending})){
+    if(!coachRestTransitionEligible(context,{hidden:!clockForeground(),busy:sessionActionPending||startPending||exitPending})){
       cancelCoachRestAutoAdvance();
       return;
     }
@@ -1065,7 +1072,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
       const latest=getContext();
       if(!sameLiveExecutionOwner(scheduled,latest)||coachRestSignature(latest)!==signature||coachRestSuppressedSignature===signature)return;
       if(
-        visibilityTarget?.visibilityState==='hidden'||
+        !clockForeground()||
         restCorrectionInProgress()
       ){
         coachRestSuppressedSignature=signature;
@@ -1245,7 +1252,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
       getActiveSetDraft(context.execution,context.session)
     )return null;
     const step=currentStep(context.execution,context.session);
-    if(!step||executionResultForStep(context.execution,step))return null;
+    if(!step||executionResultForStep(context.execution,step)||skippedSetForStep(context.execution,step))return null;
     const suggestion=suggestedSetDraftValues(context.execution,context.session);
     if(!suggestion?.values)return null;
     fillEmptyControls(root,suggestion.values,{
@@ -1484,8 +1491,14 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     }
     void persistContext(context,{recoveryCheckpoint}).catch(onError);
   }
-  function pagehide(){stopSessionClockTicker();cancelCoachRestAutoAdvance();persistLifecycleContext();}
-  function pageshow(){if(!mounted||visibilityTarget?.visibilityState==='hidden')return;ensureSessionClockTicker(getContext());scheduleCoachRestAutoAdvance(getContext());}
+  function pagehide(){pageSuspended=true;stopSessionClockTicker();cancelCoachRestAutoAdvance();persistLifecycleContext();}
+  function pageshow(){
+    if(!mounted)return;
+    const wasSuspended=pageSuspended;pageSuspended=false;
+    if(visibilityTarget?.visibilityState==='hidden')return;
+    if(wasSuspended)coachRestSuppressedSignature=null;
+    ensureSessionClockTicker(getContext());scheduleCoachRestAutoAdvance(getContext());
+  }
   function visibilitychange(){
     if(visibilityTarget?.visibilityState==='hidden'){
       stopSessionClockTicker();
@@ -1493,6 +1506,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
       persistLifecycleContext();
       return;
     }
+    if(!clockForeground())return;
     coachRestSuppressedSignature=null;
     scheduleCoachRestAutoAdvance(getContext());
     ensureSessionClockTicker(getContext());
@@ -2517,7 +2531,7 @@ async function click(event){
     if(event.target.closest?.('[data-session-feedback-pain]'))syncFeedbackPainControl();
     if(event.target.closest?.('[data-set-field]'))syncQuickRpeControl();
   }
-  return Object.freeze({mount(){if(mounted)return;root.addEventListener('click',captureSessionEntryIntent,true);root.addEventListener('click',click);root.addEventListener('input',input);root.addEventListener('change',change);root.addEventListener('keydown',keydown);root.addEventListener('m26:shell-rendered',onShellRendered);lifecycleTarget?.addEventListener?.('pagehide',pagehide);lifecycleTarget?.addEventListener?.('pageshow',pageshow);visibilityTarget?.addEventListener?.('visibilitychange',visibilitychange);mounted=true;
+  return Object.freeze({mount(){if(mounted)return;root.addEventListener('click',captureSessionEntryIntent,true);root.addEventListener('click',click);root.addEventListener('input',input);root.addEventListener('change',change);root.addEventListener('keydown',keydown);root.addEventListener('m26:shell-rendered',onShellRendered);lifecycleTarget?.addEventListener?.('pagehide',pagehide);lifecycleTarget?.addEventListener?.('pageshow',pageshow);visibilityTarget?.addEventListener?.('visibilitychange',visibilitychange);pageSuspended=false;mounted=true;
       // All delegated click/input/change handlers must exist BEFORE the app
       // advertises its first interactive paint. Avoid a forced full-page layout
       // (sticky topbar measurement) and 8 redundant DOM scans when there is

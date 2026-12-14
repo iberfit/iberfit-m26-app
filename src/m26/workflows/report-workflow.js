@@ -1,7 +1,7 @@
 import {buildPeriodProgressEvidence} from '../engagement/progress-hub.js';
 import {reportCivilDate,isWithinCivilPeriod,parseDateValue,observedCivilDayRuns} from '../domain/civil-date.js';
 import {resolveSantiagoLocalInstant} from '../domain/dated-training-occurrences.js';
-import {openEvolutionReportPreview} from './evolution-report-document.js';
+import {openEvolutionReportPreview,narrativeText} from './evolution-report-document.js';
 import {buildPrivateReportDetail,buildStrengthHistoryIndex,strengthPeriodEvidence} from './report-private-detail.js';
 import {buildTrainingCalendarEvidence,readDatedTrends,buildWellbeingBundle,WELLBEING_BUNDLE_LABEL,wellbeingBundleDescription} from './report-trend-contract.js';
 import {buildReportCycleObjective,cycleObjectiveEvidence,cycleMeasuredGoalEvidence,cycleGoalReviewEvidence} from './report-cycle-objective.js';
@@ -69,7 +69,7 @@ function confirmedActivitySeries(executions,start,end,spanDays){
   }
   return Object.freeze(buckets);
 }
-function reportModel({id,label,ready,reason,periodStart,periodEnd,title,summary,conclusions,recommendations,evidence=[],assessmentId=null,assessmentRevision=null,sourceType=null,sourceId=null,activitySeries=[]}){return Object.freeze({id,label,status:ready?'ready':'insufficient-data',ready:Boolean(ready),reason:ready?null:cleanText(reason,500),periodStart:periodStart||null,periodEnd:periodEnd||null,title:cleanText(title,140),summary:cleanText(summary,2500),conclusions:cleanText(conclusions,2500),recommendations:cleanText(recommendations,2500),evidence:Object.freeze(evidence),assessmentId:assessmentId?String(assessmentId):null,assessmentRevision:normalizedRevision(assessmentRevision),sourceType,sourceId,activitySeries:Object.freeze(activitySeries),coachComment:'',coachCommentLabel:'Comentario del entrenador',dataPolicy:'canonical-only'});}
+function reportModel({id,label,ready,reason,periodStart,periodEnd,title,summary,conclusions,recommendations,evidence=[],assessmentId=null,assessmentRevision=null,sourceType=null,sourceId=null,activitySeries=[]}){return Object.freeze({id,label,status:ready?'ready':'insufficient-data',ready:Boolean(ready),reason:ready?null:cleanText(reason,500),periodStart:periodStart||null,periodEnd:periodEnd||null,title:cleanText(title,140),summary:narrativeText(summary,2500),conclusions:narrativeText(conclusions,2500),recommendations:narrativeText(recommendations,2500),evidence:Object.freeze(evidence),assessmentId:assessmentId?String(assessmentId):null,assessmentRevision:normalizedRevision(assessmentRevision),sourceType,sourceId,activitySeries:Object.freeze(activitySeries),coachComment:'',coachCommentLabel:'Comentario del entrenador',dataPolicy:'canonical-only'});}
 function iriId(record){return recordValue(record,'id');}
 function sessionLabel(record){return cleanText(recordValue(record,'title','name','nombre')||'Sesión IBERFIT',120);}
 function trimTrailingPeriods(value){let end=value.length;while(end>0&&value.charCodeAt(end-1)===46)end--;return value.slice(0,end);}
@@ -518,7 +518,7 @@ export function installPremiumReportUi({scope=globalThis,root=scope?.document?.q
       return;
     }
     const current=browserReportContext(scope);
-    if(destroyed||selection!==selectionVersion||!root.contains?.(form)||current.clientId!==context.clientId||current.role!==context.role)return;
+    if(destroyed||selection!==selectionVersion||pending.isCurrent?.()===false||!root.contains?.(form)||current.clientId!==context.clientId||current.role!==context.role)return;
     const fresh=closed?closedWeeklyReportCandidate(current.state,current.clientId):premiumReportByType(current.state,current.clientId,candidate.id,{now:new Date()});
     if(!fresh?.ready||premiumEvidenceSignature(fresh)!==premiumEvidenceSignature(candidate)){
       const status=root.querySelector?.('[data-workflow-status="report"]');
@@ -570,9 +570,10 @@ export function normalizeReportDraft(draft={}){
     else if(check.errors.includes('reassessment-preview-only'))error.userMessage='La reevaluación está disponible como vista previa privada. La emisión oficial requiere certificación adicional.';
     throw error;
   }
-  const normalized={id:safeId(draft.id)||createM26Id(),clientId:safeId(draft.clientId),assessmentId:reportType(draft.reportType)==='iri'||draft.reportType==null?safeId(draft.assessmentId):null,title:cleanText(draft.title,140),periodStart:draft.periodStart,periodEnd:draft.periodEnd,summary:cleanText(draft.summary,2500),conclusions:cleanText(draft.conclusions,2500),recommendations:cleanText(draft.recommendations,2500),format:'a4-premium',visibility:'coach',singleReport:true,status:'aprobado',visibleToClient:false};
+  const reportNarrative=value=>reportType(draft.reportType)==='iri'||draft.reportType==null?cleanText(value,2500):narrativeText(value,2500);
+  const normalized={id:safeId(draft.id)||createM26Id(),clientId:safeId(draft.clientId),assessmentId:reportType(draft.reportType)==='iri'||draft.reportType==null?safeId(draft.assessmentId):null,title:cleanText(draft.title,140),periodStart:draft.periodStart,periodEnd:draft.periodEnd,summary:reportNarrative(draft.summary),conclusions:reportNarrative(draft.conclusions),recommendations:reportNarrative(draft.recommendations),format:'a4-premium',visibility:'coach',singleReport:true,status:'aprobado',visibleToClient:false};
   const type=reportType(draft.reportType);if(type)normalized.reportType=type;
-  const coachComment=cleanText(draft.coachComment,2500);if(coachComment)normalized.coachComment=coachComment;
+  const coachComment=reportNarrative(draft.coachComment);if(coachComment)normalized.coachComment=coachComment;
   const evidence=evidenceRows(draft.evidence);if(evidence.length)normalized.evidence=evidence;
   if(type){
     normalized.dataPolicy='canonical-only';

@@ -79,7 +79,7 @@ function adminDateLabel(value,{timeZone='America/Santiago',locale='es-CL'}={}){
 }
 function commandPriority(item){
   const action=item?.action||{};
-  return `<article class="m26-admin-priority is-${e(item.kind||'process')}"><div><p class="m26-eyebrow">${e(item.stageLabel||'Seguimiento')}</p><h3>${e(item.clientName||'Cliente')}</h3><p>${e(action.reason||'Revisión pendiente')}</p><small>${e(item.coachNames?.length?`Coach: ${item.coachNames.join(', ')}`:'Sin Coach asignado')}</small></div><button type="button" data-m26-area="${e(action.area||'admin-clientes')}">${e(action.label||'Revisar')}</button></article>`;
+  return `<article class="m26-admin-priority is-${e(item.kind||'process')}"><div><p class="m26-eyebrow">${e(item.stageLabel||'Seguimiento')}</p><h3>${e(item.clientName||'Cliente')}</h3><p>${e(action.reason||'Revisión pendiente')}</p><small>${e(item.coachNames?.length?`Coach: ${item.coachNames.join(', ')}`:item.assigned===true?'Coach sin identificar':'Sin Coach asignado')}</small></div><button type="button" data-m26-area="${e(action.area||'admin-clientes')}">${e(action.label||'Revisar')}</button></article>`;
 }
 function capacityDuration(minutes){
   if(!Number.isFinite(minutes)||minutes<0)return '—';
@@ -277,14 +277,16 @@ function renderHome(vm){
     tasks:vm.tasks||[],timeZone:vm.organization?.timezone||'America/Santiago',
   });
   const urgent=triage.open.filter((item)=>item.priorityRank<=1||item.overdue||item.dueToday);
-  const urgentRows=urgent.slice(0,3).map((item)=>{
+  const renderUrgentRow=(item)=>{
     const task=item.task||{};
     const context=[item.priorityLabel,item.overdue?'Vencida':item.dueToday?'Vence hoy':null,item.ownerLabel].filter(Boolean).join(' · ');
     return `<li class="m26-admin-command-urgent-row"><div><strong>${e(task.title||task.type||'Incidencia')}</strong><small>${e(context)}</small></div><button type="button" data-m26-area="admin-operaciones">Revisar incidencia</button></li>`;
-  }).join('');
+  };
+  const urgentRows=urgent.slice(0,3).map(renderUrgentRow).join('');
+  const remainingUrgent=urgent.slice(3);
   const verificationNotice=triage.unverifiedCount?`<section class="m26-notice is-warning" role="status"><strong>Incidencias pendientes de verificación</strong><p>${e(triage.unverifiedCount)} · Hay registros que requieren comprobar su revisión antes de actuar.</p><button type="button" data-m26-area="admin-operaciones">Ver incidencias</button></section>`:'';
   const urgency=urgent.length
-    ?`<section class="m26-admin-command-urgent" aria-labelledby="m26-admin-urgent-title"><header><div><p class="m26-eyebrow">Incidencias verificadas</p><h4 id="m26-admin-urgent-title">Operación que requiere atención</h4></div>${badge(urgent.length===1?'1 incidencia prioritaria':String(urgent.length)+' incidencias prioritarias')}</header><ol>${urgentRows}</ol>${urgent.length>3?'<p class="m26-admin-command-more">Se muestran 3 de '+urgent.length+'. Consulta el centro operativo para revisar todas.</p>':''}</section>`
+    ?`<section class="m26-admin-command-urgent" aria-labelledby="m26-admin-urgent-title"><header><div><p class="m26-eyebrow">Incidencias verificadas</p><h4 id="m26-admin-urgent-title">Operación que requiere atención</h4></div>${badge(urgent.length===1?'1 incidencia prioritaria':String(urgent.length)+' incidencias prioritarias')}</header><ol>${urgentRows}</ol>${urgent.length>3?`<p class="m26-admin-command-more">Se muestran 3 de ${urgent.length}.</p><details class="m26-admin-command-disclosure" data-admin-urgent-more><summary><span>Ver otras incidencias prioritarias</span><span class="m26-admin-command-count">${remainingUrgent.length}</span></summary><ol start="4">${remainingUrgent.map(renderUrgentRow).join('')}</ol></details>`:''}</section>`
     :'';
   const adminNext=adminPrimaryDecision(cc,triage,{canOpenAgenda:vm.canOpenAgenda===true});
   const clientCount=cc.priorities?.length||0;
@@ -312,7 +314,7 @@ function renderHome(vm){
       ${verificationNotice}${urgency}
       <div class="m26-admin-command-client-heading"><h4>Seguimiento de clientes</h4>${clientCount>8?'<span>Primeros 8 de '+clientCount+'</span>':''}</div>
       <div class="m26-admin-priority-list">${priorities}</div>
-      ${clientCount>8?'<p class="m26-admin-command-more">El resto de clientes está disponible en CRM y clientes.</p>':''}
+      ${clientCount>8?`<details class="m26-admin-command-disclosure" data-admin-priorities-more><summary><span>Ver otros clientes por revisar</span><span class="m26-admin-command-count">${clientCount-8}</span></summary><div class="m26-admin-priority-list">${cc.priorities.slice(8).map(commandPriority).join('')}</div></details>`:''}
     </section>
     <section class="m26-admin-stats m30-admin-kpis" aria-label="Indicadores de operación">
       ${stat('Clientes activos',confirmedAdminCount(s.activeClients??vm.summary?.activeClients))}

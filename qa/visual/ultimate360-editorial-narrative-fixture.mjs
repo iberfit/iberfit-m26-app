@@ -1,0 +1,9 @@
+import {buildEvolutionReportHtml} from '../../src/m26/workflows/evolution-report-document.js';
+export function narrativeReport(scenario='dense'){
+ const base={id:'weekly',ready:true,periodStart:'2026-12-01',periodEnd:'2026-12-07',title:'Resumen semanal',summary:'Tres sesiones confirmadas. La próxima revisión se adapta a los registros del periodo.',conclusions:'Mantener la técnica en las series.',recommendations:'Revisar la recuperación antes de ajustar la carga.',coachComment:'Nota privada sintética.',evidence:[{label:'Sesiones confirmadas',text:'3',source:'sessionExecutions'}]};
+ if(scenario==='dense')return {...base,conclusions:Array.from({length:32},(_,i)=>`Observación ${i+1}.`).join('\n\n'),recommendations:'Próximo paso:\nMantener la técnica.\nRegistrar el esfuerzo.'};
+ if(scenario==='long')return {...base,summary:Array.from({length:18},(_,i)=>`Contexto ${i+1}: revisar la regularidad y el esfuerzo de cada sesión.`).join('\n\n'),conclusions:Array.from({length:28},(_,i)=>`Lectura ${i+1}: observar el control técnico y las condiciones del registro.`).join('\n\n'),recommendations:'Acordar la siguiente etapa.\n\nMantener un registro comparable.',coachComment:Array.from({length:16},(_,i)=>`Privado ${i+1}: nota de prueba para uso profesional.`).join('\n\n')};
+ if(scenario==='tail')return {...base,conclusions:'Revisar las condiciones del entrenamiento y el control técnico. '.repeat(16).trim()+'\n\nCierre individual: mantener la regularidad.',recommendations:'Acordar la próxima sesión.',coachComment:''};
+ return base;
+}
+if(process.argv[1]?.endsWith('ultimate360-editorial-narrative-fixture.mjs'))console.log(buildEvolutionReportHtml({report:narrativeReport(process.argv[3]),audience:process.argv[2]||'client',clientName:'Persona de demostración',coachName:'Coach de demostración'}));

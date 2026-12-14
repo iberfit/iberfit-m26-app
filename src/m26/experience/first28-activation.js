@@ -76,13 +76,16 @@ export function buildClientFirst28Activation({
   const sessionSource=scoped?.confirmedWorkoutExecutions===undefined?'legacy-activity':'confirmed-execution';
   const sessions=count(sessionSource==='confirmed-execution'?scoped.confirmedWorkoutExecutions:scoped?.completedSessions);
   const checkins=count(scoped?.checkins);
-  const next=!cycleRegistered
+  const autonomousSessionReady=readiness.autonomousSession===true;
+  const next=!cycleRegistered&&!autonomousSessionReady
     ?{area:'planificacion',label:'Consultar mi planificación'}
     :sessions===null||sessions===0
       ?{area:'sesion',label:'Ver mis sesiones'}
-      :checkins===null||checkins===0
-        ?{area:'actividad',label:'Registrar cómo estoy'}
-        :{area:'progreso',label:'Ver mi evolución'};
+      :checkins===null
+        ?{area:'actividad',label:'Consultar mi bienestar'}
+        :checkins===0
+          ?{area:'actividad',label:'Registrar cómo estoy'}
+          :{area:'progreso',label:'Ver mi evolución'};
   return Object.freeze({
     clientId:owner,day:age+1,days:28,anchor:'client-enrollment',
     joinedAt:joined,asOf:today,cycleRegistered,

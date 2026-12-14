@@ -26,7 +26,8 @@ function isVisiblePublication(record){const explicit=booleanField(record,'visibl
 // The cycle projection must not turn a conflicting owner, status or explicit
 // visibility alias into an authorized public coaching intention.
 function cycleDeclared(record,keys){return [record,bodyOf(record)].flatMap(r=>keys.filter(k=>Object.hasOwn(r,k)).map(k=>r[k])).filter(v=>v!==null&&v!==undefined&&v!=='');}
-function isVisibleClientCycle(record,owner){
+export function isVisibleClientCycle(record,owner){
+ if(!record||typeof record!=='object'||Array.isArray(record)||typeof owner!=='string'||!owner.trim())return false;
  const owners=cycleDeclared(record,['clientId','client_id','clienteId','cliente_id']);
  const statuses=cycleDeclared(record,['status','estado']);
  const visibility=cycleDeclared(record,['visibleToClient','visible_to_client','clientVisible','client_visible','publishedToClient','published_to_client']);

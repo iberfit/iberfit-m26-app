@@ -10,13 +10,19 @@ const visualPart=()=>read().split('SIGNATURE MASTER VISUAL U59 ·')[1]||'';
 // suppressed. A duplicate or changed rule remains in the audited CSS and fails.
 const ACTIVITY_FILTER_HIDDEN=".m26-activity-filter[hidden]{display:none}";
 const TODAY_ACTIVITY_HIDDEN=".m26-shell[data-m26-role=\"client\"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-stage > .m26-today-activity[hidden]{\n  display:none;\n}";
-const withoutActivityFilterHidden=css=>css.replace(ACTIVITY_FILTER_HIDDEN,'');
+// AE360 compacts informational empty states by hiding ONLY the decorative
+// aria-hidden initial. Exact selector excludes actionable surfaces and retains
+// all semantic headings, text, links and controls. Keep the entire CSS tail
+// audited; no general exception for display:none or arbitrary aria-hidden nodes.
+const EMPTY_DECORATION_HIDDEN='.m26-shell[data-m26-role] .m26-workspace :is(.m26-empty,.m26-admin-empty):has(>h3):has(>p):not(:has(> :not(h3,p,.m26-empty-mark))):not(:has(a,button,input,select,textarea,summary,[tabindex],[contenteditable])) > .m26-empty-mark[aria-hidden="true"]{\n  display:none;\n}';
+const withoutActivityFilterHidden=css=>css.replace(ACTIVITY_FILTER_HIDDEN,'').replace(EMPTY_DECORATION_HIDDEN,'');
 const withoutTodayActivityHidden=css=>css.replace(TODAY_ACTIVITY_HIDDEN,'');
 
-test('Product Mastery hidden-state CSS is limited to the two explicit semantic selectors',()=>{
+test('Hidden-state CSS exceptions are exact semantic filters and a non-interactive decorative mark',()=>{
  const role=read();
  const premium=fs.readFileSync(new URL('../src/m26/design/iberfit-premium-v3.css',import.meta.url),'utf8');
  assert.equal(role.split(ACTIVITY_FILTER_HIDDEN).length,2);
+ assert.equal(role.split(EMPTY_DECORATION_HIDDEN).length,2);
  assert.equal(premium.split(TODAY_ACTIVITY_HIDDEN).length,2);
  for(const [strip,rule] of [[withoutActivityFilterHidden,ACTIVITY_FILTER_HIDDEN],[withoutTodayActivityHidden,TODAY_ACTIVITY_HIDDEN]]){
   assert.equal(strip(rule),'');
@@ -24,6 +30,8 @@ test('Product Mastery hidden-state CSS is limited to the two explicit semantic s
   assert.match(strip(rule+'\n'+rule),/display:none/);
   assert.match(strip(rule.replace('[hidden]','')),/display:none/);
  }
+ assert.equal(withoutActivityFilterHidden(EMPTY_DECORATION_HIDDEN),'');
+ for(const invalid of [EMPTY_DECORATION_HIDDEN+EMPTY_DECORATION_HIDDEN,EMPTY_DECORATION_HIDDEN.replace('[aria-hidden="true"]',''),EMPTY_DECORATION_HIDDEN.replace(':not(:has(a,button,input,select,textarea,summary,[tabindex],[contenteditable]))',''),EMPTY_DECORATION_HIDDEN.replace('.m26-empty-mark[aria-hidden="true"]','button')])assert.match(withoutActivityFilterHidden(invalid),/display:none/);
 });
 
 test('U59 one canonical role sheet for the full authenticated product, without new plugins',()=>{

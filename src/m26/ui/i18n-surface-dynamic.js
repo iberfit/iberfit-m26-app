@@ -36,8 +36,31 @@ function lang(value){
   return SUPPORTED.has(x)?x:'en';
 }
 function pick(language,en,fr,pt){return language==='fr'?fr:language==='pt'?pt:en;}
+// Translate only the numeric fragments of a canonical prescription summary.
+// Free-text exercise notes and all numeric values are left untouched.
+const METRIC_TARGET_PATTERNS=Object.freeze([
+    [/^(\d+(?:[.,]\d+)?) s trabajo\/intervalo$/u,'s work/interval','s travail/intervalle','s trabalho/intervalo'],
+    [/^(\d+(?:[.,]\d+)?) s recuperación\/intervalo$/u,'s recovery/interval','s récupération/intervalle','s recuperação/intervalo'],
+    [/^(\d+(?:[.,]\d+)?) m desnivel positivo$/u,'m elevation gain','m dénivelé positif','m desnível positivo'],
+    [/^(\d+) intervalos$/u,'intervals','intervalles','intervalos'],
+    [/^(\d+(?:[.,]\d+)?) m\/repetición$/u,'m/repetition','m/répétition','m/repetição'],
+    [/^(\d+(?:[.,]\d+)?) min calentamiento$/u,'min warm-up','min échauffement','min aquecimento'],
+    [/^(\d+(?:[.,]\d+)?) min vuelta a la calma$/u,'min cool-down','min retour au calme','min retorno à calma'],
+    [/^(\d{1,2}:[0-5]\d) min\/100 m \(objetivo\)$/u,'min/100 m (target)','min/100 m (objectif)','min/100 m (objetivo)'],
+  ]);
+function metricTargetPart(part,language){
+  if(!/^\d/u.test(part))return part;
+  for(const [pattern,en,fr,pt] of METRIC_TARGET_PATTERNS){const match=part.match(pattern);if(match)return match[1]+' '+pick(language,en,fr,pt);}
+  return part;
+}
 function applyRules(value,language,translatePart){
   let m;
+  if((m=value.match(/^Se muestran (\d+) de (\d+)\.$/u)))return pick(language,`Showing ${m[1]} of ${m[2]}.`,`${m[1]} sur ${m[2]} affichés.`,`A mostrar ${m[1]} de ${m[2]}.`);
+  if((m=value.match(/^Primeros (\d+) de (\d+)$/u)))return pick(language,`First ${m[1]} of ${m[2]}`,`${m[1]} premiers sur ${m[2]}`,`Primeiros ${m[1]} de ${m[2]}`);
+  if(/trabajo\/intervalo|recuperación\/intervalo|desnivel positivo|intervalos|m\/repetición|min calentamiento|min vuelta a la calma|min\/100 m \(objetivo\)/u.test(value)){
+    const prescription=value.split(' · ').map(part=>metricTargetPart(part,language)).join(' · ');
+    if(prescription!==value)return prescription;
+  }
   if((m=value.match(/^(\d+) de (\d+) series de fuerza con carga total y repeticiones$/u)))return pick(language,`${m[1]} of ${m[2]} strength sets with total load and repetitions`,`${m[1]} séries de force sur ${m[2]} avec charge totale et répétitions`,`${m[1]} de ${m[2]} séries de força com carga total e repetições`);
   if((m=value.match(/^(\d+) de (\d+) sesiones de fuerza comparables$/u)))return pick(language,`${m[1]} of ${m[2]} comparable strength sessions`,`${m[1]} séances de force comparables sur ${m[2]}`,`${m[1]} de ${m[2]} sessões de força comparáveis`);
   if((m=value.match(/^(\d+) de (\d+) sesiones con volumen registrado · registro parcial: (\d+)$/u)))return pick(language,`${m[1]} of ${m[2]} sessions with recorded volume · partial records: ${m[3]}`,`${m[1]} séances sur ${m[2]} avec volume enregistré · enregistrements partiels : ${m[3]}`,`${m[1]} de ${m[2]} sessões com volume registado · registos parciais: ${m[3]}`);

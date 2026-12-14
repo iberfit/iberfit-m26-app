@@ -1,0 +1,12 @@
+/* Report-only static first-party faces, shared with the official PDF renderer.
+   Screen, paper proof and print use identical font programs and real weights. */
+@font-face{font-family:'IBERFIT Report Inter';font-style:normal;font-weight:100 549;font-display:swap;src:url('/m26/fonts/report-inter-regular.ttf') format('truetype')}
+@font-face{font-family:'IBERFIT Report Inter';font-style:normal;font-weight:550 900;font-display:swap;src:url('/m26/fonts/report-inter-bold.ttf') format('truetype')}
+@font-face{font-family:'IBERFIT Report Serif';font-style:normal;font-weight:100 549;font-display:swap;src:url('/m26/fonts/report-serif-regular.ttf') format('truetype')}
+@font-face{font-family:'IBERFIT Report Serif';font-style:normal;font-weight:550 900;font-display:swap;src:url('/m26/fonts/report-serif-bold.ttf') format('truetype')}
+:root{
+  --iberfit-font-family-ui:'IBERFIT Report Inter',Inter,Arial,sans-serif;
+  --iberfit-font-family-editorial:'IBERFIT Report Serif',Georgia,serif;
+  font-optical-sizing:none;
+  font-synthesis-weight:none;
+}

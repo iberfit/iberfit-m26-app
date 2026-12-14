@@ -30,7 +30,7 @@ test('NG06C omitted and contradictory rows never appear as registered observatio
  const f=fixture();f.execution.skippedSets={'e:7':{reason:'omitted'}};const h=history(render(f));assert.deepEqual(series(h),[5,6,8,1,2,3,4]);assert.doesNotMatch(h,/data-session-history-set="7"/u);assert.match(h,/RIR 0/u);
 });
 test('NG06C preserves one history, role placement, original set action and sync status',()=>{
- const f=fixture();f.execution.syncStatus='pending';for(const role of ['coach','client']){const html=render(f,role);assert.equal((html.match(/data-session-current-exercise-history/g)||[]).length,1);assert.match(html,/data-session-action="complete-set"/u);assert.match(html,/pendiente de sincronización/u);assert.equal(html.indexOf('data-session-current-exercise-history')<html.indexOf('</main>'),role==='coach');assert.equal(series(history(html)).length,8);}
+ const f=fixture();f.execution.syncStatus='pending';for(const role of ['coach','client']){const html=render(f,role);assert.equal((html.match(/data-session-current-exercise-history/g)||[]).length,1);assert.match(html,/data-session-action="complete-set"/u);assert.match(html,/pendiente de sincronización/u);assert.equal(html.indexOf('data-session-current-exercise-history')<html.indexOf('<aside class="m26-session-live-context'),role==='coach');assert.equal(series(history(html)).length,8);}
 });
 test('NG06C series labels follow the canonical occurrence slot, not inconsistent result metadata',()=>{
  const f=fixture();f.execution.results['e:8'].setNumber=99;const h=history(render(f));assert.deepEqual(series(h),[6,7,8,1,2,3,4,5]);assert.doesNotMatch(h,/Serie 99/u);

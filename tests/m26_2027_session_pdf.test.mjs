@@ -83,7 +83,7 @@ test('native PDF export is origin-bound, explicit document picker, retired on co
  invalidateSessionPdfExport({IBERFIT_SESSION_PDF_NATIVE:{postMessage(value){messages.push(value);}}});assert.deepEqual(messages,['invalidate']);
  assert.doesNotThrow(()=>invalidateSessionPdfExport({IBERFIT_SESSION_PDF_NATIVE:{postMessage(){throw Error('closed');}}}));
  assert.match(sessionPdfErrorMessage(Error('M26_SESSION_PDF_NATIVE_UNAVAILABLE')),/Usa el navegador/);
- const app=fs.readFileSync(new URL('../src/m26/app/application.js',import.meta.url),'utf8');assert.match(app,/function destroyControllers\([^\n]+\)\{invalidateSessionPdfExport\(\);/);
+ const app=fs.readFileSync(new URL('../src/m26/app/application.js',import.meta.url),'utf8');assert.match(app,/function destroyControllers\([^\n]+\)\{(?:roleSwitchGeneration\+\+;roleSwitchBusy=false;)?invalidateSessionPdfExport\(\);/);
  const native=fs.readFileSync(new URL('../native/android-host/phone-app/src/main/java/cl/iberfit/m26/phone/Connected360SecureWebViewActivity.kt',import.meta.url),'utf8');
  const bridge=native.slice(native.indexOf('// Separate origin-bound export channel:'));
  assert.match(bridge,/SessionPdfExportLease.CHANNEL/);assert.match(bridge,/Connected360OriginGate.trusted\(/);assert.match(bridge,/isMainFrame, production/);assert.match(bridge,/!trustedTopPage\(view\)/);assert.match(bridge,/hasWindowFocus\(\)/);assert.match(bridge,/pdfPicker.launch\(SessionPdfExportLease.FILENAME\)/);

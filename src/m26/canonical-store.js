@@ -22,7 +22,19 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
   const selectionListeners = new Set();
   let notifiedClientId=String(state.selectedClientId||'');
 
+  // A delayed navigation must not survive A → B → A, including reset to
+  // identical claims. Ordinary content refreshes retain the same lease.
+  function workspaceScopeKey(){
+    return JSON.stringify([state.identity?.id||'',state.identity?.role||'',
+      state.identity?.clientId||'',state.selectedClientId||'',state.activeArea||'',
+      state.hydration?.status||'',state.admin?.organization?.id||'']);
+  }
+  let workspaceScope=workspaceScopeKey();
+  let workspaceRevision=0;
+
   function emit() {
+    const nextScope=workspaceScopeKey();
+    if(nextScope!==workspaceScope){workspaceScope=nextScope;workspaceRevision++;}
     const selectedClientId=String(state.selectedClientId||'');
     if(selectedClientId!==notifiedClientId){
       notifiedClientId=selectedClientId;
@@ -139,6 +151,7 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
   function getWorkspaceScopeSnapshot(){
     return Object.freeze({
       ...getSessionActorSnapshot(),
+      workspaceRevision,
       selectedClientId:state.selectedClientId||null,
       activeArea:state.activeArea||'',
     });
@@ -207,6 +220,7 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
   function getRouteAuthorizationSnapshot() {
     return {
       activeArea:String(state.activeArea||''),
+      workspaceRevision,
       identity:state.identity?Object.freeze({
         id:String(state.identity.id||''),
         role:String(state.identity.role||''),
@@ -280,6 +294,7 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
 
   function reset(next=createProductionState()) {
     state=clone(next);
+    workspaceRevision++;
     emit();
     return getState();
   }

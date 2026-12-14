@@ -23,7 +23,11 @@ test('M44 premium document has a true A4 cover, evidence and professional interp
   const css=await readFile(new URL('../public/m26/evolution-report.css',import.meta.url),'utf8');
   assert.match(css,/@page\{size:A4;margin:0\}/);
   assert.match(css,/height:297mm/);
-  assert.match(css,/Source Serif 4 Variable/);
+  assert.match(css,/font-family:var\(--iberfit-font-family-editorial\)/);
+  const typeCss=await readFile(new URL('../public/m26/report-typography.css',import.meta.url),'utf8');
+  assert.match(typeCss,/--iberfit-font-family-editorial:'IBERFIT Report Serif'/);
+  assert.match(typeCss,/report-serif-regular\.ttf/);
+  assert.match(typeCss,/report-serif-bold\.ttf/);
   assert.match(css,/@media print/);
 });
 test('M44 privacy: never presents draft as issued, approved, or delivered',()=>{

@@ -2,6 +2,7 @@ import {resolveExerciseMedia,resolveExerciseMediaExperience,resolveExerciseMedia
 import {renderNativeExerciseVideo,renderExerciseTechnicalGuidance,stopExerciseVideo} from './exercise-video-player.js';
 import {exerciseDisplayName,exerciseSearchNames} from '../exercises/names.js';
 import {exerciseMeasurementProfile} from '../exercises/measurement-profiles.js';
+import {iberfitTranslate} from '../ui/i18n.js';
 
 function e(value){
   return String(value??'')
@@ -293,6 +294,8 @@ export function renderLibraryFacetController(items=[],{role='coach'}={}){
 const VIEWER_TAG='m26-exercise-media-viewer';
 const VIEWER_STYLE_HREF='/src/m26/library/exercise-media-viewer.css';
 const VIEWER_STYLE_TIMEOUT_MS=1200;
+const VIEWER_IMAGE_TIMEOUT_MS=12_000;
+const viewerFrameDisposers=new WeakMap();
 const viewerState={dialog:null,opener:null,stylePromise:null};
 // Each pending request belongs to one connected trigger. Later taps or route
 // teardown invalidate the previous request before it can open an overlay.
@@ -343,6 +346,12 @@ function restoreViewerFocus(){
   viewerState.opener=null;
   if(opener?.isConnected)opener.focus?.({preventScroll:true});
 }
+function clearViewerBody(body){
+  if(!body)return;
+  for(const frame of body.children||[])viewerFrameDisposers.get(frame)?.();
+  body.replaceChildren();
+  body.scrollTop=0;
+}
 function closeExerciseMediaViewer(){
   viewerRequest++;
   pendingViewerTrigger?.removeAttribute?.('aria-busy');
@@ -354,7 +363,7 @@ function closeExerciseMediaViewer(){
   // Native close events may be queued. Restore immediately and never let a
   // delayed close event clear the focus target of a newly opened dialog.
   restoreViewerFocus();
-  dialog.querySelector?.('[data-exercise-media-viewer-body]')?.replaceChildren();
+  clearViewerBody(dialog.querySelector?.('[data-exercise-media-viewer-body]'));
 }
 
 function viewerFrame(documentLike,sourceImage,label){
@@ -371,17 +380,21 @@ function viewerFrame(documentLike,sourceImage,label){
 
   const fallback=documentLike.createElement('p');
   fallback.className='m26-exercise-media-viewer-error';
-  fallback.hidden=true;
   fallback.setAttribute('role','status');
   fallback.setAttribute('aria-live','polite');
-  fallback.textContent='No fue posible cargar esta referencia visual.';
+  fallback.textContent=iberfitTranslate('media.viewer.loading',{fallback:'Cargando referencia visual…'});
+  image.hidden=true;
 
   const retry=documentLike.createElement('button');
   retry.type='button';
   retry.className='m26-exercise-media-viewer-retry';
-  retry.textContent='Reintentar imagen';
+  retry.textContent=iberfitTranslate('media.viewer.retry',{fallback:'Reintentar imagen'});
   retry.hidden=true;
+  let timer=null,disposed=false;
+  const cancelTimer=()=>{if(timer!==null){globalThis.clearTimeout(timer);timer=null;}};
   const ready=()=>{
+    if(disposed||frame.dataset.state!=='loading'||!image.naturalWidth)return;
+    cancelTimer();
     frame.dataset.state='ready';image.hidden=false;fallback.hidden=true;
     // If retry was activated by keyboard, do not strand focus on a hidden button.
     if(documentLike.activeElement===retry){
@@ -390,24 +403,44 @@ function viewerFrame(documentLike,sourceImage,label){
     retry.hidden=true;retry.removeAttribute('aria-disabled');
   };
   const failed=()=>{
+    if(disposed||frame.dataset.state!=='loading')return;
+    cancelTimer();
     frame.dataset.state='error';image.hidden=true;fallback.hidden=false;
-    fallback.textContent='No fue posible cargar esta referencia visual.';
+    fallback.textContent=iberfitTranslate('media.viewer.error',{fallback:'No fue posible cargar esta referencia visual.'});
     retry.hidden=!src;retry.removeAttribute('aria-disabled');
+  };
+  const startAttempt=()=>{
+    if(disposed)return;
+    cancelTimer();
+    frame.dataset.state='loading';
+    image.hidden=true;fallback.hidden=false;
+    fallback.textContent=iberfitTranslate('media.viewer.loading',{fallback:'Cargando referencia visual…'});
+    retry.setAttribute('aria-disabled','true');
+    // Request only the original, authorized URL; never create a cache-busting URL.
+    if(!src){failed();return;}
+    timer=globalThis.setTimeout(()=>{
+      failed();
+      // Release the stalled request. An explicit retry still uses the same URL.
+      image.removeAttribute('src');
+    },VIEWER_IMAGE_TIMEOUT_MS);
+    image.src=src;
+    if(image.complete){if(image.naturalWidth>0)ready();else failed();}
   };
   retry.addEventListener('click',()=>{
     if(!src||frame.dataset.state!=='error'||!frame.isConnected)return;
-    frame.dataset.state='loading';
-    fallback.textContent='Cargando referencia visual…';
-    retry.setAttribute('aria-disabled','true');
-    // Request only the original, authorized URL; never create a cache-busting URL.
-    image.src=src;
+    startAttempt();
   });
   image.addEventListener?.('load',ready);
   image.addEventListener?.('error',failed);
   frame.append(image,fallback,retry);
-  // Register listeners before setting src; cached images can already be complete.
-  if(src){image.src=src;if(image.complete){if(image.naturalWidth>0)ready();else failed();}}
-  else failed();
+  viewerFrameDisposers.set(frame,()=>{
+    disposed=true;cancelTimer();
+    image.removeEventListener?.('load',ready);
+    image.removeEventListener?.('error',failed);
+    if(frame.dataset.state==='loading')image.removeAttribute('src');
+  });
+  // Register listeners before the first request; cached images can already be complete.
+  startAttempt();
   if(label){
     const caption=documentLike.createElement('figcaption');
     caption.textContent=label;
@@ -434,20 +467,21 @@ function ensureExerciseMediaViewer(documentLike=globalThis.document){
   const copy=documentLike.createElement('div');
   const eyebrow=documentLike.createElement('p');
   eyebrow.className='m26-eyebrow';
-  eyebrow.textContent='Referencia visual';
+  eyebrow.textContent=iberfitTranslate('media.viewer.title');
+  eyebrow.dataset.exerciseMediaViewerEyebrow='';
   const title=documentLike.createElement('h2');
   title.id='m26-exercise-media-viewer-title';
   title.dataset.exerciseMediaViewerTitle='';
   const description=documentLike.createElement('p');
   description.id='m26-exercise-media-viewer-description';
   description.className='m26-exercise-media-viewer-description';
-  description.textContent='Vista ampliada de la ejecución. El protocolo y los datos permanecen en la tarjeta del ejercicio.';
+  description.textContent=iberfitTranslate('media.viewer.description');
   copy.append(eyebrow,title,description);
 
   const close=documentLike.createElement('button');
   close.type='button';
   close.className='m26-icon-button m26-exercise-media-viewer-close';
-  close.setAttribute('aria-label','Cerrar referencia visual');
+  close.setAttribute('aria-label',iberfitTranslate('media.viewer.close'));
   close.dataset.exerciseMediaViewerClose='';
   close.textContent='×';
   header.append(copy,close);
@@ -470,7 +504,7 @@ function ensureExerciseMediaViewer(documentLike=globalThis.document){
   dialog.addEventListener('close',()=>{
     if(dialog.open)return;
     restoreViewerFocus();
-    body.replaceChildren();
+    clearViewerBody(body);
   });
 
   viewerState.dialog=dialog;
@@ -496,12 +530,16 @@ async function openExerciseMediaViewer(trigger){
   const title=dialog.querySelector('[data-exercise-media-viewer-title]');
   const body=dialog.querySelector('[data-exercise-media-viewer-body]');
   if(!title||!body)return false;
-  title.textContent=trigger.getAttribute('data-exercise-media-name')||'Ejercicio IBERFIT';
-  body.replaceChildren();
+  title.textContent=trigger.getAttribute('data-exercise-media-name')||iberfitTranslate('media.viewer.exercise');
+  // Dialog lives outside #app: refresh its own chrome on every open.
+  dialog.querySelector('[data-exercise-media-viewer-eyebrow]').textContent=iberfitTranslate('media.viewer.title');
+  dialog.querySelector('#m26-exercise-media-viewer-description').textContent=iberfitTranslate('media.viewer.description');
+  dialog.querySelector('[data-exercise-media-viewer-close]').setAttribute('aria-label',iberfitTranslate('media.viewer.close'));
+  clearViewerBody(body);
   body.dataset.frameCount=String(sourceImages.length);
 
-  for(const sourceImage of sourceImages){
-    const label=sourceImage.closest?.('.m26-exercise-media-frame')?.querySelector?.('small')?.textContent?.trim()||'';
+  for(const [index,sourceImage] of sourceImages.entries()){
+    const label=sourceImages.length===2?iberfitTranslate(index===0?'media.viewer.start':'media.viewer.end'):iberfitTranslate('media.viewer.title');
     body.append(viewerFrame(documentLike,sourceImage,label));
   }
 
@@ -516,6 +554,7 @@ async function openExerciseMediaViewer(trigger){
     closeExerciseMediaViewer();
     return false;
   }
+  dialog.scrollTop=0;body.scrollTop=0;
   dialog.querySelector?.('[data-exercise-media-viewer-close]')?.focus?.({preventScroll:true});
   return true;
 }

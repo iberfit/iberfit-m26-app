@@ -83,11 +83,6 @@ html,.m26-main{scroll-padding-bottom:calc(132px + env(safe-area-inset-bottom))}
   .m26-role-choice-grid{grid-template-columns:1fr}
   .m26-role-switcher-menu{position:fixed;right:1rem;left:1rem;top:auto;bottom:calc(5rem + env(safe-area-inset-bottom));width:auto}
 }
-@media (max-width:370px){
-  .m26-client-bottom-nav-label{font-size:.68rem}
-  .m26-client-bottom-nav-item[data-m26-area="planificacion"] .m26-client-bottom-nav-label{font-size:0}
-  .m26-client-bottom-nav-item[data-m26-area="planificacion"] .m26-client-bottom-nav-label::after{content:"Plan";font-size:.68rem}
-}
 @media (prefers-reduced-transparency:reduce){
   .m26-client-bottom-nav,.m26-client-bottom-nav-menu,.m26-role-choice{backdrop-filter:none;-webkit-backdrop-filter:none}
 }
@@ -192,7 +187,7 @@ html,.m26-main{scroll-padding-bottom:calc(132px + env(safe-area-inset-bottom))}
   }
   .m26-shell[data-m26-role="coach"] .m26-sidebar-footer .m26-settings-trigger-label,
   .m26-shell[data-m26-role="admin"] .m26-sidebar-footer .m26-settings-trigger-label{
-    display:block!important;font-size:.59rem;font-weight:760;line-height:1.05;color:var(--m26-cream-300)
+    display:block!important;font-size:.75rem;font-weight:760;line-height:1.2;color:var(--m26-cream-300);white-space:normal;overflow-wrap:anywhere
   }
   .m26-shell[data-m26-role="coach"] .m26-sidebar-footer .m26-settings-popover,
   .m26-shell[data-m26-role="admin"] .m26-sidebar-footer .m26-settings-popover{
@@ -204,7 +199,7 @@ html,.m26-main{scroll-padding-bottom:calc(132px + env(safe-area-inset-bottom))}
   .m26-shell[data-m26-role="coach"] .m26-role-switcher>summary,
   .m26-shell[data-m26-role="admin"] .m26-role-switcher>summary{
     min-height:44px;justify-content:center;padding:.4rem .18rem;color:var(--m26-cream-300);
-    font-size:.61rem;font-weight:760;line-height:1.12;text-align:center
+    font-size:.75rem;font-weight:760;line-height:1.2;text-align:center;white-space:normal;overflow-wrap:anywhere
   }
   .m26-shell[data-m26-role="coach"] .m26-role-switcher-menu,
   .m26-shell[data-m26-role="admin"] .m26-role-switcher-menu{
@@ -213,7 +208,7 @@ html,.m26-main{scroll-padding-bottom:calc(132px + env(safe-area-inset-bottom))}
   .m26-shell[data-m26-role="coach"] .m26-sidebar-logout,
   .m26-shell[data-m26-role="admin"] .m26-sidebar-logout{
     min-height:44px;padding:.45rem .12rem;color:var(--m26-muted);
-    font-size:.59rem;line-height:1.1;text-align:center
+    font-size:.75rem;line-height:1.2;text-align:center;white-space:normal;overflow-wrap:anywhere
   }
 }
 @media (max-width:719px){

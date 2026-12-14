@@ -641,7 +641,7 @@ export function recordSet(execution,session,input={}){
   const result=validatedSetResult(step,input);
   replaceSkippedStepWithCompletion(execution,step,input.actor);
   markFinalFeedbackDraftNeedsReview(execution,'set_recorded_after_closeout');
-  execution.results[key]=result;clearActiveSetDraft(execution);
+  execution.results[key]=result;if(sameActiveSet(execution.activeSetDraft,activeSetIdentity(execution,session)))clearActiveSetDraft(execution);
   event(execution,'SET_COMPLETED',result,input.actor);
   return execution;
 }
@@ -932,21 +932,30 @@ export function skipExecutionExercise(execution,session,{reason,actor=null}={}){
   ensureDeviationStores(execution);
   const currentStepSnapshot={...item,setNumber:execution.setIndex+1,totalSets:item.sets};
   const firstIndex=executionResultForStep(execution,currentStepSnapshot)?execution.setIndex+1:execution.setIndex;
-  if(firstIndex>=item.sets)throw new Error('M26_EXECUTION_SKIP_EXERCISE_NOTHING_REMAINING');
-  let scopedOccurrence=false;
+  // A historical cursor can precede already recorded or omitted work. Only
+  // mark unresolved positions; preserve previous observations and reasons.
+  const pending=[];
   for(let i=firstIndex;i<item.sets;i+=1){
-    const setNumber=i+1;
-    const step={...item,setNumber,totalSets:item.sets};
+    const step={...item,setNumber:i+1,totalSets:item.sets};
+    if(!executionResultForStep(execution,step)&&!skippedSetForStep(execution,step))pending.push(step);
+  }
+  if(!pending.length)throw new Error('M26_EXECUTION_SKIP_EXERCISE_NOTHING_REMAINING');
+  const scopedOccurrence=pending.some(step=>requiresScopedEntry(execution,step,step.setNumber));
+  const metadata={...(scopedOccurrence?{blockId:item.blockId||null}:{}),exerciseId:item.exerciseId,reason:safeReason,at:now(),actor:actorSnapshot(actor)};
+  const ranges=[];
+  for(const step of pending){
+    const setNumber=step.setNumber;
     const scoped=requiresScopedEntry(execution,step,setNumber);
     const key=storageKeyForStep(execution,step,setNumber);
-    scopedOccurrence=scopedOccurrence||scoped;
-    execution.skippedSets[key]={...(scoped?{blockId:item.blockId||null}:{}),exerciseId:item.exerciseId,setNumber,reason:safeReason,at:now(),actor:actorSnapshot(actor),source:'exercise_skip'};
+    execution.skippedSets[key]={...(scoped?{blockId:item.blockId||null}:{}),exerciseId:item.exerciseId,setNumber,reason:safeReason,at:metadata.at,actor:metadata.actor,source:'exercise_skip'};
+    const last=ranges.at(-1);
+    if(last&&last.toSetNumber===setNumber-1)last.toSetNumber=setNumber;
+    else ranges.push({fromSetNumber:setNumber,toSetNumber:setNumber});
   }
-  const deviation={...(scopedOccurrence?{blockId:item.blockId||null}:{}),exerciseId:item.exerciseId,fromSetNumber:firstIndex+1,toSetNumber:item.sets,reason:safeReason,at:now(),actor:actorSnapshot(actor)};
-  execution.skippedExercises.push(deviation);
+  for(const range of ranges)execution.skippedExercises.push({...metadata,...range});
   markFinalFeedbackDraftNeedsReview(execution,'exercise_skipped_after_closeout');
-  event(execution,'EXERCISE_SKIPPED',deviation,actor);
-  clearActiveSetDraft(execution);
+  event(execution,'EXERCISE_SKIPPED',{...metadata,fromSetNumber:pending[0].setNumber,toSetNumber:pending.at(-1).setNumber,...(ranges.length>1?{ranges}: {})},actor);
+  if(pending.some(step=>activeSetDraftMatchesPosition(execution,execution.activeSetDraft,execution.index,step.setNumber-1)))clearActiveSetDraft(execution);
   return moveForward(execution,actor);
 }
 export function addExecutionExercise(execution,{exerciseId,catalog,sets,reps,restSeconds,tempo,targetRpe,targetRir,position='next',actor=null}={}){

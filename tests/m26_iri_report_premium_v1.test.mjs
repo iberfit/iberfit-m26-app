@@ -18,11 +18,11 @@ function draft(){
   },{id:'11111111-1111-4111-8111-111111111111'},'CLIENT-DEMO');
 }
 
-test('informe cliente v3 usa diez páginas base y separa Solo IRI de entrenamiento activo',()=>{
+test('informe cliente v3 usa páginas base y continuación de referencias y separa Solo IRI de entrenamiento activo',()=>{
   const iriOnly=buildIriReportHtml({draft:draft(),variant:'client',clientName:'Cliente Demo',coachName:'Carlos',iriOnly:true});
   const active=buildIriReportHtml({draft:draft(),variant:'client',clientName:'Cliente Demo',coachName:'Carlos',iriOnly:false});
-  assert.equal((iriOnly.match(/class="pdf-page/g)||[]).length,10);
-  assert.equal((active.match(/class="pdf-page/g)||[]).length,10);
+  assert.equal((iriOnly.match(/class="pdf-page/g)||[]).length,11);assert.match(iriOnly,/Pruebas de referencia · continuación/u);
+  assert.equal((active.match(/class="pdf-page/g)||[]).length,11);assert.match(active,/Pruebas de referencia · continuación/u);
   assert.match(iriOnly,/EVALUACIÓN INDEPENDIENTE · SOLO IRI/);
   assert.match(iriOnly,/No implica planificación, frecuencia contractual ni seguimiento de entrenamiento activo/);
   assert.doesNotMatch(iriOnly,/Impacto sobre la planificación/);
@@ -51,7 +51,9 @@ test('marca del informe deriva de Brand Truth y tokens canónicos sin recolor',(
   assert.match(source,/logoUrl='\/m26\/assets\/brand\/2027\/iberfit-isotipo-dorado\.svg'/);
   assert.doesNotMatch(source,/const PALETTE=/);
   assert.match(css,/@import url\('\/src\/m26\/design\/tokens\.css'\)/);
-  assert.match(css,/@import url\('\/src\/m26\/design\/typography\.css'\)/);
+  assert.match(css,/@import url\('\/m26\/report-typography\.css'\)/);
+  assert.match(read('public/m26/report-typography.css'),/report-serif-regular\.ttf/);
+  assert.match(read('public/m26/report-typography.css'),/report-inter-bold\.ttf/);
   assert.doesNotMatch(css,/#faf6ed|#fffdf8|#082218|#b9944f/i);
   assert.doesNotMatch(css,/grayscale\(|sepia\(|hue-rotate\(/i);
   assert.match(css,/\.cover-isotipo[^}]*filter:none!important/s);

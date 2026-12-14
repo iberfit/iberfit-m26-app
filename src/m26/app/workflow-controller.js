@@ -1,8 +1,11 @@
+import {SEGMENTAL_REGIONS,SEGMENTAL_FIELDS,segmentalFieldName} from '../workflows/iri-report-measurements.js';
+import {createObservedDraftEditor} from '../engagement/activity-drafts.js';
 import {iberfitSurfaceTranslate} from '../ui/i18n-surface.js';
 import {sessionPdfRecord,buildSessionPdfModel,downloadSessionPdf,sessionPdfErrorMessage} from '../workflows/session-pdf.js';
 import {confirmPrivateWeeklyDraft} from '../wearables/document-coach-draft.js';
 import {mountDocumentCoachPanel} from '../wearables/document-coach-panel.js';
 import {buildIriCommand} from '../workflows/iri-workflow.js';
+import {createIriCountdown} from '../workflows/iri-countdown.js';
 import {isInitialIriAssessment} from '../workflows/iri-2-longitudinal.js';
 import {clientContentView} from '../publication/client-content.js';
 import {openEvolutionReportPreview} from '../workflows/evolution-report-document.js';
@@ -27,6 +30,7 @@ import {mutationFeedback,publicationActionKey} from '../workflows/mutation-feedb
 import {actorCanExecuteSession,sessionHasExecutableBlocks,sessionReadyToStart,legacyStartNeedsOccurrence} from '../rc39/session-policy.js';
 import {buildApproveReportDraftCommand,syncPremiumReportApprovalButton} from '../workflows/report-workflow.js';
 import {reportDraftScope,legacyReportDraftScope,restoreReportDraft,reportApprovalDecision,prepareLocalReportDraft,localReportDraftCompatibleWithAssessment} from '../workflows/report-draft-safety.js';
+import {conflictRecoveryScope,createConflictRecoveryValue,listConflictRecoveries,removeConflictRecovery} from '../workflows/draft-conflict-recovery.js';
 import {PROFESSIONAL_REPORT_SELECTION_MARKER,captureProfessionalReportApproval,isProfessionalReportApprovalLive,requireProfessionalReportApprovalLive} from '../domain/professional-followup.js';
 import {renderExerciseLibraryGroups,libraryMediaMatches} from '../library/exercise-media-ui.js';
 import {
@@ -177,11 +181,13 @@ function clientEmail(record){return clientDraftEmail(record);}
 function clientName(record){const body=recordBody(record);return String(record?.name||record?.fullName||body?.name||body?.fullName||'Cliente IBERFIT').trim();}
 function friendlyError(error){
   if(error?.userMessage)return String(error.userMessage);
+  if(/M26_DRAFT_LOCAL_CONFLICT/.test(String(error?.message||error)))return 'Otra versión del borrador está guardada. No se ha sobrescrito. Guarda una copia privada para conservar tus cambios.';
   if(/M26_PROPOSAL_DRAFT_CONFLICT/.test(String(error?.message||error)))return 'Hay una copia de este borrador en otro contexto. No se ha sobrescrito. Consulta los borradores guardados y vuelve a abrirlo.';
   if(/M26_PROPOSAL_DRAFT_CONTEXT_CHANGED/.test(String(error?.message||error)))return 'El contexto cambió. Genera otra propuesta o recupera el borrador guardado.';
   if(/M26_PROPOSAL_DRAFT_UNAVAILABLE/.test(String(error?.message||error)))return 'No se pudo recuperar el borrador. Vuelve a consultar los guardados en este dispositivo.';
   if(String(error?.message||'').startsWith('M26_SESSION_PDF_'))return sessionPdfErrorMessage(error);
   const code=String(error?.message||error||'');
+  if(/M26_REPORT_DRAFT_CLIENT_CONTEXT_CHANGED/.test(code))return 'El contexto del informe cambió. Revisa el borrador del cliente seleccionado antes de continuar.';
   if(/M44_PRIVILEGED_ASSURANCE_REQUIRED|M44_PRIVILEGED_ROLE_REQUIRED/.test(code))return 'Para proteger los informes del cliente, necesitas verificar de nuevo tu acceso seguro como Coach o Admin. Conservamos el borrador; completa la verificación y vuelve a intentarlo.';
   if(/M44_PDF_DOWNLOAD_INTEGRITY_INVALID|M44_PDF_STORAGE_CHECKSUM_MISMATCH/.test(code))return 'La comprobación de integridad del documento ha fallado. No se ha abierto el archivo; consulta con el equipo IBERFIT.';
   if(/M44_PDF_ALREADY_ISSUED_OPEN_RETRY/.test(code))return 'El PDF oficial ya quedó emitido y archivado, pero no pudo abrirse. Accede a él desde el historial de versiones; no hace falta emitirlo de nuevo.';
@@ -459,6 +465,197 @@ export function createWorkflowController({
   const reportSubmissionByClient=new Map();
   let reportDraftChain=Promise.resolve();
   let planDraftChain=Promise.resolve();
+  const observedDrafts=createObservedDraftEditor(draftRepository);
+  const draftConflictForms=new WeakSet();
+  const conflictRecoveryByForm=new WeakMap();
+  const pendingConflictRecoveryByForm=new WeakMap();
+  const resolvingConflictRecoveryForms=new WeakSet();
+  let planRecoveryTimer=null,reportRecoveryTimer=null;
+  function showDraftConflict(form,active){
+    if(active)draftConflictForms.add(form);else draftConflictForms.delete(form);
+    const button=form?.querySelector?.('[data-draft-conflict-copy]');
+    if(button)button.hidden=!active;
+  }
+  async function persistConflictRecovery(form,clientId,sourceScope,value,kind){
+    if(!draftRepository?.saveObserved)throw new Error('M26_DRAFT_RECOVERY_STORAGE_UNAVAILABLE');
+    let state=conflictRecoveryByForm.get(form);
+    if(!state||state.clientId!==clientId||state.sourceScope!==sourceScope||state.kind!==kind){
+      const recoveryId=createM26Id();
+      state={clientId,sourceScope,kind,recoveryId,scope:conflictRecoveryScope(recoveryId),createdAt:new Date().toISOString(),receipt:undefined,chain:Promise.resolve()};
+      conflictRecoveryByForm.set(form,state);
+    }
+    const payload=createConflictRecoveryValue({kind,sourceScope,clientId,draft:value,recoveryId:state.recoveryId,createdAt:state.createdAt});
+    // All snapshots for this recovery identity advance the exact receipt in order.
+    // Capture payload before waiting so a later render cannot change its owner or text.
+    const write=state.chain.then(async()=>{
+      const saved=await observedDrafts.save(form,clientId,state.scope,payload);
+      state.receipt=saved;
+      return saved;
+    });
+    state.chain=write.catch(()=>{});
+    return write;
+  }
+  async function persistObservedDraft(form,clientId,scope,value){
+    const live=draftWorkspaceFence(),kind=scope.startsWith('planning-cycle-')?'planning':'report';
+    try{const saved=await observedDrafts.save(form,clientId,scope,value);showDraftConflict(form,false);return saved;}
+    catch(error){
+      if(error?.message==='M26_DRAFT_LOCAL_CONFLICT'){
+        showDraftConflict(form,true);
+        let protectedLocally=false;
+        try{await persistConflictRecovery(form,clientId,scope,value,kind);protectedLocally=true;}
+        catch(recoveryError){emit(root,'m26:workflow-warning',{action:'protect-conflicting-draft',code:String(recoveryError?.message||recoveryError)});}
+        if(live()&&root.contains?.(form))status(root,kind==='planning'?'planning':'report',protectedLocally
+          ?'Otra versión del borrador está guardada. No se ha sobrescrito. Tus últimos cambios quedaron protegidos como recuperación privada en este dispositivo.'
+          :friendlyError(error),'error');
+      }
+      throw error;
+    }
+  }
+  function paintConflictRecoveryPrompt(form,records,kind){
+    const panel=form?.querySelector?.('[data-draft-recovery-prompt]');
+    if(!panel)return;
+    const latest=records?.[0]||null;
+    if(latest)pendingConflictRecoveryByForm.set(form,latest);else pendingConflictRecoveryByForm.delete(form);
+    panel.hidden=!latest;
+    const copy=panel.querySelector?.('[data-draft-recovery-copy]');
+    if(copy&&latest){
+      const detail=kind==='planning'
+        ?iberfitSurfaceTranslate('IBERFIT protegió una edición de planificación que no pudo consolidarse porque otra versión cambió antes.')
+        :iberfitSurfaceTranslate('IBERFIT protegió una edición de informe que no pudo consolidarse porque otra versión cambió antes.');
+      const count=records.length>1?` ${iberfitSurfaceTranslate('Si hay más de una recuperación, se muestra primero la más reciente.')}`:'';
+      copy.textContent=detail+count+` ${iberfitSurfaceTranslate('Puedes recuperarla como una copia privada sin modificar la versión guardada.')}`;
+    }
+  }
+  async function refreshConflictRecoveryPrompt(form,kind){
+    const clientId=kind==='planning'?planFormClientIds.get(form):reportFormClientIds.get(form);
+    if(!clientId||!draftRepository?.list)return paintConflictRecoveryPrompt(form,[],kind);
+    const isCurrent=draftReadFence(form);
+    const records=await listConflictRecoveries(draftRepository,clientId,kind);
+    if(!isCurrent())return;
+    const currentClient=kind==='planning'?planFormClientIds.get(form):reportFormClientIds.get(form);
+    if(currentClient!==clientId||context().clientId!==clientId)return;
+    paintConflictRecoveryPrompt(form,records,kind);
+  }
+  async function clearCurrentConflictRecovery(form){
+    const state=conflictRecoveryByForm.get(form);
+    if(!state?.receipt)return false;
+    try{
+      await removeConflictRecovery(draftRepository,state.clientId,state.receipt);
+      observedDrafts.observe(form,state.clientId,state.scope,undefined);
+      conflictRecoveryByForm.delete(form);
+      return true;
+    }catch(error){emit(root,'m26:workflow-warning',{action:'clear-conflict-recovery',code:String(error?.message||error)});return false;}
+  }
+  function currentConflictDraft(form,kind){
+    const clientId=kind==='planning'?planFormClientIds.get(form):reportFormClientIds.get(form);
+    if(!clientId)return null;
+    const raw=values(form),stableId=String(raw.entityId||'').trim();
+    if(!stableId)return null;
+    try{
+      const sourceScope=kind==='planning'?planningDraftScope(stableId):reportDraftScope(stableId);
+      const value=kind==='planning'?planDraftPayload(raw,clientId,stableId):prepareLocalReportDraft(raw,{clientId,entityId:stableId});
+      return {clientId,sourceScope,value};
+    }catch{return null;}
+  }
+  function queueConflictRecovery(form,kind,{immediate=false}={}){
+    if(!draftConflictForms.has(form))return null;
+    const key=kind==='planning'?'plan':'report';
+    const clear=()=>{if(key==='plan'){clearTimeout(planRecoveryTimer);planRecoveryTimer=null;}else{clearTimeout(reportRecoveryTimer);reportRecoveryTimer=null;}};
+    const run=()=>{
+      clear();const current=currentConflictDraft(form,kind);if(!current)return Promise.resolve(false);
+      return persistConflictRecovery(form,current.clientId,current.sourceScope,current.value,kind)
+        .then(()=>true)
+        .catch(error=>{emit(root,'m26:workflow-warning',{action:'refresh-conflict-recovery',code:String(error?.message||error)});return false;});
+    };
+    clear();
+    if(immediate)return run();
+    if(key==='plan')planRecoveryTimer=setTimeout(()=>{void run();},180);else reportRecoveryTimer=setTimeout(()=>{void run();},180);
+    return null;
+  }
+  async function resolveStoredConflictRecovery(form,action){
+    requireCoach();
+    if(!form||resolvingConflictRecoveryForms.has(form))return;
+    const record=pendingConflictRecoveryByForm.get(form);if(!record)return;
+    const kind=String(record.value?.recoveryKind||''),clientId=kind==='planning'?planFormClientIds.get(form):reportFormClientIds.get(form);
+    if(!clientId||clientId!==context().clientId||String(record.clientId)!==clientId)return;
+    if(!['discard-draft-recovery','restore-draft-recovery'].includes(action))return;
+    const scopeName=kind==='planning'?'planning':'report';
+    const live=draftReadFence(form,{begin:true}),workspaceLive=draftWorkspaceFence();
+    const signature=planningFormSignature(values(form));
+    const edited=kind==='planning'?editedPlanForms:editedReportForms;
+    const panel=form.querySelector?.('[data-draft-recovery-prompt]');
+    const controls=[...(panel?.querySelectorAll?.('[data-draft-recovery-action]')||[])];
+    const canPaint=()=>workspaceLive()&&root.contains?.(form);
+    resolvingConflictRecoveryForms.add(form);
+    panel?.setAttribute('aria-busy','true');
+    for(const control of controls)control.disabled=true;
+    try{
+      if(action==='discard-draft-recovery'){
+        await removeConflictRecovery(draftRepository,clientId,record);
+        if(canPaint()&&pendingConflictRecoveryByForm.get(form)===record){
+          paintConflictRecoveryPrompt(form,[],kind);
+          status(root,scopeName,'Recuperación local descartada. La versión guardada no se ha modificado.','success');
+          await refreshConflictRecoveryPrompt(form,kind);
+        }
+        return;
+      }
+      const recovered=record.value?.draft;if(!recovered||typeof recovered!=='object')throw new Error('M26_DRAFT_RECOVERY_VALUE_INVALID');
+      const newId=createM26Id(),scope=kind==='planning'?planningDraftScope(newId):reportDraftScope(newId);
+      const payload=kind==='planning'?planDraftPayload(recovered,clientId,newId):prepareLocalReportDraft({...recovered,reviewAccepted:false},{clientId,entityId:newId});
+      await observedDrafts.save(form,clientId,scope,payload);
+      // A successful private copy does not authorize replacing a newer edit,
+      // a different client, or a form that was already edited before the click.
+      const adopt=live()&&!edited.has(form)&&planningFormSignature(values(form))===signature;
+      if(adopt){
+        populateForm(form,{...payload,entityId:newId,reviewAccepted:payload.reviewAccepted===true});
+        if(kind==='report')syncPremiumReportApprovalButton(form);
+        syncGuidedWorkflowProgress(form);
+        showDraftConflict(form,false);
+      }
+      let retired=false;
+      try{await removeConflictRecovery(draftRepository,clientId,record);retired=true;}
+      catch(error){emit(root,'m26:workflow-warning',{action:'retire-restored-conflict-recovery',code:String(error?.message||error)});}
+      if(!canPaint())return;
+      if(pendingConflictRecoveryByForm.get(form)===record){pendingConflictRecoveryByForm.delete(form);panelHiddenSafe(form);}
+      status(root,scopeName,adopt&&live()?'Edición recuperada como copia privada. La versión anterior permanece intacta.':'Se guardó una copia local. Hay cambios posteriores en este editor; revísalos antes de salir.',adopt&&live()?'success':'pending');
+      if(kind==='planning')await updatePlanDraftChoices(form);else await updateReportDraftChoices(form);
+      if(retired)await refreshConflictRecoveryPrompt(form,kind);
+    }catch(error){
+      if(canPaint())status(root,scopeName,'No se pudo recuperar el borrador. Vuelve a consultar los guardados en este dispositivo.','error');
+      emit(root,'m26:workflow-warning',{action:'resolve-stored-draft-recovery',code:String(error?.message||error)});
+    }finally{
+      resolvingConflictRecoveryForms.delete(form);
+      panel?.removeAttribute('aria-busy');
+      for(const control of controls)control.disabled=false;
+    }
+  }
+  function panelHiddenSafe(form){const panel=form?.querySelector?.('[data-draft-recovery-prompt]');if(panel)panel.hidden=true;}
+  // Explicit non-destructive recovery. No automatic copy or remote mutation.
+  async function copyConflictingDraft(form,plan){
+    requireCoach();if(!form||!draftConflictForms.has(form))return;
+    const {clientId}=context();requireVisibleClient(clientId);
+    const scope=plan?'planning':'report',currentClient=plan?planFormClientIds:reportFormClientIds;
+    if(currentClient.get(form)!==clientId)return;
+    const workspaceLive=draftWorkspaceFence(),live=draftReadFence(form,{begin:true}),raw=values(form),signature=planningFormSignature(raw);
+    if(plan){clearTimeout(planSaveTimer);planSaveTimer=null;}else{clearTimeout(reportSaveTimer);reportSaveTimer=null;}
+    await (plan?planDraftChain:reportDraftChain);
+    if(!live()||!draftConflictForms.has(form)||planningFormSignature(values(form))!==signature)return;
+    const stableId=createM26Id(),key=plan?planningDraftScope(stableId):reportDraftScope(stableId);
+    const payload=plan?planDraftPayload(raw,clientId,stableId):prepareLocalReportDraft({...raw,reviewAccepted:false},{clientId,entityId:stableId});
+    const write=observedDrafts.save(form,clientId,key,payload);
+    if(plan)planDraftChain=write.catch(()=>{});else reportDraftChain=write.catch(()=>{});
+    await write;
+    if(!live()||planningFormSignature(values(form))!==signature){
+      if(workspaceLive()&&root.contains?.(form))status(root,scope,'Se guardó una copia local. Hay cambios posteriores en este editor; revísalos antes de salir.','pending');
+      return;
+    }
+    const idField=form.elements?.namedItem?.('entityId');if(idField)idField.value=stableId;
+    if(!plan){const review=form.elements?.namedItem?.('reviewAccepted');if(review)review.checked=false;syncPremiumReportApprovalButton(form);}
+    await clearCurrentConflictRecovery(form);
+    showDraftConflict(form,false);
+    status(root,scope,'Copia privada guardada. La versión anterior se conserva sin cambios.','success');
+    if(plan)await updatePlanDraftChoices(form);else await updateReportDraftChoices(form);
+  }
   const iriRemoteConflictByAssessment=new Map();
   let clientListMeasurementGrid=null;
   const clientListMeasurements=[];
@@ -471,7 +668,25 @@ export function createWorkflowController({
   const initializedReportForms=new WeakSet();
   const editedReportForms=new WeakSet();
   const reportFormClientIds=new WeakMap();
-  let planSelectionSequence=0;
+  // A delayed storage response belongs to one form, actor, workspace and
+  // user intention. An edit or newer selection invalidates it immediately.
+  const draftReadVersions=new WeakMap();
+  function invalidateDraftRead(form){draftReadVersions.set(form,(draftReadVersions.get(form)||0)+1);}
+  function draftWorkspaceFence(){
+    const initial=context(),actor=initial.state.identity?.id,area=initial.state.activeArea;
+    const lease=getSessionLease?.();
+    return ()=>{
+      const current=context();
+      return mounted&&Boolean(actor)&&current.state.identity?.id===actor&&
+        current.role===initial.role&&current.clientId===initial.clientId&&current.state.activeArea===area&&
+        (!getSessionLease||(Boolean(lease)&&getSessionLease()===lease));
+    };
+  }
+  function draftReadFence(form,{begin=false}={}){
+    if(begin)invalidateDraftRead(form);
+    const version=draftReadVersions.get(form)||0,scopeLive=draftWorkspaceFence();
+    return ()=>scopeLive()&&root.contains?.(form)&&(draftReadVersions.get(form)||0)===version;
+  }
   const initializedPlanForms=new WeakSet();
   const editedPlanForms=new WeakSet();
   const planFormClientIds=new WeakMap();
@@ -724,7 +939,7 @@ export function createWorkflowController({
       pendingClientQuery=null;
       clientListScheduledGrid=null;
       const currentGrid=root.querySelector?.('[data-client-grid]')||null;
-      if(scheduledGrid&&scheduledGrid!==currentGrid)return;
+      if(scheduledGrid!==currentGrid)return;
       updateClientList(query);
     });
   }
@@ -757,6 +972,8 @@ export function createWorkflowController({
     }
     reorderClientCards(grid,cards,ranked,visibleIds);
     const visible=ranked.length;
+    const empty=root.querySelector?.('[data-client-search-empty]');
+    if(empty)empty.hidden=visible!==0;
     const measurement=classifyCoachListMeasurement({count:cards.length,visibleCount:visible,elapsedMs:clock()-started});
     clientListMeasurements.push(measurement);
     if(clientListMeasurements.length>3)clientListMeasurements.splice(0,clientListMeasurements.length-3);
@@ -766,9 +983,9 @@ export function createWorkflowController({
     const node=root.querySelector?.('[data-client-search-status]');
     if(node){
       const hasFilters=Boolean(filters.iri||filters.modality||filters.stage);
-      node.textContent=query&&!hasFilters
+      node.textContent=iberfitSurfaceTranslate(query&&!hasFilters
         ?`${visible} ${visible===1?'cliente encontrado':'clientes encontrados'} con búsqueda tolerante.`
-        :`${visible} ${visible===1?'cliente visible':'clientes visibles'} con los filtros actuales.`;
+        :`${visible} ${visible===1?'cliente visible':'clientes visibles'} con los filtros actuales.`);
     }
     return visible;
   }
@@ -810,7 +1027,7 @@ export function createWorkflowController({
     }
     return invalid;
   }
-  function assertIriRawRanges(form){const invalid=invalidNumericFields(form);if(invalid.length){const first=form.elements?.namedItem?.(invalid[0]);first?.focus?.();throw new Error(`M26_IRI_RANGE_INVALID:${invalid.join(',')}`);}}
+  function assertIriRawRanges(form){const invalid=invalidNumericFields(form);if(invalid.length){const first=form.elements?.namedItem?.(invalid[0]);const details=first?.closest?.('details');if(details)details.open=true;first?.focus?.();throw new Error(`M26_IRI_RANGE_INVALID:${invalid.join(',')}`);}}
   function iriRaw(form){
     const raw=values(form);const file=form.querySelector?.('[name="bodyCompositionAttachment"]')?.files?.[0]||null;
     if(file){
@@ -979,7 +1196,7 @@ export function createWorkflowController({
   }
   function syncIriConditionalFields(form){
     if(!form)return;
-    const bodySkipped=syncIriSkippedGroup(form,{toggleName:'bodyCompositionSkipped',fieldNames:['weightKg','heightCm','bodyFatPercent','fatMassKg','leanMassKg','muscleMassKg','bodyWaterPercent','waistCm','visceralFatLevel','bodyCompositionMethod','bodyCompositionDevice','measurementConditions','bodyCompositionAttachment','bodyCompositionNotes','bodyCompositionProtocolConfiguration','bodyCompositionValid','bodyCompositionAdaptationReason','bodyCompositionProtocolStopReason'],reasonName:'bodyCompositionSkipReason'});
+    const bodySkipped=syncIriSkippedGroup(form,{toggleName:'bodyCompositionSkipped',fieldNames:['weightKg','heightCm','bodyFatPercent','fatMassKg','leanMassKg','muscleMassKg','bodyWaterPercent','waistCm','visceralFatLevel','bodyCompositionMethod','bodyCompositionDevice','measurementConditions','bodyCompositionAttachment','bodyCompositionNotes','bodyCompositionProtocolConfiguration','bodyCompositionValid','bodyCompositionAdaptationReason','bodyCompositionProtocolStopReason',...SEGMENTAL_REGIONS.flatMap(([region])=>SEGMENTAL_FIELDS.map(field=>segmentalFieldName(region,field)))],reasonName:'bodyCompositionSkipReason'});
     const mobilitySkipped=syncIriSkippedGroup(form,{toggleName:'mobilitySkipped',fieldNames:['ankleSkipped','ankleSkipReason','posteriorMobilitySkipped','posteriorMobilitySkipReason','hipRotationSkipped','hipRotationSkipReason','mobilitySquatSkipped','mobilitySquatSkipReason','ankleLeft1','ankleLeft2','ankleLeft3','ankleRight1','ankleRight2','ankleRight3','posteriorLeft1','posteriorLeft2','posteriorLeft3','posteriorRight1','posteriorRight2','posteriorRight3','anklePain','ankleCompensation','posteriorPain','thomasLeft','thomasRight','thomasPelvicControl','thomasPain','hipRotationResult','hipRotationPain','hipRotationCompensation','squatDepth','squatHeels','squatKnees','squatTrunk','squatShift','squatAssistanceResponse','squatPain','mobilityNotes','ankleProtocolVariant','ankleConfiguration','ankleValid','ankleAdaptationReason','ankleStopReason','posteriorProtocolVariant','posteriorConfiguration','posteriorValid','posteriorAdaptationReason','posteriorStopReason','thomasProtocolVariant','thomasConfiguration','thomasValid','thomasAdaptationReason','thomasStopReason','hipRotationProtocolVariant','hipRotationConfiguration','hipRotationValid','hipRotationAdaptationReason','hipRotationStopReason','squatProtocolVariant','squatConfiguration','squatValid','squatAdaptationReason','squatStopReason'],reasonName:'mobilitySkipReason'});
     if(!mobilitySkipped){
       syncIriSkippedGroup(form,{toggleName:'ankleSkipped',fieldNames:['ankleLeft1','ankleLeft2','ankleLeft3','ankleRight1','ankleRight2','ankleRight3','anklePain','ankleCompensation','ankleProtocolVariant','ankleConfiguration','ankleValid','ankleAdaptationReason','ankleStopReason'],reasonName:'ankleSkipReason'});
@@ -1002,8 +1219,8 @@ export function createWorkflowController({
     const address=form.elements?.namedItem?.('trainingAddress');
     if(address){const required=['presencial','hibrido'].includes(modality);address.required=required;if(required)address.setAttribute?.('required','');else address.removeAttribute?.('required');}
   }
-  function stopIriTimer(){if(iriTimer?.interval)clearInterval(iriTimer.interval);iriTimer=null;}
-  function paintIriTimer(form,remaining){const node=form?.querySelector?.('[data-iri-timer="cardio"] strong');if(!node)return;const safe=Math.max(0,Math.round(Number(remaining)||0));node.textContent=`${String(Math.floor(safe/60)).padStart(2,'0')}:${String(safe%60).padStart(2,'0')}`;}
+  function stopIriTimer(){iriTimer?.clock.stop();iriTimer=null;}
+  function paintIriTimer(form,remaining){const node=form?.querySelector?.('[data-iri-timer="cardio"] strong');if(!node)return;const safe=Math.max(0,Math.round(Number(remaining)||0));const text=`${String(Math.floor(safe/60)).padStart(2,'0')}:${String(safe%60).padStart(2,'0')}`;if(node.textContent!==text)node.textContent=text;}
   function signalIriTimer(frequency=880,durationMs=160){
     try{
       const AudioContext=globalThis.AudioContext||globalThis.webkitAudioContext;if(!AudioContext)return false;
@@ -1015,13 +1232,25 @@ export function createWorkflowController({
   }
   function controlIriTimer(form,action){
     if(!form)return;
-    if(action==='reset'){stopIriTimer();const protocol=String(form.elements?.namedItem?.('cardioProtocol')?.value||'');const duration=protocol==='1msts-standard'?60:['ymca-3min-standard','treadmill-3min-field','iberfit-3min-adapted'].includes(protocol)?180:0;paintIriTimer(form,duration);status(root,'iri','Temporizador reiniciado.','info');return;}
-    if(action==='pause'){if(iriTimer?.form===form&&iriTimer.interval){clearInterval(iriTimer.interval);iriTimer.interval=null;status(root,'iri','Temporizador en pausa.','pending');}return;}
+    const protocol=String(form.elements?.namedItem?.('cardioProtocol')?.value||'');
+    const duration=protocol==='1msts-standard'?60:['ymca-3min-standard','treadmill-3min-field','iberfit-3min-adapted'].includes(protocol)?180:0;
+    if(action==='reset'){stopIriTimer();paintIriTimer(form,duration);status(root,'iri','Temporizador reiniciado.','info');return;}
+    if(action==='pause'){if(iriTimer?.form===form&&iriTimer.clock.pause())status(root,'iri','Temporizador en pausa.','pending');return;}
     if(action!=='start')return;
-    if(iriTimer?.form===form&&iriTimer.interval)return;
-    const protocol=String(form.elements?.namedItem?.('cardioProtocol')?.value||'');const expectedDuration=protocol==='1msts-standard'?60:['ymca-3min-standard','treadmill-3min-field','iberfit-3min-adapted'].includes(protocol)?180:0;if(!expectedDuration){status(root,'iri','Selecciona primero un protocolo de capacidad.','error');return;}const initial=iriTimer?.form===form?iriTimer.remaining:expectedDuration;
-    stopIriTimer();iriTimer={form,remaining:initial,interval:null,protocol};paintIriTimer(form,initial);const audioReady=signalIriTimer(520,140);status(root,'iri',audioReady?'Prueba en curso. Sonido de inicio activado; habrá avisos a 3, 2, 1 y final.':'Prueba en curso. Este navegador no permitió el sonido; mantén visible el temporizador.','pending');
-    iriTimer.interval=setInterval(()=>{if(!form.isConnected){stopIriTimer();return;}iriTimer.remaining=Math.max(0,iriTimer.remaining-1);paintIriTimer(form,iriTimer.remaining);if([3,2,1].includes(iriTimer.remaining))signalIriTimer(660,110);if(iriTimer.remaining===0){const completedProtocol=iriTimer.protocol;signalIriTimer(1040,520);stopIriTimer();status(root,'iri',completedProtocol==='1msts-standard'?'60 segundos completados. Registra las repeticiones completas, RPE y síntomas; la FC es opcional.':'180 segundos completados. Registra FC final, recuperación, RPE y síntomas.','success');}},1000);
+    if(!duration){status(root,'iri','Selecciona primero un protocolo de capacidad.','error');return;}
+    if(form.elements?.namedItem?.('cardioSkipped')?.checked)return;
+    if(iriTimer?.form!==form||iriTimer.protocol!==protocol||(iriTimer.clock.completed||iriTimer.clock.retired)){
+      stopIriTimer();
+      const clock=createIriCountdown({durationSeconds:duration,
+        isCurrent:()=>form.isConnected&&iriTimer?.clock===clock&&String(form.elements?.namedItem?.('cardioProtocol')?.value||'')===protocol&&!form.elements?.namedItem?.('cardioSkipped')?.checked,
+        onSecond:(remaining,{announce})=>{paintIriTimer(form,remaining);if(announce&&[3,2,1].includes(remaining))signalIriTimer(660,110);},
+        onComplete:()=>{signalIriTimer(1040,520);status(root,'iri',protocol==='1msts-standard'?'60 segundos completados. Registra las repeticiones completas, RPE y síntomas; la FC es opcional.':'180 segundos completados. Registra FC final, recuperación, RPE y síntomas.','success');},
+      });
+      iriTimer={form,protocol,clock};
+    }
+    if(!iriTimer.clock.start())return;
+    paintIriTimer(form,iriTimer.clock.remainingSeconds);
+    const audioReady=signalIriTimer(520,140);status(root,'iri',audioReady?'Prueba en curso. Sonido de inicio activado; habrá avisos a 3, 2, 1 y final.':'Prueba en curso. Este navegador no permitió el sonido; mantén visible el temporizador.','pending');
   }
 
   function setIriStep(form,index,{focus=false}={}){
@@ -1369,6 +1598,7 @@ export function createWorkflowController({
     }
     const onboardingForm=root.querySelector?.('[data-workflow-form="client-onboarding"]');if(onboardingForm)void initializeOnboardingForm(onboardingForm);
     const iriForm=root.querySelector?.('[data-workflow-form="iri"]');
+    if(iriTimer&&iriTimer.form!==iriForm)stopIriTimer();
     if(iriForm){
       // Bind before asynchronous draft restoration; direct listener is attached
       // to the actual actionable element and never depends on bubbling through
@@ -1609,9 +1839,10 @@ export function createWorkflowController({
   async function updatePlanDraftChoices(form,{restoreSingle=false}={}){
     const picker=form?.querySelector?.('[data-plan-draft-choice]');
     const clientId=planFormClientIds.get(form);
-    if(!picker||!clientId||!draftRepository?.list)return;
+    if(!picker||!clientId||clientId!==context().clientId||!draftRepository?.list)return;
+    const isCurrent=draftReadFence(form,{begin:restoreSingle});
     const candidates=await listPlanningDrafts(draftRepository,clientId);
-    if(!root.contains?.(form)||context().clientId!==clientId)return;
+    if(!isCurrent())return;
     const id=String(form.elements?.namedItem?.('entityId')?.value||'').trim();
     const doc=form.ownerDocument;
     picker.replaceChildren();
@@ -1627,9 +1858,11 @@ export function createWorkflowController({
     const candidate=id?candidates.find(x=>String(x.value.id)===id):candidates.length===1?candidates[0]:null;
     if(candidate){
       const saved=await restorePlanningDraft(draftRepository,clientId,candidate.value.id);
-      if(!saved?.value||editedPlanForms.has(form)||!root.contains?.(form)||context().clientId!==clientId)return;
-      if(id&&String(form.elements?.namedItem?.('entityId')?.value||'')!==id)return;
-      populateForm(form,saved.value);
+      if(!saved?.value||!isCurrent()||editedPlanForms.has(form))return;
+      if(String(form.elements?.namedItem?.('entityId')?.value||'').trim()!==id)return;
+      showDraftConflict(form,false);
+      observedDrafts.observe(form,clientId,planningDraftScope(saved.value.id),saved);
+      populateForm(form,{...saved.value,entityId:saved.value.id});
       picker.value=String(saved.value.id);
       syncGuidedWorkflowProgress(form);
       status(root,'planning','Borrador de ciclo recuperado desde este dispositivo.','success');
@@ -1641,15 +1874,16 @@ export function createWorkflowController({
     const clientId=planFormClientIds.get(form);
     requireCoach();requireVisibleClient(clientId);
     if(clientId!==context().clientId)return;
-    const seq=++planSelectionSequence;
+    const isCurrent=draftReadFence(form,{begin:true});
     clearTimeout(planSaveTimer);planSaveTimer=null;
     await planDraftChain;
-    if(seq!==planSelectionSequence)return;
+    if(!isCurrent())return;
     if(editedPlanForms.has(form)){
       await savePlanDraft(form,{silent:true});
+      if(!isCurrent())return;
       editedPlanForms.delete(form);
     }
-    if(seq!==planSelectionSequence||!root.contains?.(form)||context().clientId!==clientId)return;
+    if(!isCurrent())return;
     if(!selectedId){
       form.reset();
       for(const field of ['entityId','name','startDate','endDate','goal','weeklyFrequency','sessionDurationMinutes','modality',...GOAL_FORM_FIELDS]){
@@ -1661,12 +1895,14 @@ export function createWorkflowController({
       return;
     }
     const saved=await restorePlanningDraft(draftRepository,clientId,selectedId);
-    if(seq!==planSelectionSequence||!root.contains?.(form)||context().clientId!==clientId)return;
+    if(!isCurrent())return;
     if(!saved?.value){
       status(root,'planning','No encontramos ese ciclo guardado. Los otros borradores no se han modificado.','error');
       return;
     }
-    populateForm(form,saved.value);
+    showDraftConflict(form,false);
+    observedDrafts.observe(form,clientId,planningDraftScope(saved.value.id),saved);
+    populateForm(form,{...saved.value,entityId:saved.value.id});
     syncGuidedWorkflowProgress(form);
     status(root,'planning','Ciclo recuperado para continuar.','success');
     await updatePlanDraftChoices(form);
@@ -1687,7 +1923,7 @@ export function createWorkflowController({
     // Pin identity synchronously: overlapping autosaves cannot invent a second ID.
     const entityControl=form.elements?.namedItem?.('entityId');if(entityControl)entityControl.value=stableId;
     const draft=planDraftPayload(raw,clientId,stableId);
-    const write=planDraftChain.then(()=>draftRepository.save(clientId,scope,draft));
+    const write=planDraftChain.then(()=>persistObservedDraft(form,clientId,scope,draft));
     planDraftChain=write.catch(()=>{});await write;
     if(!silent)status(root,'planning','Borrador del ciclo guardado en este dispositivo. Puedes validarlo cuando completes los datos.','success');
     try{await updatePlanDraftChoices(form);}catch(error){emit(root,'m26:workflow-warning',{action:'plan-draft-selector',code:String(error?.message||error)});}
@@ -1699,7 +1935,7 @@ export function createWorkflowController({
       planSaveTimer=null;
       if(!root.contains?.(form)||planFormClientIds.get(form)!==context().clientId)return;
       void savePlanDraft(form,{silent:true}).catch(error=>{
-        status(root,'planning','No fue posible guardar este borrador. Conserva la pantalla abierta y revisa el almacenamiento local.','error');
+        status(root,'planning',error?.message==='M26_DRAFT_LOCAL_CONFLICT'?friendlyError(error):'No fue posible guardar este borrador. Conserva la pantalla abierta y revisa el almacenamiento local.','error');
         emit(root,'m26:workflow-error',{action:'autosave-plan-draft',code:String(error?.message||error)});
       });
     },650);
@@ -1709,7 +1945,7 @@ export function createWorkflowController({
     initializedPlanForms.add(form);
     const {clientId}=context();planFormClientIds.set(form,clientId);
     if(!clientId||!draftRepository?.load)return;
-    try{await updatePlanDraftChoices(form,{restoreSingle:true});}
+    try{await updatePlanDraftChoices(form,{restoreSingle:true});await refreshConflictRecoveryPrompt(form,'planning');}
     catch(error){
       status(root,'planning','No fue posible recuperar los borradores. Ningún ciclo guardado se ha eliminado.','error');
       emit(root,'m26:workflow-error',{action:'load-plan-draft',code:String(error?.message||error)});
@@ -1718,19 +1954,18 @@ export function createWorkflowController({
 
   // A remote ACK and local draft removal must be serialized with autosaves;
   // later edits, a switched client and a changed cycle must survive cleanup.
-  async function settleConfirmedPlanDraft(form,clientId,stableId,signature){
-    await planDraftChain;
-    // No local repository is a storage limitation, not a server rejection.
-    if(!draftRepository)return {cleaned:true,reason:'no-local-repository'};
-    return finalizeConfirmedPlanningDraft(draftRepository,clientId,stableId,{
-      isCurrent:()=>Boolean(root.contains?.(form)&&context().clientId===clientId
-        &&planFormClientIds.get(form)===clientId
-        &&String(form.elements?.namedItem?.('entityId')?.value||'').trim()===stableId),
-      readEditedDraft:()=>{
-        const raw=values(form);
-        return planningFormSignature(raw)===signature?null:planDraftPayload(raw,clientId,stableId);
-      },
-    });
+  async function settleConfirmedPlanDraft(form,clientId,stableId,signature,{scopeLive,intentLive,receipt,legacyReceipt}){
+    const sameEditor=()=>Boolean(scopeLive()&&root.contains?.(form)&&planFormClientIds.get(form)===clientId
+        &&String(form.elements?.namedItem?.('entityId')?.value||'').trim()===stableId);
+    const unchanged=()=>sameEditor()&&intentLive()&&planningFormSignature(values(form))===signature;
+    const cleanup=planDraftChain.then(()=>finalizeConfirmedPlanningDraft(draftRepository,clientId,stableId,{
+      isCurrent:sameEditor,isUnchanged:unchanged,receipt,legacyReceipt,
+      readEditedDraft:()=>planningFormSignature(values(form))===signature?null:planDraftPayload(values(form),clientId,stableId),
+      onStoredRecord:record=>observedDrafts.observe(form,clientId,planningDraftScope(stableId),record),
+    }));
+    planDraftChain=cleanup.catch(()=>{});
+    const result=await cleanup;
+    return result.cleaned&&!unchanged()?{cleaned:false,reason:'context-or-edit-changed'}:result;
   }
 
   // Same-tab duplicate submissions must share one server operation. In
@@ -1750,26 +1985,30 @@ export function createWorkflowController({
   async function performValidatePlan(){
     requireCoach();
     clearTimeout(planSaveTimer);planSaveTimer=null;
-    await planDraftChain;
     const form=root.querySelector?.('[data-workflow-form="planning"]');
     if(!form)throw new Error('M26_PLAN_FORM_REQUIRED');
     ensureValidForm(form);
     const raw=values(form);
     const {clientId,state}=context();
     requireVisibleClient(clientId);
+    const scopeLive=draftWorkspaceFence(),intentLive=draftReadFence(form,{begin:true});
+    let validatedFormSnapshot=planningFormSignature(raw);
+    const unchanged=()=>scopeLive()&&intentLive()&&planFormClientIds.get(form)===clientId&&planningFormSignature(values(form))===validatedFormSnapshot;
+    const requireIntent=()=>{if(!unchanged()){const error=new Error('M26_PLAN_DRAFT_CLIENT_CONTEXT_CHANGED');error.userMessage='El ciclo cambió durante la validación. Revisa los cambios antes de volver a validar.';throw error;}};
+    await planDraftChain;
+    requireIntent();
     const records=(state.collections.trainingCycles||[]).filter(item=>recordClientId(item)===String(clientId));
     const sameCycle=(item)=>String(recordBody(item).name||item.name||'').trim()===String(raw.name||'').trim()
       &&String(recordBody(item).startDate||item.startDate||'').slice(0,10)===String(raw.startDate||'')
       &&String(recordBody(item).endDate||item.endDate||'').slice(0,10)===String(raw.endDate||'');
-    let backup=null;
+    let backup=null,legacyReceipt=null;
     const visibleId=String(raw.entityId||'').trim();
     try{
       if(visibleId)backup=await restorePlanningDraft(draftRepository,clientId,visibleId);
-      else{
-        const legacy=await draftRepository?.load?.(clientId,'planning-cycle');
-        if(legacy?.value?.clientId===clientId&&sameCycle(legacy.value))backup=legacy;
-      }
+      legacyReceipt=await draftRepository?.load?.(clientId,'planning-cycle');
+      if(!visibleId&&legacyReceipt?.value?.clientId===clientId&&sameCycle(legacyReceipt.value))backup=legacyReceipt;
     }catch(error){emit(root,'m26:workflow-warning',{action:'validate-plan',code:'M43_PLAN_LOCAL_DRAFT_LOAD_UNAVAILABLE'});}
+    requireIntent();
     const saved=backup?.value&&typeof backup.value==='object'?backup.value:null;
     const stableId=visibleId
       ||(saved?.clientId===clientId&&sameCycle(saved)?String(saved.id||''):null)
@@ -1777,7 +2016,8 @@ export function createWorkflowController({
       ||createM26Id();
     const scoped=planningDraftScope(stableId);
     const entityControl=form.elements?.namedItem?.('entityId');if(entityControl)entityControl.value=stableId;
-    const validatedFormSnapshot=planningFormSignature(values(form));
+    validatedFormSnapshot=planningFormSignature({...raw,entityId:stableId});
+    requireIntent();
     const draft={id:stableId,clientId,name:String(raw.name||'').trim(),
       startDate:raw.startDate,endDate:raw.endDate,goal:String(raw.goal||'').trim(),
       weeklyFrequency:Number(raw.weeklyFrequency||0)||null,
@@ -1792,33 +2032,59 @@ export function createWorkflowController({
       const check=validateCycleDraft(draft);
       if(!check.ok)throw new Error('M26_CYCLE_INVALID:'+check.errors.join(','));
     }catch(error){
-      try{await draftRepository?.save?.(clientId,scoped,planDraftPayload(raw,clientId,stableId));}catch{emit(root,'m26:workflow-warning',{action:'validate-plan',code:'M26_PLAN_LOCAL_DRAFT_SAVE_UNAVAILABLE'});}
+      try{await savePlanDraft(form,{silent:true});}catch{emit(root,'m26:workflow-warning',{action:'validate-plan',code:'M26_PLAN_LOCAL_DRAFT_SAVE_UNAVAILABLE'});}
       throw error;
     }
     const current=records.find(item=>recordId(item)===stableId)||null;
     // A complete valid online cycle must remain submittable when browser
     // storage is unavailable. Keep the form and report local storage errors,
     // but do not present them as a missing field or a server rejection.
-    try{await draftRepository?.save?.(clientId,scoped,draft);}
-    catch(error){emit(root,'m26:workflow-warning',{action:'validate-plan',code:'M26_PLAN_LOCAL_DRAFT_SAVE_UNAVAILABLE'});}
+    let receipt=null;
+    try{
+      const write=planDraftChain.then(()=>{
+        requireIntent();
+        return persistObservedDraft(form,clientId,scoped,draft);
+      });
+      planDraftChain=write.catch(()=>{});
+      receipt=await write;
+    }catch(error){if(error?.message==='M26_DRAFT_LOCAL_CONFLICT')throw error;emit(root,'m26:workflow-warning',{action:'validate-plan',code:'M26_PLAN_LOCAL_DRAFT_SAVE_UNAVAILABLE'});}
+    requireIntent();
+    const cleanupOptions={scopeLive,intentLive,receipt,legacyReceipt};
     // A previously acknowledged save may have failed only its refresh. Never
     // create another entity or issue PLAN_VALIDAR against validated revision 1.
-    const existingBody=current?recordBody(current):null;
-    const sameValidated=existingBody
+    const optionalNumber=value=>value===undefined||value===null||value===''?null:Number(value);
+    const sameMaterial=existingBody=>Boolean(existingBody
       &&String(existingBody.name||'').trim()===draft.name
       &&String(existingBody.goal||'').trim()===draft.goal
       &&String(existingBody.startDate||'').slice(0,10)===draft.startDate
       &&String(existingBody.endDate||'').slice(0,10)===draft.endDate
-      &&Number(existingBody.weeklyFrequency)===draft.weeklyFrequency
-      &&Number(existingBody.sessionDurationMinutes)===draft.sessionDurationMinutes
+      &&optionalNumber(existingBody.weeklyFrequency)===draft.weeklyFrequency
+      &&optionalNumber(existingBody.sessionDurationMinutes)===draft.sessionDurationMinutes
       &&String(existingBody.modality||'')===String(draft.modality||'')
-      &&sameGoalMeasurement(existingBody,draft);
+      &&sameGoalMeasurement(existingBody,draft));
+    const matchesConfirmed=record=>{
+      if(!record)return false;
+      const body=recordBody(record);
+      return [record,body].every(item=>
+        [item.id].filter(value=>value!=null&&value!=='').every(value=>String(value)===stableId)&&
+        [item.clientId,item.client_id].filter(value=>value!=null&&value!=='').every(value=>String(value)===String(clientId)))&&sameMaterial(body);
+    };
+    const sameValidated=matchesConfirmed(current);
     const statusNow=current?normalizedStatus(current):'';
     if(sameValidated&&['validado','aprobado','publicado'].includes(statusNow)){
-      let cleanup={cleaned:false};
-      try{cleanup=await settleConfirmedPlanDraft(form,clientId,stableId,validatedFormSnapshot);}
+      let cleanup={cleaned:false},remoteVerified=false;
+      try{
+        const confirmed=await refreshAndFind('trainingCycles',stableId,clientId);
+        remoteVerified=Boolean(confirmed&&['validado','aprobado','publicado'].includes(normalizedStatus(confirmed))&&matchesConfirmed(confirmed)&&Number(confirmed.revision)>=Number(current.revision));
+        if(scopeLive()&&remoteVerified)cleanup=await settleConfirmedPlanDraft(form,clientId,stableId,validatedFormSnapshot,cleanupOptions);
+      }
       catch(error){emit(root,'m26:workflow-warning',{action:'validate-plan',code:'M26_PLAN_DRAFT_CLEANUP_PENDING'});}
-      if(!cleanup.cleaned){
+      if(!scopeLive())return {ok:remoteVerified,kind:remoteVerified?'already-confirmed':'confirmation-unverified',refreshPending:true,localDraftOk:false};
+      if(!remoteVerified){
+        status(root,'planning','No pudimos verificar que el ciclo siga confirmado. Conservamos el borrador; actualiza antes de volver a validar.','pending');
+        return {ok:false,kind:'confirmation-unverified',refreshPending:true,localDraftOk:false};
+      }
+      if(!cleanup.cleaned||!unchanged()){
         status(root,'planning','El ciclo ya estaba confirmado. Se conservan los cambios locales o la limpieza pendiente, sin volver a enviarlo.','pending');
         return {ok:true,kind:'already-confirmed',refreshPending:true,localDraftOk:false};
       }
@@ -1840,14 +2106,17 @@ export function createWorkflowController({
         baseRevision:revision,reason:'Cambio del ciclo revisado y confirmado por el Coach.',
         payload:{patch:{status:'borrador',visibleToClient:false}},
       }),20_000,'M35_PLAN_REOPEN_TIMEOUT');
+      if(!scopeLive())return {...reopening,refreshPending:true,localDraftOk:false};
       if(!reopening.ok){
         status(root,'planning','El ciclo cambió en otro dispositivo. Conservamos el borrador: revisa la versión actual.','error');
         return reopening;
       }
       revision=Number(reopening.response?.remoteRevision||revision+1);
     }
+    requireIntent();
     status(root,'planning','Validando y guardando el ciclo…','pending');
     const result=await withTimeout(commandBus.execute(buildCycleCommand(draft,revision)),20_000,'M26_PLAN_CONFIRM_TIMEOUT');
+    if(!scopeLive())return {...result,refreshPending:true,localDraftOk:false};
     if(!result.ok){
       const feedback=mutationFeedback(result,{subject:'El ciclo'});
       status(root,'planning',feedback.message,feedback.kind);
@@ -1858,18 +2127,21 @@ export function createWorkflowController({
     let confirmed=null;
     try{confirmed=await refreshAndFind('trainingCycles',stableId,clientId);}
     catch{}
-    if(!confirmed||normalizedStatus(confirmed)!=='validado'||!sameGoalMeasurement(recordBody(confirmed),draft)){
+    if(!scopeLive())return {...result,refreshPending:true,localDraftOk:false};
+    if(!confirmed||normalizedStatus(confirmed)!=='validado'||!matchesConfirmed(confirmed)||!(Number(confirmed.revision)>revision)){
       emit(root,'m26:workflow-warning',{action:'validate-plan',code:'M26_PLAN_CONFIRM_NOT_PERSISTED'});
       status(root,'planning','El servidor confirmó el ciclo. La vista todavía no refleja la versión guardada; conserva el borrador y actualiza antes de repetir la validación.','pending');
       return {...result,refreshOk:false};
     }
     let localDraftOk=false;
     try{
-      const cleanup=await settleConfirmedPlanDraft(form,clientId,stableId,validatedFormSnapshot);
+      const cleanup=await settleConfirmedPlanDraft(form,clientId,stableId,validatedFormSnapshot,cleanupOptions);
       localDraftOk=cleanup.cleaned===true;
     }catch(error){
       emit(root,'m26:workflow-warning',{action:'validate-plan',code:'M26_PLAN_DRAFT_CLEANUP_PENDING'});
     }
+    if(!scopeLive())return {...result,refreshPending:true,localDraftOk:false};
+    localDraftOk=localDraftOk&&unchanged();
     if(!localDraftOk){
       status(root,'planning','El servidor confirmó el ciclo. Los cambios posteriores o el borrador pendiente de limpieza se conservan. Revisa antes de volver a validar.','pending');
       return {...result,refreshPending:true,localDraftOk:false};
@@ -2169,9 +2441,10 @@ export function createWorkflowController({
     const picker=form?.querySelector?.('[data-report-draft-choice]');
     if(!picker)return;
     const {clientId}=context(),assessmentId=String(form.elements?.namedItem?.('assessmentId')?.value||'').trim();
-    if(!clientId)return;
+    if(!clientId||reportFormClientIds.get(form)!==clientId)return;
+    const isCurrent=draftReadFence(form,{begin:restoreSingle});
     const candidates=await availableReportDrafts(clientId,assessmentId);
-    if(!root.contains?.(form)||context().clientId!==clientId)return;
+    if(!isCurrent())return;
     const current=String(form.elements?.namedItem?.('entityId')?.value||'').trim();
     const document=form.ownerDocument;
     picker.replaceChildren();
@@ -2188,8 +2461,10 @@ export function createWorkflowController({
       const selected=candidates[0];
       if(editedReportForms.has(form)||String(form.elements?.namedItem?.('entityId')?.value||'').trim())return;
       const saved=await restoreReportDraft(draftRepository,clientId,assessmentId,selected.value.id);
-      if(!saved?.value||context().clientId!==clientId||!root.contains?.(form))return;
-      populateForm(form,{...saved.value,reviewAccepted:saved.value.reviewAccepted===true});
+      if(!saved?.value||!isCurrent()||editedReportForms.has(form)||String(form.elements?.namedItem?.('entityId')?.value||'').trim())return;
+      showDraftConflict(form,false);
+      observedDrafts.observe(form,clientId,reportDraftScope(saved.value.id),saved);
+      populateForm(form,{...saved.value,entityId:saved.value.id,reviewAccepted:saved.value.reviewAccepted===true});
       syncPremiumReportApprovalButton(form);
       picker.value=String(saved.value.id);
       syncGuidedWorkflowProgress(form);
@@ -2201,24 +2476,29 @@ export function createWorkflowController({
   function onBeforeReportSwitch(event){
     const form=root.querySelector?.('[data-workflow-form="report-approval"]');
     if(!form||!event?.detail)return;
+    const isCurrent=draftReadFence(form,{begin:true});
+    event.detail.isCurrent=isCurrent;
     clearTimeout(reportSaveTimer);reportSaveTimer=null;
     if(!editedReportForms.has(form)){event.detail.wait=reportDraftChain;return;}
     event.detail.wait=saveReportDraft(form,{silent:true}).then(()=>{
-      editedReportForms.delete(form);
+      if(isCurrent())editedReportForms.delete(form);
     });
   }
   async function selectReportDraft(form,selectedId){
     const {clientId}=context();
     requireVisibleClient(clientId);
     if(reportFormClientIds.get(form)!==clientId)return;
+    const isCurrent=draftReadFence(form,{begin:true});
     clearTimeout(reportSaveTimer);reportSaveTimer=null;
     await reportDraftChain;
+    if(!isCurrent())return;
     // Flush the previous edited document before changing its identity.
     if(editedReportForms.has(form)){
       await saveReportDraft(form,{silent:true});
+      if(!isCurrent())return;
       editedReportForms.delete(form);
     }
-    if(!root.contains?.(form)||context().clientId!==clientId)return;
+    if(!isCurrent())return;
     if(!selectedId){
       form.reset();
       syncPremiumReportApprovalButton(form);
@@ -2230,11 +2510,14 @@ export function createWorkflowController({
     }
     const assessmentId=String(form.elements?.namedItem?.('assessmentId')?.value||'').trim();
     const saved=await restoreReportDraft(draftRepository,clientId,assessmentId,selectedId);
-    if(!saved?.value||!root.contains?.(form)||context().clientId!==clientId){
+    if(!isCurrent())return;
+    if(!saved?.value){
       status(root,'report','Este borrador no está disponible. No se modificó ningún otro informe.','error');
       return;
     }
-    populateForm(form,{...saved.value,reviewAccepted:saved.value.reviewAccepted===true});
+    showDraftConflict(form,false);
+    observedDrafts.observe(form,clientId,reportDraftScope(saved.value.id),saved);
+    populateForm(form,{...saved.value,entityId:saved.value.id,reviewAccepted:saved.value.reviewAccepted===true});
     syncPremiumReportApprovalButton(form);
     syncGuidedWorkflowProgress(form);
     status(root,'report','Borrador seleccionado y recuperado.','success');
@@ -2255,14 +2538,14 @@ export function createWorkflowController({
     const idField=form.elements?.namedItem?.('entityId');
     if(idField)idField.value=stableId;
     const payload=prepareLocalReportDraft(raw,{clientId,entityId:stableId});
-    const write=reportDraftChain.then(()=>draftRepository.save(clientId,scoped,payload));
+    const write=reportDraftChain.then(()=>persistObservedDraft(form,clientId,scoped,payload));
     reportDraftChain=write.catch(()=>{});
-    await write;
+    const receipt=await write;
     if(!silent)status(root,'report',!payload.reportType&&!payload.assessmentId?
       'Borrador privado guardado. Para aprobarlo, selecciona un formato con evidencia confirmada.':
       'Borrador del informe guardado en este dispositivo. Puedes completarlo después.','success');
     try{await updateReportDraftChoices(form);}catch(error){emit(root,'m26:workflow-warning',{action:'report-draft-selector',code:String(error?.message||error)});}
-    return payload;
+    return {payload,receipt};
   }
   function queueReportSave(form){
     clearTimeout(reportSaveTimer);
@@ -2270,7 +2553,7 @@ export function createWorkflowController({
       reportSaveTimer=null;
       if(!root.contains?.(form)||reportFormClientIds.get(form)!==context().clientId)return;
       void saveReportDraft(form,{silent:true}).catch(error=>{
-      status(root,'report','No fue posible guardar el borrador en este dispositivo. Conserva esta pantalla y revisa el almacenamiento.','error');
+      status(root,'report',error?.message==='M26_DRAFT_LOCAL_CONFLICT'?friendlyError(error):'No fue posible guardar el borrador en este dispositivo. Conserva esta pantalla y revisa el almacenamiento.','error');
       emit(root,'m26:workflow-error',{action:'autosave-report-draft',code:String(error?.message||error)});
     });},650);
   }
@@ -2283,6 +2566,7 @@ export function createWorkflowController({
     if(!clientId||!draftRepository?.load)return;
     try{
       await updateReportDraftChoices(form,{restoreSingle:true});
+      await refreshConflictRecoveryPrompt(form,'report');
     }catch(error){
       status(root,'report','No fue posible recuperar los borradores. Ningún dato ha sido borrado.','error');
       emit(root,'m26:workflow-error',{action:'load-report-draft',code:String(error?.message||error)});
@@ -2317,11 +2601,14 @@ export function createWorkflowController({
   async function approveReport(){
     requireCoach();
     if(privateDocumentDraftInFlight)throw Error('GX_DOCUMENT_PRIVATE_DRAFT_BUSY');
-    clearTimeout(reportSaveTimer);reportSaveTimer=null;
-    await reportDraftChain;
-    if(!isOnline())throw new Error('M26_OFFLINE_PUBLICATION_NOT_ALLOWED');
     const form=root.querySelector?.('[data-workflow-form="report-approval"]');
     if(!form)throw new Error('M26_REPORT_FORM_REQUIRED');
+    const scopeLive=draftWorkspaceFence(),intentLive=draftReadFence(form,{begin:true});
+    const requireScope=()=>{if(!scopeLive())throw new Error('M26_REPORT_DRAFT_CLIENT_CONTEXT_CHANGED');};
+    clearTimeout(reportSaveTimer);reportSaveTimer=null;
+    await reportDraftChain;
+    if(!intentLive())throw new Error('M26_REPORT_DRAFT_CLIENT_CONTEXT_CHANGED');
+    if(!isOnline())throw new Error('M26_OFFLINE_PUBLICATION_NOT_ALLOWED');
     ensureValidForm(form);
     const raw=values(form),{clientId}=context();
     requireVisibleClient(clientId);
@@ -2341,14 +2628,21 @@ export function createWorkflowController({
     const selectedCommand=requiresProfessionalSelection?buildApproveReportDraftCommand({id:fallbackId,...content},0):null;
     if(requiresProfessionalSelection&&(!raw.entityId||!selectedCommand.payload.patch.evidence?.some(row=>row.source?.startsWith('gx-professional:'))))throw Error('M26_REPORT_DRAFT_INVALID:professional-selection-stale');
     const professionalFence=selectedCommand?captureProfessionalReportApproval(root,clientId,selectedCommand.payload.patch.evidence):null;
+    const idField=form.elements?.namedItem?.('entityId');
+    if(idField)idField.value=fallbackId;
+    const approvedFormSignature=planningFormSignature({...raw,entityId:fallbackId});
     let savedReport=null;
     try{savedReport=await saveReportDraft(form,{silent:true});}
     catch(error){
-      const idField=form.elements?.namedItem?.('entityId');
-      if(idField)idField.value=fallbackId;
+      if(error?.message==='M26_DRAFT_LOCAL_CONFLICT')throw error;
       emit(root,'m26:workflow-warning',{action:'approve-report',code:'M26_REPORT_LOCAL_DRAFT_SAVE_UNAVAILABLE'});
     }
-    const stableId=String(raw.entityId||savedReport?.id||fallbackId).trim();
+    const stableId=String(raw.entityId||savedReport?.payload?.id||fallbackId).trim();
+    requireScope();
+    const sameEditor=()=>scopeLive()&&root.contains?.(form)&&reportFormClientIds.get(form)===clientId&&String(form.elements?.namedItem?.('entityId')?.value||'').trim()===stableId;
+    const unchanged=()=>sameEditor()&&intentLive()&&planningFormSignature(values(form))===approvedFormSignature;
+    // Do not read premium metadata from a newer editor after local storage yielded.
+    if(!unchanged())throw new Error('M26_REPORT_DRAFT_CLIENT_CONTEXT_CHANGED');
     // Materialize premium evidence before refresh/re-render can replace the editor.
     requireProfessionalReportApprovalLive(root,professionalFence);
     if(selectedCommand&&selectedCommand.entityId!==stableId)throw Error('M26_REPORT_DRAFT_INVALID:professional-selection-stale');
@@ -2368,7 +2662,7 @@ export function createWorkflowController({
       throw new Error('M43_REPORT_REMOTE_PREFLIGHT_UNAVAILABLE',{cause:error});
     }
     requireProfessionalReportApprovalLive(root,professionalFence);
-    if(context().clientId!==clientId)throw new Error('M26_REPORT_DRAFT_CLIENT_CONTEXT_CHANGED');
+    requireScope();
     const remote=reportApprovalDecision(store.getState().collections?.reports||[],clientId,prepared.payload.patch);
     if(remote.kind==='new-version-required'){
       status(root,'report','Este informe ya está aprobado con otro contenido. Tu borrador permanece guardado; crea una nueva versión independiente para no sobrescribir la publicada.','error');
@@ -2405,18 +2699,20 @@ export function createWorkflowController({
         status(root,'report','No se confirmó la creación privada. El borrador permanece guardado: puedes reintentar tras comprobar la conexión.','error');
         throw new Error('M44_REPORT_CREATE_UNCONFIRMED',{cause:error});
       }
+      requireScope();
       requireProfessionalReportApprovalLive(root,professionalFence);
       if(created?.ok!==true||Number(created.remoteRevision)!==1)
         throw new Error('M44_REPORT_CREATE_NOT_CONFIRMED');
       baseRevision=1;
     }
     requireProfessionalReportApprovalLive(root,professionalFence);
+    requireScope();
     reportSubmissionByClient.set(clientId,{id:stableId,fingerprint,result:null});
     const command={...prepared,baseRevision};
     const result=await commandBus.execute(command);
     // A server ACK may arrive after a route/session change. Preserve the draft
     // and do not repaint or clean the new identity's editor.
-    if(!isProfessionalReportApprovalLive(root,professionalFence)){reportSubmissionByClient.delete(clientId);return {...result,refreshPending:true,localDraftOk:false};}
+    if(!scopeLive()||!isProfessionalReportApprovalLive(root,professionalFence)){reportSubmissionByClient.delete(clientId);return {...result,refreshPending:true,localDraftOk:false};}
     if(result?.ok===true)reportSubmissionByClient.set(clientId,{id:stableId,fingerprint,result});
     const feedback=mutationFeedback(result,{success:'Informe aprobado y listo para publicación.',subject:'El informe'});
     status(root,'report',feedback.message,feedback.kind);
@@ -2424,24 +2720,47 @@ export function createWorkflowController({
     let confirmed=null;
     try{confirmed=await refreshAndFind('reports',stableId,clientId,{attempts:2});}
     catch(error){emit(root,'m26:workflow-warning',{action:'approve-report',code:'M43_REPORT_ACK_REFRESH_PENDING'});}
-    if(!isProfessionalReportApprovalLive(root,professionalFence)){reportSubmissionByClient.delete(clientId);return {...result,refreshPending:true,localDraftOk:false};}
-    if(!confirmed||!['aprobado','approved','publicado','published'].includes(normalizedStatus(confirmed))){
+    if(!scopeLive()||!isProfessionalReportApprovalLive(root,professionalFence)){reportSubmissionByClient.delete(clientId);return {...result,refreshPending:true,localDraftOk:false};}
+    let confirmedMaterial=false;
+    try{
+      const readback=reportApprovalDecision(store.getState().collections?.reports||[],clientId,prepared.payload.patch);
+      confirmedMaterial=readback.kind==='already-approved'&&readback.baseRevision>baseRevision;
+    }catch(error){emit(root,'m26:workflow-warning',{action:'approve-report',code:'M43_REPORT_ACK_MATERIAL_UNVERIFIED'});}
+    if(!confirmed||!['aprobado','approved','publicado','published'].includes(normalizedStatus(confirmed))||!confirmedMaterial){
       status(root,'report','El servidor confirmó el informe, pero aún no vemos su revisión. Conservamos el borrador y no enviaremos otra aprobación a ciegas.','pending');
       return {...result,refreshPending:true};
     }
-    let cleanupOk=true;
-    try{await draftRepository?.remove?.(clientId,reportDraftScope(stableId));}
-    catch(error){
-      cleanupOk=false;
-      emit(root,'m26:workflow-warning',{action:'approve-report',code:'M26_REPORT_DRAFT_CLEANUP_PENDING'});
-    }
-    if(!isProfessionalReportApprovalLive(root,professionalFence)){reportSubmissionByClient.delete(clientId);return {...result,refreshPending:true,localDraftOk:cleanupOk};}
+    // Delete only the exact record written for this approval. Serialize the
+    // cleanup with same-tab autosaves; CAS prevents deleting a newer record
+    // from another tab. Never reset an editor that acquired a new intention.
+    const receipt=savedReport?.receipt;
+    const cleanup=reportDraftChain.then(async()=>{
+      if(!unchanged()||!receipt||!draftRepository?.removeIfEqual)return false;
+      await draftRepository.removeIfEqual(clientId,reportDraftScope(stableId),receipt);
+      observedDrafts.observe(form,clientId,reportDraftScope(stableId),undefined);
+      if(unchanged())return true;
+      // An edit may arrive while the atomic deletion is in progress. Recover
+      // the still-current editor without replacing a concurrently saved draft.
+      if(sameEditor()&&planningFormSignature(values(form))!==approvedFormSignature){
+        const edited=prepareLocalReportDraft(values(form),{clientId,entityId:stableId});
+        if(draftRepository.saveIfEqual){const saved=await draftRepository.saveIfEqual(clientId,reportDraftScope(stableId),undefined,edited);observedDrafts.observe(form,clientId,reportDraftScope(stableId),saved);}
+      }
+      return false;
+    });
+    reportDraftChain=cleanup.catch(()=>{});
+    let cleanupOk=false;
+    try{cleanupOk=await cleanup;}
+    catch(error){emit(root,'m26:workflow-warning',{action:'approve-report',code:'M26_REPORT_DRAFT_CLEANUP_PENDING'});}
+    if(!scopeLive()||!isProfessionalReportApprovalLive(root,professionalFence)){reportSubmissionByClient.delete(clientId);return {...result,refreshPending:true,localDraftOk:false};}
+    // Recheck after awaiting the chain, before touching controls.
+    cleanupOk=cleanupOk&&unchanged();
     if(cleanupOk){
       reportSubmissionByClient.delete(clientId);
+      editedReportForms.delete(form);
       form.reset();
       onRender();
     }else{
-      status(root,'report','Informe aprobado y confirmado. Conservamos el borrador local porque su limpieza está pendiente.','pending');
+      status(root,'report','Informe aprobado y confirmado. La limpieza local no se ha completado. Revisa el editor y los borradores antes de volver a aprobar.','pending');
     }
     return cleanupOk?result:{...result,refreshPending:true,localDraftOk:false};
   }
@@ -2597,8 +2916,9 @@ export function createWorkflowController({
   }
 
   async function executeWorkflowAction(action,button){
+    const actionScope=['approve-report','validate-plan','copy-plan-conflict','copy-report-conflict'].includes(action)?draftWorkspaceFence():null;
     const {clientId}=context();
-    const key=action==='coach-send-client-invite'
+    const key=['copy-plan-conflict','copy-report-conflict'].includes(action)?[action,clientId].join(':'):action==='coach-send-client-invite'
       ?['coach-client-invitation',String(clientId||'')].join(':')
       :action==='start-published-session'
         ?['m42-session-entry',clientId,String(button?.dataset?.entityId||'auto')].join(':')
@@ -2608,8 +2928,8 @@ export function createWorkflowController({
     if(key)inFlightMutations.add(key);
     const wasDisabled=Boolean(button?.disabled);if(button){button.disabled=true;button.setAttribute?.('aria-busy','true');}
     try{
-      if(action==='create-client-draft')await createClient();else if(action==='coach-send-client-invite')await sendCoachClientInvitation(button);else if(action==='complete-iri')await completeIri();else if(action==='save-iri-draft')await saveIriDraft();else if(action==='save-report-draft')await saveReportDraft(button?.closest?.('[data-workflow-form="report-approval"]'));else if(action==='prepare-document-draft')await prepareDocumentDraft(button?.closest?.('[data-workflow-form="report-approval"]'));else if(action==='iri-prev')await moveIri(-1);else if(action==='iri-next')await moveIri(1);else if(action==='generate-client-iri-report')await generateIriReport('client');else if(action==='generate-coach-iri-report')await generateIriReport('coach');else if(action==='issue-client-iri-report')await issueIriReportDocument('client');else if(action==='issue-coach-iri-report')await issueIriReportDocument('coach');else if(action==='refresh-issued-iri-history')await loadIriIssuedHistory();else if(action==='open-issued-iri-report')await openIriIssued(button);else if(action==='withdraw-issued-iri-report')await withdrawIriIssued(button);else if(action==='save-plan-draft')await savePlanDraft(button?.closest?.('[data-workflow-form="planning"]'));else if(action==='validate-plan')await validatePlan();else if(action==='create-appointment')await createAppointment();else if(action==='confirm-appointment')await confirmAppointment(button);else if(action==='cancel-appointment')await cancelAppointment(button);else if(action==='download-session-pdf')exportPublishedSessionPdf(button);else if(action==='reuse-session')reuseSession(button);else if(action==='open-session-builder')openBuilder(button);else if(action==='start-published-session')await startSession(button);else if(action==='generate-intelligence')generateIntelligence();else if(['transfer-intelligence','list-intelligence-drafts','recover-intelligence-draft'].includes(action))await transferIntelligence(action,button);else if(action==='manage-publication')await managePublication(button);else if(action==='approve-report')await approveReport();else if(action==='open-published-evolution-report')openPublishedEvolutionReport(button);else if(action==='issue-evolution-pdf')await handleIssuedEvolutionPdf(button,{issue:true});else if(action==='open-issued-evolution-pdf')await handleIssuedEvolutionPdf(button);else if(action==='show-issued-evolution-history')await showIssuedEvolutionHistory(button);else if(action==='withdraw-issued-evolution-pdf')await withdrawIssuedEvolutionPdf(button);else throw new Error('M26_WORKFLOW_ACTION_UNKNOWN');
-    }catch(error){const isIriReport=['generate-client-iri-report','generate-coach-iri-report','issue-client-iri-report','issue-coach-iri-report','refresh-issued-iri-history','open-issued-iri-report','withdraw-issued-iri-report'].includes(action);const isEvolutionPdf=['issue-evolution-pdf','open-issued-evolution-pdf','show-issued-evolution-history','withdraw-issued-evolution-pdf'].includes(action);const scope=isEvolutionPdf?'report':isIriReport?iriReportStatusScope():action?.includes('iri')?'iri':action?.includes('client')?'client-onboarding':action?.includes('plan')?'planning':action?.includes('appointment')?'appointment':action?.includes('intelligence')?'intelligence':action?.includes('report')?'report':button?.dataset?.publicationEntity==='report'?'report':button?.dataset?.publicationEntity==='planning'?'planning':'session';status(root,scope,friendlyError(error),'error');
+      if(action==='copy-plan-conflict'||action==='copy-report-conflict')await copyConflictingDraft(button?.closest?.('form'),action==='copy-plan-conflict');else if(action==='create-client-draft')await createClient();else if(action==='coach-send-client-invite')await sendCoachClientInvitation(button);else if(action==='complete-iri')await completeIri();else if(action==='save-iri-draft')await saveIriDraft();else if(action==='save-report-draft')await saveReportDraft(button?.closest?.('[data-workflow-form="report-approval"]'));else if(action==='prepare-document-draft')await prepareDocumentDraft(button?.closest?.('[data-workflow-form="report-approval"]'));else if(action==='iri-prev')await moveIri(-1);else if(action==='iri-next')await moveIri(1);else if(action==='generate-client-iri-report')await generateIriReport('client');else if(action==='generate-coach-iri-report')await generateIriReport('coach');else if(action==='issue-client-iri-report')await issueIriReportDocument('client');else if(action==='issue-coach-iri-report')await issueIriReportDocument('coach');else if(action==='refresh-issued-iri-history')await loadIriIssuedHistory();else if(action==='open-issued-iri-report')await openIriIssued(button);else if(action==='withdraw-issued-iri-report')await withdrawIriIssued(button);else if(action==='save-plan-draft')await savePlanDraft(button?.closest?.('[data-workflow-form="planning"]'));else if(action==='validate-plan')await validatePlan();else if(action==='create-appointment')await createAppointment();else if(action==='confirm-appointment')await confirmAppointment(button);else if(action==='cancel-appointment')await cancelAppointment(button);else if(action==='download-session-pdf')exportPublishedSessionPdf(button);else if(action==='reuse-session')reuseSession(button);else if(action==='open-session-builder')openBuilder(button);else if(action==='start-published-session')await startSession(button);else if(action==='generate-intelligence')generateIntelligence();else if(['transfer-intelligence','list-intelligence-drafts','recover-intelligence-draft'].includes(action))await transferIntelligence(action,button);else if(action==='manage-publication')await managePublication(button);else if(action==='approve-report')await approveReport();else if(action==='open-published-evolution-report')openPublishedEvolutionReport(button);else if(action==='issue-evolution-pdf')await handleIssuedEvolutionPdf(button,{issue:true});else if(action==='open-issued-evolution-pdf')await handleIssuedEvolutionPdf(button);else if(action==='show-issued-evolution-history')await showIssuedEvolutionHistory(button);else if(action==='withdraw-issued-evolution-pdf')await withdrawIssuedEvolutionPdf(button);else throw new Error('M26_WORKFLOW_ACTION_UNKNOWN');
+    }catch(error){if(actionScope&&!actionScope())return;const isIriReport=['generate-client-iri-report','generate-coach-iri-report','issue-client-iri-report','issue-coach-iri-report','refresh-issued-iri-history','open-issued-iri-report','withdraw-issued-iri-report'].includes(action);const isEvolutionPdf=['issue-evolution-pdf','open-issued-evolution-pdf','show-issued-evolution-history','withdraw-issued-evolution-pdf'].includes(action);const scope=isEvolutionPdf?'report':isIriReport?iriReportStatusScope():action?.includes('iri')?'iri':action?.includes('client')?'client-onboarding':action?.includes('plan')?'planning':action?.includes('appointment')?'appointment':action?.includes('intelligence')?'intelligence':action?.includes('report')?'report':button?.dataset?.publicationEntity==='report'?'report':button?.dataset?.publicationEntity==='planning'?'planning':'session';status(root,scope,friendlyError(error),'error');
       // Some Client routes show a workout CTA without a session-status node.
       // Never let a failed workspace entry become an invisible no-op.
       if(action==='start-published-session'&&!root.querySelector?.('[data-workflow-status="session"]')){
@@ -2644,6 +2964,7 @@ export function createWorkflowController({
     const clearLibrary=event.target.closest?.('[data-library-clear]');if(clearLibrary){event.preventDefault?.();const search=root.querySelector?.('[data-library-search]');if(search)search.value='';for(const node of root.querySelectorAll?.('[data-library-filter]')||[])node.value='';updateLibrary();return;}
     const registerProtocol=event.target.closest?.('[data-iri-register-target]');if(registerProtocol){event.preventDefault?.();const form=registerProtocol.closest?.('[data-workflow-form="iri"]');const target=form?.elements?.namedItem?.(registerProtocol.getAttribute?.('data-iri-register-target'));const card=registerProtocol.closest?.('[data-iri-protocol]');if(card)card.open=false;target?.scrollIntoView?.({block:'center',behavior:'smooth'});target?.focus?.();return;}
     const timerButton=event.target.closest?.('[data-iri-timer-action]');if(timerButton){event.preventDefault?.();const form=timerButton.closest?.('[data-workflow-form="iri"]');controlIriTimer(form,timerButton.getAttribute?.('data-iri-timer-action'));return;}
+    const storedRecovery=event.target.closest?.('[data-draft-recovery-action]');if(storedRecovery){event.preventDefault?.();const form=storedRecovery.closest?.('[data-workflow-form]');await resolveStoredConflictRecovery(form,storedRecovery.getAttribute?.('data-draft-recovery-action'));return;}
     const conflictButton=event.target.closest?.('[data-iri-remote-conflict-action]');if(conflictButton){event.preventDefault?.();const form=conflictButton.closest?.('[data-workflow-form="iri"]');await resolveIriRemoteConflict(form,conflictButton.getAttribute?.('data-iri-remote-conflict-action'));return;}
     const jump=event.target.closest?.('[data-iri-step-jump]');if(jump){event.preventDefault?.();await jumpIri(Number(jump.getAttribute?.('data-iri-step-jump')||0));return;}
     const button=event.target.closest?.('[data-workflow-action]');if(!button)return;
@@ -2679,8 +3000,8 @@ export function createWorkflowController({
       try{computed(iriForm);}catch{}clearStatus(root,'iri');queueIriSave();return;
     }
     if(event.target.closest?.('[data-plan-draft-choice]'))return;
-    const planForm=event.target.closest?.('[data-workflow-form="planning"]');if(planForm){editedPlanForms.add(planForm);clearControlValidation(event.target);clearStatus(root,'planning');queuePlanSave(planForm);return;}
-    const reportForm=event.target.closest?.('[data-workflow-form="report-approval"]');if(reportForm){editedReportForms.add(reportForm);clearControlValidation(event.target);clearStatus(root,'report');queueReportSave(reportForm);return;}
+    const planForm=event.target.closest?.('[data-workflow-form="planning"]');if(planForm){invalidateDraftRead(planForm);editedPlanForms.add(planForm);clearControlValidation(event.target);clearStatus(root,'planning');queuePlanSave(planForm);queueConflictRecovery(planForm,'planning');return;}
+    const reportForm=event.target.closest?.('[data-workflow-form="report-approval"]');if(reportForm){invalidateDraftRead(reportForm);editedReportForms.add(reportForm);clearControlValidation(event.target);clearStatus(root,'report');queueReportSave(reportForm);queueConflictRecovery(reportForm,'report');return;}
     const onboardingForm=event.target.closest?.('[data-workflow-form="client-onboarding"]');if(onboardingForm){editedOnboardingForms.add(onboardingForm);clearControlValidation(event.target);clearStatus(root,'client-onboarding');queueOnboardingSave(onboardingForm);return;}
     const appointmentForm=event.target.closest?.('[data-workflow-form="appointment"]');if(appointmentForm){clearControlValidation(event.target);clearStatus(root,'appointment');syncAppointmentFormState(appointmentForm,root,context().state.collections.appointments||[]);syncGuidedWorkflowProgress(appointmentForm);return;}
     const clientSearch=event.target.closest?.('[data-client-search]');if(clientSearch){scheduleClientListUpdate(clientSearch.value);return;}
@@ -2691,30 +3012,40 @@ export function createWorkflowController({
         const {clientId,state}=context();const selected=buildGoalBaselineOptions(state,clientId).find(x=>x.ref===event.target.value);
         if(selected)populateForm(planForm,{...values(planForm),goalMetric:selected.metric,goalUnit:selected.unit,goalBaseline:selected.value,goalBaselineDate:selected.date});
       }
-      editedPlanForms.add(planForm);clearStatus(root,'planning');queuePlanSave(planForm);return;}const reportForm=event.target.closest?.('[data-workflow-form="report-approval"]');if(reportForm){editedReportForms.add(reportForm);clearStatus(root,'report');queueReportSave(reportForm);return;}const onboardingForm=event.target.closest?.('[data-workflow-form="client-onboarding"]');if(onboardingForm){editedOnboardingForms.add(onboardingForm);clearControlValidation(event.target);clearStatus(root,'client-onboarding');syncOnboardingFormState(onboardingForm);queueOnboardingSave(onboardingForm);return;}const appointmentForm=event.target.closest?.('[data-workflow-form="appointment"]');if(appointmentForm){clearControlValidation(event.target);clearStatus(root,'appointment');syncAppointmentFormState(appointmentForm,root,context().state.collections.appointments||[]);syncGuidedWorkflowProgress(appointmentForm);return;}const clientControl=event.target.closest?.('[data-client-filter],[data-client-sort]');if(clientControl){cancelScheduledClientListUpdate();updateClientList();return;}const filter=event.target.closest?.('[data-library-filter]');if(filter){updateLibrary();return;}const iriForm=event.target.closest?.('[data-workflow-form="iri"]');if(!iriForm)return;try{computed(iriForm);}catch{}queueIriSave();}
+      invalidateDraftRead(planForm);editedPlanForms.add(planForm);clearStatus(root,'planning');queuePlanSave(planForm);queueConflictRecovery(planForm,'planning');return;}const reportForm=event.target.closest?.('[data-workflow-form="report-approval"]');if(reportForm){invalidateDraftRead(reportForm);editedReportForms.add(reportForm);clearStatus(root,'report');queueReportSave(reportForm);queueConflictRecovery(reportForm,'report');return;}const onboardingForm=event.target.closest?.('[data-workflow-form="client-onboarding"]');if(onboardingForm){editedOnboardingForms.add(onboardingForm);clearControlValidation(event.target);clearStatus(root,'client-onboarding');syncOnboardingFormState(onboardingForm);queueOnboardingSave(onboardingForm);return;}const appointmentForm=event.target.closest?.('[data-workflow-form="appointment"]');if(appointmentForm){clearControlValidation(event.target);clearStatus(root,'appointment');syncAppointmentFormState(appointmentForm,root,context().state.collections.appointments||[]);syncGuidedWorkflowProgress(appointmentForm);return;}const clientControl=event.target.closest?.('[data-client-filter],[data-client-sort]');if(clientControl){cancelScheduledClientListUpdate();updateClientList();return;}const filter=event.target.closest?.('[data-library-filter]');if(filter){updateLibrary();return;}const iriForm=event.target.closest?.('[data-workflow-form="iri"]');if(!iriForm)return;try{computed(iriForm);}catch{}queueIriSave();}
 
+  async function snapshotConflictRecoveries(){
+    const tasks=[];
+    const planForm=root.querySelector?.('[data-workflow-form="planning"]');if(planForm){const pending=queueConflictRecovery(planForm,'planning',{immediate:true});if(pending)tasks.push(pending);}
+    const reportForm=root.querySelector?.('[data-workflow-form="report-approval"]');if(reportForm){const pending=queueConflictRecovery(reportForm,'report',{immediate:true});if(pending)tasks.push(pending);}
+    await Promise.allSettled(tasks);
+    return true;
+  }
+  function onNavigationCapture(event){if(event.target?.closest?.('[data-m26-area],[data-m26-client-select]'))void snapshotConflictRecoveries();}
   async function flushLocalDrafts(){
+    // Start every capture synchronously before teardown can reset the store or DOM.
+    const conflictSnapshots=snapshotConflictRecoveries();
     clearTimeout(iriSaveTimer);
     clearTimeout(iriRemoteSaveTimer);
     clearTimeout(onboardingSaveTimer);
     clearTimeout(reportSaveTimer);
     clearTimeout(planSaveTimer);
-    const tasks=[];
+    const tasks=[conflictSnapshots];
     const onboardingForm=root.querySelector?.('[data-workflow-form="client-onboarding"]');
     if(onboardingForm)tasks.push(Promise.resolve(saveOnboardingDraft(onboardingForm)).catch((error)=>{emit(root,'m26:workflow-error',{action:'flush-onboarding-draft-local',code:String(error?.message||error||'M26_ONBOARDING_LOCAL_DRAFT_FLUSH_FAILED')});return null;}));
     const iriForm=root.querySelector?.('[data-workflow-form="iri"]');
     if(iriForm)tasks.push(Promise.resolve(saveIriDraft({silent:true,syncRemote:false})).catch((error)=>{emit(root,'m26:workflow-error',{action:'flush-iri-draft-local',code:String(error?.message||error||'M26_IRI_LOCAL_DRAFT_FLUSH_FAILED')});return null;}));
     const reportForm=root.querySelector?.('[data-workflow-form="report-approval"]');
-    if(reportForm)tasks.push(Promise.resolve(saveReportDraft(reportForm,{silent:true})).catch((error)=>{emit(root,'m26:workflow-error',{action:'flush-report-draft',code:String(error?.message||error)});return null;}));
+    if(reportForm&&!draftConflictForms.has(reportForm))tasks.push(Promise.resolve(saveReportDraft(reportForm,{silent:true})).catch((error)=>{emit(root,'m26:workflow-error',{action:'flush-report-draft',code:String(error?.message||error)});return null;}));
     const planForm=root.querySelector?.('[data-workflow-form="planning"]');
-    if(planForm&&editedPlanForms.has(planForm))tasks.push(Promise.resolve(savePlanDraft(planForm,{silent:true})).catch((error)=>{emit(root,'m26:workflow-error',{action:'flush-plan-draft',code:String(error?.message||error)});return null;}));
+    if(planForm&&editedPlanForms.has(planForm)&&!draftConflictForms.has(planForm))tasks.push(Promise.resolve(savePlanDraft(planForm,{silent:true})).catch((error)=>{emit(root,'m26:workflow-error',{action:'flush-plan-draft',code:String(error?.message||error)});return null;}));
     await Promise.allSettled(tasks);
     return true;
   }
   function onPageHide(){void flushLocalDrafts();}
   return Object.freeze({
-    mount(){if(mounted)return;professionalFollowupController?.mount();root.addEventListener('click',onClick);root.addEventListener('submit',onSubmit);root.addEventListener('invalid',onInvalid,true);root.addEventListener('input',onInput);root.addEventListener('change',onChange);root.addEventListener('m26:report-before-switch',onBeforeReportSwitch);globalThis.addEventListener?.('pagehide',onPageHide);if(typeof MutationObserver==='function'){observer=new MutationObserver(()=>queueScan());observer.observe(root,{childList:true,subtree:true});}queueScan();mounted=true;},
+    mount(){if(mounted)return;professionalFollowupController?.mount();root.addEventListener('click',onNavigationCapture,true);root.addEventListener('change',onNavigationCapture,true);root.addEventListener('click',onClick);root.addEventListener('submit',onSubmit);root.addEventListener('invalid',onInvalid,true);root.addEventListener('input',onInput);root.addEventListener('change',onChange);root.addEventListener('m26:report-before-switch',onBeforeReportSwitch);globalThis.addEventListener?.('pagehide',onPageHide);if(typeof MutationObserver==='function'){observer=new MutationObserver(()=>queueScan());observer.observe(root,{childList:true,subtree:true});}queueScan();mounted=true;},
     flushLocalDrafts,
-    destroy(){if(!mounted)return;for(const panel of documentCoachPanels.values())panel.retire();documentCoachPanels.clear();professionalFollowupController?.destroy();clearTimeout(iriSaveTimer);clearTimeout(iriRemoteSaveTimer);clearTimeout(onboardingSaveTimer);clearTimeout(reportSaveTimer);clearTimeout(planSaveTimer);cancelScheduledClientListUpdate();stopIriTimer();observer?.disconnect?.();observer=null;root.removeEventListener('click',onClick);root.removeEventListener('submit',onSubmit);root.removeEventListener('invalid',onInvalid,true);root.removeEventListener('input',onInput);root.removeEventListener('change',onChange);root.removeEventListener('m26:report-before-switch',onBeforeReportSwitch);globalThis.removeEventListener?.('pagehide',onPageHide);for(const button of boundIriSetupToggles){button.removeEventListener('click',onIriSetupToggle);button.removeAttribute('data-iri-setup-ready');if(button.isConnected){button.disabled=true;button.setAttribute('aria-disabled','true');}}boundIriSetupToggles.clear();clearAllStatuses(root);mounted=false;},
+    destroy(){if(!mounted)return;for(const panel of documentCoachPanels.values())panel.retire();documentCoachPanels.clear();professionalFollowupController?.destroy();clearTimeout(iriSaveTimer);clearTimeout(iriRemoteSaveTimer);clearTimeout(onboardingSaveTimer);clearTimeout(reportSaveTimer);clearTimeout(planSaveTimer);clearTimeout(planRecoveryTimer);clearTimeout(reportRecoveryTimer);cancelScheduledClientListUpdate();stopIriTimer();observer?.disconnect?.();observer=null;root.removeEventListener('click',onNavigationCapture,true);root.removeEventListener('change',onNavigationCapture,true);root.removeEventListener('click',onClick);root.removeEventListener('submit',onSubmit);root.removeEventListener('invalid',onInvalid,true);root.removeEventListener('input',onInput);root.removeEventListener('change',onChange);root.removeEventListener('m26:report-before-switch',onBeforeReportSwitch);globalThis.removeEventListener?.('pagehide',onPageHide);for(const button of boundIriSetupToggles){button.removeEventListener('click',onIriSetupToggle);button.removeAttribute('data-iri-setup-ready');if(button.isConnected){button.disabled=true;button.setAttribute('aria-disabled','true');}}boundIriSetupToggles.clear();clearAllStatuses(root);mounted=false;},
   });
 }

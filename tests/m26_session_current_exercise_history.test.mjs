@@ -162,7 +162,7 @@ test('UX06C coach sees current exercise history in the primary workspace once',(
  advanceExecution(execution);
  const html=renderGuidedExecution({execution,session,catalog,role:'coach'});
  assert.equal((html.match(/data-session-current-exercise-history/g)||[]).length,1);
- assert.ok(html.indexOf('data-session-current-exercise-history')<html.indexOf('</main>'));
+ assert.ok(html.indexOf('data-session-current-exercise-history')<html.indexOf('<aside class="m26-session-live-context'));
  assert.match(html,/data-session-repeat-rpe> · RPE 8/u);
  assert.doesNotMatch(html,/Nota privada de la primera serie/u);
 });

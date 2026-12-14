@@ -13,7 +13,7 @@ test('viewer uses existing authorized source and guards repeated retry',()=>{
 test('viewer preserves touch scrolling, pinch zoom and short viewport recovery',()=>{
  assert.match(css,/touch-action:pan-y pinch-zoom/);
  assert.match(css,/@media\(max-height:480px\)\{\s*\.iberfit-dialog\.m26-exercise-media-viewer-dialog\{overflow-y:auto/);
- assert.match(css,/\.m26-exercise-media-viewer-retry\{\s*min-block-size:44px;min-inline-size:44px/);
+ assert.match(css,/\.m26-exercise-media-viewer-retry\{\s*min-block-size:48px;min-inline-size:48px/);
 });
 const session=readFileSync(new URL('../src/m26/workflows/session-ui.js',import.meta.url),'utf8');
 const i18n=readFileSync(new URL('../src/m26/ui/i18n-surface.js',import.meta.url),'utf8');

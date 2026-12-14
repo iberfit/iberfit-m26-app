@@ -1,4 +1,5 @@
-import {executionResultForStep} from '../workflows/session-execution.js';
+import {executionResultForStep,skippedSetForStep} from '../workflows/session-execution.js';
+import {observedSet} from '../domain/evidence-signal.js';
 
 export const LIVE_SESSION_INTELLIGENCE_SCHEMA_VERSION=
   'iberfit.live-session-intelligence.v1';
@@ -131,6 +132,11 @@ function stats(events=[]){
     latestAt:events.at(-1)?.recordedAt||events.at(-1)?.receivedAt||null,
   });
 }
+function observedSetNumber(value){
+  if(value===null||value===undefined||typeof value==='boolean'||(typeof value==='string'&&!value.trim()))return null;
+  const number=Number(value);
+  return Number.isSafeInteger(number)&&number>=1?number:null;
+}
 function boundedPoints(events,maxPoints){
   const safeMax=Math.max(
     2,
@@ -162,9 +168,7 @@ function boundedPoints(events,maxPoints){
     phase:event?.context?.phase||null,
     blockId:event?.context?.blockId||null,
     exerciseId:event?.context?.exerciseId||null,
-    setNumber:Number.isFinite(Number(event?.context?.setNumber))
-      ?Number(event.context.setNumber)
-      :null,
+    setNumber:observedSetNumber(event?.context?.setNumber),
     qualityGrade:event?.quality?.grade||'limitada',
     qualityCode:event?.quality?.code||null,
     interpretable:isInterpretableEvent(event),
@@ -196,17 +200,21 @@ function groupedWorkResponses(events){
     );
 }
 function restSegments(events,recoveryWindowMs){
-  const rest=events.filter((event)=>event?.context?.phase==='rest');
   const segments=[];
   let current=null;
-  for(const event of rest){
+  for(const event of events){
+    // Even a rejected sample can establish a phase boundary; it cannot
+    // contribute a measured value. Never join two separate rest periods.
+    if(event?.context?.phase!=='rest'){current=null;continue;}
     const at=safeTime(event.recordedAt||event.receivedAt);
     const blockId=event?.context?.blockId||null;
     const exerciseId=event?.context?.exerciseId||null;
-    const setNumber=Number.isFinite(Number(event?.context?.setNumber))
-      ?Number(event.context.setNumber)
-      :null;
-    const key=`${blockId||''}|${exerciseId||''}|${setNumber??''}`;
+    const setNumber=observedSetNumber(event?.context?.setNumber);
+    const key=JSON.stringify([blockId,exerciseId,setNumber]);
+    if(!isInterpretableEvent(event)){
+      if(current?.key!==key)current=null;
+      continue;
+    }
     const gap=current&&at!==null
       ?at-current.lastAt
       :null;
@@ -295,7 +303,7 @@ function setCorrelations(execution,events){
   const eventGroups=new Map();
   for(const event of events){
     if(event?.context?.phase!=='work'||!event?.context?.exerciseId)continue;
-    const setNumber=Number(event?.context?.setNumber);
+    const setNumber=observedSetNumber(event?.context?.setNumber);
     if(!Number.isInteger(setNumber)||setNumber<1)continue;
     const key=JSON.stringify([event.context.exerciseId,setNumber]);
     if(!eventGroups.has(key))eventGroups.set(key,[]);
@@ -306,8 +314,8 @@ function setCorrelations(execution,events){
     ?Object.values(execution.results)
     :[];
   const rows=stored.flatMap((result)=>{
-    const setNumber=Number(result?.setNumber);
-    if(!result?.exerciseId||!Number.isInteger(setNumber)||setNumber<1||setNumber>100)return [];
+    const setNumber=observedSetNumber(result?.setNumber);
+    if(!observedSet(result)||!result?.exerciseId||!Number.isInteger(setNumber)||setNumber<1||setNumber>100)return [];
     // Resolve legacy and scoped entries using the execution engine's own
     // lookup rules: two blocks can prescribe the same exercise and set number.
     const compatible=queue.filter((item)=>
@@ -318,6 +326,7 @@ function setCorrelations(execution,events){
     );
     if(queue.length&&linked.length!==1)return []; // unassigned/ambiguous rows
     const blockId=linked[0]?.blockId||result.blockId||null;
+    if(skippedSetForStep(execution,{exerciseId:result.exerciseId,blockId,setNumber},setNumber))return [];
     return [{result,setNumber,blockId,occurrences:compatible.length}];
   }).sort((a,b)=>
     (safeTime(a.result.completedAt)||0)-(safeTime(b.result.completedAt)||0)
@@ -379,7 +388,7 @@ export function deriveLiveSessionIntelligence(
   const overall=stats(interpretable);
   const responses=groupedWorkResponses(interpretable);
   const recoveries=recoverySummaries(
-    interpretable,
+    rawEvents,
     Math.max(
       5000,
       Math.min(

@@ -385,6 +385,9 @@ export function applyEvolutionMetricSelection(cards,requested=''){
     const show=chosen==='all'||card.dataset?.metric===chosen;
     if(card.hidden!==!show)card.hidden=!show;
   }
+  // The chosen chart occupies the full analysis area. Keep all cards in DOM.
+  const grid=items[0]?.closest?.('.m26-data-grid');
+  if(grid?.dataset&&grid.dataset.metricSelection!==chosen)grid.dataset.metricSelection=chosen||'all';
   return chosen;
 }
 

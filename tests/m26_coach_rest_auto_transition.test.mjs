@@ -503,3 +503,15 @@ test('NG02F both roles render the stable semantic hooks used by the rest ticker'
     for(const key of ['data-session-rest-hero-phase','data-session-rest-primary','data-session-rest-guidance','data-session-live-cue-kicker','data-session-live-cue-title','data-session-live-cue-detail','data-session-rest-has-next="true"'])assert.ok(html.includes(key),key);
   }
 });
+
+test('ULTIMATE Coach rest cannot rearm through a shell render while pagehide is active',async()=>{
+  const {session,execution}=executionWithRecordedSet({restMs:-500});
+  const root=fakeRoot(),lifecycle=new FakeTarget(),visibility=new FakeTarget();
+  const emit=(target,type)=>{for(const fn of target.listeners.get(type)||[])fn();};
+  const context={execution,session,catalog,actor:coach(),recoveryCoordinator:{async persist(){},async settle(){}}};
+  const controller=createSessionController({root,getContext:()=>context,render:()=>{},liveTelemetryController:telemetryStub,lifecycleTarget:lifecycle,visibilityTarget:visibility});
+  try{controller.mount();emit(lifecycle,'pagehide');emit(root,'m26:shell-rendered');emit(visibility,'visibilitychange');
+    await sleep(90);assert.equal(execution.setIndex,0);
+    emit(lifecycle,'pageshow');await sleep(90);assert.equal(execution.setIndex,1);
+  }finally{controller.destroy();}
+});

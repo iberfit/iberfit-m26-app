@@ -1,16 +1,18 @@
 import {CLIENT_SERVICE_PROMPTS,clientServicePrompt} from './client-service-prompts.js';
-import {getIberfitLanguage} from '../ui/i18n.js';
+import {getIberfitLanguage,getIberfitLocale} from '../ui/i18n.js';
 import {buildNotificationCenter} from './notification-center.js';
 
 const e=(v)=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');
-const MESSAGE_TIME_FORMATTER=new Intl.DateTimeFormat('es-CL',{
-  timeZone:'America/Santiago',dateStyle:'medium',timeStyle:'short',
-});
-function messageTime(value){
+function messageFormatter(vm){
+  return new Intl.DateTimeFormat(getIberfitLocale(vm?.language||getIberfitLanguage()),{
+    timeZone:'America/Santiago',dateStyle:'medium',timeStyle:'short',
+  });
+}
+function messageTime(value,formatter){
   if(!value)return '';
   const d=new Date(value);
   if(!Number.isFinite(d.getTime()))return '';
-  return `<time datetime="${e(d.toISOString())}">${e(MESSAGE_TIME_FORMATTER.format(d))}</time>`;
+  return `<time datetime="${e(d.toISOString())}" data-m26-user-content>${e(formatter.format(d))}</time>`;
 }
 function coachComposeAssists(vm){
   if(vm?.role!=='coach')return '';
@@ -44,14 +46,26 @@ function clientComposeAssists(vm){
     +expanded+'</div>'
     +'<small>Son borradores privados editables, no órdenes automáticas. Tu Coach confirma cualquier ajuste de agenda o entrenamiento. No reserva ni reprograma automáticamente.</small>';
 }
-function thread(vm,t){
+function messageCard(vm,m,formatter){
+  const role=m?.senderRole;
+  const known=role==='client'||role==='coach';
+  const actor=String(vm?.communicationIdentityScope||'').trim();
+  const sender=String(m?.senderUserId||'').trim();
+  // Legacy messages may omit the sender ID. Never treat another identified
+  // actor with the same role as the current user's own message.
+  const outgoing=known&&role===vm.role&&(!actor||!sender||actor===sender);
+  const label=role==='client'?'Cliente':role==='coach'?'Coach':'Remitente no identificado';
+  return `<article class="m26-message ${known?'is-'+role:'is-unknown'} ${outgoing?'is-outgoing':'is-incoming'}"><strong>${e(label)}</strong><p data-m26-user-content>${e(m?.body)}</p>${messageTime(m?.createdAt,formatter)}</article>`;
+}
+function thread(vm,t,formatter){
   const unread=Math.max(0,Math.trunc(Number(t.unreadCount)||0));
   const badge=unread?`<span class="m30-thread-unread" data-thread-unread="${e(unread)}" aria-label="${e(unread)} mensajes sin leer">${e(unread)} nuevos</span>`:'';
   const messages=Array.isArray(t.messages)?t.messages:[];
-  const history=messages.length?messages.map((m)=>`<article class="m26-message is-${e(m.senderRole)}"><strong>${e(m.senderRole==='client'?'Cliente':'Coach')}</strong><p>${e(m.body)}</p>${messageTime(m.createdAt)}</article>`).join(''):'<p>Sin mensajes todavía.</p>';
-  const heading=e(vm.role==='client'?t.coachName||'Tu Coach':t.clientName||'Cliente');
-  const subject=t.subject?`<small class="m45-thread-subject">${e(t.subject)}</small>`:'';
-  return `<details class="m26-thread" data-thread-unread-count="${e(unread)}"><summary><span class="m45-thread-identity"><strong>${heading}</strong>${subject}</span>${badge}</summary><div class="m26-thread-body">${history}<form data-communication-form="message-send" class="m30-message-compose" data-guided-required-form><input type="hidden" name="threadId" value="${e(t.id)}"><label class="m32-message-label">Escribe tu mensaje<textarea name="body" maxlength="4000" required placeholder="Escribe un mensaje…"></textarea></label>${coachComposeAssists(vm)}${clientComposeAssists(vm)}<small data-guided-required-progress aria-live="polite"></small><span class="m45-compose-status" role="status" aria-live="polite"></span><button type="submit" class="m26-primary-action">Enviar</button><small class="m45-response-expectation">Este canal es para el seguimiento de entrenamiento; no garantiza respuesta inmediata.</small></form><form data-communication-form="thread-read" class="m30-thread-read"><input type="hidden" name="threadId" value="${e(t.id)}"><button type="submit">Marcar como leída</button></form></div></details>`;
+  const history=messages.length?messages.map((m)=>messageCard(vm,m,formatter)).join(''):'<p>Sin mensajes todavía.</p>';
+  const name=vm.role==='client'?t.coachName:t.clientName;
+  const heading=e(name||(vm.role==='client'?'Tu Coach':'Cliente'));
+  const subject=t.subject?`<small class="m45-thread-subject" data-m26-user-content>${e(t.subject)}</small>`:'';
+  return `<details class="m26-thread" data-thread-unread-count="${e(unread)}"><summary><span class="m45-thread-identity"><strong${name?' data-m26-user-content':''}>${heading}</strong>${subject}</span>${badge}</summary><div class="m26-thread-body">${history}<form data-communication-form="message-send" class="m30-message-compose" data-guided-required-form><input type="hidden" name="threadId" value="${e(t.id)}"><label class="m32-message-label">Escribe tu mensaje<textarea name="body" maxlength="4000" required placeholder="Escribe un mensaje…"></textarea></label>${coachComposeAssists(vm)}${clientComposeAssists(vm)}<small data-guided-required-progress aria-live="polite"></small><span class="m45-compose-status" role="status" aria-live="polite"></span><button type="submit" class="m26-primary-action">Enviar</button><small class="m45-response-expectation">Este canal es para el seguimiento de entrenamiento; no garantiza respuesta inmediata.</small></form><form data-communication-form="thread-read" class="m30-thread-read"><input type="hidden" name="threadId" value="${e(t.id)}"><button type="submit">Marcar como leída</button></form></div></details>`;
 }
 function notificationAction(item){
   const action=item?.action;
@@ -77,7 +91,13 @@ function notificationCard(item){
 function notificationGroup(center,priority,label){
   const items=(center?.items||[]).filter((item)=>item.priority===priority);
   if(!items.length)return '';
-  return `<section class="m26-notification-group" aria-label="${e(label)}"><div class="m26-notification-group-head"><h4>${e(label)}</h4><span>${e(items.length)}</span></div>${items.map(notificationCard).join('')}</section>`;
+  const previous=priority==='informational'?items.filter(item=>!item.unread):[];
+  const compact=previous.length>3;
+  const visible=compact?items.filter(item=>item.unread):items;
+  // Only already-read informational notices may be condensed. All pending
+  // notices and actionable/important history retain their existing visibility.
+  const history=compact?`<details class="m26-notification-history" data-notification-history><summary><span>Avisos informativos anteriores</span><span>${e(previous.length)}</span></summary>${previous.map(notificationCard).join('')}</details>`:'';
+  return `<section class="m26-notification-group" aria-label="${e(label)}"><div class="m26-notification-group-head"><h4>${e(label)}</h4><span>${e(items.length)}</span></div>${visible.map(notificationCard).join('')}${history}</section>`;
 }
 function webPushControl(){
   return `<section class="m26-web-push-control" data-m26-web-push-control aria-label="Avisos del dispositivo"><div><strong>Avisos en este dispositivo</strong><p data-m26-web-push-status aria-live="polite">Comprobando disponibilidad…</p><small>El permiso del navegador es independiente de las categorías que elijas recibir.</small></div><div class="m26-web-push-actions"><button type="button" class="m26-primary-action" data-m26-web-push-action="enable">Activar avisos</button><button type="button" class="m26-notification-action" data-m26-web-push-action="disable-current" hidden>Desactivar en este dispositivo</button></div></section>`;
@@ -89,7 +109,7 @@ function notificationCenter(vm){
   const content=center.items.length
     ?`${notificationGroup(center,'action-required','Requiere acción')}${notificationGroup(center,'important','Importante')}${notificationGroup(center,'informational','Informativo')}`
     :`<div class="m26-notification-empty"><strong>${e(center.emptyTitle)}</strong><p>${e(center.emptyBody)}</p></div>`;
-  return `<aside class="m26-communication-panel m26-notification-center" aria-labelledby="m26-notification-center-title"><div class="m26-notification-center-head"><div><p class="m26-notification-eyebrow">Centro de notificaciones</p><h3 id="m26-notification-center-title">Qué necesita tu atención</h3></div><span class="m26-notification-unread" aria-label="${e(summary)}">${e(summary)}</span></div><p class="m26-notification-privacy">Vista previa protegida: el detalle se consulta dentro de la acción correspondiente.</p>${webPushControl()}${content}</aside>`;
+  return `<aside class="m26-communication-panel m26-notification-center" aria-labelledby="m26-notification-center-title"><div class="m26-notification-center-head"><div><p class="m26-notification-eyebrow">Centro de notificaciones</p><h3 id="m26-notification-center-title">Qué necesita tu atención</h3></div><span class="m26-notification-unread" aria-label="${e(summary)}">${e(summary)}</span></div><p class="m26-notification-privacy">Vista previa protegida: el detalle se consulta dentro de la acción correspondiente.</p>${content}${webPushControl()}</aside>`;
 }
 function conversationFilters(vm){
   const eligible=Array.isArray(vm?.threads)&&vm.threads.length>1&&vm.role==='coach';
@@ -102,4 +122,4 @@ function conversationFilters(vm){
     <button type="button" class="m45-unread-toggle" data-m45-unread-toggle aria-pressed="false">Solo pendientes</button>
   </div><p class="m45-filter-feedback" data-m45-filter-feedback role="status" aria-live="polite"></p>`;
 }
-export function renderCommunicationRoute(vm){if(!vm?.communication)return null;if(vm.kind==='communication-unavailable')return `<div class="m26-communication-route"><section class="m26-communication-hero"><h2>Mensajes temporalmente no disponibles</h2><p>No pudimos actualizar las conversaciones. Tus datos no se han modificado.</p><button type="button" data-m45-communication-retry class="m26-primary-action">Volver a intentar</button></section></div>`;const open=vm.canOpenThread?`<form data-communication-form="thread-open" class="m26-communication-panel m30-thread-open" data-guided-required-form><h3>Abrir conversación</h3><label class="m32-message-label">Cliente<select name="clientId" required><option value="">Seleccionar cliente</option>${vm.clients.map((c)=>`<option value="${e(c.id)}">${e(c.name||c.id)}</option>`).join('')}</select></label><label class="m32-message-label">Asunto<input name="subject" value="Seguimiento IBERFIT" maxlength="160"></label><small data-guided-required-progress aria-live="polite"></small><button type="submit" class="m26-primary-action">Abrir</button></form>`:'';return `<div class="m26-communication-route" data-communication-role="${e(vm.role||'unknown')}" data-communication-identity="${e(vm.communicationIdentityScope||'')}"><section class="m26-communication-hero"><h2>Mensajes</h2><p>Comunicación privada Cliente–Coach dentro de IBERFIT.</p></section>${open}<section class="m26-communication-grid m30-communication-grid">${notificationCenter(vm)}<article class="m26-communication-panel m30-conversation-panel"><h3>Conversaciones</h3>${conversationFilters(vm)}${vm.threads.length?vm.threads.map((t)=>thread(vm,t)).join(''):vm.role==='client'?'<p class="m45-conversation-empty">Todavía no tienes una conversación abierta. Tu coach podrá comunicarse contigo desde aquí.</p>':'<p class="m45-conversation-empty">Aún no hay conversaciones. Selecciona un cliente para comenzar el seguimiento.</p>'}</article></section></div>`;}
+export function renderCommunicationRoute(vm){if(!vm?.communication)return null;if(vm.kind==='communication-unavailable')return `<div class="m26-communication-route"><section class="m26-communication-hero"><h2>Mensajes temporalmente no disponibles</h2><p>No pudimos actualizar las conversaciones. Tus datos no se han modificado.</p><button type="button" data-m45-communication-retry class="m26-primary-action">Volver a intentar</button></section></div>`;const formatter=messageFormatter(vm);const open=vm.canOpenThread?`<form data-communication-form="thread-open" class="m26-communication-panel m30-thread-open" data-guided-required-form><h3>Abrir conversación</h3><label class="m32-message-label">Cliente<select name="clientId" required><option value="">Seleccionar cliente</option>${vm.clients.map((c)=>`<option value="${e(c.id)}" data-m26-user-content>${e(c.name||c.id)}</option>`).join('')}</select></label><label class="m32-message-label">Asunto<input name="subject" value="Seguimiento IBERFIT" maxlength="160"></label><small data-guided-required-progress aria-live="polite"></small><button type="submit" class="m26-primary-action">Abrir</button></form>`:'';return `<div class="m26-communication-route" data-communication-role="${e(vm.role||'unknown')}" data-communication-identity="${e(vm.communicationIdentityScope||'')}"><section class="m26-communication-hero"><h2>Mensajes</h2><p>Comunicación privada Cliente–Coach dentro de IBERFIT.</p></section>${open}<section class="m26-communication-grid m30-communication-grid">${notificationCenter(vm)}<article class="m26-communication-panel m30-conversation-panel"><h3>Conversaciones</h3>${conversationFilters(vm)}${vm.threads.length?vm.threads.map((t)=>thread(vm,t,formatter)).join(''):vm.role==='client'?'<p class="m45-conversation-empty">Todavía no tienes una conversación abierta. Tu coach podrá comunicarse contigo desde aquí.</p>':'<p class="m45-conversation-empty">Aún no hay conversaciones. Selecciona un cliente para comenzar el seguimiento.</p>'}</article></section></div>`;}

@@ -5,6 +5,19 @@ const runtime=globalThis.__IBERFIT_M26_RUNTIME__||Object.freeze({
 
 const root=document.querySelector('#app');
 if(!root)throw new Error('M26_APP_ROOT_REQUIRED');
+// The independent entry watchdog hands ownership over only when this module runs.
+globalThis.__IBERFIT_M26_ENTRY_STARTED__=true;
+const entryFallback=root.querySelector?.('[data-entry-fallback]');
+if(entryFallback&&!entryFallback.hidden){
+  const title=root.querySelector?.('#m26-auth-title');
+  const copy=root.querySelector?.('.m26-auth-copy>p:last-child');
+  if(title)title.textContent='Preparando tu espacio';
+  if(copy)copy.textContent='Reconociendo este dispositivo y recuperando tu sesión de forma segura.';
+}
+entryFallback?.setAttribute('hidden','');
+const entryProgress=root.querySelector?.('.m26-entry-progress');
+if(entryProgress)entryProgress.hidden=false;
+root.querySelector?.('[data-static-auth-bootstrap] .m26-auth-card')?.setAttribute('aria-busy','true');
 
 let fullAppPromise=null;
 
@@ -33,10 +46,9 @@ function bootstrapDiagnosticText(){
 }
 
 function safeBootstrapIncident(error){
-  const value=String(error?.message||error||'M26_BOOTSTRAP_FAILED')
-    .replace(/[^A-Za-z0-9:_-]/g,'_')
-    .slice(0,96);
-  return value||'M26_BOOTSTRAP_FAILED';
+  // Never echo arbitrary exception text, which may contain account or URL data.
+  const code=String(error?.message||error||'').match(/^M26_[A-Z0-9_]{1,80}(?=[:\s]|$)/u)?.[0];
+  return code||'M26_BOOTSTRAP_FAILED';
 }
 
 function clearBootstrapReloadGuard(){
@@ -65,6 +77,7 @@ function bootstrapDeadline(promise,timeoutMs,code){
 }
 
 
+let minimalEmailPreference=null;
 let minimalAuthInstalled=false;
 let minimalAuthBusy=false;
 let minimalLoginDuringRecovery=null;
@@ -89,6 +102,9 @@ function setMinimalAuthNotice(message='',noticeKind='status'){
     notice.setAttribute('data-minimal-auth-notice','');
     card.append(notice);
   }
+  notice.setAttribute?.('role',noticeKind==='error'?'alert':'status');
+  notice.setAttribute?.('aria-live',noticeKind==='error'?'assertive':'polite');
+  notice.setAttribute?.('aria-atomic','true');
   notice.textContent=String(message||'Acceso seguro listo.');
   notice.classList?.toggle?.('is-warning',noticeKind==='warning');
   notice.classList?.toggle?.('is-error',noticeKind==='error');
@@ -126,6 +142,7 @@ function minimalAuthFailureMessage(error){
 function surfaceDeferredFullAppFailure(error){
   bootstrapPhase='auth-ready';
   setMinimalAuthBusy(false);
+  minimalEmailPreference?.applyRememberedEmail(minimalAuthForm());
   enableMinimalAuthShell({reveal:true});
   setMinimalAuthNotice(
     'El acceso sigue disponible. La aplicación completa no terminó de cargar; al entrar IBERFIT reintentará el arranque sin borrar tu sesión ni tus datos.',
@@ -176,6 +193,7 @@ function removeMinimalAuthBootstrap({force=false}={}){
   if(minimalAuthBusy&&!force)return false;
   root.removeEventListener('submit',onMinimalAuthSubmit,true);
   root.removeEventListener('click',onMinimalAuthClick,true);
+  root.removeEventListener('change',onMinimalAuthPreferenceChange,true);
   minimalAuthInstalled=false;
   minimalAuthBusy=false;
   return true;
@@ -196,6 +214,9 @@ function showMinimalRecovery(){
     toggle.setAttribute('aria-label','Mostrar contraseña');
     toggle.textContent='Mostrar';
   }
+  const email=login.querySelector('input[name="email"]');
+  const recoveryEmail=recovery.querySelector('input[name="email"]');
+  if(email&&recoveryEmail&&!recoveryEmail.value)recoveryEmail.value=String(email.value||'').slice(0,254);
   minimalLoginDuringRecovery=login;
   login.replaceWith(recovery);
   const page=root.querySelector?.('.m26-auth-page');
@@ -277,6 +298,7 @@ async function onMinimalAuthSubmit(event){
   if(typeof form.reportValidity==='function'&&!form.reportValidity())return;
 
   const data=new FormData(form);
+  minimalEmailPreference?.saveRememberedEmail(form);
   setMinimalAuthBusy(true);
   setMinimalAuthNotice('Confirmando identidad…');
   let firstFactorAccepted=false;
@@ -382,11 +404,16 @@ async function onMinimalAuthClick(event){
     surfaceDeferredFullAppFailure(error);
   }
 }
+function onMinimalAuthPreferenceChange(event){
+  const remember=event.target?.closest?.('input[name="rememberEmail"]');
+  if(remember&&minimalAuthForm()?.contains(remember)&&!remember.checked)minimalEmailPreference?.forgetRememberedEmail();
+}
 function installMinimalAuthBootstrap(){
   if(minimalAuthInstalled)return enableMinimalAuthShell({reveal:false});
   minimalAuthInstalled=true;
   root.addEventListener('submit',onMinimalAuthSubmit,true);
   root.addEventListener('click',onMinimalAuthClick,true);
+  root.addEventListener('change',onMinimalAuthPreferenceChange,true);
   return enableMinimalAuthShell({reveal:false});
 }
 
@@ -499,17 +526,25 @@ function bootstrapRecoveryMarkup(incident){
   return `
     <div class="m26-auth-shell">
       <main class="m26-auth-page">
-        <section class="m26-auth-card" aria-labelledby="m26-bootstrap-recovery-title">
-          <p class="m26-eyebrow">Acceso IBERFIT</p>
-          <h1 id="m26-bootstrap-recovery-title">La aplicación no terminó de cargar</h1>
-          <p>Tu cuenta, tu sesión y los datos locales de entrenamiento se conservan. No necesitas desinstalar IBERFIT.</p>
+        <section class="m26-auth-card" data-entry-recovery-card aria-labelledby="m26-bootstrap-recovery-title">
+          <header class="m26-auth-brand">
+            <img class="m26-auth-logo" src="/m26/assets/brand/2027/iberfit-firma-oscuro.png" srcset="/m26/assets/brand/2027/iberfit-firma-oscuro.svg 1x" width="660" height="140" alt="IBERFIT">
+          </header>
+          <div class="m26-auth-copy">
+            <p class="m26-auth-kicker">Continuidad de acceso</p>
+            <h1 id="m26-bootstrap-recovery-title">La aplicación no terminó de cargar</h1>
+            <p>Tu cuenta, tu sesión y los datos locales de entrenamiento se conservan. No necesitas desinstalar IBERFIT.</p>
+          </div>
           <div class="m26-auth-actions">
             <button type="button" class="m26-primary-action" data-bootstrap-action="retry">Reintentar carga</button>
             <button type="button" class="m26-auth-link" data-bootstrap-action="repair">Reparar la app y recargar</button>
           </div>
           <p class="m26-notice is-warning">La reparación solo limpia archivos temporales de la aplicación y el Service Worker. No borra tus datos de cuenta ni los borradores locales.</p>
-          <small data-bootstrap-phase>${bootstrapDiagnosticText()}</small>
-          <small>Código: ${String(incident||'M26_BOOTSTRAP_FAILED')}</small>
+          <details class="m26-entry-diagnostics">
+            <summary>Detalles técnicos</summary>
+            <small data-bootstrap-phase>${bootstrapDiagnosticText()}</small>
+            <small>Código: ${String(incident||'M26_BOOTSTRAP_FAILED')}</small>
+          </details>
         </section>
       </main>
     </div>
@@ -534,7 +569,9 @@ async function autoRepairBootstrapOnce(){
   try{
     if(globalThis.sessionStorage?.getItem?.(key)==='1')return false;
     globalThis.sessionStorage?.setItem?.(key,'1');
-  }catch{}
+    // Without a durable one-shot marker, automatic reload could loop.
+    if(globalThis.sessionStorage?.getItem?.(key)!=='1')return false;
+  }catch{return false;}
   try{
     bootstrapPhase='repair';
     await bootstrapDeadline(
@@ -543,6 +580,7 @@ async function autoRepairBootstrapOnce(){
       'M26_BOOTSTRAP_AUTO_REPAIR_TIMEOUT',
     );
   }catch{}
+  if(globalThis.__IBERFIT_M26_APP__||bootstrapRecoveryMounted)return false;
   globalThis.location?.reload?.();
   return true;
 }
@@ -557,7 +595,7 @@ function startBootstrapWatchdog(){
     const notice=document.createElement('div');
     notice.className='m26-notice is-warning';
     notice.setAttribute('data-bootstrap-slow-recovery','');
-    notice.innerHTML=`<strong>La carga está tardando más de lo normal.</strong><p>IBERFIT intentará reparar automáticamente los archivos temporales si el arranque no termina. Tu cuenta, sesión y borradores se conservan.</p><small data-bootstrap-phase>${bootstrapDiagnosticText()}</small><button type="button" class="m26-auth-link" data-bootstrap-action="repair">Reparar ahora y recargar</button>`;
+    notice.innerHTML=`<strong>La carga está tardando más de lo normal.</strong><p>Puedes reintentar o reparar los archivos temporales si el arranque no termina. Tu cuenta, sesión y borradores se conservan.</p><small data-bootstrap-phase>${bootstrapDiagnosticText()}</small><button type="button" class="m26-auth-link" data-bootstrap-action="repair">Reparar ahora y recargar</button>`;
     card.append(notice);
   },8000)??null;
   bootstrapAutoRepairTimer=globalThis.setTimeout?.(()=>{
@@ -594,10 +632,11 @@ async function onBootstrapRecoveryClick(event){
   const button=event.target?.closest?.('button');
   if(button){button.disabled=true;button.setAttribute?.('aria-busy','true');}
   if(action==='repair'){
-    await repairInstalledAppShell().catch(()=>{});
+    await bootstrapDeadline(repairInstalledAppShell(),BOOTSTRAP_PHASE_TIMEOUTS.repair,'M26_BOOTSTRAP_MANUAL_REPAIR_TIMEOUT').catch(()=>{});
     globalThis.location?.reload?.();
     return;
   }
+  if(!globalThis.__IBERFIT_M26_RUNTIME__){globalThis.location?.reload?.();return;}
   await retryFullApplicationFromRecovery();
 }
 
@@ -622,6 +661,9 @@ function scheduleQualityRuntimeObservability(){
   });
 
   globalThis.__IBERFIT_M26_QUALITY_OBSERVABILITY_READY__=ready;
+  // Keep the original promise for diagnostic consumers, but handle an unavailable
+  // optional module even when no consumer attaches a rejection handler.
+  void ready.catch(()=>{});
 }
 
 scheduleQualityRuntimeObservability();
@@ -1198,30 +1240,37 @@ async function loadFullApplication(){
 
 if(runtime.enabled){
   installMinimalAuthBootstrap();
+  let preauthDecisionKnown=false;
   try{
     // Do not download the entire Client/Coach/Admin graph merely to display
     // sign-in. Existing sessions and Auth/deep-link callbacks keep the
     // original complete, secured bootstrap and account recovery.
-    const [{createSessionVault},{shouldLoadFullApplicationImmediately}]=await Promise.all([
+    const [{createSessionVault},preauthPolicy]=await bootstrapDeadline(Promise.all([
       import('/src/m26/app/session-vault.js'),
       import('/src/m26/app/preauth-start-policy.js'),
-    ]);
+    ]),6000,'M26_PREAUTH_MODULE_TIMEOUT');
+    minimalEmailPreference=preauthPolicy;
+    const {shouldLoadFullApplicationImmediately}=preauthPolicy;
+    const savedSession=createSessionVault().load();
+    preauthDecisionKnown=true;
     if(shouldLoadFullApplicationImmediately({
-      session:createSessionVault().load(),
+      session:savedSession,
       locationLike:globalThis.location,
     })){
       startBootstrapWatchdog();
       await loadFullApplication();
     }else{
+      minimalEmailPreference.applyRememberedEmail(minimalAuthForm());
       enableMinimalAuthShell({reveal:true});
     }
   }catch(error){
     clearBootstrapWatchdog();
-    if(minimalAuthInstalled&&!minimalAuthBusy)surfaceDeferredFullAppFailure(error);
+    if(preauthDecisionKnown&&minimalAuthInstalled&&!minimalAuthBusy)surfaceDeferredFullAppFailure(error);
     else renderBootstrapRecovery(error);
   }
 }else{
-  settleDisabledAuthShell();
+  if(!globalThis.__IBERFIT_M26_RUNTIME__)renderBootstrapRecovery(new Error('M26_RUNTIME_CONFIG_UNAVAILABLE'));
+  else settleDisabledAuthShell();
   async function elevateDisabledAuth(event){
     const action=event.target.closest?.('[data-auth-action]')?.getAttribute?.('data-auth-action');
     if(action!=='forgot-password')return;
@@ -1241,7 +1290,7 @@ if(runtime.enabled){
 
   root.addEventListener('click',elevateDisabledAuth,true);
 
-  globalThis.__IBERFIT_M26_APP__=Object.freeze({
+  if(globalThis.__IBERFIT_M26_RUNTIME__)globalThis.__IBERFIT_M26_APP__=Object.freeze({
     runtime,
     mount:async()=>false,
     resume:async()=>false,

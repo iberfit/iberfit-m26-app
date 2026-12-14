@@ -13,7 +13,7 @@ export function createWorkspaceEntryGate({getScope}={}){
       if(active.key===request&&active.scope===scope)return active.promise;
       throw new Error('M42_WORKSPACE_ENTRY_BUSY');
     }
-    const epoch=generation,entry={key:request,scope,promise:null};
+    const epoch=++generation,entry={key:request,scope,promise:null};
     active=entry;
     const isCurrent=()=>active===entry&&generation===epoch&&String(getScope()||'')===scope;
     const promise=Promise.resolve().then(async()=>{
@@ -24,5 +24,13 @@ export function createWorkspaceEntryGate({getScope}={}){
     entry.promise=promise;
     return promise;
   }
-  return Object.freeze({run,cancel,isBusy:()=>Boolean(active)});
+  // Background recovery is observational: never acquire the explicit-entry lock.
+  // An accepted explicit intent permanently retires an earlier passive read,
+  // even if the explicit operation finishes before the read returns.
+  function capturePassive(){
+    const epoch=generation,scope=String(getScope()||'');
+    const eligible=!active&&Boolean(scope);
+    return ()=>eligible&&!active&&generation===epoch&&String(getScope()||'')===scope;
+  }
+  return Object.freeze({run,cancel,capturePassive,isBusy:()=>Boolean(active)});
 }

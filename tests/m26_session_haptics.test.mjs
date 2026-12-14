@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SESSION_HAPTICS_STORAGE_KEY,
+  createSessionHapticsController,
   sessionHapticsEnabled,
   setSessionHapticsEnabled,
   sessionHapticPattern,
@@ -65,4 +66,22 @@ test('SIGNATURE only new confirmed set receipts emit completion feedback',()=>{
     {outcome:{ok:false,error:new Error('timeout')}},
     {outcome:{ok:true,value:{ok:false,kind:'ack'}}}
   ])assert.equal(confirmedSetHapticEligible({...base,...patch}),false);
+});
+
+
+test('AE360 clock text mutations do not rescan the entire training workspace',async()=>{
+  let scans=0,observer;
+  const root={addEventListener(){},removeEventListener(){},querySelectorAll(){scans++;return [];},querySelector(){return null;}};
+  const scope={MutationObserver:class{constructor(callback){observer=callback;}observe(){}disconnect(){}}};
+  const controller=createSessionHapticsController({root,scope});
+  controller.mount();await Promise.resolve();
+  const initial=scans;assert.ok(initial>0);
+  for(let i=0;i<60;i++)observer([{type:'childList',addedNodes:[{nodeType:3}],removedNodes:[{nodeType:3}]}]);
+  await Promise.resolve();assert.equal(scans,initial);
+  observer([{type:'childList',addedNodes:[{nodeType:1}],removedNodes:[]}]);
+  await Promise.resolve();assert.ok(scans>initial);
+  const after=scans;
+  observer([{type:'attributes',addedNodes:[],removedNodes:[]}]);
+  await Promise.resolve();assert.ok(scans>after);
+  controller.destroy();
 });

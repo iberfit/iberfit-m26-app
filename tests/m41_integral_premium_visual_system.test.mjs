@@ -103,7 +103,12 @@ test('M41 focused controls are visible in keyboard, mobile, forced-colors and re
   assert.match(css.v3,/button,a\[href\],summary,\[role="button"\],\[role="tab"\]/);
   assert.match(css.v3,/@media\(max-width:719px\)/);
   assert.match(css.v3,/input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):not\(\[type="hidden"\]\):not\(\[type="range"\]\):not\(\[type="file"\]\)/);
-  assert.match(css.v3,/font-size:1rem!important;min-height:44px/);
+  // The touch contract now enforces a 16px absolute floor even when root
+  // typography is smaller, and permits the live-session size to be larger.
+  const touchSize=/font-size:max\(16px,var\(--m26-touch-field-size,1rem\)\)!important;min-height:44px/g;
+  assert.equal([...css.v3.matchAll(touchSize)].length,2);
+  assert.match(css.v3,/\[data-m26-input="touch"\] \.m26-shell :is\(/);
+  assert.match(css.v3,/@media\(max-width:719px\),\(pointer:coarse\)/);
   assert.match(css.v3,/@media\(forced-colors:active\)/);
   assert.match(css.v3,/outline:3px solid Highlight!important/);
   assert.match(css.v3,/@media\(prefers-reduced-motion:reduce\)/);

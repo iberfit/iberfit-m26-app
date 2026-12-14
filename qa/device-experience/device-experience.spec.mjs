@@ -177,6 +177,44 @@ async function lightSurfaceViolations(page){
           });
           if(accessible)return false;
         }
+        // SIGNATURE B6 is an explicitly designed mineral-cream editorial
+        // surface in Client Hoy, not a residual white card. Scope the
+        // allowance to its exact semantic section and brand color, and
+        // verify real contrast (including translucent step backgrounds).
+        if(element.matches('.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3 section.m26-client-home-journey[data-m26-client-training-journey][aria-labelledby="m26-client-journey-title"]')
+          &&color.r===245&&color.g===245&&color.b===240&&color.a===1
+          &&main.querySelectorAll('section[data-m26-client-training-journey]').length===1
+          &&element.querySelectorAll('.m26-client-home-journey-steps > li').length===3){
+          const luminance=({r,g,b})=>{
+            const linear=v=>{const c=v/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4};
+            return .2126*linear(r)+.7152*linear(g)+.0722*linear(b);
+          };
+          const blend=(foreground,background)=>({
+            r:foreground.r*foreground.a+background.r*(1-foreground.a),
+            g:foreground.g*foreground.a+background.g*(1-foreground.a),
+            b:foreground.b*foreground.a+background.b*(1-foreground.a),a:1,
+          });
+          const textNodes=[...element.querySelectorAll('*')].filter(node=>
+            node.getClientRects().length&&getComputedStyle(node).visibility==='visible'
+            &&[...node.childNodes].some(child=>child.nodeType===3&&child.textContent.trim()));
+          const accessible=textNodes.length>=8&&textNodes.every(node=>{
+            const layers=[];
+            for(let current=node;current&&current!==element;current=current.parentElement)layers.unshift(current);
+            let background=color;
+            for(const layer of layers){
+              const computed=getComputedStyle(layer);
+              if(computed.backgroundImage!=='none'||Number(computed.opacity)!==1)return false;
+              const fill=parse(computed.backgroundColor);
+              if(!fill)return false;
+              background=blend(fill,background);
+            }
+            const foreground=parse(getComputedStyle(node).color);
+            if(!foreground)return false;
+            const a=luminance(blend(foreground,background)),b=luminance(background);
+            return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5;
+          });
+          if(accessible)return false;
+        }
         return true;
       })
       .slice(0,12)
@@ -344,11 +382,50 @@ test('Device Experience Gate validates representative tasks by role and device',
     const metrics=await layoutMetrics(page);
     expect(metrics.horizontalOverflow,task.id+' must not overflow horizontally').toBe(false);
 
+    // The editorial journey is intentionally collapsed. Audit the actual
+    // expanded composition, then restore the initial state for other tasks.
+    const method=task.id==='client-hoy'?page.locator('details.m26-client-home-method-disclosure'):null;
+    if(method){
+      await expect(method).toHaveJSProperty('open',false);
+      await expect(method.locator('section[data-m26-client-training-journey]')).toBeHidden();
+      await method.locator(':scope > summary').click();
+      await expect(method).toHaveJSProperty('open',true);
+      await expect(method.locator('section[data-m26-client-training-journey]')).toBeVisible();
+    }
     const lightSurfaces=await lightSurfaceViolations(page);
     expect(
       lightSurfaces,
       task.id+' contains residual large light surfaces incompatible with Premium V3: '+JSON.stringify(lightSurfaces),
     ).toEqual([]);
+    if(task.id==='client-hoy'){
+      // Negative controls: the semantic exception must not conceal either
+      // inaccessible text in the approved panel or unrelated white islands.
+      const journey=page.locator('section[data-m26-client-training-journey]');
+      await expect(journey).toBeVisible();
+      const heading=journey.locator('h3');
+      const previousStyle=await heading.getAttribute('style');
+      try{
+        await heading.evaluate(node=>node.style.setProperty('color','#f5f5f0','important'));
+        expect((await lightSurfaceViolations(page)).some(item=>item.className.includes('m26-client-home-journey'))).toBe(true);
+      }finally{
+        await heading.evaluate((node,previous)=>previous===null?node.removeAttribute('style'):node.setAttribute('style',previous),previousStyle);
+      }
+      try{
+        await journey.evaluate(node=>{
+          const island=document.createElement('div');
+          island.id='qa-unapproved-white-island';
+          island.style.cssText='position:absolute;width:100px;height:80px;background:#fff;';
+          node.append(island);
+        });
+        expect((await lightSurfaceViolations(page)).some(item=>item.id==='qa-unapproved-white-island')).toBe(true);
+      }finally{
+        await journey.locator('#qa-unapproved-white-island').evaluate(node=>node.remove());
+      }
+      expect(await lightSurfaceViolations(page)).toEqual([]);
+      await method.locator(':scope > summary').click();
+      await expect(method).toHaveJSProperty('open',false);
+      await expect(journey).toBeHidden();
+    }
     expect(metrics.shellVisible).toBe(true);
     expect(metrics.mainWidth).toBeGreaterThan(viewport.width*0.55);
 

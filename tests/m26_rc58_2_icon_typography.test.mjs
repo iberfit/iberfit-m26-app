@@ -83,3 +83,10 @@ test('licencias y provenance están versionadas',()=>{
   assert.match(provenance,/SOURCE_SERIF_4_PACKAGE_VERSION=5\.3\.0/);
   assert.match(provenance,/RUNTIME_REMOTE_FONT_REQUESTS=FALSE/);
 });
+
+test('iconos y áreas desconocidos no resuelven propiedades heredadas',()=>{
+  for(const key of ['constructor','__proto__','toString','hasOwnProperty','missing-icon','']){
+    assert.equal(areaIconName(key),null,key);
+    assert.equal(renderIberfitIcon(key),'',key);
+  }
+});

@@ -111,7 +111,7 @@ test('M39 remote ACK retains a session-local replay fence if deletion AND tombst
 test('M39 confirmed plan validation tolerates unavailable local draft cleanup',()=>{
   const source=readFileSync(new URL('../src/m26/app/workflow-controller.js',import.meta.url),'utf8');
   const plan=source.slice(source.indexOf('async function performValidatePlan(){'),source.indexOf('async function createAppointment(){'));
-  assert.match(plan,/settleConfirmedPlanDraft\(form,clientId,stableId,validatedFormSnapshot\)/);
+  assert.match(plan,/settleConfirmedPlanDraft\(form,clientId,stableId,validatedFormSnapshot,cleanupOptions\)/);
   assert.match(plan,/let localDraftOk=false/);
   assert.match(plan,/catch\(error\)\{[\s\S]*?M26_PLAN_DRAFT_CLEANUP_PENDING/);
   assert.match(plan,/const settled=localDraftOk\?result:\{\.\.\.result,refreshPending:true,localDraftOk:false\}/);
@@ -123,7 +123,7 @@ test('M39 complete cycle validation does not falsely fail on browser draft stora
   const plan=source.slice(source.indexOf('async function performValidatePlan(){'),source.indexOf('async function createAppointment(){'));
   assert.match(plan,/restorePlanningDraft\(draftRepository,clientId,visibleId\)/);
   assert.match(plan,/M43_PLAN_LOCAL_DRAFT_LOAD_UNAVAILABLE/);
-  assert.match(plan,/try\{await draftRepository\?\.save\?\.\(clientId,scoped,draft\);\}/);
+  assert.match(plan,/const write=planDraftChain\.then\(\(\)=>\{\s*requireIntent\(\);\s*return persistObservedDraft\(form,clientId,scoped,draft\);/);
   assert.match(plan,/M26_PLAN_LOCAL_DRAFT_SAVE_UNAVAILABLE/);
   assert.match(plan,/M26_PLAN_DRAFT_CLEANUP_PENDING/);
   assert.match(plan,/commandBus\.execute\(buildCycleCommand\(draft,revision\)\)/);
@@ -219,7 +219,7 @@ test('M39 reports editor supports incomplete drafts without browser constraints'
   const start=route.indexOf('data-workflow-form="report-approval"');
   const end=route.indexOf("`:`<section class=\"m26-notice is-warning",start);
   assert.ok(start>=0,'reports editor not found');
-  const editor=route.slice(start,end>start?end:start+3300);
+  const editor=route.slice(start,end>start?end:start+5000);
   assert.ok(editor.includes('data-workflow-action="save-report-draft"'));
   assert.ok(editor.includes('name="entityId"'));
   assert.ok(editor.includes('name="assessmentId"'));
@@ -237,7 +237,7 @@ test('M39/M43 report drafts stay client-scoped, preserve incomplete content and 
    "async function saveReportDraft(form,{silent=false}={})",
    "reportFormClientIds.get(form)!==clientId",
    "const scoped=reportDraftScope(stableId)",
-   "draftRepository.save(clientId,scoped,payload)",
+   "persistObservedDraft(form,clientId,scoped,payload)",
    "async function initializeReportForm(form)",
    "updateReportDraftChoices(form,{restoreSingle:true})",
    "localReportDraftCompatibleWithAssessment(draft,assessmentId)",
@@ -246,7 +246,7 @@ test('M39/M43 report drafts stay client-scoped, preserve incomplete content and 
    "queueReportSave(reportForm)",
    "saveReportDraft(form,{silent:true})",
    "saveReportDraft(reportForm,{silent:true})",
-   "draftRepository?.remove?.(clientId,reportDraftScope(stableId))",
+   "draftRepository.removeIfEqual(clientId,reportDraftScope(stableId),receipt)",
    "reportDraftChain=write.catch(()=>{})",
  ])assert.ok(workflow.includes(literal),literal);
  const start=workflow.indexOf('async function saveReportDraft(');
@@ -273,7 +273,7 @@ test('M39 planning offers a partial draft action without requiring validation',(
  const source=readFileSync(new URL('../src/m26/app/workflow-controller.js',import.meta.url),'utf8');
  const save=source.slice(source.indexOf('async function savePlanDraft('),source.indexOf('function queuePlanSave('));
  assert.ok(save.includes('planningDraftScope(stableId)'));
- assert.ok(save.includes('draftRepository.save(clientId,scope,draft)'));
+ assert.ok(save.includes('persistObservedDraft(form,clientId,scope,draft)'));
  assert.ok(!save.includes("draftRepository.save(clientId,'planning-cycle',draft)"));
  assert.ok(save.includes("planFormClientIds.get(form)!==clientId"));
  assert.ok(!save.includes('ensureValidForm('),'partial save must accept unfinished fields');

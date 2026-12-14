@@ -36,3 +36,35 @@ export function shouldLoadFullApplicationImmediately({session,locationLike}={}){
   // code, token_hash, type, state, redirect_to, error and future parameters.
   return !isAttributionOnlyQuery(search);
 }
+
+// Shared lightweight email preference. Never read or persist a password.
+export const REMEMBERED_EMAIL_STORAGE_KEY='iberfit.m26.remembered-email.v1';
+export function normalizeRememberedEmail(value=''){
+  const email=String(value||'').trim();
+  if(!email||email.length>254||!email.includes('@'))return '';
+  return email;
+}
+function preferenceStorage(provided){
+  if(provided)return provided;
+  try{return globalThis.localStorage||null;}catch{return null;}
+}
+export function applyRememberedEmail(form,{storage:provided}={}){
+  const email=form?.querySelector?.('input[name="email"]');
+  const remember=form?.querySelector?.('input[name="rememberEmail"]');
+  let saved='';
+  try{saved=normalizeRememberedEmail(preferenceStorage(provided)?.getItem(REMEMBERED_EMAIL_STORAGE_KEY));}catch{}
+  if(saved&&email&&!String(email.value||'').trim())email.value=saved;
+  if(saved&&remember)remember.checked=true;
+}
+export function saveRememberedEmail(form,{storage:provided}={}){
+  const email=normalizeRememberedEmail(form?.querySelector?.('input[name="email"]')?.value);
+  const remember=form?.querySelector?.('input[name="rememberEmail"]');
+  try{
+    const storage=preferenceStorage(provided);
+    if(remember?.checked&&email)storage?.setItem(REMEMBERED_EMAIL_STORAGE_KEY,email);
+    else storage?.removeItem(REMEMBERED_EMAIL_STORAGE_KEY);
+  }catch{}
+}
+export function forgetRememberedEmail({storage:provided}={}){
+  try{preferenceStorage(provided)?.removeItem(REMEMBERED_EMAIL_STORAGE_KEY);}catch{}
+}
