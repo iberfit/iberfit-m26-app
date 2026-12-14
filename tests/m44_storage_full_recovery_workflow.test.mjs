@@ -43,6 +43,10 @@ test('REAL TRAINING 360 backend candidate requests exactly one encrypted PROD M4
  const exact=[
   'supabase/migrations/20261117235000_coach_scoped_hosted_invitation_v1.sql',
   'supabase/release-procedures/20261117_m1_u72_prod_guarded_materialized_v1.sql',
+  'scripts/release/verify_frontend_only_promotion.mjs',
+  'scripts/release/verify_backend_preactivated.mjs',
+  'scripts/release/verify_signature_report_edges.mjs',
+  'scripts/release/verify_ultimate360_report_scope.mjs',
  ];
  for(const path of exact){
    assert.ok(push.includes("      - '"+path+"'"),'POSTMERGE_M44_TRIGGER_MISSING:'+path);

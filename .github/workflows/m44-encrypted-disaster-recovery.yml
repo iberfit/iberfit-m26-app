@@ -235,6 +235,11 @@ on:
       # One release workflow change on protected Canary requests a fresh
       # encrypted PROD recovery point. Never execute real backup from PRs.
       - '.github/workflows/production-promote.yml'
+      # Exact release verifier changes require a new <=2h encrypted recovery proof.
+      - 'scripts/release/verify_frontend_only_promotion.mjs'
+      - 'scripts/release/verify_backend_preactivated.mjs'
+      - 'scripts/release/verify_signature_report_edges.mjs'
+      - 'scripts/release/verify_ultimate360_report_scope.mjs'
   workflow_dispatch:
     inputs:
       confirmation:
