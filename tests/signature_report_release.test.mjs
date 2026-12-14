@@ -121,3 +121,22 @@ test('ULTIMATE continuation rejects backend drift including the materialized can
   assert.throws(()=>verifyUltimateContinuationProtectedDelta([p]),/ULTIMATE_CONTINUATION_BACKEND_DRIFT/u);
  assert.throws(()=>verifyUltimateContinuationProtectedDelta(null),/ULTIMATE_CONTINUATION_BACKEND_DRIFT/u);
 });
+
+import {readFileSync as readReleaseRoutingFile} from 'node:fs';
+import {requiredChecksForFiles as requiredReleaseChecks} from '../scripts/ci/canary_policy_gate.mjs';
+test('Release verifier changes trigger exact-source mandatory certification on Canary, with PR parity',()=>{
+ const paths=["scripts/release/verify_frontend_only_promotion.mjs","scripts/release/verify_backend_preactivated.mjs","scripts/release/verify_signature_report_edges.mjs","scripts/release/verify_ultimate360_report_scope.mjs"];
+ const files=["coach-webauthn-recurring.yml","admin-webauthn-recurring.yml","device-experience-gate.yml","remote-gates.yml"];
+ for(const name of files){
+  const yaml=readReleaseRoutingFile('.github/workflows/'+name,'utf8');
+  const push=yaml.split('\n  push:')[1]?.split('\n  workflow_dispatch:')[0]||'';
+  const pr=yaml.split('\n  pull_request:')[1]?.split('\n  push:')[0]||'';
+  assert.match(push,/canary\/rc74-4/u,name+' must target protected Canary');
+  for(const path of paths){
+   assert.ok(push.split('\n').includes("      - '"+path+"'"),name+' missing push trigger '+path);
+   if(name!=='remote-gates.yml')
+    assert.ok(pr.split('\n').includes("      - '"+path+"'"),name+' missing PR trigger '+path);
+  }
+ }
+ for(const path of paths)assert.ok(requiredReleaseChecks([path]).includes('device-experience-gate-phase-a'),path+' must require device gate');
+});

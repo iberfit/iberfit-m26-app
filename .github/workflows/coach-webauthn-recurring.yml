@@ -59,6 +59,9 @@ on:
       - '.github/workflows/production-promote.yml'
       - '.github/workflows/m44-encrypted-disaster-recovery.yml'
       - 'scripts/release/verify_frontend_only_promotion.mjs'
+      - 'scripts/release/verify_backend_preactivated.mjs'
+      - 'scripts/release/verify_signature_report_edges.mjs'
+      - 'scripts/release/verify_ultimate360_report_scope.mjs'
   push:
     branches: [canary/rc74-4]
     paths:
@@ -117,6 +120,9 @@ on:
       - '.github/workflows/production-promote.yml'
       - '.github/workflows/m44-encrypted-disaster-recovery.yml'
       - 'scripts/release/verify_frontend_only_promotion.mjs'
+      - 'scripts/release/verify_backend_preactivated.mjs'
+      - 'scripts/release/verify_signature_report_edges.mjs'
+      - 'scripts/release/verify_ultimate360_report_scope.mjs'
   workflow_dispatch:
 
 permissions:

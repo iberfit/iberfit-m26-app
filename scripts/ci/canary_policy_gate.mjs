@@ -75,6 +75,10 @@ export function isDeviceExperienceRelevant(file){
     'tests/m26_coach_webauthn_recurring_contract.test.mjs',
     '.github/workflows/device-experience-gate.yml',
     '.github/workflows/coach-webauthn-recurring.yml',
+    'scripts/release/verify_frontend_only_promotion.mjs',
+    'scripts/release/verify_backend_preactivated.mjs',
+    'scripts/release/verify_signature_report_edges.mjs',
+    'scripts/release/verify_ultimate360_report_scope.mjs',
   ]).has(path);
 }
 
