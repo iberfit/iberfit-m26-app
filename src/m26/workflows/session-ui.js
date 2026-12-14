@@ -710,7 +710,7 @@ function renderExerciseMemoryInline(memory,{blockId,exerciseId,clientId,group=fa
     .join(' · ');
   const suggestion=exerciseMemoryDraftSuggestion(memory);
   const review=role==='coach'?coachProgressionReview(memory,exercise):null;
-  const action=suggestion&&blockId&&exerciseId
+  const action=suggestion&&blockId&&exerciseId&&(!group||suggestion.reps||suggestion.plannedLoad)
     ?`<div class="m26-session-repeat-actions">
         <button
           type="button"

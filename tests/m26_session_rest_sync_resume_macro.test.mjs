@@ -23,7 +23,7 @@ test('background y corrección manual siguen suprimiendo el autoavance de forma 
   const callback=source.slice(start,end);
   assert.match(callback,/!clockForeground\(\)/u);
   assert.match(source,/function clockForeground\(\)\{return mounted&&!pageSuspended&&visibilityTarget\?\.visibilityState!=='hidden';\}/u);
-  assert.match(source,/function pagehide\(\)\{pageSuspended=true;stopSessionClockTicker\(\);cancelCoachRestAutoAdvance\(\)/u);
+  assert.match(source,/function pagehide\(\)\{coachAckTiming\.invalidate\(\);pageSuspended=true;stopSessionClockTicker\(\);cancelCoachRestAutoAdvance\(\)/u);
   assert.match(callback,/restCorrectionInProgress\(\)/u);
   assert.match(callback,/coachRestSuppressedSignature=signature/u);
 });

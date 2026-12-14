@@ -115,7 +115,9 @@ test('métricas locales guardan solo milisegundos por tipo y limitan la historia
   assert.equal(JSON.stringify(raw).includes('Ana Demo'),false);
   assert.equal(JSON.stringify(raw).includes('pain'),false);
   assert.equal(JSON.stringify(raw).includes('health'),false);
-  assert.match(insight.innerHTML,/Mediana en este dispositivo/u);
+  assert.match(insight.innerHTML,/Tiempo para elegir un atajo · mediana local/u);
+  assert.match(insight.innerHTML,/Preparar sesión<\/b>: 1,2 s · 30 muestras/u);
+  assert.match(insight.innerHTML,/Agenda del cliente<\/b>: 2,5 s · 1 muestra/u);
 });
 
 test('mediana y migración de workspace anterior son deterministas',()=>{
@@ -150,8 +152,10 @@ test('paleta Coach expone insight local y mantiene Ctrl/Cmd+K, foco y superficie
   assert.match(shell,/data-coach-command-insights/u);
   assert.match(shell,/vm\.identity\?\.role\|\|''\)==='coach'/u);
   assert.match(productivity,/key==='k'&&\(event\.ctrlKey\|\|event\.metaKey\)/u);
-  assert.match(productivity,/paletteOpenedAt=Number\(now\(\)\)/u);
-  assert.match(productivity,/recordTaskSample\(taskKey,Math\.max\(0,Number\(now\(\)\)-paletteOpenedAt\)\)/u);
+  assert.match(productivity,/paletteOpenedAt=documentLike\?\.visibilityState==='hidden'\?null:readTimingClock\(now\)/u);
+  assert.match(productivity,/function finishPaletteTiming\(taskKey\)\{/u);
+  assert.match(productivity,/if\(ended!==null&&ended>=started\)recordTaskSample\(taskKey,ended-started\)/u);
+  assert.match(productivity,/const taskKey=String\(result\.getAttribute\?\.\('data-coach-task-key'\)\|\|''\)\.trim\(\);\s*finishPaletteTiming\(taskKey\);/u);
   assert.match(native,/\.m26-coach-command-insights/u);
   assert.match(native,/@media\(max-width:620px\).*\.m26-coach-command-insights/su);
 });

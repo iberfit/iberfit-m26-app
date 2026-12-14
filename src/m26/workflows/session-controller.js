@@ -164,6 +164,33 @@ export function captureTemplateReplacementIntent(draft,confirmed){
 export function templateReplacementIntentMatches(intent,draft){
   return Boolean(intent&&intent.draft===draft&&intent.content===JSON.stringify(draft));
 }
+// A history action must survive autosave only in the original draft and block.
+export function captureExerciseMemoryReuseIntent(context,button){
+  const draft=context?.draft,actor=context?.actor;
+  const role=String(actor?.role||'').trim().toLowerCase();
+  if(context?.execution||draft?.status!=='draft'||!draft.id||!draft.clientId||
+     !actor?.userId||!['coach','admin','entrenador','administrador'].includes(role))return null;
+  const builder=button?.closest?.('[data-session-builder-workbench-v2]');
+  if(!builder||builder.getAttribute('data-preparation-draft-id')!==draft.id||
+     builder.getAttribute('data-preparation-client-id')!==draft.clientId)return null;
+  const blockId=button.getAttribute('data-block-id'),exerciseId=button.getAttribute('data-exercise-id');
+  const block=draft.blocks?.find(item=>item.id===blockId);
+  if(!exerciseId||!block||(block.type==='exercise'?block.exerciseId!==exerciseId:!block.exerciseIds?.includes(exerciseId)))return null;
+  const rawSets=button.getAttribute('data-reference-sets');
+  const suggestion=Object.freeze({sets:rawSets?Number(rawSets):null,
+    reps:button.getAttribute('data-reference-reps')||'',plannedLoad:button.getAttribute('data-reference-load')||''});
+  return Object.freeze({draft,draftId:draft.id,clientId:draft.clientId,userId:actor.userId,role,
+    actorClientId:actor.clientId,commandBus:context.commandBus,blockId,exerciseId,blockContent:JSON.stringify(block),suggestion});
+}
+export function exerciseMemoryReuseIntentMatches(intent,context){
+  const draft=context?.draft,actor=context?.actor;
+  if(!intent||context?.execution||draft?.status!=='draft'||draft!==intent.draft||
+     draft.id!==intent.draftId||draft.clientId!==intent.clientId||actor?.userId!==intent.userId||
+     String(actor?.role||'').trim().toLowerCase()!==intent.role||actor?.clientId!==intent.actorClientId||
+     context.commandBus!==intent.commandBus)return false;
+  const block=draft.blocks?.find(item=>item.id===intent.blockId);
+  return Boolean(block&&JSON.stringify(block)===intent.blockContent);
+}
 function clearTemplateReplacementConsent(root){
   const consent=root.querySelector?.('[data-session-template-replace-confirm]');
   if(consent)consent.checked=false;
@@ -654,7 +681,45 @@ export function confirmedSetHapticEligible({action,outcome,dispatchKind,executio
     &&outcome?.value?.kind==='ack';
 }
 
-export function createSessionController({root,getContext,render,onError=()=>{},autosaveDelayMs=180,progressActionTimeoutMs=4000,liveAddTimeoutMs=20000,finishTimeoutMs=20000,liveTelemetryController=null,telemetryOutbox=null,telemetryRemoteSync=null,lifecycleTarget=globalThis,visibilityTarget=globalThis.document,clockTarget=globalThis,getSessionEntryState=null,onOperationResult=()=>{}}){if(!root?.addEventListener)throw new Error('M26_SESSION_ROOT_REQUIRED');
+// WC01D: measure accepted Coach operations until a fresh authoritative ACK.
+// Never infer readiness, durability or a successful mutation from a click.
+export function createCoachAckTiming({now,foreground,readContext,record}={}){
+  let generation=0;
+  const operations=new Map([['start','training_start'],['publish','session_publish'],
+    ['finish','training_finish'],['complete-set','set_complete'],['repeat-previous-set','set_complete']]);
+  function begin(action,context){
+    try{
+      const operation=operations.get(action),actor=context?.actor;
+      const subject=context?.execution||context?.draft;
+      if(!operation||actor?.role!=='coach'||!actor.userId||!context.commandBus||!subject?.id||!subject.clientId||
+         !foreground()||typeof record!=='function')return ()=>false;
+      const at=now();
+      if(typeof at!=='number'||!Number.isFinite(at)||at<0)return ()=>false;
+      const lease=generation,subjectId=subject.id,clientId=subject.clientId,userId=actor.userId;
+      const actorClientId=actor.clientId,commandBus=context.commandBus;
+      let settled=false;
+      return ({outcome,dispatchKind}={})=>{
+        if(settled)return false;
+        settled=true;
+        try{
+          if(lease!==generation||!foreground()||outcome?.value?.kind!=='ack'||
+             outcome.value.alreadyConfirmed===true||
+             classifySessionOperationOutcome({outcome,dispatchKind,execution:context.execution})!=='ack')return false;
+          const latest=readContext(),current=latest?.execution||latest?.draft;
+          if(!sameSessionExitWorkspace(context,latest)||latest?.actor?.role!=='coach'||
+             latest.actor.userId!==userId||latest.actor.clientId!==actorClientId||latest.commandBus!==commandBus||
+             current!==subject||current.id!==subjectId||current.clientId!==clientId)return false;
+          const end=now(),elapsed=end-at;
+          if(typeof end!=='number'||!Number.isFinite(elapsed)||elapsed<0||elapsed>3_600_000)return false;
+          return record(operation,elapsed)===true;
+        }catch{return false;}
+      };
+    }catch{return ()=>false;}
+  }
+  return Object.freeze({begin,invalidate(){generation++;}});
+}
+
+export function createSessionController({root,getContext,render,onError=()=>{},autosaveDelayMs=180,progressActionTimeoutMs=4000,liveAddTimeoutMs=20000,finishTimeoutMs=20000,liveTelemetryController=null,telemetryOutbox=null,telemetryRemoteSync=null,lifecycleTarget=globalThis,visibilityTarget=globalThis.document,clockTarget=globalThis,getSessionEntryState=null,onOperationResult=()=>{},onOperationTiming=null}){if(!root?.addEventListener)throw new Error('M26_SESSION_ROOT_REQUIRED');
   if(telemetryRemoteSync!==null&&typeof telemetryRemoteSync?.notifyStaged!=='function')throw new Error('M26_TELEMETRY_REMOTE_SYNC_INVALID');
   // Telemetry is a bounded, privacy-safe acknowledgment only; it must never affect execution.
   function recordOperationalOutcome(operation,result){try{onOperationResult(operation,result);}catch{}}
@@ -811,6 +876,8 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   let exitPending=false;
   let sessionClockTimer=null,sessionClockLease=null,previousRestSample=null,pageSuspended=false;
   function clockForeground(){return mounted&&!pageSuspended&&visibilityTarget?.visibilityState!=='hidden';}
+  const coachAckTiming=createCoachAckTiming({now:()=>clockTarget?.performance?.now?.(),
+    foreground:()=>clockForeground()&&visibilityTarget?.visibilityState==='visible',readContext:getContext,record:onOperationTiming});
   let coachRestTimer=null,coachRestTimerSignature=null,coachRestTimerContext=null,coachRestSuppressedSignature=null,coachRestAdvancePending=false;
   function emitSessionHaptic(kind){
     if(!clockForeground())return;
@@ -1491,7 +1558,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     }
     void persistContext(context,{recoveryCheckpoint}).catch(onError);
   }
-  function pagehide(){pageSuspended=true;stopSessionClockTicker();cancelCoachRestAutoAdvance();persistLifecycleContext();}
+  function pagehide(){coachAckTiming.invalidate();pageSuspended=true;stopSessionClockTicker();cancelCoachRestAutoAdvance();persistLifecycleContext();}
   function pageshow(){
     if(!mounted)return;
     const wasSuspended=pageSuspended;pageSuspended=false;
@@ -1500,6 +1567,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     ensureSessionClockTicker(getContext());scheduleCoachRestAutoAdvance(getContext());
   }
   function visibilitychange(){
+    if(visibilityTarget?.visibilityState!=='visible')coachAckTiming.invalidate();
     if(visibilityTarget?.visibilityState==='hidden'){
       stopSessionClockTicker();
       cancelCoachRestAutoAdvance({suppress:true});
@@ -1518,6 +1586,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     if(!context?.execution||!context?.session)throw new Error('M26_SESSION_EXECUTION_REQUIRED');
     if(context.execution.status!=='ready')return false;
     startPending=true;
+    const finishAckTiming=coachAckTiming.begin('start',context);
     let localRecoveryWarning=false,remoteDispatchKind=null;
     const task=async()=>{
       // The remote start must not depend on a previous local draft write:
@@ -1548,6 +1617,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
       // another owner's workspace after an async network round-trip.
       if(!sameLiveExecutionOwner(context,getContext()))return true;
       const operationResult=classifySessionOperationOutcome({outcome,dispatchKind:remoteDispatchKind,execution:context.execution});
+      finishAckTiming({outcome,dispatchKind:remoteDispatchKind});
       recordOperationalOutcome('training_start',operationResult);
       if(operationResult==='ack'&&context?.actionState?.status==='success')
         context.actionState.message='Entrenamiento iniciado y confirmado por el servidor.';
@@ -2215,6 +2285,7 @@ async function click(event){
     const appendInputs=appendPicker?[...appendPicker.querySelectorAll('[data-session-template-block-index]:checked:not(:disabled)')]:[];
     const appendSelection=appendPicker?{id:appendPicker.getAttribute('data-template-id'),version:Number(appendPicker.getAttribute('data-template-version')),createdAt:appendPicker.getAttribute('data-template-created-at'),indices:appendInputs.map(input=>Number(input.getAttribute('data-session-template-block-index')))}:null;
     const appendIntent=action==='append-template-blocks'?captureTemplateReplacementIntent(context.draft,Boolean(appendInputs.length)):null;
+    const memoryReuseIntent=action==='reuse-exercise-memory'?captureExerciseMemoryReuseIntent(context,button):null;
     if(action==='load-template')clearTemplateReplacementConsent(root);
     for(const input of appendInputs)input.checked=false;
     const wasDisabled=button.disabled;
@@ -2228,12 +2299,19 @@ async function click(event){
     const finishOperationId=action==='finish'?String(context?.execution?.id||''):null;
     let liveAddDispatched=false,liveAddTimedOut=false;
     let finishDispatched=false,finishTimedOut=false;
+    const finishAckTiming=coachAckTiming.begin(action,context);
     let startRecoveryStorageWarning=false,operationalDispatchKind=null,operationalResult=null;
     let completedAction=false;
     if(action==='add-live-exercise')liveAddPending=true;
     if(action==='finish')finishPending=true;
     const actionState=context.actionState;let failureFocusSelector=null,builderFocusBlockId=null,builderFocusAction=null,builderFocusScroll=false,builderFocusAlways=false;const builderInsertContext=['add-exercise','add-group','duplicate-block'].includes(action)&&context?.draft?{activeGroupId:String(context.draft.activeGroupId||'').trim()||null,blockIds:new Set((context.draft.blocks||[]).map((item)=>item?.id).filter(Boolean))}:null;button.setAttribute('aria-busy','true');button.disabled=true;
     const task=async()=>{if(action==='append-template-blocks'&&(!appendIntent||!appendSelection?.id||!Number.isSafeInteger(appendSelection.version)||appendSelection.version<1||!appendSelection.createdAt||!['coach','admin'].includes(context.actor?.role)))throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');if(action==='load-template'){if(!selectedTemplate?.id)throw new Error('M26_SESSION_TEMPLATE_SELECTION_REQUIRED');if(!templateReplacement)throw new Error('M26_SESSION_TEMPLATE_REPLACE_CONFIRM_REQUIRED');}if(action==='publish'&&context.localProposalDraft){await flushAutosave(context,{force:true});if(!mounted||!sameSessionExitWorkspace(context,getContext()))throw new Error('M26_PROPOSAL_DRAFT_CONTEXT_CHANGED');}else if(action==='publish'){try{await flushAutosave(context);}catch{/* El servidor puede confirmar aunque falle el guardado auxiliar; no crear un segundo envío. */}}else if(action==='start'){try{await flushAutosave(context);}catch{startRecoveryStorageWarning=true;}}else if(!['preview','edit-preview'].includes(action))await flushAutosave(context);if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(action==='start'){try{await flushExecutionDraft(context);}catch{startRecoveryStorageWarning=true;}}else await flushExecutionDraft(context);if(action==='finish'&&context?.commandBus&&context?.execution){await settlePriorExecutionWrites(context.commandBus,context.execution);if(!sameLiveExecutionOwner(context,getContext()))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');}if((action==='add-live-exercise'&&liveAddTimedOut)||(action==='finish'&&finishTimedOut))throw sessionActionTimeout();if(context.execution&&(!mounted||!sameLiveExecutionOwner(context,getContext())))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');if(action==='discard-draft'){if(!context.discardDraft)throw new Error('M26_SESSION_DRAFT_DISCARD_UNAVAILABLE');return await context.discardDraft();}if(action==='save-template'){if(!mounted||!sameSessionExitWorkspace(context,getContext()))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');const name=String(root.querySelector?.('[data-session-template-name]')?.value||'').trim();if(!context.saveTemplate)throw new Error('M26_SESSION_TEMPLATE_SAVE_UNAVAILABLE');return await context.saveTemplate(name);}if(['load-template','append-template-blocks','restore-template-load'].includes(action)&&(!mounted||!sameSessionExitWorkspace(context,getContext())))throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');if(action==='load-template'){if(!selectedTemplate?.id)throw new Error('M26_SESSION_TEMPLATE_SELECTION_REQUIRED');if(!templateReplacementIntentMatches(templateReplacement,getContext()?.draft))throw new Error('M26_SESSION_TEMPLATE_REPLACE_STALE');if(!context.loadTemplate)throw new Error('M26_SESSION_TEMPLATE_LOAD_UNAVAILABLE');return await context.loadTemplate(selectedTemplate.id,{version:selectedTemplate.version,createdAt:selectedTemplate.createdAt});}if(action==='append-template-blocks'){if(!templateReplacementIntentMatches(appendIntent,getContext()?.draft)||!context.appendTemplateBlocks)throw new Error('M26_SESSION_TEMPLATE_APPEND_INVALID');return await context.appendTemplateBlocks(appendSelection.id,{version:appendSelection.version,createdAt:appendSelection.createdAt},appendSelection.indices);}if(action==='restore-template-load'){if(!context.restoreTemplateLoad)throw new Error('M26_SESSION_TEMPLATE_UNDO_UNAVAILABLE');return await context.restoreTemplateLoad();}const payload={exerciseId:button.getAttribute('data-exercise-id'),blockId:button.getAttribute('data-block-id'),groupType:button.getAttribute('data-group-type'),restSeconds:button.getAttribute('data-rest-seconds')||undefined,durationMinutes:button.getAttribute('data-duration-minutes')||undefined,...fieldValues(root)};if(action==='reuse-exercise-memory'){const rawSets=button.getAttribute('data-reference-sets');payload.suggestion={sets:rawSets?Number(rawSets):null,reps:button.getAttribute('data-reference-reps')||'',plannedLoad:button.getAttribute('data-reference-load')||''};}if(action==='start'){payload.appointmentId=context.appointmentId;payload.sessionRevision=context.sessionRevision;}if(action==='substitute'){payload.fromExerciseId=button.getAttribute('data-from-exercise-id');payload.toExerciseId=root.querySelector?.('[data-session-substitute]')?.value;payload.reason=root.querySelector?.('[data-session-substitute-reason]')?.value;}
+    if(action==='reuse-exercise-memory'){
+      const latest=getContext();
+      if(!mounted||!sameSessionExitWorkspace(context,latest)||!exerciseMemoryReuseIntentMatches(memoryReuseIntent,latest))
+        throw new Error('M26_SESSION_ACTION_OWNER_CHANGED');
+      Object.assign(payload,{blockId:memoryReuseIntent.blockId,exerciseId:memoryReuseIntent.exerciseId,suggestion:memoryReuseIntent.suggestion});
+    }
     if(action==='repeat-previous-set'){
       if(!quickRepeatDraftCompatible(previousSetDraftValues(context?.execution),payload))
         throw new Error('M26_EXECUTION_REPEAT_DRAFT_MISMATCH');
@@ -2283,6 +2361,7 @@ async function click(event){
     else if(action==='finish')runTask=()=>settleWithin(invokeTask(),safeFinishTimeout,()=>{finishTimedOut=true;if(finishDispatched&&finishOperationId){finishBlockedOperationId=finishOperationId;markExecutionSync(context.execution,'pending',{operationId:finishOperationId,errorCode:'M26_SESSION_ACTION_TIMEOUT'});}});
     try{const outcome=actionState?await runAction(actionState,runTask):{ok:true,value:await runTask()};
     if(context.execution&&(!mounted||!sameLiveExecutionOwner(context,getContext())))return;
+    finishAckTiming({outcome,dispatchKind:operationalDispatchKind});
     if(confirmedSetHapticEligible({action,outcome,dispatchKind:operationalDispatchKind,execution:context.execution}))
       emitSessionHaptic('setComplete');
     if(['start','publish','finish'].includes(action)){
@@ -2546,5 +2625,5 @@ async function click(event){
         syncFinishControl(active);syncManualSyncControl(active);
         syncQuickRpeControl();syncRecoveryReviewControl(active);
         scheduleCoachRestAutoAdvance(active);ensureSessionClockTicker(active);
-      }},destroy(){if(!mounted)return;root.removeEventListener('click',captureSessionEntryIntent,true);root.removeEventListener('click',click);root.removeEventListener('input',input);root.removeEventListener('change',change);root.removeEventListener('keydown',keydown);root.removeEventListener('m26:shell-rendered',onShellRendered);lifecycleTarget?.removeEventListener?.('pagehide',pagehide);lifecycleTarget?.removeEventListener?.('pageshow',pageshow);visibilityTarget?.removeEventListener?.('visibilitychange',visibilitychange);clearPendingSessionEntry(root);alternativeDraft=null;captureState=null;mounted=false;unmountSessionStickyTop();stopSessionClockTicker();cancelCoachRestAutoAdvance();clearTimeout(autosaveTimer);clearTimeout(executionDraftTimer);clearTimeout(pendingExecutionSyncTimer);pendingExecutionSyncTimer=null;const context=getContext();void telemetry.stop(context?.execution,{reason:'controller-destroy'});persistLifecycleContext(context);},flushAutosave,start});
+      }},destroy(){if(!mounted)return;coachAckTiming.invalidate();root.removeEventListener('click',captureSessionEntryIntent,true);root.removeEventListener('click',click);root.removeEventListener('input',input);root.removeEventListener('change',change);root.removeEventListener('keydown',keydown);root.removeEventListener('m26:shell-rendered',onShellRendered);lifecycleTarget?.removeEventListener?.('pagehide',pagehide);lifecycleTarget?.removeEventListener?.('pageshow',pageshow);visibilityTarget?.removeEventListener?.('visibilitychange',visibilitychange);clearPendingSessionEntry(root);alternativeDraft=null;captureState=null;mounted=false;unmountSessionStickyTop();stopSessionClockTicker();cancelCoachRestAutoAdvance();clearTimeout(autosaveTimer);clearTimeout(executionDraftTimer);clearTimeout(pendingExecutionSyncTimer);pendingExecutionSyncTimer=null;const context=getContext();void telemetry.stop(context?.execution,{reason:'controller-destroy'});persistLifecycleContext(context);},flushAutosave,start});
 }

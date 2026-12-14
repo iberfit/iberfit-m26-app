@@ -111,7 +111,7 @@ export function coachStrengthRangeProposal(memory,exercise={},prescription={}){
  if(exposures[0]!==memory.latest||exposures[1]!==memory.previous||
     new Set(exposures.map(item=>item?.executionId)).size!==count||
     !exposures.every(item=>explicitScopedStrengthExposure(memory,item)&&
-      item.sets.every((row,index)=>row.setNumber===index+1&&row.seconds==null&&
+      item.sets.every((row,index)=>row.strictStrengthEvidence===true&&row.setNumber===index+1&&row.seconds==null&&
         row.distanceM==null&&row.distanceKm==null&&row.paceMinPerKm==null&&row.pacePer100M==null&&
         row.observedContext.loadUnit===row.load.comparableKey&&
         ['bilateral','left','right','alternating'].includes(row.observedContext.side)&&

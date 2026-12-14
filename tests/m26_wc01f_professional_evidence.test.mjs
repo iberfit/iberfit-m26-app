@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildNextSessionPreparation,__nextSessionPreparationInternals as internals} from '../src/m26/intelligence/next-session-prep.js';
+import {buildExercisePerformanceMemory} from '../src/m26/engagement/exercise-performance-engine.js';
+import {coachStrengthRangeProposal,coachProgressionReview} from '../src/m26/workflows/coach-progression-review.js';
+const clientId='client-a', now=new Date('2026-12-14T12:00:00Z');
+const session=(id='s',patch={})=>({id,clientId,status:'publicado',updatedAt:'2026-12-13T10:00:00Z',blocks:[{id:'b',type:'exercise',exerciseId:'squat',sets:2}],...patch});
+const appointment=(patch={})=>({id:'a',clientId,status:'confirmada',sessionId:'s',startAt:'2026-12-15T10:00:00Z',endAt:'2026-12-15T11:00:00Z',...patch});
+const state=(sessions,appointments=[appointment()])=>({identity:{id:'coach',role:'coach'},selectedClientId:clientId,collections:{sessions,appointments,sessionExecutions:[]}});
+const prep=s=>buildNextSessionPreparation(s,clientId,{now});
+const checkBlocked=s=>{const p=prep(s);assert.equal(p.appointment?.id,'a');assert.equal(p.session.id,null);assert.equal(p.session.startable,false);assert.equal(p.session.source,'appointment-mismatch');assert.ok(p.reviewReasons.some(r=>r.kind==='appointment-session-mismatch'));};
+test('linked revoked/archived/cancelled prescriptions do not select unrelated session or drive prepared exercise review',()=>{for(const status of ['revoked','cancelada','archived','deleted'])checkBlocked(state([session('s',{status}),session('other')]));});
+test('conflicting copies of an exact linked ID remain unresolved regardless of order',()=>{const a=session(),b=session('s',{title:'Different revision',revision:2});for(const rows of [[a,b],[b,a]])checkBlocked(state([...rows,session('other')]));});
+test('identical replicas remain usable and do not mutate loaded state',()=>{const a=session(),s=state([a,structuredClone(a)]),before=structuredClone(s);assert.equal(prep(s).session.id,'s');assert.deepEqual(s,before);});
+test('contradictory owner, identity and status aliases cannot authorize preparation',()=>{for(const patch of [{body:{clientId:'foreign'}},{body:{id:'other'}},{body:{status:'cancelada'}},{body:{status:'borrador'}},{estado:'revoked'}])checkBlocked(state([session('s',patch),session('other')]));});
+test('foreign duplicate ID cannot be hidden by local-owner filtering',()=>{checkBlocked(state([session(),session('s',{clientId:'foreign'}),session('other')]));});
+test('conflicting appointment link survives normalization as unresolved rather than choosing an unrelated plan',()=>{for(const patch of [{session_id:'other'},{body:{sessionId:'other'}},{sessionId:true}])checkBlocked(state([session(),session('other')],[appointment(patch)]));});
+test('unlinked preparation retains published priority, ignores unavailable records, supports draft and stable ties',()=>{const first=session('first'),same=session('same'),draft=session('draft',{status:'borrador',updatedAt:'2026-12-14T11:00:00Z'});assert.equal(prep(state([draft,first,same,session('revoked',{status:'revoked'})],[])).session.id,'first');assert.equal(prep(state([draft],[])).session.source,'draft-fallback');});
+test('body-only and equivalent status aliases remain supported',()=>{const s=state([{body:{...session(),estado:'published'}}],[{body:appointment()}]);assert.equal(prep(s).session.id,'s');assert.equal(prep(s).session.startable,true);});
+const context={variantId:'standard',equipmentId:'rack',loadBasis:'total',side:'bilateral',loadUnit:'kg'};
+const exercise={id:'squat',measurementProfile:'strength'};
+const prescription={sets:2,reps:'8–15',plannedLoad:'20 kg',targetRpe:8,targetRir:2};
+function memory(patch=(row)=>row){const rows=[8,10,12].map((reps,index)=>({id:'ex'+index,clientId,status:'completed',syncStatus:'clean',completedAt:`2026-12-0${index+1}T10:00:00Z`,results:[1,2].map(setNumber=>patch({exerciseId:'squat',setNumber,reps,rpe:8-index*.5,rir:3,load:'20 kg',...context},index,setNumber))}));return buildExercisePerformanceMemory({collections:{sessionExecutions:rows}},clientId,'squat',{now});}
+test('strict canonical kg evidence still offers one repetition within existing range',()=>{const m=memory(),before=structuredClone(prescription);assert.ok(m.latest.sets.every(row=>row.strictStrengthEvidence));assert.equal(coachStrengthRangeProposal(m,exercise,prescription)?.reps,13);assert.deepEqual(prescription,before);});
+test('inferred set numbering remains readable but cannot seed a numeric proposal',()=>{const m=memory((row)=>{delete row.setNumber;return row;});assert.ok(m.latest.sets.every(row=>!row.strictStrengthEvidence));assert.equal(m.latest.totalReps,24);assert.equal(coachStrengthRangeProposal(m,exercise,prescription),null);assert.equal(coachProgressionReview(m,exercise)?.kind,'progress-review');});
+test('one non-strict historical set suppresses numeric proposal even if latest set evidence is sound',()=>{const m=memory((row,index)=>{if(index===0)delete row.setNumber;return row;});assert.ok(m.latest.sets.every(row=>row.strictStrengthEvidence));assert.equal(coachStrengthRangeProposal(m,exercise,prescription),null);});
+test('lb remains historical but is not yet certified for numeric progression',()=>{const m=memory(row=>({...row,load:'20 lb',loadUnit:'lb'}));assert.equal(m.latest.totalReps,24);assert.equal(coachStrengthRangeProposal(m,exercise,{...prescription,plannedLoad:'20 lb'}),null);});

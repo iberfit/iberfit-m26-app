@@ -3,7 +3,7 @@ import {selectCurrentTrainingCycle} from './planning-workflow.js';
 import {createM26Id} from '../platform/id.js';
 import {normalizeAppointmentModality} from '../domain/modality.js';
 import {EXERCISE_METRIC_KEYS,exerciseMeasurementProfile,initialExercisePrescription,metricValueValid,hasCardioPrescription,exerciseAlternativeCompatibility} from '../exercises/measurement-profiles.js';
-import {evidenceNumber} from '../domain/evidence-signal.js';
+import {evidenceNumber,observedSet} from '../domain/evidence-signal.js';
 import {unambiguousTrainingRecordOwner} from '../domain/training-operational-truth.js';
 import {runningPrescriptionAdvisories} from '../exercises/running-prescription-feedback.js';
 import {swimmingPrescriptionAdvisories} from '../exercises/swimming-prescription-feedback.js';
@@ -73,46 +73,58 @@ export function sessionDraftDefaultsFromState(state,clientId,{now=new Date()}={}
 }
 export function createSessionDraft({clientId,title='Sesión IBERFIT',durationMinutes=50,deliveryModality='guiada_en_app'}={}){if(!clientId)throw new Error('M26_SESSION_CLIENT_REQUIRED');const delivery=normalizeAppointmentModality(deliveryModality);if(!['presencial','guiada_en_app'].includes(delivery))throw new Error('M28_SESSION_DELIVERY_INVALID');return {id:createM26Id(),clientId,title:text(title,'Sesión IBERFIT',120),durationMinutes:positiveInt(durationMinutes,50,{min:10,max:240}),deliveryModality:delivery,status:'draft',previewAccepted:false,blocks:[],revision:0};}
 function hasObservedQuantity(value,{integer=false}={}){
-  if((typeof value!=='number'&&typeof value!=='string')||(typeof value==='string'&&!value.trim()))return false;
-  const quantity=Number(value);
-  return Number.isFinite(quantity)&&quantity>=0&&(!integer||Number.isInteger(quantity));
+  return evidenceNumber(value,{min:0,integer})!==null;
+}
+function memoryReferenceLoad(value){
+  return typeof value==='string'&&value.trim().length<=80&&!/[\u0000-\u001f\u007f]/u.test(value)?value.trim():'';
 }
 export function exerciseMemoryDraftSuggestion(memory){
   const latest=memory?.latest;
-  if(!latest)return null;
-  const sets=positiveInt(latest.setCount,null,{min:1,max:100});
+  if(!observedSet(latest))return null;
   const rows=Array.isArray(latest.sets)?latest.sets:[];
-  const reference=[...rows].reverse().find((row)=>
-    hasObservedQuantity(row?.reps,{integer:true})||
-    hasObservedQuantity(row?.seconds)||
-    String(row?.load?.raw||'').trim()
+  const observed=rows.filter(observedSet);
+  if(rows.length&&!observed.length)return null;
+  // A summary containing explicitly unconfirmed rows cannot establish a set count.
+  const sets=observed.length===rows.length?positiveInt(latest.setCount,null,{min:1,max:100}):null;
+  const reference=observed.reverse().find((row)=>
+    hasObservedQuantity(row.reps,{integer:true})||
+    hasObservedQuantity(row.seconds)||
+    memoryReferenceLoad(row.load?.raw)
   )||null;
   const reps=hasObservedQuantity(reference?.reps,{integer:true})
-    ?String(reference.reps)
+    ?String(evidenceNumber(reference.reps,{min:0,integer:true}))
     :hasObservedQuantity(reference?.seconds)
-      ?`${reference.seconds} s`
+      ?`${evidenceNumber(reference.seconds,{min:0})} s`
       :'';
-  // Reuse one observed set, never combine work from a newer set with
-  // a different set's last known load. Legacy summaries without set rows
-  // may still supply their explicit load-only reference.
-  const plannedLoad=optionalText(reference?reference.load?.raw:rows.length?null:latest.lastLoad?.raw, '',80);
+  // Reuse one observed set. Never combine values from different sets,
+  // or manufacture a load from malformed or explicitly unconfirmed rows.
+  const plannedLoad=memoryReferenceLoad(reference?reference.load?.raw:rows.length?null:latest.lastLoad?.raw);
   if(!sets&&!reps&&!plannedLoad)return null;
   return Object.freeze({sets,reps,plannedLoad});
 }
 export function applyExerciseMemorySuggestion(draft,{blockId,exerciseId=null,memory,suggestion:providedSuggestion=null}={}){
-  const suggestion=providedSuggestion||exerciseMemoryDraftSuggestion(memory);
-  if(!suggestion)throw new Error('M26_SESSION_MEMORY_REFERENCE_UNAVAILABLE');
+  const raw=providedSuggestion??exerciseMemoryDraftSuggestion(memory);
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new Error('M26_SESSION_MEMORY_REFERENCE_UNAVAILABLE');
+  const sets=raw.sets==null||raw.sets===''?null:evidenceNumber(raw.sets,{min:1,max:100,integer:true});
+  const validText=(value,max)=>value==null||typeof value==='string'&&value.trim().length<=max&&!/[\u0000-\u001f\u007f]/u.test(value);
+  if((raw.sets!=null&&raw.sets!==''&&sets===null)||!validText(raw.reps,40)||!validText(raw.plannedLoad,80))
+    throw new Error('M26_SESSION_MEMORY_REFERENCE_UNAVAILABLE');
+  const suggestion={sets,reps:raw.reps?.trim()||'',plannedLoad:raw.plannedLoad?.trim()||''};
   const block=draft?.blocks?.find((item)=>item.id===blockId);
   if(!block)throw new Error('M26_SESSION_BLOCK_MISSING');
-  // A supplied memory may only seed its own client and exercise. The UI's
-  // explicit reference payload retains its existing block-level validation.
+  // Legacy ownerless summaries remain supported; canonical evidence must
+  // agree at both summary and exposure levels before it can seed a draft.
   if(memory){
-    const owner=String(memory.clientId??'').trim();
+    const canonical=memory.source==='sessionExecutions.results';
     const target=String(exerciseId??(block.type==='exercise'?block.exerciseId:'')??'').trim();
-    const sourceExercise=String(memory.exerciseId??'').trim();
-    if((owner&&owner!==String(draft.clientId??'').trim())||
-       (sourceExercise&&sourceExercise!==target))throw new Error('M26_SESSION_MEMORY_REFERENCE_MISMATCH');
+    const owner=String(draft.clientId??'').trim();
+    const matches=row=>Boolean(row&&(row.clientId==null?!canonical:row.clientId===owner)&&
+      (row.exerciseId==null?!canonical:row.exerciseId===target));
+    if(!matches(memory)||(memory.latest?!matches(memory.latest):canonical))
+      throw new Error('M26_SESSION_MEMORY_REFERENCE_MISMATCH');
   }
+  if(!suggestion.reps&&!suggestion.plannedLoad&&(block.type!=='exercise'||!suggestion.sets))
+    throw new Error('M26_SESSION_MEMORY_REFERENCE_UNAVAILABLE');
   if(block.type==='exercise'){
     if(exerciseId&&block.exerciseId!==exerciseId)throw new Error('M26_SESSION_MEMORY_REFERENCE_MISMATCH');
     if(suggestion.sets)block.sets=suggestion.sets;

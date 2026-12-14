@@ -26,7 +26,11 @@ function uniqueBy(items,keyOf){
   return out;
 }
 
-function safePriority(value){const number=Number(value);return Number.isFinite(number)?number:99;}
+function safePriority(value){
+  if(typeof value!=='number'&&(typeof value!=='string'||!value.trim()))return 99;
+  const number=Number(value);
+  return Number.isFinite(number)?number:99;
+}
 
 export function normalizeClientSearchDocument(input={},index=0){
   return Object.freeze({
@@ -49,8 +53,13 @@ export function rankCoachClientDocuments(documents=[],{query='',filters={},sort=
   if(q.length===1){
     // Fuse requires two matching characters. A single typed character is a
     // literal search, not an empty result while the user is still typing.
-    const rank=item=>foldCoachSearch(item.name).startsWith(q)?0:foldCoachSearch(item.name).includes(q)?1:item.text.includes(q)?2:3;
-    return Object.freeze(filtered.filter(item=>rank(item)<3).sort((a,b)=>rank(a)-rank(b)||a.priority-b.priority||a.name.localeCompare(b.name,'es',{sensitivity:'base'})||a.index-b.index));
+    const ranked=filtered.map(item=>{
+      const name=foldCoachSearch(item.name);
+      const rank=name.startsWith(q)?0:name.includes(q)?1:item.text.includes(q)?2:3;
+      return {item,rank};
+    }).filter(row=>row.rank<3);
+    ranked.sort((a,b)=>a.rank-b.rank||a.item.priority-b.item.priority||a.item.name.localeCompare(b.item.name,'es',{sensitivity:'base'})||a.item.index-b.item.index);
+    return Object.freeze(ranked.map(row=>row.item));
   }
   if(q){
     const fuse=new Fuse(filtered,{...DEFAULT_FUSE_OPTIONS,keys:[{name:'name',weight:0.44},{name:'text',weight:0.56}]});
@@ -93,8 +102,22 @@ export function buildCoachCommandEntries({areas=[],clients=[],selectedClientId=n
 }
 
 export function rankCoachCommandEntries(entries=[],query='',{limit=12}={}){
-  const safeEntries=Array.isArray(entries)?entries:[];const q=foldCoachSearch(query);const safeLimit=Math.max(1,Number(limit)||12);
+  const safeEntries=Array.isArray(entries)?entries:[];const q=foldCoachSearch(query);
+  const requestedLimit=Number(limit);
+  const safeLimit=Number.isFinite(requestedLimit)&&requestedLimit!==0?Math.max(1,Math.trunc(requestedLimit)):12;
   if(!q)return Object.freeze(safeEntries.slice(0,safeLimit));
+  if(q.length===1){
+    // Match only the already authorized catalogue. Fuse's two-character
+    // minimum must not create a false empty state while the user types.
+    const ranked=safeEntries.map((item,index)=>{
+      const keywords=foldCoachSearch(item?.keywords),label=foldCoachSearch(item?.label);
+      const group=foldCoachSearch(item?.group);
+      const rank=keywords.startsWith(q)?0:label.startsWith(q)?1:keywords.split(' ').some(word=>word.startsWith(q))?2:label.includes(q)||keywords.includes(q)?3:group.includes(q)?4:5;
+      return {item,index,rank};
+    }).filter(row=>row.rank<5);
+    ranked.sort((a,b)=>a.rank-b.rank||a.index-b.index);
+    return Object.freeze(ranked.slice(0,safeLimit).map(row=>row.item));
+  }
   const fuse=new Fuse(safeEntries,{...DEFAULT_FUSE_OPTIONS,threshold:0.4,keys:[{name:'label',weight:0.56},{name:'keywords',weight:0.32},{name:'group',weight:0.12}]});
   return Object.freeze(fuse.search(q,{limit:safeLimit}).map((result)=>result.item));
 }
@@ -113,19 +136,25 @@ export function normalizeCoachSavedView(input={}){
   });
 }
 
+// Only actual numeric durations are evidence. JSON null, booleans, empty
+// strings and malformed legacy entries must never become zero-time samples.
+function isTaskDuration(value){return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=3_600_000;}
+function readTimingClock(now){
+  try{const value=now();return typeof value==='number'&&Number.isFinite(value)&&value>=0?value:null;}
+  catch{return null;}
+}
 function normalizeTaskMetrics(value){
   const source=value&&typeof value==='object'&&!Array.isArray(value)?value:{};
   const output={};
   for(const taskKey of Object.keys(COACH_PRODUCTIVITY_TASKS)){
     output[taskKey]=(Array.isArray(source[taskKey])?source[taskKey]:[])
-      .map(Number)
-      .filter((item)=>Number.isFinite(item)&&item>=0&&item<=3_600_000)
+      .filter(isTaskDuration)
       .slice(-COACH_PRODUCTIVITY_MAX_TASK_SAMPLES);
   }
   return output;
 }
 function median(values=[]){
-  const rows=(Array.isArray(values)?values:[]).map(Number).filter(Number.isFinite).sort((a,b)=>a-b);
+  const rows=(Array.isArray(values)?values:[]).filter(isTaskDuration).sort((a,b)=>a-b);
   if(!rows.length)return null;
   const mid=Math.floor(rows.length/2);
   return rows.length%2?rows[mid]:(rows[mid-1]+rows[mid])/2;
@@ -182,7 +211,7 @@ function renderCommandResult(entry){
   return `<button type="button" class="m26-coach-command-result" data-coach-command-result="${escapeHtml(entry.id)}" ${action}><span>${escapeHtml(entry.label)}</span><small>${escapeHtml(entry.group)}</small></button>`;
 }
 
-export function createCoachProductivityController({root,store,ownerId,storage=globalThis.localStorage,now=()=>Date.now()}={}){
+export function createCoachProductivityController({root,store,ownerId,storage=globalThis.localStorage,now=()=>globalThis.performance?.now?.()??Date.now()}={}){
   if(!root?.addEventListener||!store?.getState)throw new Error('M26_COACH_PRODUCTIVITY_REQUIRED');
   const storageKey=coachProductivityStorageKey(ownerId);
   let mounted=false;let hydrationQueued=false;let unsubscribeStore=null;let paletteOpenedAt=null;
@@ -234,16 +263,16 @@ export function createCoachProductivityController({root,store,ownerId,storage=gl
     const host=root.querySelector?.('[data-coach-command-insights]');
     if(!host)return [];
     const rows=taskInsightRows();
+    const duration=value=>value<50?'&lt; 0,1 s':`${new Intl.NumberFormat('es-CL',{maximumFractionDigits:1}).format(value/1000)} s`;
     const markup=rows.length
-      ?`<span>Mediana en este dispositivo</span>${rows.map((item)=>`<span><b>${escapeHtml(item.label)}</b>: ${Math.max(0.1,Math.round(item.medianMs/100)/10)} s</span>`).join('')}`
-      :'El tiempo de estos atajos se medirá solo en este dispositivo, sin guardar nombres ni datos de salud.';
+      ?`<span>Tiempo para elegir un atajo · mediana local</span>${rows.map((item)=>`<span><b>${escapeHtml(item.label)}</b>: ${duration(item.medianMs)} · ${item.samples} ${item.samples===1?'muestra':'muestras'}</span>`).join('')}`
+      :'Se mide el tiempo para elegir un atajo, no para completar la tarea. Solo en este dispositivo, sin nombres ni datos de salud.';
     setHtmlIfChanged(host,markup);
     return rows;
   }
   function recordTaskSample(taskKey,elapsedMs){
-    if(!Object.prototype.hasOwnProperty.call(COACH_PRODUCTIVITY_TASKS,taskKey))return false;
-    const elapsed=Number(elapsedMs);
-    if(!Number.isFinite(elapsed)||elapsed<0||elapsed>3_600_000)return false;
+    if(!Object.prototype.hasOwnProperty.call(COACH_PRODUCTIVITY_TASKS,taskKey)||!isTaskDuration(elapsedMs)||!enabled())return false;
+    const elapsed=elapsedMs;
     const current=workspace();
     const metrics=normalizeTaskMetrics(current.taskMetrics);
     metrics[taskKey]=[...(metrics[taskKey]||[]),Math.round(elapsed)].slice(-COACH_PRODUCTIVITY_MAX_TASK_SAMPLES);
@@ -253,11 +282,24 @@ export function createCoachProductivityController({root,store,ownerId,storage=gl
   }
 
 
+  function startPaletteTiming(){
+    paletteOpenedAt=documentLike?.visibilityState==='hidden'?null:readTimingClock(now);
+  }
+  function onVisibilityChange(){if(documentLike?.visibilityState==='hidden')paletteOpenedAt=null;}
+  function finishPaletteTiming(taskKey){
+    const started=paletteOpenedAt;
+    paletteOpenedAt=null; // One selection per opening, even on duplicate events.
+    if(!taskKey||started===null||documentLike?.visibilityState==='hidden')return;
+    const ended=readTimingClock(now);
+    if(ended!==null&&ended>=started)recordTaskSample(taskKey,ended-started);
+  }
+
   function openPalette(){
     if(!enabled())return false;
     if(unregisterPalette)return openCoachCommandPalette(documentLike);
     const palette=root.querySelector?.('[data-coach-command-palette]');const input=root.querySelector?.('[data-coach-command-search]');if(!palette||!input)return false;
-    paletteOpenedAt=Number(now());palette.hidden=false;palette.setAttribute('data-open','true');input.value='';renderPalette('');renderTaskInsights();queueMicrotask(()=>input.focus?.({preventScroll:false}));return true;
+    if(!palette.hidden)return true;
+    startPaletteTiming();palette.hidden=false;palette.setAttribute('data-open','true');input.value='';renderPalette('');renderTaskInsights();queueMicrotask(()=>input.focus?.({preventScroll:false}));return true;
   }
   function closePalette(){if(unregisterPalette)return closeCoachCommandPalette(documentLike);const palette=root.querySelector?.('[data-coach-command-palette]');if(!palette)return false;palette.hidden=true;palette.removeAttribute('data-open');paletteOpenedAt=null;return true;}
   function status(message,kind='info'){const node=root.querySelector?.('[data-coach-productivity-status]');if(!node)return;node.textContent=String(message||'');node.dataset.status=kind;}
@@ -315,7 +357,7 @@ export function createCoachProductivityController({root,store,ownerId,storage=gl
     const result=event.target.closest?.('[data-coach-command-result]');
     if(result){
       const taskKey=String(result.getAttribute?.('data-coach-task-key')||'').trim();
-      if(taskKey&&Number.isFinite(paletteOpenedAt))recordTaskSample(taskKey,Math.max(0,Number(now())-paletteOpenedAt));
+      finishPaletteTiming(taskKey);
       if(!unregisterPalette)closePalette();
     }
   }
@@ -335,10 +377,11 @@ export function createCoachProductivityController({root,store,ownerId,storage=gl
       if(mounted)return;mounted=true;generation++;
       unregisterPalette=registerCoachCommandProvider(documentLike,{
         render:renderPalette,
-        opened(){paletteOpenedAt=Number(now());renderTaskInsights();},
+        opened(){startPaletteTiming();renderTaskInsights();},
         closed(){paletteOpenedAt=null;},
       });
       root.addEventListener('click',onClick);root.addEventListener('input',onInput);root.addEventListener('change',onChange);root.addEventListener('m26:shell-rendered',onShellRendered);
+      documentLike?.addEventListener?.('visibilitychange',onVisibilityChange);
       if(!unregisterPalette)globalThis.addEventListener?.('keydown',onKeydown);
       // Invalidation carries no historical payload. Legacy stores without
       // this API retain the historical subscription behavior.
@@ -351,6 +394,7 @@ export function createCoachProductivityController({root,store,ownerId,storage=gl
       mounted=false;generation++;hydrationQueued=false;
       if(unregisterPalette){closeCoachCommandPalette(documentLike,{restoreFocus:false});unregisterPalette();unregisterPalette=null;}
       paletteOpenedAt=null;
+      documentLike?.removeEventListener?.('visibilitychange',onVisibilityChange);
       root.removeEventListener('click',onClick);root.removeEventListener('input',onInput);root.removeEventListener('change',onChange);root.removeEventListener('m26:shell-rendered',onShellRendered);globalThis.removeEventListener?.('keydown',onKeydown);unsubscribeStore?.();unsubscribeStore=null;
     },
     openPalette,closePalette,renderPalette,renderTaskInsights,recordTaskSample,
