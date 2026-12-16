@@ -73,8 +73,29 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
+          # Only trusted Canary pushes and same-repository Canary PRs may save Gradle state.
+          # PR caches are scoped to their own merge ref; fork PRs remain read-only.
+          cache-read-only: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/canary/rc74-4') && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'canary/rc74-4') }}
       - name: Build read-only Health Connect SDK and run unit tests
-        run: gradle --no-daemon -p native/android-health-connect :healthconnect:testDebugUnitTest :healthconnect:assembleDebug
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2; do
+            set +e
+            gradle --no-daemon --max-workers=2 -p native/android-health-connect :healthconnect:testDebugUnitTest :healthconnect:assembleDebug 2>&1 | tee "$log"
+            codes=("${PIPESTATUS[@]}")
+            set -e
+            if (( codes[1] != 0 )); then exit "${codes[1]}"; fi
+            if (( codes[0] == 0 )); then exit 0; fi
+            if (( attempt == 2 )) || ! grep -Eiq "Could not (GET|HEAD) 'https://(repo\.maven\.apache\.org|repo1\.maven\.org)/[^']+'.*status code 429" "$log"; then
+              exit "${codes[0]}"
+            fi
+            echo 'MAVEN_CENTRAL_RATE_LIMIT: retrying once after 90 seconds; no repository or version changes.'
+            sleep 90
+          done
+          exit 1
       - name: Reject writing permissions and credentials
         shell: bash
         run: |
