@@ -39,6 +39,7 @@ test('disposable PG17 CI uses per-run random credentials, loopback and cleanup',
  assert.match(body,/trap 'docker rm -f "\$container_id"/u);
  const expected=[
   'scripts/data-safety/connected360_v48_v58_isolated_pg17.sh',
+  'scripts/data-safety/connected_live360_history_isolated_pg17.sh',
   'scripts/data-safety/gx_document_consent_isolated_pg17.sh',
   'scripts/data-safety/gx_reassessment_isolated_pg17.sh',
   'scripts/data-safety/m26_c_v47_isolated_pg17.sh',
@@ -46,12 +47,12 @@ test('disposable PG17 CI uses per-run random credentials, loopback and cleanup',
  const invoked=[...workflow.matchAll(/^\s+run: bash scripts\/data-safety\/run_disposable_pg17_ci\.sh (scripts\/data-safety\/[a-z0-9_]+\.sh)$/gmu)].map(m=>m[1]).sort();
  const allowlist=body.match(/^  (scripts\/data-safety\/[a-z0-9_./|]+\.sh(?:\|scripts\/data-safety\/[a-z0-9_./]+\.sh)*)\) ;;$/mu);
  assert.ok(allowlist,'exact runner allowlist');
- assert.deepEqual(invoked,expected,'all four required isolated suites exactly once');
+ assert.deepEqual(invoked,expected,'all five required isolated suites exactly once');
  const stagedWorkflow=fs.readFileSync('.github/workflows/post-gx350-cutover-inventory.yml','utf8');
  const extra='scripts/data-safety/post_gx350_legacy_active_stage_pg17.sh';
  assert.equal((stagedWorkflow.match(/run: bash scripts\/data-safety\/run_disposable_pg17_ci\.sh scripts\/data-safety\/post_gx350_legacy_active_stage_pg17\.sh/gmu)||[]).length,1);
  assert.doesNotMatch(stagedWorkflow,/secrets\./u);
- assert.deepEqual(allowlist[1].split('|').sort(),[...expected,extra].sort(),'launcher permits only the four established suites and the exact legacy compatibility rehearsal');
+ assert.deepEqual(allowlist[1].split('|').sort(),[...expected,extra].sort(),'launcher permits only the five required suites and the exact legacy compatibility rehearsal');
  assert.match(body,/^\s*\*\) exit 65 ;;$/mu);
  assert.equal((workflow.match(/run_disposable_pg17_ci\.sh scripts\/data-safety\//gu)||[]).length,expected.length);
  assert.doesNotMatch(workflow,/synthetic-local-only/u);

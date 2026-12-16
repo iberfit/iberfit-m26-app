@@ -323,7 +323,8 @@ test('Android Release handoff never touches uninitialized Bluetooth-only lifecyc
   assert.match(kotlin,/if \(\(applicationInfo\.flags and android\.content\.pm\.ApplicationInfo\.FLAG_DEBUGGABLE\) == 0\) \{/u);
   assert.match(kotlin,/startActivity\(android\.content\.Intent\(this, Connected360SecureWebViewActivity::class\.java\)\)/u);
   assert.match(kotlin,/if \(::discovery\.isInitialized\) discovery\.stopScan\(\)/u);
-  assert.match(kotlin,/if \(::dataLayer\.isInitialized\) dataLayer\.stopListening\(\)/u);
+  const destroy=kotlin.slice(kotlin.indexOf('override fun onDestroy()'));
+  assert.match(destroy,/if \(::dataLayer\.isInitialized\) \{[\s\S]*?val id = executionId[\s\S]*?if \(id != null\) dataLayer.sendCommand\("stop", id\) \{ confirmed ->[\s\S]*?dataLayer.stopListening\(\)[\s\S]*?\} else dataLayer.stopListening\(\)/u);
   assert.doesNotMatch(kotlin,/^\s+discovery\.stopScan\(\)\s*\n\s+dataLayer\.stopListening\(\)/mu);
 });
 
@@ -646,4 +647,13 @@ test('PM07B an incomplete daily receipt cannot advance a workout continuation',a
   assert.deepEqual(x.reads,[[30,null],[30,null]]);
   assert.deepEqual(x.writes,[1,1]);
   x.api.destroy();
+});
+
+
+test('reopening native permissions reuses an existing server grant without consent mutation',async()=>{
+  const x=fixture({authorized:true,scopes:['generalHeartRate','exerciseSessions','steps']});
+  const result=await x.api.authorize(['generalHeartRate','exerciseSessions']);
+  assert.equal(result.reused,true);assert.equal(result.grantId,GRANT);
+  assert.deepEqual(x.events,['capabilities','status']);
+  assert.equal(x.writes.length,0);x.api.destroy();
 });

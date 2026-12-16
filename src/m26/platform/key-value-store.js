@@ -27,6 +27,8 @@ export function createMemoryKeyValueStore(initial={}){
     async remove(key){records.delete(String(key));},
     async setIfEqual(key,expected,value){const logical=String(key);if(!sameRecord(records.get(logical),expected))return false;records.set(logical,clone(value));return true;},
     async removeIfEqual(key,expected){const logical=String(key);if(!records.has(logical)||!sameRecord(records.get(logical),expected))return false;records.delete(logical);return true;},
+    async setIfEqualGuarded(key,expected,value,guardKey,guardExpected){const logical=String(key),guard=String(guardKey);if(logical===guard||!sameRecord(records.get(logical),expected)||!sameRecord(records.get(guard),guardExpected))return false;records.set(logical,clone(value));return true;},
+    async moveIfEqual(from,to,expected){const source=String(from),target=String(to);if(source===target||!records.has(source)||records.has(target)||!sameRecord(records.get(source),expected))return false;records.set(target,clone(records.get(source)));records.delete(source);return true;},
     async keys(prefix=''){return [...records.keys()].filter((key)=>key.startsWith(String(prefix))).sort(compareKeys);},
     async entries(prefix=''){const keys=await this.keys(prefix);return keys.map((key)=>[key,clone(records.get(key))]);},
     async clear(prefix=''){for(const key of await this.keys(prefix))records.delete(key);},
@@ -277,6 +279,42 @@ export function createIndexedDbKeyValueStore({
         return result;
       },signal);
       return outcome.removed;
+    },
+    // Compare both records in the same transaction: a concurrent first
+    // archive cannot change the key proof between validation and a new save.
+    async setIfEqualGuarded(key,expected,value,guardKey,guardExpected,{signal}={}){
+      const logical=String(key),guard=String(guardKey),snapshot=clone(expected),proof=clone(guardExpected),payload=clone(value);
+      if(logical===guard)return false;
+      const outcome=await transaction('readwrite',store=>{
+        const result={written:false};const read=store.get(guard);
+        read.onsuccess=()=>{
+          if(!sameRecord(read.result,proof))return;
+          const active=store.get(logical);active.onsuccess=()=>{
+            if(!sameRecord(active.result,snapshot))return;
+            const put=store.put(payload,logical);put.onsuccess=()=>{result.written=true;};
+          };
+        };return result;
+      },signal);return outcome.written;
+    },
+    // Atomic transfer: a finished checkpoint is never deleted before its
+    // history record exists. A conflicting source or destination is untouched.
+    async moveIfEqual(from,to,expected,{signal}={}){
+      const source=String(from),target=String(to),snapshot=clone(expected);
+      if(source===target)return false;
+      const outcome=await transaction('readwrite',store=>{
+        const result={moved:false};const read=store.get(source);
+        read.onsuccess=()=>{
+          if(read.result===undefined||!sameRecord(read.result,snapshot))return;
+          const existing=store.get(target);
+          existing.onsuccess=()=>{
+            if(existing.result!==undefined)return;
+            const put=store.add(snapshot,target);
+            put.onsuccess=()=>{const del=store.delete(source);del.onsuccess=()=>{result.moved=true;};};
+          };
+        };
+        return result;
+      },signal);
+      return outcome.moved;
     },
     async keys(prefix='',{signal}={}){
       const db=await open();assertReadLive(signal);const tx=db.transaction(storeName,'readonly');return cancellableRead(tx,signal,()=>new Promise((resolve,reject)=>{const store=tx.objectStore(storeName);const out=[];const request=store.openKeyCursor();request.onerror=()=>reject(request.error);request.onsuccess=()=>{const cursor=request.result;if(!cursor){resolve(out.filter((key)=>key.startsWith(String(prefix))).sort(compareKeys));return;}out.push(String(cursor.key));cursor.continue();};}));

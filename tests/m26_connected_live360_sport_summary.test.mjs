@@ -1,0 +1,8 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {freeActivitySportMetrics} from '../src/m26/activities/free-activity-panel.js';
+const data={sport:'running',distanceMeters:5000,activeMs:1800000,sets:[]};
+test('running and walking use pace, cycling uses speed',()=>{assert.equal(freeActivitySportMetrics(data).speed,'6:00');assert.equal(freeActivitySportMetrics({...data,sport:'walking'}).speed,'6:00');const c=freeActivitySportMetrics({...data,sport:'cycling'});assert.equal(c.speed,'10,0');assert.equal(c.speedLabel,'Velocidad media · km/h');});
+test('pace and speed unavailable without sufficient recorded distance and active time',()=>{for(const patch of [{distanceMeters:null},{distanceMeters:99},{activeMs:0},{activeMs:999},{distanceMeters:NaN}])for(const sport of ['running','cycling'])assert.equal(freeActivitySportMetrics({...data,sport,...patch}).speed,'—');});
+test('strength summary includes only known load and distinct exercises',()=>{const m=freeActivitySportMetrics({...data,sport:'strength',sets:[{exerciseId:'a',reps:10,loadKg:30},{exerciseId:'a',reps:8,loadKg:null},{exerciseId:'b',reps:12,loadKg:0}]});assert.equal(m.exercises,2);assert.equal(m.sets,3);assert.equal(m.reps,30);assert.equal(m.loadVolume,300);assert.equal(m.loadedSets,2);assert.equal(freeActivitySportMetrics({...data,sets:[{exerciseId:'a',reps:10,loadKg:null}]}).loadVolume,null);});
+test('source summary labels actual sources and counts only',()=>{const m=freeActivitySportMetrics({...data,heartRateSourceCounts:{ble_direct:3,wear_os_health_services:2,unknown:100}});assert.equal(m.sources,'Pulsómetro · 3 / Reloj Wear OS · 2');});

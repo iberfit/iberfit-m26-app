@@ -14,7 +14,7 @@ const read=(path)=>fs.readFileSync(path,'utf8');
 
 const migration=read(
   'docs/evidence/rc59-c2d/retired-august-migrations/20260804065000_rc44_zero_cost_wearables.sql',
-);
+).replace(/\r\n/g, '\n');
 
 const rollback=read(
   'backend/RC44_ZERO_COST_WEARABLES_ROLLBACK.sql',

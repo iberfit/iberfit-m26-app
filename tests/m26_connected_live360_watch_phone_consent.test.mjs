@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const base='native/android-host/wear-app/src/main/java/cl/iberfit/m26/wear/';
+const consent=read(base+'Connected360WearQaPhoneConsent.kt');
+const durable=read('native/android/runtime/IBERFITWearQaDurableSelection.kt');
+const activity=read(base+'WearMainActivity.kt');
+const service=read(base+'IBERFITWearWorkoutService.kt');
+const listener=read(base+'IBERFITWearCommandListenerService.kt');
+test('watch consent is private and DEBUG-only, without account or health data',()=>{
+ assert.match(consent,/FLAG_DEBUGGABLE/); assert.match(durable,/Context\.MODE_PRIVATE/);
+ assert.match(consent,/!enabled\(\) \|\| IBERFITWearPreferredPeer\.authorized\(load\(\), source\)/);
+ assert.match(consent,/enabled\(\) && IBERFITWearPeerSession\.validId\(node\)/);
+ assert.match(consent,/IBERFITWearQaDurableSelection\(app, "iberfit_wear_qa_phone_consent_v2"\)/);
+ assert.match(durable,/if \(namespace in uncertain\)/);
+ assert.match(durable,/if \(left != right\)/);
+ assert.match(durable,/val left = write\("a", null\)\s*val right = write\("b", null\)/);
+ assert.match(durable,/if \(!invalidateBoth\(\)\) return@synchronized false/);
+ assert.match(read('native/android-host/wear-app/src/main/AndroidManifest.xml'),/android:allowBackup="false"/);
+});
+test('unauthorized peer never dispatches, retrieves accepted stop evidence, or reaches the sensor handler',()=>{
+ const dispatch=service.slice(service.indexOf('internal fun dispatch('));
+ const gate='!Connected360WearQaPhoneConsent(context).permits(sourceNodeId)';
+ assert.ok(dispatch.includes(gate));
+ assert.ok(dispatch.indexOf(gate) < dispatch.indexOf('acceptedStops.confirms'));
+ assert.ok(dispatch.indexOf(gate) < dispatch.indexOf('context.startForegroundService'));
+ const handler=service.slice(service.indexOf('private fun handleCommand('),service.indexOf('private fun startHeartRateSession('));
+ assert.match(handler,/if \(closing\)/);
+ assert.match(handler,/if \(!Connected360WearQaPhoneConsent\(this\)\.permits\(sourceNodeId\)\)/);
+ assert.ok(handler.indexOf('permits(sourceNodeId)') < handler.indexOf('order.admit'));
+ assert.match(listener,/if \(!dispatched\) \{\s*IBERFITWearDataLayerRuntime\(this\)\.sendReceipt\(messageEvent.sourceNodeId, command, false\)/);
+});
+test('watch selection is explicit, freshly revalidated and cancelled on navigation',()=>{
+ assert.match(activity,/pairingVisible && !isFinishing[\s\S]*?consent.enabled\(\) && !IBERFITWearWorkoutService.isWorkoutRunning\(\)/);
+ assert.match(activity,/\.setItems\(labels\)/);
+ assert.match(activity,/IBERFITWearPreferredPeer\.confirm\(selected, offered, fresh\.map \{ it\.id \}\)/);
+ assert.match(activity,/if \(valid != null && consent.save\(valid\)\)/);
+ assert.match(activity,/revision == pairingRevision && canChangePairing\(\)/);
+ assert.match(activity,/override fun onPause\(\) \{\s*pairingVisible = false\s*pairingRevision\+\+/);
+ assert.match(activity,/private fun forgetPhone\(\) \{[\s\S]*?if \(!canChangePairing\(\)\)[\s\S]*?consent.clear\(\)/);
+ assert.match(activity,/if \(consent.enabled\(\)\) ScrollView\(this\)/);
+});

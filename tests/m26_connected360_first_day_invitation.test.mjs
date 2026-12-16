@@ -292,6 +292,7 @@ test('UX04A native first-run invitation explains persistent sync and separate tr
  const html=connected360InvitationMarkup(capabilities);
  assert.match(html,/automáticamente al abrir la aplicación/u);
  assert.match(html,/permiso independiente en Mi actividad/u);
- assert.doesNotMatch(html,/\bchecked\b/u);
+ assert.equal([...html.matchAll(/data-m26-connected360-native-scope="([^"]+)" checked/gu)].map(m=>m[1]).sort().join(','),'exerciseSessions,generalHeartRate');
+ assert.match(html,/Sí, vincular dispositivo/u);
  assert.doesNotMatch(html,/>[^<]*Connected\s?360/iu);
 });

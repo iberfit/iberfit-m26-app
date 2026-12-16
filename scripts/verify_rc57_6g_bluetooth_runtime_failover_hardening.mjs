@@ -60,11 +60,13 @@ pass(
 
 pass(
   "rc57-6g-queued-is-not-sample-proof",
-  runtime.includes(
-    "accepted for transport"
-  ) &&
-    runtime.includes(
-      "wearSessionQueued"
+  runtime.includes("WEAR_START_ACCEPTED") &&
+    runtime.includes("wearSessionQueued") &&
+    runtime.includes("WEAR_SAMPLE_RECEIVED") &&
+    runtime.includes("if (!wearSampleObserved)") &&
+    /private fun handleWearSample\([^]*?wearSampleObserved\s*=\s*true/.test(runtime) &&
+    read("native/android/runtime/IBERFITWearDataLayerRuntime.kt").includes(
+      "Only a receipt can succeed"
     )
 );
 
@@ -109,15 +111,9 @@ pass(
 
 pass(
   "rc57-6g-stop-both-possible-sources",
-  runtime.includes(
-    "When BLE is active because Wear stalled"
-  ) &&
-    runtime.includes(
-      'dataLayer.sendCommand(\n                "stop"'
-    ) &&
-    runtime.includes(
-      "preferredBle.stop()"
-    )
+  /private fun stop\([^]*?dataLayer\.sendCommand\(\s*"stop",\s*currentExecutionId\)[^]*?preferredBle\.stop\(\)/.test(runtime) &&
+    runtime.includes("WEAR_STOP_UNCONFIRMED") &&
+    runtime.includes("generation == stopGeneration && !active")
 );
 
 pass(

@@ -1,0 +1,11 @@
+import {webcrypto} from 'node:crypto';
+import {writeFileSync} from 'node:fs';
+import {createNativeBindingIssuer} from './issuer.mjs';
+const now=1700000000000,projectRef='gjztkdwfmunnzhtvxrsu';
+const keys=await webcrypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+const other=await webcrypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+const hex=b=>Buffer.from(b).toString('hex');
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const make=async(n,owner,client,session,signingKey=keys.privateKey,at=now)=>{const challenge=n.toString(16).padStart(2,'0').repeat(32);const issue=createNativeBindingIssuer({enabled:true,signingKey,cryptoImpl:webcrypto,clock:()=>at,authorize:async()=>({schema:'iberfit.native-binding-authority.v1',projectRef,ownerId:id(owner),clientId:id(client),sessionId:id(session),challenge})});return issue({token:'synthetic',request:{clientId:id(client),challenge}});};
+const vectors=[await make(1,1,10,21),await make(2,2,11,22),await make(3,1,10,23),await make(4,1,10,21,other.privateKey),await make(5,1,10,21),await make(6,1,10,21),await make(7,1,10,21),await make(8,1,10,21,keys.privateKey,now+1),await make(9,1,10,21),await make(10,1,10,21),await make(11,1,10,23),await make(12,1,10,23),await make(13,1,10,23),await make(14,1,10,23,keys.privateKey,now+60_000),await make(15,1,10,24,keys.privateKey,now+60_000),await make(16,1,10,24,keys.privateKey,now+60_000),await make(17,1,10,24,keys.privateKey,now+60_000),await make(18,1,10,24,keys.privateKey,now+60_000),await make(19,1,10,21),await make(20,1,10,21,keys.privateKey,now+30_000),await make(21,1,10,21,keys.privateKey,now+60_000),await make(22,1,10,21,keys.privateKey,now+90_000),await make(23,1,10,23,keys.privateKey,now+30_000),await make(24,1,10,21,other.privateKey,now+30_000),await make(25,1,10,21,keys.privateKey,now+60_000),await make(26,1,10,21,keys.privateKey,now+30_000)];
+writeFileSync(process.argv[2],[hex(await webcrypto.subtle.exportKey('spki',keys.publicKey)),...vectors.flatMap(v=>[v.message,v.signature])].join('\n')+'\n');

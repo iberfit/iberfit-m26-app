@@ -1,0 +1,178 @@
+package cl.iberfit.m26.phone
+
+import android.content.Context
+import android.app.Activity
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import android.net.Uri
+import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.Executors
+import android.webkit.WebView
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import org.json.JSONObject
+
+/** QA proof ingress. Capture is a separate foreground-only channel, with native gesture and signed receipt. */
+internal class Connected360NativeBindingQaChannel(context: Context, private val view: WebView, private val captureOnly: Boolean = false, private val trustedVisible: () -> Boolean) {
+    private val channel = if (captureOnly) "IBERFIT_CONNECTED360_NATIVE_CAPTURE_QA" else "IBERFIT_CONNECTED360_NATIVE_BINDING_QA"
+    private val schema = "iberfit.native-binding.bridge.qa.v1"
+    private var destroyed = false
+    private val verifier = Connected360NativeAccountBinding.pinnedKey(
+        context.getString(R.string.cl360_binding_public_spki), context.getString(R.string.cl360_binding_pin_sha256)
+    )?.let { key -> runCatching { Connected360NativeAccountBinding(key, System::currentTimeMillis, SystemClock::elapsedRealtime) }.getOrNull() }
+    private val appContext = context.applicationContext
+    private val worker = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private var historyArmed = false
+    private var historyBusy = false
+    private var registered = false
+    private data class CaptureArm(val activity: Activity, val fence: AtomicBoolean,
+        val lifecycle: Connected360NativeCaptureAuthority, val workoutId: String,
+        var attempt: Connected360NativeCaptureAuthority.Attempt? = null)
+    private var captureArm: CaptureArm? = null
+    private var captureLifecycle: Connected360NativeCaptureAuthority? = null
+    private var captureFence: AtomicBoolean? = null
+    private var captureAdmission: Connected360NativeCaptureAuthority.ServiceAdmission? = null
+    private fun allowed() = !destroyed && runCatching(trustedVisible).getOrDefault(false)
+    private val authority = verifier?.let { Connected360ForegroundAccountAuthority(it, ::allowed) }
+    init {
+        val v = authority
+        if (v != null) {
+            WebViewCompat.addWebMessageListener(view, channel, setOf(Connected360OriginGate.QA_ORIGIN),
+                object : WebViewCompat.WebMessageListener {
+                    override fun onPostMessage(target: WebView, message: WebMessageCompat, sourceOrigin: Uri,
+                        isMainFrame: Boolean, replyProxy: JavaScriptReplyProxy) {
+                        if (!allowed()) { retire(); return }
+                        if (target !== view || !Connected360OriginGate.trusted(sourceOrigin.scheme,
+                            sourceOrigin.host, sourceOrigin.port, sourceOrigin.userInfo, isMainFrame, false)) return
+                        val raw = message.data ?: return
+                        if (raw.length > 1024) return
+                        val m = runCatching { JSONObject(raw) }.getOrNull() ?: return
+                        if (m.optString("schema") != schema) return
+                        val id = m.optString("id")
+                        if (!Connected360OriginGate.requestIdAllowed(id)) return
+                        val action = m.optString("action")
+                        if (action == "retire" && m.length() == 3) { retire(); return }
+                        if (captureOnly && captureArm == null) {
+                            // After the one-shot arm is consumed, only an overlapping
+                            // identity renewal for the exact live admission is allowed.
+                            if (action !in setOf("challenge", "accept") || captureAdmission?.isActive() != true) {
+                                retire()
+                                runCatching { replyProxy.postMessage(JSONObject().put("schema",schema).put("id",id).put("denied",true).toString()) }
+                                return
+                            }
+                        }
+                        if (action == "history" && !captureOnly) {
+                            readHistory(v, m, id, replyProxy)
+                            return
+                        }
+                        val result = JSONObject().put("schema", schema).put("id", id)
+                        try {
+                            when (action) {
+                                "challenge" -> { require(m.length() == 3); result.put("challenge", v.challenge()) }
+                                "capture-challenge" -> {
+                                    require(captureOnly && m.length() == 3)
+                                    val arm = requireNotNull(captureArm)
+                                    check(arm.attempt == null)
+                                    val attempt = v.prepareCapture(arm.lifecycle, arm.workoutId, System::currentTimeMillis, SystemClock::elapsedRealtime)
+                                    arm.attempt = attempt
+                                    result.put("challenge",attempt.challenge).put("workoutId",arm.workoutId)
+                                }
+                                "capture-accept" -> {
+                                    require(captureOnly && m.length() == 5 && m.opt("message") is String && m.opt("signature") is String)
+                                    val arm = requireNotNull(captureArm)
+                                    val handoff = arm.lifecycle.acceptForService(requireNotNull(arm.attempt),m.getString("message"),m.getString("signature"))
+                                    captureArm = null // the gesture cannot be reused
+                                    try {
+                                        check(Connected360AuthenticatedAthleticService.launch(arm.activity,handoff,Connected360AthleticQaCore.Sport.WALKING))
+                                    } finally { handoff.abandonBeforeClaim() }
+                                    captureAdmission = handoff
+                                    result.put("submitted",true) // queued, not evidence of a running service
+                                }
+                                "accept" -> {
+                                    require(m.length() == 5 && m.opt("message") is String && m.opt("signature") is String)
+                                    // Certify foreground proof only; no lease or capture capability escapes.
+                                    require(v.accept(m.getString("message"), m.getString("signature")))
+                                    require(v.hasCurrent()); result.put("bound", true)
+                                }
+                                else -> return
+                            }
+                        } catch (_: Exception) { retire(); result.put("denied", true) }
+                        if (allowed()) runCatching { replyProxy.postMessage(result.toString()) }.onFailure { retire() } else retire()
+                    }
+                })
+            registered = true
+        }
+    }
+    // Called only from a native user gesture. A new document/focus needs re-arming.
+    fun armHistory(): Boolean {
+        historyArmed = !captureOnly && registered && allowed() && !historyBusy
+        return historyArmed
+    }
+    // Native user gesture only. No JS action can arm a capture. The signed
+    // foreground receipt lineage is also the worker-side deadline; never infer a
+    // background account lifetime from WebView visibility or a cached token.
+    fun armCapture(activity: Activity): Boolean {
+        val binding = verifier ?: return false
+        if (!captureOnly || !registered || !allowed() || captureArm != null || Connected360AuthenticatedAthleticService.busy) return false
+        if (activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ||
+            (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) return false
+        retire()
+        val fence = AtomicBoolean(true)
+        val lifecycle = Connected360NativeCaptureAuthority { lease -> fence.get() && binding.isContinuous(lease) }
+        val arm = CaptureArm(activity,fence,lifecycle,UUID.randomUUID().toString())
+        captureArm = arm; captureLifecycle = lifecycle; captureFence = fence
+        return try {
+            check(main.postDelayed({ if (captureArm === arm) retire() },30_000L))
+            view.evaluateJavascript("window.dispatchEvent(new Event('m26:native-capture-qa-gesture'))",null)
+            true
+        } catch (_: Exception) { retire(); false }
+    }
+    fun finishCapture(activity: Activity): Boolean {
+        if (!captureOnly || !allowed()) return false
+        val admission = captureAdmission ?: return false
+        return Connected360AuthenticatedAthleticService.requestFinish(activity,admission)
+    }
+    private fun readHistory(v: Connected360ForegroundAccountAuthority, m: JSONObject, id: String, proxy: JavaScriptReplyProxy) {
+        val denied = { if (allowed()) runCatching { proxy.postMessage(JSONObject().put("schema",schema).put("id",id).put("denied",true).toString()) }; Unit }
+        if (!historyArmed || historyBusy || m.length() != 5 || !m.has("after") || m.opt("limit") !is Int) { denied(); return }
+        val after = if (m.isNull("after")) null else (m.opt("after") as? String ?: run { denied(); return })
+        val limit = m.getInt("limit")
+        if (limit !in 1..10 || (after != null && !Regex("athletic-catalog-v1-[0-9a-f]{64}-[0-9a-f]{64}").matches(after))) { denied(); return }
+        val binding = verifier ?: run { denied(); return }
+        val lease = runCatching { v.historyLease() }.getOrNull() ?: run { denied(); return }
+        historyBusy = true
+        try {
+            worker.execute {
+                // Do not call WebView or Activity focus methods on the disk worker.
+                // All lifecycle retirement paths invalidate the verifier itself.
+                val page = runCatching {
+                    val history = Connected360AccountAthleticStore.history(appContext,binding,lease) { binding.isCurrent(lease) }
+                    try { history.recoverAndExportPage(after,limit).also { require(it.length <= 24000) } } finally { history.retire() }
+                }.getOrNull()
+                main.post {
+                    historyBusy = false
+                    if (destroyed || !allowed()) { retire(); return@post }
+                    // An old worker must not retire a newer signed receipt.
+                    if (!historyArmed || !binding.isCurrent(lease)) return@post
+                    val remaining = lease.untilElapsed - SystemClock.elapsedRealtime()
+                    if (page == null || remaining !in 1..60000) { denied(); return@post }
+                    runCatching { proxy.postMessage(JSONObject().put("schema",schema).put("id",id).put("page",page).put("remainingMs",remaining).toString()) }.onFailure { retire() }
+                }
+            }
+        } catch (_: Exception) { historyBusy = false; retire(); denied() }
+    }
+    fun retire() {
+        historyArmed = false
+        captureFence?.set(false); captureFence = null
+        captureArm = null; captureAdmission = null; captureLifecycle?.retire(); captureLifecycle = null
+        authority?.retire()
+    }
+    fun destroy() { retire(); destroyed = true; worker.shutdownNow(); if (registered) { WebViewCompat.removeWebMessageListener(view, channel); registered = false } }
+}

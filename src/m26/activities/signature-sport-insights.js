@@ -1,0 +1,62 @@
+import {civilDateInTimeZone} from '../domain/civil-date.js';
+import {freeActivityOwnerSummary} from './free-activity-history-sync.js';
+
+// Derived exclusively from the already owner-validated, ephemeral preview.
+// Calendar days in Santiago, including today; whole sessions assigned to start day.
+// No inference about missing days, no cross-source sums, no activity prescription.
+const dayMs=86400000;
+const sports=new Set(['running','interval_running','walking','cycling','swimming','strength','hiit','mobility','other']);
+const distanceSports=new Set(['running','interval_running','walking','cycling','swimming']);
+const dayKey=t=>civilDateInTimeZone(new Date(t));
+const dayIndex=key=>Date.parse(`${key}T00:00:00.000Z`)/dayMs;
+const stamp=n=>new Date(n*dayMs).toISOString().slice(0,10);
+const validRow=r=>r&&sports.has(r.sport)&&Number.isSafeInteger(r.start)&&Number.isSafeInteger(r.end)&&r.end>r.start&&r.start>=0;
+export function signatureActivityWindow(rows,{now,days=28,sport=''}={}){
+  if(!Array.isArray(rows)||rows.length>1040||!Number.isSafeInteger(now)||now<0||![7,28].includes(days)||sport!==''&&!sports.has(sport))throw Error('M26_SIGNATURE_ACTIVITY_WINDOW');
+  const last=dayIndex(dayKey(now)),first=last-days+1;
+  if(!Number.isFinite(last))throw Error('M26_SIGNATURE_ACTIVITY_DATE');
+  const entries=rows.filter(r=>validRow(r)&&r.end<=now).map(r=>({row:r,day:dayIndex(dayKey(r.start))}));
+  const own=entries.filter(e=>e.row.origin==='own'&&e.row.provider==='iberfit');
+  // Mark overlaps against ALL own rows before sport/window filters, so a filter
+  // cannot hide an ambiguity. Adjacent intervals are not overlapping.
+  const ambiguous=new Set();
+  for(let i=0;i<own.length;i++)for(let j=i+1;j<own.length;j++)if(own[i].row.start<own[j].row.end&&own[j].row.start<own[i].row.end){ambiguous.add(own[i]);ambiguous.add(own[j]);}
+  const inside=e=>e.day>=first&&e.day<=last&&(!sport||e.row.sport===sport);
+  const visible=entries.filter(inside),included=own.filter(e=>inside(e)&&!ambiguous.has(e));
+  const buckets=Array.from({length:days===7?7:4},(_,i)=>({startDay:stamp(first+i*(days===7?1:7)),endDay:stamp(first+(i+1)*(days===7?1:7)-1),sessions:0,activeSeconds:0,knownActive:0}));
+  const bySport=new Map(),activeDays=new Set();let knownActive=0,activeSeconds=0,distanceKnown=0,distanceEligible=0,partialDistance=0;
+  for(const {row:r,day} of included){
+    let s=bySport.get(r.sport);if(!s){s={sport:r.sport,sessions:0,activeSeconds:0,knownActive:0,distanceMeters:0,distanceKnown:0,distanceEligible:0,partialDistance:0};bySport.set(r.sport,s);}
+    const b=buckets[Math.floor((day-first)/(days===7?1:7))];s.sessions++;b.sessions++;activeDays.add(day);
+    if(typeof r.activeSeconds==='number'&&Number.isFinite(r.activeSeconds)&&r.activeSeconds>=0&&r.activeSeconds<=(r.end-r.start)/1000+1){knownActive++;activeSeconds+=r.activeSeconds;s.knownActive++;s.activeSeconds+=r.activeSeconds;b.knownActive++;b.activeSeconds+=r.activeSeconds;}
+    if(distanceSports.has(r.sport)){distanceEligible++;s.distanceEligible++;if(r.gpsPartial){partialDistance++;s.partialDistance++;}else if(typeof r.distanceMeters==='number'&&Number.isFinite(r.distanceMeters)&&r.distanceMeters>=0){distanceKnown++;s.distanceKnown++;s.distanceMeters+=r.distanceMeters;}}
+  }
+  return Object.freeze({startDay:stamp(first),endDay:stamp(last),days,rows:Object.freeze(visible.map(e=>e.row)),sessions:included.length,knownActive,activeSeconds:knownActive?activeSeconds:null,daysWithRecords:activeDays.size,
+    excludedOverlaps:own.filter(e=>inside(e)&&ambiguous.has(e)).length,externalRecords:visible.filter(e=>e.row.origin!=='own'||e.row.provider!=='iberfit').length,
+    distanceKnown,distanceEligible,partialDistance,coverage:'visible-records-only',
+    buckets:Object.freeze(buckets.map(b=>Object.freeze({...b,activeSeconds:b.knownActive?b.activeSeconds:null}))),
+    bySport:Object.freeze([...bySport.values()].sort((a,b)=>b.sessions-a.sessions||a.sport.localeCompare(b.sport)).map(s=>Object.freeze({...s,activeSeconds:s.knownActive?s.activeSeconds:null,distanceMeters:s.distanceKnown?s.distanceMeters:null})))});
+}
+
+// Averages are display-only, never an estimate when GPS is partial or time is
+// unknown. Swimming uses 100 m, cycling km/h, walking/running min/km.
+export function signatureActivityPace(row){
+  if(!distanceSports.has(row?.sport)||row.gpsPartial||!Number.isFinite(row.distanceMeters)||row.distanceMeters<100||!Number.isFinite(row.activeSeconds)||row.activeSeconds<=0)return null;
+  if(row.sport==='cycling')return Object.freeze({kind:'speed',value:row.distanceMeters/row.activeSeconds*3.6,unit:'km/h'});
+  const swimming=row.sport==='swimming';return Object.freeze({kind:'pace',value:Math.round(row.activeSeconds/row.distanceMeters*(swimming?100:1000)),unit:swimming?'min/100 m':'min/km'});
+}
+
+// Real QA history adapter. All rows come from the already unlocked owner
+// archive. Never truncate silently or include a different owner. No I/O.
+export function signatureArchivedActivityWindow(checkpoints,{identity,now,days=28}={}){
+  if(!Array.isArray(checkpoints)||checkpoints.length>500||identity?.role!=='client'||!identity.ownerId||!identity.clientId)throw Error('M26_SIGNATURE_ARCHIVE_SCOPE');
+  const ids=new Set(),rows=[];let omitted=0;
+  for(const cp of checkpoints){
+    const s=freeActivityOwnerSummary(cp,identity);
+    if(ids.has(s.activityId))throw Error('M26_SIGNATURE_ARCHIVE_DUPLICATE');ids.add(s.activityId);
+    const elapsed=s.endedAt-s.startedAt;
+    if(elapsed<=0||s.endedAt>now||s.activeMs>elapsed+1000){omitted++;continue;}
+    rows.push({origin:'own',provider:'iberfit',sport:s.sport,start:s.startedAt,end:s.endedAt,activeSeconds:s.activeMs/1000,distanceMeters:s.distanceMeters,gpsPartial:s.gpsPartial});
+  }
+  return Object.freeze({...signatureActivityWindow(rows,{now,days}),omitted});
+}

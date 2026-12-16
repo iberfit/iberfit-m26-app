@@ -1,3 +1,5 @@
+import {freeActivitySharingHost} from '../activities/free-activity-sharing-route.js';
+import {freeActivityPilotHost} from '../activities/free-activity-panel.js';
 import {SEGMENTAL_REGIONS,SEGMENTAL_FIELDS,segmentalFieldName} from '../workflows/iri-report-measurements.js';
 import {renderProposalRecovery} from '../intelligence/proposal-ui.js';
 import {renderProtectedRecoveryReview} from '../workflows/protected-recovery-review-ui.js';
@@ -3682,6 +3684,7 @@ export function renderExpedienteRoute(vm) {
     <div class="m26-expediente-detail">
 ${summarySurface}
     ${vm.role==='coach'&&data.id?'<section class="m26-panel" data-connected360-coach-activity hidden></section>':''}
+    ${vm.role==='coach'&&data.id&&vm.freeActivitySharing===true?freeActivitySharingHost():''}
     ${vm.role==='coach'&&data.id?renderProfessionalFollowupHost(data.id):''}
 
     <div class="m26-client360-context" data-m26-expediente-section="contexto">${recentContext}${vm.coachCockpit?renderCoachFollowUpPlan(vm.alerts):''}</div>
@@ -4174,6 +4177,8 @@ export function renderActivityRoute(vm){
   return `<div class="m26-route">
     <section class="m26-route-intro"><div><p class="m26-eyebrow">Actividad y contexto</p><h2>${vm.role==='client'?'Mis actividades':'Bienestar y hábitos'}</h2><p>${vm.role==='client'?'Tus entrenamientos y actividades, por fecha. Tu bienestar y tus dispositivos siguen disponibles aquí.':'Registra cómo se siente la persona y los hábitos acordados. Los dispositivos son opcionales y nunca sustituyen la interpretación del entrenador.'}</p></div>${badge(last?'Último registro disponible':'Sin registro de bienestar','neutral')}</section>
     ${vm.role==='client'?'<section class="m26-panel" data-prod-connected360-feed="full" hidden></section>':''}
+    ${vm.role==='client'&&vm.freeActivityPilot===true?freeActivityPilotHost():''}
+    ${vm.role==='client'&&vm.freeActivitySharing===true?freeActivitySharingHost():''}
     ${vm.role==='client'?'<section class="m26-panel" data-confirmed-training-archive-host hidden></section>':''}
     ${wearable.canControl?renderClientDeviceHub(wearable,{importer,deviceSummary,dailyRecords:dailyRecords+historicalRecords,connectionActions:wearableConnectionActions,coveragePanel:wearableCoveragePanel(wearable)}):''}
     ${capabilityNotice(vm.capabilities.checkins,'Los registros de bienestar')}

@@ -282,7 +282,8 @@ test('specialized gates mirror every actual workflow PR trigger and never accept
       "isolated-pg17-roles-and-rollback",
       "isolated-pg17-provider-release-chain",
       "isolated-pg17-document-consent",
-      "isolated-pg17-reassessment"
+      "isolated-pg17-reassessment",
+      "isolated-pg17-free-activity-history"
     ]
   },
   {

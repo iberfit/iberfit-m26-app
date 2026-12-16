@@ -2,6 +2,7 @@ package cl.iberfit.nativebridge.wear
 
 import android.content.Context
 import android.util.Log
+import android.os.SystemClock
 import androidx.health.services.client.ExerciseUpdateCallback
 import androidx.health.services.client.HealthServices
 import androidx.health.services.client.data.Availability
@@ -9,6 +10,8 @@ import androidx.health.services.client.data.DataType
 import androidx.health.services.client.data.ExerciseConfig
 import androidx.health.services.client.data.ExerciseLapSummary
 import androidx.health.services.client.data.ExerciseType
+import androidx.health.services.client.data.ExerciseTrackedStatus
+import androidx.health.services.client.data.ExerciseState
 import androidx.health.services.client.data.ExerciseUpdate
 import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateContactStatus
 import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateDeviceType
@@ -54,13 +57,23 @@ class IBERFITWearHealthServicesBridge(
     private var providerState = IBERFITHeartRateProviderState.IDLE
     private var sessionContext: IBERFITHeartRateSessionContext? = null
     private var callbackRegistered = false
+    private var callbackRequested = false
     private var pendingStart = false
     private var exerciseStarted = false
     private var closed = false
     private var startGeneration = 0L
+    private val captureOwner = Any()
+    private val liveSamples = IBERFITWearLiveSampleFence()
+    private var startInFlight = false
+    private var endInFlight = false
+    private var endUnconfirmed = false
+    private var awaitingReconcile = false
+    private var wantsActive = false
+    private var transitionGeneration = 0L
 
     private val exerciseCallback = object : ExerciseUpdateCallback {
         override fun onRegistered() {
+            if (closed || !captureLease.owns(captureOwner)) return
             callbackRegistered = true
 
             Log.i(
@@ -73,8 +86,11 @@ class IBERFITWearHealthServicesBridge(
         }
 
         override fun onRegistrationFailed(throwable: Throwable) {
+            if (closed || !captureLease.owns(captureOwner)) return
+            callbackRequested = false
             callbackRegistered = false
             pendingStart = false
+            if (!startInFlight && !exerciseStarted && !endInFlight) captureLease.release(captureOwner)
 
             Log.e(
                 TAG,
@@ -98,28 +114,46 @@ class IBERFITWearHealthServicesBridge(
                 "EXERCISE_UPDATE state=$state"
             )
 
+            if (closed || !captureLease.owns(captureOwner)) return
             if (state.isEnded) {
-                exerciseStarted = false
-
-                if (!pendingStart) {
+                // Do not interpret an old ENDED while checking or starting a fresh session.
+                if (exerciseStarted && !pendingStart && !endInFlight && !endUnconfirmed) {
+                    exerciseStarted = false
+                    wantsActive = false
+                    liveSamples.suspendCapture()
                     sessionContext = null
-                    setState(IBERFITHeartRateProviderState.IDLE)
-                } else {
-                    emitSnapshot()
+                    captureLease.release(captureOwner)
+                    setState(IBERFITHeartRateProviderState.DISCONNECTED)
                 }
                 return
             }
-
             val context = sessionContext ?: return
+            if (!exerciseStarted || pendingStart) return
+            if (!wantsActive || state != ExerciseState.ACTIVE) {
+                liveSamples.suspendCapture()
+                if (!wantsActive && state == ExerciseState.USER_PAUSED && providerState != IBERFITHeartRateProviderState.PAUSED) {
+                    setState(IBERFITHeartRateProviderState.PAUSED)
+                }
+                return
+            }
+            liveSamples.confirmActive(SystemClock.elapsedRealtime())
+            if (providerState != IBERFITHeartRateProviderState.ACTIVE) {
+                Log.i(TAG, "EXERCISE_ACTIVE_CONFIRMED")
+                setState(IBERFITHeartRateProviderState.ACTIVE)
+            }
             val heartRatePoints =
                 update.latestMetrics.getData(DataType.HEART_RATE_BPM)
 
             Log.d(
                 TAG,
-                "HEART_RATE_POINTS count=${heartRatePoints.size} executionId=${context.executionId}"
+                "HEART_RATE_POINTS count=${heartRatePoints.size}"
             )
 
-            heartRatePoints.forEach { point ->
+            heartRatePoints.sortedBy { it.timeDurationFromBoot }.forEach { point ->
+                val receivedAt = System.currentTimeMillis()
+                val recordedAt = liveSamples.recordedAt(
+                    point.timeDurationFromBoot.toMillis(), SystemClock.elapsedRealtime(), receivedAt
+                ) ?: return@forEach
                 val bpm = point.value
                 val quality =
                     if (
@@ -135,8 +169,8 @@ class IBERFITWearHealthServicesBridge(
                 listener?.onHeartRateSample(
                     IBERFITHeartRateSample(
                         bpm = bpm,
-                        recordedAtEpochMs = null,
-                        receivedAtEpochMs = System.currentTimeMillis(),
+                        recordedAtEpochMs = recordedAt,
+                        receivedAtEpochMs = receivedAt,
                         providerId = descriptor.providerId,
                         deviceId = null,
                         deviceType = IBERFITHeartRateDeviceType.WATCH,
@@ -169,10 +203,6 @@ class IBERFITWearHealthServicesBridge(
                 emitSnapshot()
             }
         }
-    }
-
-    init {
-        exerciseClient.setUpdateCallback(exerciseCallback)
     }
 
     override fun snapshot(): IBERFITHeartRateProviderSnapshot =
@@ -208,7 +238,7 @@ class IBERFITWearHealthServicesBridge(
 
         val existingContext = sessionContext
         if (
-            exerciseStarted &&
+            (exerciseStarted || pendingStart) &&
             existingContext?.executionId == context.executionId
         ) {
             emitSnapshot()
@@ -228,62 +258,77 @@ class IBERFITWearHealthServicesBridge(
             return
         }
 
+        if (!captureLease.acquire(captureOwner)) {
+            emitError(code = "EXERCISE_RECOVERY_REQUIRED", recoverable = true)
+            return
+        }
         sessionContext = context
+        wantsActive = true
+        liveSamples.suspendCapture()
         pendingStart = true
+        awaitingReconcile = false
         startGeneration += 1L
         setState(IBERFITHeartRateProviderState.CONNECTING)
 
         if (callbackRegistered) {
             reconcileThenBeginExercise()
+        } else if (!callbackRequested) {
+            callbackRequested = true
+            try {
+                exerciseClient.setUpdateCallback(exerciseCallback)
+            } catch (throwable: Throwable) {
+                callbackRequested = false
+                pendingStart = false
+                captureLease.release(captureOwner)
+                setState(IBERFITHeartRateProviderState.ERROR)
+                emitError(code = "CALLBACK_REGISTRATION_FAILED", throwable = throwable, recoverable = true)
+            }
         }
     }
 
     override fun pause() {
-        if (!exerciseStarted) {
-            emitError(
-                code = "PAUSE_WITHOUT_ACTIVE_EXERCISE",
-                message = "No active Health Services exercise.",
-                recoverable = true
-            )
+        wantsActive = false
+        liveSamples.suspendCapture()
+        if (!exerciseStarted || !captureLease.owns(captureOwner)) {
+            // If start is still pending, cancel rather than letting capture begin after pause.
+            stop()
+            emitError(code = "PAUSE_WITHOUT_ACTIVE_EXERCISE", recoverable = true)
             return
         }
-
+        val generation = ++transitionGeneration
         val future = exerciseClient.pauseExerciseAsync()
         future.addListener({
+            if (closed || generation != transitionGeneration || !exerciseStarted) return@addListener
             try {
                 future.get()
-                setState(IBERFITHeartRateProviderState.PAUSED)
+                // USER_PAUSED is confirmed only in onExerciseUpdateReceived.
             } catch (throwable: Throwable) {
-                emitError(
-                    code = "PAUSE_FAILED",
-                    throwable = throwable,
-                    recoverable = true
-                )
+                setState(IBERFITHeartRateProviderState.ERROR)
+                emitError(code = "PAUSE_FAILED", throwable = throwable, recoverable = true)
             }
         }, mainExecutor)
     }
 
     override fun resume() {
-        if (!exerciseStarted) {
-            emitError(
-                code = "RESUME_WITHOUT_ACTIVE_EXERCISE",
-                message = "No active Health Services exercise.",
-                recoverable = true
-            )
+        if (!exerciseStarted || !captureLease.owns(captureOwner)) {
+            emitError(code = "RESUME_WITHOUT_ACTIVE_EXERCISE", recoverable = true)
             return
         }
-
+        liveSamples.suspendCapture()
+        // Do not forward flushed samples while the resume call is pending.
+        wantsActive = false
+        val generation = ++transitionGeneration
         val future = exerciseClient.resumeExerciseAsync()
         future.addListener({
+            if (closed || generation != transitionGeneration || !exerciseStarted) return@addListener
             try {
                 future.get()
-                setState(IBERFITHeartRateProviderState.ACTIVE)
+                wantsActive = true
+                setState(IBERFITHeartRateProviderState.ACQUIRING)
+                // ACTIVE is set only by an actual ExerciseUpdate.
             } catch (throwable: Throwable) {
-                emitError(
-                    code = "RESUME_FAILED",
-                    throwable = throwable,
-                    recoverable = true
-                )
+                setState(IBERFITHeartRateProviderState.ERROR)
+                emitError(code = "RESUME_FAILED", throwable = throwable, recoverable = true)
             }
         }, mainExecutor)
     }
@@ -291,40 +336,61 @@ class IBERFITWearHealthServicesBridge(
     override fun stop() {
         pendingStart = false
         startGeneration += 1L
+        transitionGeneration += 1L
+        wantsActive = false
+        liveSamples.suspendCapture()
         sessionContext = null
+        if (!captureLease.owns(captureOwner)) return
+        // A possibly successful late start still holds the process lease. Its
+        // callback, not this path, will request end if needed.
+        if (startInFlight || endInFlight || endUnconfirmed) return
+        if (exerciseStarted) endOwnedExercise()
+        else {
+            captureLease.release(captureOwner)
+            if (!closed) setState(IBERFITHeartRateProviderState.IDLE)
+        }
+    }
 
-        val future = exerciseClient.endExerciseAsync()
-        future.addListener({
+    private fun endOwnedExercise() {
+        if (!captureLease.owns(captureOwner) || !exerciseStarted || endInFlight || endUnconfirmed) return
+        endInFlight = true
+        val endFuture = runCatching { exerciseClient.endExerciseAsync() }.getOrElse {
+            endInFlight = false
+            endUnconfirmed = true
+            // Keep lease and ownership. A failed end is not confirmation.
+            if (!closed) setState(IBERFITHeartRateProviderState.ERROR)
+            return
+        }
+        endFuture.addListener({
+            endInFlight = false
             try {
-                future.get()
+                endFuture.get()
                 exerciseStarted = false
-                setState(IBERFITHeartRateProviderState.IDLE)
+                captureLease.release(captureOwner)
+                if (!closed) setState(IBERFITHeartRateProviderState.IDLE)
             } catch (throwable: Throwable) {
-                exerciseStarted = false
-                setState(IBERFITHeartRateProviderState.IDLE)
+                endUnconfirmed = true
+                // Retain lease; no automatic takeover of an unresolved exercise.
+                if (!closed) {
+                    setState(IBERFITHeartRateProviderState.ERROR)
+                    emitError(code = "END_UNCONFIRMED", throwable = throwable, recoverable = true)
+                }
             }
         }, mainExecutor)
     }
 
     fun close() {
         if (closed) return
-
-        pendingStart = false
-        startGeneration += 1L
-        sessionContext = null
-
-        exerciseClient.endExerciseAsync()
-        exerciseStarted = false
-
-        exerciseClient.clearUpdateCallbackAsync(exerciseCallback)
         closed = true
-        providerState = IBERFITHeartRateProviderState.IDLE
         listener = null
+        stop()
+        if (callbackRequested) exerciseClient.clearUpdateCallbackAsync(exerciseCallback)
     }
 
     private fun reconcileThenBeginExercise() {
         val context = sessionContext ?: return
-        if (!pendingStart || !callbackRegistered || exerciseStarted) return
+        if (!pendingStart || !callbackRegistered || exerciseStarted || awaitingReconcile) return
+        awaitingReconcile = true
 
         val generation = startGeneration
         setState(IBERFITHeartRateProviderState.ACQUIRING)
@@ -340,38 +406,23 @@ class IBERFITWearHealthServicesBridge(
                     return@addListener
                 }
 
-                if (info.exerciseType == ExerciseType.UNKNOWN) {
+                if (info.exerciseTrackedStatus == ExerciseTrackedStatus.NO_EXERCISE_IN_PROGRESS) {
                     beginFreshExercise(generation, context)
                     return@addListener
                 }
-
-                val endFuture = exerciseClient.endExerciseAsync()
-                endFuture.addListener({
-                    try {
-                        endFuture.get()
-
-                        if (!isCurrentStart(generation, context)) {
-                            return@addListener
-                        }
-
-                        beginFreshExercise(generation, context)
-                    } catch (throwable: Throwable) {
-                        pendingStart = false
-                        setState(IBERFITHeartRateProviderState.ERROR)
-                        emitError(
-                            code =
-                                "ACTIVE_EXERCISE_NOT_OWNED_OR_END_FAILED",
-                            throwable = throwable,
-                            recoverable = true
-                        )
-                    }
-                }, mainExecutor)
+                // Do not end an exercise merely because the type is known: it
+                // can belong to another app or to a previous unresolved session.
+                pendingStart = false
+                captureLease.release(captureOwner)
+                setState(IBERFITHeartRateProviderState.ERROR)
+                emitError(code = "EXERCISE_ALREADY_IN_PROGRESS", recoverable = true)
             } catch (throwable: Throwable) {
                 if (!isCurrentStart(generation, context)) {
                     return@addListener
                 }
 
                 pendingStart = false
+                captureLease.release(captureOwner)
                 setState(IBERFITHeartRateProviderState.ERROR)
                 emitError(
                     code = "CURRENT_EXERCISE_INFO_FAILED",
@@ -404,6 +455,7 @@ class IBERFITWearHealthServicesBridge(
                         capabilities.supportedExerciseTypes
                 ) {
                     pendingStart = false
+                    captureLease.release(captureOwner)
                     setState(
                         IBERFITHeartRateProviderState.UNSUPPORTED
                     )
@@ -426,6 +478,7 @@ class IBERFITWearHealthServicesBridge(
                         workoutCapabilities.supportedDataTypes
                 ) {
                     pendingStart = false
+                    captureLease.release(captureOwner)
                     setState(
                         IBERFITHeartRateProviderState.UNSUPPORTED
                     )
@@ -445,44 +498,54 @@ class IBERFITWearHealthServicesBridge(
                     isGpsEnabled = false
                 )
 
-                val startFuture =
-                    exerciseClient.startExerciseAsync(config)
-
-                startFuture.addListener({
+                // Recheck immediately before the potentially superseding operation.
+                val recheck = exerciseClient.getCurrentExerciseInfoAsync()
+                recheck.addListener(recheckListener@{
+                    if (!isCurrentStart(generation, context)) return@recheckListener
                     try {
-                        startFuture.get()
-
-                        if (!isCurrentStart(generation, context)) {
-                            exerciseClient.endExerciseAsync()
-                            return@addListener
+                        if (recheck.get().exerciseTrackedStatus != ExerciseTrackedStatus.NO_EXERCISE_IN_PROGRESS) {
+                            pendingStart = false
+                            captureLease.release(captureOwner)
+                            setState(IBERFITHeartRateProviderState.ERROR)
+                            emitError(code = "EXERCISE_ALREADY_IN_PROGRESS", recoverable = true)
+                            return@recheckListener
                         }
-
-                        pendingStart = false
-                        exerciseStarted = true
-
-                        Log.i(
-                            TAG,
-                            "EXERCISE_START_SUCCEEDED executionId=${context.executionId}"
-                        )
-
-                        setState(
-                            IBERFITHeartRateProviderState.ACTIVE
-                        )
+                        val startFuture = exerciseClient.startExerciseAsync(config)
+                        startInFlight = true
+                        startFuture.addListener(startListener@{
+                            startInFlight = false
+                            try {
+                                startFuture.get()
+                                exerciseStarted = true
+                                if (!isCurrentStart(generation, context)) {
+                                    endOwnedExercise()
+                                    return@startListener
+                                }
+                                pendingStart = false
+                                Log.i(TAG, "EXERCISE_START_REQUEST_SUCCEEDED")
+                                // Await real ACTIVE update, not just future success.
+                                setState(IBERFITHeartRateProviderState.ACQUIRING)
+                            } catch (throwable: Throwable) {
+                                exerciseStarted = false
+                                captureLease.release(captureOwner)
+                                if (!isCurrentStart(generation, context)) return@startListener
+                                pendingStart = false
+                                setState(IBERFITHeartRateProviderState.ERROR)
+                                emitError(code = "START_FAILED", throwable = throwable, recoverable = true)
+                            }
+                        }, mainExecutor)
                     } catch (throwable: Throwable) {
+                        if (!isCurrentStart(generation, context)) return@recheckListener
                         pendingStart = false
-                        exerciseStarted = false
-                        setState(
-                            IBERFITHeartRateProviderState.ERROR
-                        )
-                        emitError(
-                            code = "START_FAILED",
-                            throwable = throwable,
-                            recoverable = true
-                        )
+                        if (!startInFlight) captureLease.release(captureOwner)
+                        setState(IBERFITHeartRateProviderState.ERROR)
+                        emitError(code = "START_PREFLIGHT_FAILED", throwable = throwable, recoverable = true)
                     }
                 }, mainExecutor)
             } catch (throwable: Throwable) {
+                if (!isCurrentStart(generation, context)) return@addListener
                 pendingStart = false
+                captureLease.release(captureOwner)
                 setState(IBERFITHeartRateProviderState.ERROR)
                 emitError(
                     code = "CAPABILITIES_FAILED",
@@ -498,6 +561,7 @@ class IBERFITWearHealthServicesBridge(
         context: IBERFITHeartRateSessionContext
     ): Boolean =
         !closed &&
+            captureLease.owns(captureOwner) &&
             pendingStart &&
             generation == startGeneration &&
             sessionContext == context
@@ -538,6 +602,7 @@ class IBERFITWearHealthServicesBridge(
     }
 
     companion object {
+        private val captureLease = IBERFITWearCaptureLease()
         private const val TAG =
             "IBERFITHealthServices"
 

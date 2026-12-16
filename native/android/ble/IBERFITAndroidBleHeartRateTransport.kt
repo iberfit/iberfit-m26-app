@@ -24,6 +24,10 @@ class IBERFITAndroidBleHeartRateTransport(
     private val appContext =
         context.applicationContext
 
+    private companion object { val qaCapture = IBERFITBleQaCaptureGate() }
+    private val qa = (appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    private fun qaCurrent(gatt: BluetoothGatt): Boolean = !qa || (qaCapture.permits(this) && activeGatt === gatt)
+
     @Volatile
     private var listener:
         IBERFITBleHeartRateTransportListener? = null
@@ -38,6 +42,7 @@ class IBERFITAndroidBleHeartRateTransport(
                 status: Int,
                 newState: Int
             ) {
+                if (qa && !synchronized(this@IBERFITAndroidBleHeartRateTransport) { qaCurrent(gatt) }) return
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     fail(
                         gatt = gatt,
@@ -91,6 +96,7 @@ class IBERFITAndroidBleHeartRateTransport(
                 gatt: BluetoothGatt,
                 status: Int
             ) {
+                if (qa && !synchronized(this@IBERFITAndroidBleHeartRateTransport) { qaCurrent(gatt) }) return
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     fail(
                         gatt = gatt,
@@ -161,6 +167,7 @@ class IBERFITAndroidBleHeartRateTransport(
                 descriptor: BluetoothGattDescriptor,
                 status: Int
             ) {
+                if (qa && !synchronized(this@IBERFITAndroidBleHeartRateTransport) { qaCurrent(gatt) }) return
                 if (
                     descriptor.uuid !=
                         IBERFITBleHeartRateProtocol
@@ -188,6 +195,7 @@ class IBERFITAndroidBleHeartRateTransport(
                 gatt: BluetoothGatt,
                 characteristic: BluetoothGattCharacteristic
             ) {
+                if (qa && !synchronized(this@IBERFITAndroidBleHeartRateTransport) { qaCurrent(gatt) }) return
                 val value =
                     characteristic.value
                         ?.copyOf()
@@ -204,6 +212,7 @@ class IBERFITAndroidBleHeartRateTransport(
                 characteristic: BluetoothGattCharacteristic,
                 value: ByteArray
             ) {
+                if (qa && !synchronized(this@IBERFITAndroidBleHeartRateTransport) { qaCurrent(gatt) }) return
                 handleNotification(
                     characteristic = characteristic,
                     value = value.copyOf()
@@ -217,13 +226,21 @@ class IBERFITAndroidBleHeartRateTransport(
         this.listener = listener
     }
 
-    override fun connect() {
+    override fun connect() { if (qa) synchronized(this) { connectInternal() } else connectInternal() }
+
+    private fun connectInternal() {
         if (activeGatt != null) return
+        if (qa && !qaCapture.claim(this)) {
+            emitError("QA_HRS_BUSY", null, true)
+            emitState(IBERFITBleHeartRateTransportState.DISCONNECTED)
+            return
+        }
 
         emitState(
             IBERFITBleHeartRateTransportState.CONNECTING
         )
 
+        if (qa && !qaCapture.permits(this)) return
         try {
             val gatt =
                 device.connectGatt(
@@ -234,6 +251,7 @@ class IBERFITAndroidBleHeartRateTransport(
                 )
 
             if (gatt == null) {
+                if (qa) qaCapture.release(this, true)
                 emitError(
                     code = "GATT_CONNECT_RETURNED_NULL",
                     message = null,
@@ -247,6 +265,7 @@ class IBERFITAndroidBleHeartRateTransport(
 
             activeGatt = gatt
         } catch (throwable: Throwable) {
+            if (qa) qaCapture.release(this, false)
             failSecurityOrGatt(
                 gatt = null,
                 throwable = throwable,
@@ -255,19 +274,28 @@ class IBERFITAndroidBleHeartRateTransport(
         }
     }
 
-    override fun disconnect() {
+    override fun disconnect() { if (qa) synchronized(this) { disconnectInternal() } else disconnectInternal() }
+
+    /** Local DEBUG GATT release only; never a peripheral acknowledgment. */
+    internal fun qaLocallyReleased(): Boolean = synchronized(this) {
+        qa && activeGatt == null && qaCapture.released(this)
+    }
+
+    private fun disconnectInternal() {
         val gatt = activeGatt
         activeGatt = null
 
+        var closed = true
         if (gatt != null) {
             runCatching {
                 gatt.disconnect()
             }
 
-            runCatching {
+            closed = runCatching {
                 gatt.close()
-            }
+            }.isSuccess
         }
+        if (qa) qaCapture.release(this, closed)
 
         emitState(
             IBERFITBleHeartRateTransportState.DISCONNECTED
@@ -431,10 +459,15 @@ class IBERFITAndroidBleHeartRateTransport(
         gatt: BluetoothGatt?
     ) {
         if (gatt == null) return
+        if (qa) synchronized(this) { closeGattInternal(gatt) } else closeGattInternal(gatt)
+    }
 
-        runCatching {
+    private fun closeGattInternal(gatt: BluetoothGatt) {
+        if (qa && activeGatt !== gatt) return
+        val closed = runCatching {
             gatt.close()
-        }
+        }.isSuccess
+        if (qa && activeGatt === gatt && !closed) qaCapture.fence(this)
 
         if (activeGatt === gatt) {
             activeGatt = null

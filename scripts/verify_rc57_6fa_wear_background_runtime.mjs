@@ -126,7 +126,7 @@ pass(
       "com.google.android.gms.wearable.MESSAGE_RECEIVED"
     ) &&
     manifest.includes(
-      'android:pathPrefix="/iberfit/live-command"'
+      'android:path="/iberfit/live-command/v2"'
     )
 );
 
@@ -202,8 +202,9 @@ pass(
       "HEART_RATE_AVAILABILITY class="
     ) &&
     provider.includes(
-      "EXERCISE_START_SUCCEEDED executionId="
-    )
+      "EXERCISE_START_REQUEST_SUCCEEDED"
+    ) && provider.includes("EXERCISE_ACTIVE_CONFIRMED") &&
+    !provider.includes("EXERCISE_START_SUCCEEDED executionId=")
 );
 
 pass(

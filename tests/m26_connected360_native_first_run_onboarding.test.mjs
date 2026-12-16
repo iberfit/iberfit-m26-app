@@ -13,7 +13,7 @@ function nativeFixture({guide='completed',connect=async()=>({requested:true}),re
   let who='native-owner-a',dialog=null,rendered=0,requested=[];
   storage.setItem(clientGuidedWelcomeScopeKey({userId:who,role:'client'}),JSON.stringify({status:guide}));
   const inputs=['steps','sleepMinutes','restingHeartRate','generalHeartRate','exerciseSessions']
-    .map(metric=>({checked:false,getAttribute:()=>metric}));
+    .map(metric=>({checked:['generalHeartRate','exerciseSessions'].includes(metric),getAttribute:()=>metric}));
   const status={textContent:''};
   const doc={
     head:{append(){}},
@@ -54,7 +54,7 @@ test('signed Android gets an own first-run offer, even after web onboarding was 
   const key=connected360InvitationKey({userId:'native-owner-a',role:'client',native:true});
   assert.notEqual(key,connected360InvitationKey({userId:'native-owner-a',role:'client'}));
   f.controller.mount();await flush();
-  assert.match(f.dialog()?.html||'',/Tu actividad, sin anotarla a mano/u);
+  assert.match(f.dialog()?.html||'',/¿Quieres vincular tu dispositivo de actividad\?/u);
   assert.match(f.dialog()?.html||'',/data-m26-connected360-native-scope="sleepMinutes"/u);
   assert.doesNotMatch(f.dialog()?.html||'',/Ver opciones de vinculación/u);
   assert.match(f.dialog()?.html||'',/aria-modal="false"/u);
@@ -64,6 +64,7 @@ test('signed Android gets an own first-run offer, even after web onboarding was 
 
 test('native first-run is an explicit, granular one-tap consent with no navigation',async()=>{
   const f=nativeFixture();f.controller.mount();await flush();
+  f.inputs.forEach(item=>{item.checked=false;});
   f.action('start');await flush();
   assert.equal(f.requested.length,0);
   assert.match(f.status.textContent,/Elige al menos una categoría/u);
@@ -194,7 +195,7 @@ test('native and PWA capability truth do not relax the production policy of gene
   const pwa=connected360InvitationMarkup({direct:[],importReady:true});
   assert.match(pwa,/Ver opciones de vinculación/u);
   const native=connected360InvitationMarkup({direct:[{key:'health_connect'}],nativeReady:true});
-  assert.match(native,/Conectar y autorizar/u);
+  assert.match(native,/Sí, vincular dispositivo/u);
   assert.doesNotMatch(native,/Ver opciones de vinculación/u);
   assert.equal(connected360InvitationDecision({role:'client',userId:'a',guideStatus:'completed',
     capabilities:{direct:[{key:'health_connect'}],nativeReady:true},
@@ -283,4 +284,26 @@ test('late permission result after resumed WebView cannot mark a different Clien
   await flush();
   assert.equal(JSON.parse(f.storage.getItem(key)).status,'pending');
   f.controller.destroy();
+});
+
+
+test('first-day default requires one explicit tap and only requests disclosed workout and heart-rate scopes',async()=>{
+  const f=nativeFixture();f.controller.mount();await flush();
+  assert.equal(f.requested.length,0,'render never grants permission');
+  assert.match(f.dialog().html,/Personalizar datos compartidos/u);
+  assert.match(f.dialog().html,/data-m26-connected360-native-scope="generalHeartRate" checked/u);
+  assert.match(f.dialog().html,/data-m26-connected360-native-scope="exerciseSessions" checked/u);
+  assert.doesNotMatch(f.dialog().html,/data-m26-connected360-native-scope="sleepMinutes" checked/u);
+  f.action('start');await flush();
+  assert.deepEqual(f.requested,[['generalHeartRate','exerciseSessions']]);
+  f.rootListener.get('m26:connected360-native-permission-outcome')?.({detail:{confirmed:true}});
+  await flush();f.controller.refresh();await flush();
+  assert.equal(f.dialog(),null);assert.equal(f.rendered(),1);
+  f.controller.destroy();
+});
+
+
+test('native first-day link is not permanently blocked by an uninitialized welcome record',async()=>{
+  const f=nativeFixture({guide:'never'});f.controller.mount();await flush();
+  assert.ok(f.dialog());assert.equal(f.requested.length,0);f.controller.destroy();
 });

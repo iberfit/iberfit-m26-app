@@ -44,6 +44,8 @@ class IBERFITAndroidNativeTelemetryRuntime(
     private var activeSource =
         ActiveSource.NONE
 
+    // Legacy field name: v2 requires remote command acceptance, not just enqueue.
+    private var wearControlRevision = 0L
     private var wearSessionQueued =
         false
 
@@ -148,7 +150,7 @@ class IBERFITAndroidNativeTelemetryRuntime(
 
         if (action == "start") {
             if (
-                commandExecutionId.isBlank()
+                !IBERFITWearPeerSession.validId(commandExecutionId) || active
             ) {
                 return
             }
@@ -165,9 +167,7 @@ class IBERFITAndroidNativeTelemetryRuntime(
                 ?: return
 
         if (
-            commandExecutionId.isNotBlank() &&
-            commandExecutionId !=
-                currentExecutionId
+            commandExecutionId != currentExecutionId
         ) {
             return
         }
@@ -257,7 +257,7 @@ class IBERFITAndroidNativeTelemetryRuntime(
             "start",
             newExecutionId
         ) {
-            sentToWatch ->
+            acceptedByWatch ->
             runtimeHandler.post {
                 if (
                     !active ||
@@ -267,16 +267,19 @@ class IBERFITAndroidNativeTelemetryRuntime(
                     return@post
                 }
 
-                if (sentToWatch) {
+                if (acceptedByWatch) {
                     diagnostics.record(
-                        "WEAR_START_QUEUED"
+                        "WEAR_START_ACCEPTED"
                     )
 
                     wearSessionQueued =
                         true
-
                     activeSource =
                         ActiveSource.WEAR_OS
+                    if (paused) {
+                        dataLayer.sendCommand("pause", newExecutionId)
+                        return@post
+                    }
 
                     armWearWatchdog(
                         expectedExecutionId =
@@ -286,11 +289,13 @@ class IBERFITAndroidNativeTelemetryRuntime(
                     )
                 } else {
                     diagnostics.record(
-                        "WEAR_START_NOT_QUEUED"
+                        "WEAR_START_NOT_ACCEPTED"
                     )
 
                     wearSessionQueued =
                         false
+                    // A timed-out transport send may still have reached the watch.
+                    dataLayer.sendCommand("stop", newExecutionId)
 
                     fallbackToPreferredBle(
                         expectedExecutionId =
@@ -570,6 +575,7 @@ class IBERFITAndroidNativeTelemetryRuntime(
         diagnostics.record(
             "RUNTIME_PAUSE"
         )
+        wearControlRevision++
 
         paused =
             true
@@ -599,6 +605,7 @@ class IBERFITAndroidNativeTelemetryRuntime(
         diagnostics.record(
             "RUNTIME_RESUME"
         )
+        val resumeRevision = ++wearControlRevision
 
         paused =
             false
@@ -618,21 +625,27 @@ class IBERFITAndroidNativeTelemetryRuntime(
                 "resume",
                 currentExecutionId
             ) {
-                queued ->
+                accepted ->
                 runtimeHandler.post {
                     if (
                         !active ||
                         paused ||
                         generation !=
                             resumeGeneration ||
+                        wearControlRevision != resumeRevision ||
                         executionId !=
                             currentExecutionId
                     ) {
                         return@post
                     }
 
-                    if (
-                        queued &&
+                    if (!accepted) {
+                        diagnostics.record("WEAR_RESUME_NOT_ACCEPTED")
+                        wearSessionQueued = false
+                        dataLayer.sendCommand("stop", currentExecutionId)
+                        if (activeSource == ActiveSource.WEAR_OS && !fallbackToPreferredBle(currentExecutionId)) activeSource = ActiveSource.NONE
+                    } else if (
+                        accepted &&
                         activeSource ==
                             ActiveSource.WEAR_OS
                     ) {
@@ -645,6 +658,8 @@ class IBERFITAndroidNativeTelemetryRuntime(
                     }
                 }
             }
+        } else if (activeSource == ActiveSource.NONE && !bleFallbackAttempted) {
+            fallbackToPreferredBle(currentExecutionId)
         }
     }
 
@@ -660,12 +675,15 @@ class IBERFITAndroidNativeTelemetryRuntime(
 
         cancelWearWatchdog()
 
-        if (wearSessionQueued) {
-            dataLayer.sendCommand(
-                "stop",
-                currentExecutionId
-            ) {
-                _ ->
+        // Keep the receiver until the correlated stop result or timeout. A new
+        // session must never be torn down by a late result from the old one.
+        val stopGeneration = generation
+        dataLayer.sendCommand("stop", currentExecutionId) { accepted ->
+            runtimeHandler.post {
+                if (generation == stopGeneration && !active) {
+                    diagnostics.record(if (accepted) "WEAR_STOP_ACCEPTED" else "WEAR_STOP_UNCONFIRMED")
+                    dataLayer.stopListening()
+                }
             }
         }
 
@@ -692,8 +710,6 @@ class IBERFITAndroidNativeTelemetryRuntime(
 
         executionId =
             null
-
-        dataLayer.stopListening()
     }
 
     private fun IBERFITHeartRateSample.toWebSample():
@@ -779,6 +795,7 @@ class IBERFITAndroidNativeTelemetryRuntime(
         }
 
     fun destroy() {
+        executionId?.let { dataLayer.sendCommand("stop", it) }
         diagnostics.record(
             "RUNTIME_DESTROY"
         )

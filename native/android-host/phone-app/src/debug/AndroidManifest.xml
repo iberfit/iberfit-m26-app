@@ -4,8 +4,32 @@
     <!-- Additional scopes only for local DEBUG exercise QA, not release. -->
     <uses-permission android:name="android.permission.health.READ_DISTANCE" />
     <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" />
+    <!-- Explicit native GPS proof, DEBUG only. No background-location grant. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:remove="android:maxSdkVersion" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- Debug-only label prevents confusion with the installed production app. -->
     <application android:label="IBERFIT Canary QA" tools:replace="android:label">
+        <!-- Internal authenticated candidate; no public entry or registered caller. -->
+        <service android:name=".Connected360AuthenticatedAthleticService" android:exported="false"
+            android:foregroundServiceType="location|connectedDevice" android:stopWithTask="true" />
+        <service android:name=".Connected360AthleticQaService" android:exported="false"
+            android:foregroundServiceType="location|connectedDevice" android:stopWithTask="true" />
+        <activity android:name=".Connected360AthleticQaActivity" android:exported="true" android:label="IBERFIT Athletic QA">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service android:name=".Connected360GpsQaService" android:exported="false"
+            android:foregroundServiceType="location" android:stopWithTask="true" />
+        <activity android:name=".Connected360GpsQaActivity" android:exported="true"
+            android:label="IBERFIT GPS QA">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".IBERFITBluetoothPhysicalE2EActivity"
             android:excludeFromRecents="true"

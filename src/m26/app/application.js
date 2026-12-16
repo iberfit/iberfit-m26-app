@@ -33,6 +33,14 @@ import {createDocumentConsentApi} from '../wearables/document-consent-api.js';
 import {createDocumentCoachApi} from '../wearables/document-coach-api.js';
 import {documentCoachReportScope,sameDocumentCoachScope,documentCoachApprovedPreview} from '../wearables/document-coach-panel.js';
 import {createWearableController} from '../wearables/controller.js';
+import {createFreeActivitySharingRoute} from '../activities/free-activity-sharing-route.js';
+import {createFreeActivityPanel} from '../activities/free-activity-panel.js';
+import {createFreeActivityOwnerRemote,freeActivityRpcQaAvailable} from '../activities/free-activity-supabase.js';
+import {createFreeActivityNativeHistoryHost} from '../activities/free-activity-native-history-host.js';
+import {createFreeActivityNativeBleBridge} from '../activities/free-activity-native-ble.js';
+import {createFreeActivityPilotRecovery} from '../activities/free-activity-pilot-recovery.js';
+import {createFreeActivityDeviceData} from '../activities/free-activity-recovery.js';
+import {createIndexedDbKeyValueStore} from '../platform/key-value-store.js';
 import {connected360CoachActivityView,connected360MultiProviderCoachActivityView,sameConnected360CoachScope} from '../wearables/v49-coach-activity-contract.js';
 import {confirmedCoachTrainingRows} from '../intelligence/next-session-prep.js';
 import {mergeV47DailyIntoClientProgress} from '../wearables/v47-progress-bridge.js';
@@ -500,7 +508,7 @@ export function preserveLoginInputsDuringMount(root,render){
   return restored;
 }
 
-export async function createM26Application({root=document.querySelector('#app'),runtimeConfig=globalThis.__IBERFIT_M26_RUNTIME__||{},locationLike=globalThis.location,historyLike=globalThis.history,connected360AppleCertificationHarness=false,connected360AndroidDetailCertificationHarness=false,connected360DualCoachCertificationHarness=false,connected360DocumentCertificationHarness=false}={}){
+export async function createM26Application({root=document.querySelector('#app'),runtimeConfig=globalThis.__IBERFIT_M26_RUNTIME__||{},locationLike=globalThis.location,historyLike=globalThis.history,connected360AppleCertificationHarness=false,connected360AndroidDetailCertificationHarness=false,connected360DualCoachCertificationHarness=false,connected360DocumentCertificationHarness=false,connectedLive360PilotHarness=false}={}){
   if(!root)throw new Error('M26_APP_ROOT_REQUIRED');
   const runtime=resolveM26Runtime(runtimeConfig,locationLike);const vault=createSessionVault({onPersistenceFailure:code=>reportSoftDiagnostic('session-vault-persistence',new Error(code))});
   const posthogObserver=createIberfitPosthogObserver({
@@ -513,6 +521,18 @@ export async function createM26Application({root=document.querySelector('#app'),
   const adminTransport=runtime.enabled?createAdminTransport({runtime}):null;
   let activeApplicationRole=null;
   let transport=null,session=null,store=createCanonicalStore(),catalog=null,mediaMap=null,shell=null,clientHistoryDemand=null,productivity=null,motion=null,guidance=null,onboarding=null,mediaExperience=null,avatarController=null,workflow=null,engagement=null,wearables=null,verification=null,sessionController=null,iriExternalReports=null,iriPhotogrammetry=null,iriReportGovernance=null,evolutionReportGovernance=null,rc39=null,communication=null,communicationService=null,admin=null,adminService=null,operationRepository=null,draftRepository=null,sessionTemplateRepository=null,telemetryOutbox=null,telemetryRemoteSync=null,telemetrySyncStop=null,commandBus=null,recoveryStore=null,recoveryCoordinator=null,protectedRecoveryReviewUi=null,connectivityStop=null,templateConnectivityStop=null,sessionForegroundRefresh=null,sessionUi=null,datedUi=null,authMode='login',recoverySession=null,loginBusy=false,refreshInFlight=null,refreshInFlightOwnerSession=null,deviceClearBusy=false,mfaState=null,sessionRetryAvailable=false,accountSecurityBusy=false,emailOtpSession=null;
+  let freeActivityPanel=null,freeActivitySharing=null;
+  // Explicit synthetic QA harness only. Never activated by a production flag.
+  const freeActivityPilotAllowed=()=>connectedLive360PilotHarness===true&&runtime.qaOnly===true&&runtime.canary===true&&
+    store.getSessionActorSnapshot().identity?.role==='client'&&String(session?.user?.email||'').trim().toLowerCase()==='qa.rc74.client-a@iberfit.cl';
+  function freeActivitySharingScope(){
+    if(connectedLive360PilotHarness!==true||!freeActivityRpcQaAvailable(runtime,runtimeConfig?.connectedLive360HistoryQaCertified))return null;
+    const state=store.getRouteAuthorizationSnapshot(),actor=state.identity,lease=hydrationLeaseFor(session);
+    if(!actor||actor.id!==session?.user?.id||!lease)return null;
+    if(freeActivityPilotAllowed()&&state.activeArea==='actividad')return {role:'client',actorId:actor.id,clientId:actor.clientId,lease};
+    if(actor.role==='coach'&&state.activeArea==='expediente'&&String(session?.user?.email||'').trim().toLowerCase()==='qa.rc74.coach@iberfit.cl'&&state.collections.clients.some(c=>c.id===state.selectedClientId&&hasTrainingService(c)))return {role:'coach',actorId:actor.id,clientId:state.selectedClientId,lease};
+    return null;
+  }
   let applicationMountGeneration=0;
   let progressiveControllerMountGeneration=0;
   let progressiveControllerMountPromise=null;
@@ -1206,7 +1226,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       ?datedUi.renderPanel():'';
     const detachedReviewAvailable=datedArea==='sesion'&&['client','coach'].includes(role)&&
       !sessionUi&&!datedUi?.hasBlockingWorkout()&&typeof recoveryCoordinator?.reviewDetachedConflicts==='function';
-    const markup=renderRouteView({...routeVm,detachedReviewAvailable,
+    const markup=renderRouteView({...routeVm,detachedReviewAvailable,freeActivityPilot:freeActivityPilotAllowed(),freeActivitySharing:Boolean(freeActivitySharingScope()),
       protectedRecoveryReviewAvailable:detachedReviewAvailable&&protectedRecoveryReviewUi?.available()===true,
       ...(role==='client'&&datedPanel?{qaDatedPanel:datedPanel}:{})});
     qaStage('rc64-route-html-ready');
@@ -2244,6 +2264,32 @@ export async function createM26Application({root=document.querySelector('#app'),
       if(store.getSessionActorSnapshot().identity?.role==='client'
         &&(isConnected360ProdNativeAvailable(globalThis)||wearables.appleForegroundQaReady?.()===true))
         wearables.queueNativeInitialSync();
+      if(freeActivityPilotAllowed()){
+        freeActivityPanel?.destroy();
+        const freeActivityLease=hydrationLeaseFor(session);
+        freeActivityPanel=createFreeActivityPanel({root,getIdentity:()=>{
+          const actor=store.getSessionActorSnapshot().identity;
+          return freeActivityPilotAllowed()&&actor.id===session?.user?.id?{role:'client',ownerId:actor.id,clientId:actor.clientId}:null;
+        },canStart:()=>!sessionUi&&!datedUi?.hasBlockingWorkout(),getCatalog:()=>catalog,autoArchiveFinished:true,
+          recoveryFactory:options=>createFreeActivityPilotRecovery({...options,projectRef:runtime.projectRef}),
+          sensorBridgeFactory:()=>freeActivityPilotAllowed()?createFreeActivityNativeBleBridge():null,
+          historySyncFactory:freeActivityRpcQaAvailable(runtime,runtimeConfig?.connectedLive360HistoryQaCertified)?options=>{
+            const getScope=()=>{
+              const actor=store.getSessionActorSnapshot().identity;
+              return freeActivityPilotAllowed()&&freeActivityLease===hydrationLeaseFor(session)&&actor?.id===session?.user?.id?{role:'client',actorId:actor.id,clientId:actor.clientId,lease:freeActivityLease}:null;
+            };
+            const nativeHistory=createFreeActivityNativeHistoryHost({runtime,enabled:runtimeConfig?.connectedLive360NativeHistoryQaCertified===true,
+              getScope,subscribeScope:store.subscribeInvalidation,getToken:currentToken,
+              captureEnabled:runtimeConfig?.connectedLive360NativeCaptureQaCertified===true,canCapture:options.canCapture});
+            try{return createFreeActivityOwnerRemote({...options,runtime,enabled:true,getScope,nativeHistory,
+              getToken:async()=>{await refreshSessionIfNeeded();return currentToken();}});}
+            catch(error){nativeHistory?.destroy();throw error;}
+          }:null});
+      }
+      if(connectedLive360PilotHarness===true&&freeActivityRpcQaAvailable(runtime,runtimeConfig?.connectedLive360HistoryQaCertified)){
+        freeActivitySharing?.destroy();
+        freeActivitySharing=createFreeActivitySharingRoute({root,runtime,getScope:freeActivitySharingScope,subscribeScope:store.subscribeInvalidation,getToken:async()=>{await refreshSessionIfNeeded();return currentToken();},ensureCoachAssurance:(token,userId)=>ensurePrivilegedActionAssurance({transport,token,userId,friendlyName:'IBERFIT · seguimiento deportivo'})});
+      }
       qaStage('rc64-wearables-post-login-mount-ready');
 
       const syncRepository=operationRepository;
@@ -2568,6 +2614,15 @@ export async function createM26Application({root=document.querySelector('#app'),
     const targets={operations:operationRepository,drafts:draftRepository,recovery:recoveryStore,
       telemetry:telemetryOutbox,wearables,sessionTemplates:sessionTemplateRepository,productivity};
     const isCurrent=()=>Boolean(ownerLease&&hydrationLeaseFor(session)===ownerLease&&workflow===ownerWorkflow&&draftRepository===targets.drafts);
+    // This encrypted namespace is created only for the synthetic Canary pilot.
+    // Include it even when the harness is subsequently disabled or the role
+    // changes, so "clear device" does not silently leave an activity behind.
+    if(runtime.qaOnly===true&&runtime.canary===true&&String(session?.user?.email||'').trim().toLowerCase()==='qa.rc74.client-a@iberfit.cl'){
+      const data=()=>createFreeActivityDeviceData({ownerId:preferenceScope,projectRef:runtime.projectRef,storage:createIndexedDbKeyValueStore(),isCurrent});
+      targets.encryptedRecovery={inspectPending:()=>data().inspectPending(),clearOwner:async()=>{
+        if(!isCurrent())return false;const panel=freeActivityPanel;freeActivityPanel=null;await panel?.destroy();if(!isCurrent())return false;return data().clearOwner();
+      }};
+    }
     deviceClearBusy=true;
     try{
       await workflow?.flushLocalDrafts?.();
@@ -2602,7 +2657,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       deviceClearBusy=false;
     }
   }
-  function destroyControllers({preserveWorkflowDrafts=true}={}){roleSwitchGeneration++;roleSwitchBusy=false;invalidateSessionPdfExport();protectedRecoveryReviewUi?.destroy();protectedRecoveryReviewUi=null;commandBus?.dispose?.();firstSessionEntryReplay.cancel();datedUi?.destroy?.();datedUi=null;clientHistoryDemand?.destroy?.();clientHistoryDemand=null;workspaceEntryGate.cancel();cancelProgressiveControllerMounts();if(preserveWorkflowDrafts)void workflow?.flushLocalDrafts?.();if(root?.dataset){delete root.dataset.m26Interactive;delete root.dataset.m26SessionEntryReady;}telemetrySyncStop?.();telemetrySyncStop=null;templateConnectivityStop?.();templateConnectivityStop=null;connectivityStop?.();connectivityStop=null;iriExternalReports?.destroy?.();iriPhotogrammetry?.destroy?.();sessionController?.destroy?.();admin?.destroy?.();communication?.destroy?.();rc39?.destroy?.();verification?.destroy?.();engagement?.destroy?.();wearables?.destroy?.();mediaExperience?.destroy?.();avatarController?.destroy?.();onboarding?.destroy?.();guidance?.destroy?.();motion?.destroy?.();productivity?.destroy?.();workflow?.destroy?.();shell?.destroy?.();iriExternalReports=null;iriPhotogrammetry=null;iriReportGovernance=null;admin=null;adminService=null;communication=null;communicationService=null;rc39=null;sessionController=verification=wearables=engagement=workflow=mediaExperience=avatarController=onboarding=guidance=motion=productivity=shell=null;sessionUi=null;operationRepository=draftRepository=sessionTemplateRepository=commandBus=recoveryStore=recoveryCoordinator=null;telemetryRemoteSync=telemetryOutbox=null;root.removeEventListener('click',guardSessionNavigation,true);root.removeEventListener('m26:logout',onLogout);root.removeEventListener('m26:logout-all-sessions',onLogoutAllSessions);root.removeEventListener('m26:logout-and-clear-device',onLogoutAndClearDevice);root.removeEventListener('m26:account-password-recovery',onAccountPasswordRecoveryEvent);root.removeEventListener('m26:switch-role',onSwitchRole);root.removeEventListener('m26:open-session-builder',onOpenBuilderEvent);root.removeEventListener('m26:proposal-draft',onProposalDraftEvent);root.removeEventListener('m26:start-session',onStartSessionEvent);root.removeEventListener('m26:inspect-operation',onInspectOperation);}
+  function destroyControllers({preserveWorkflowDrafts=true}={}){roleSwitchGeneration++;roleSwitchBusy=false;invalidateSessionPdfExport();freeActivityPanel?.destroy();freeActivityPanel=null;freeActivitySharing?.destroy();freeActivitySharing=null;protectedRecoveryReviewUi?.destroy();protectedRecoveryReviewUi=null;commandBus?.dispose?.();firstSessionEntryReplay.cancel();datedUi?.destroy?.();datedUi=null;clientHistoryDemand?.destroy?.();clientHistoryDemand=null;workspaceEntryGate.cancel();cancelProgressiveControllerMounts();if(preserveWorkflowDrafts)void workflow?.flushLocalDrafts?.();if(root?.dataset){delete root.dataset.m26Interactive;delete root.dataset.m26SessionEntryReady;}telemetrySyncStop?.();telemetrySyncStop=null;templateConnectivityStop?.();templateConnectivityStop=null;connectivityStop?.();connectivityStop=null;iriExternalReports?.destroy?.();iriPhotogrammetry?.destroy?.();sessionController?.destroy?.();admin?.destroy?.();communication?.destroy?.();rc39?.destroy?.();verification?.destroy?.();engagement?.destroy?.();wearables?.destroy?.();mediaExperience?.destroy?.();avatarController?.destroy?.();onboarding?.destroy?.();guidance?.destroy?.();motion?.destroy?.();productivity?.destroy?.();workflow?.destroy?.();shell?.destroy?.();iriExternalReports=null;iriPhotogrammetry=null;iriReportGovernance=null;admin=null;adminService=null;communication=null;communicationService=null;rc39=null;sessionController=verification=wearables=engagement=workflow=mediaExperience=avatarController=onboarding=guidance=motion=productivity=shell=null;sessionUi=null;operationRepository=draftRepository=sessionTemplateRepository=commandBus=recoveryStore=recoveryCoordinator=null;telemetryRemoteSync=telemetryOutbox=null;root.removeEventListener('click',guardSessionNavigation,true);root.removeEventListener('m26:logout',onLogout);root.removeEventListener('m26:logout-all-sessions',onLogoutAllSessions);root.removeEventListener('m26:logout-and-clear-device',onLogoutAndClearDevice);root.removeEventListener('m26:account-password-recovery',onAccountPasswordRecoveryEvent);root.removeEventListener('m26:switch-role',onSwitchRole);root.removeEventListener('m26:open-session-builder',onOpenBuilderEvent);root.removeEventListener('m26:proposal-draft',onProposalDraftEvent);root.removeEventListener('m26:start-session',onStartSessionEvent);root.removeEventListener('m26:inspect-operation',onInspectOperation);}
 async function onAccountPasswordRecovery(){
   if(accountSecurityBusy||!session?.user?.email||!runtime.enabled)return false;
   accountSecurityBusy=true;

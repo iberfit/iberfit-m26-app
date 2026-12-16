@@ -22,6 +22,8 @@ on:
       - 'supabase/migrations/20261015151000_m44_privileged_assurance_fence_v1.sql'
       - 'qa/sql/gx-reassessment/**'
       - 'scripts/data-safety/gx_reassessment_isolated_pg17.sh'
+      - 'qa/sql/connected-live360-postgres-*.sql'
+      - 'scripts/data-safety/connected_live360_history_isolated_pg17.sh'
       - 'scripts/data-safety/run_disposable_pg17_ci.sh'
       - '.github/workflows/m26-c-connected360-isolated-pg17.yml'
   push:
@@ -47,6 +49,8 @@ on:
       - 'supabase/migrations/20261015151000_m44_privileged_assurance_fence_v1.sql'
       - 'qa/sql/gx-reassessment/**'
       - 'scripts/data-safety/gx_reassessment_isolated_pg17.sh'
+      - 'qa/sql/connected-live360-postgres-*.sql'
+      - 'scripts/data-safety/connected_live360_history_isolated_pg17.sh'
       - 'scripts/data-safety/run_disposable_pg17_ci.sh'
       - '.github/workflows/m26-c-connected360-isolated-pg17.yml'
 permissions:
@@ -87,3 +91,11 @@ jobs:
       - name: Install exact reassessment guards and draft patch on synthetic PG17
         shell: bash
         run: bash scripts/data-safety/run_disposable_pg17_ci.sh scripts/data-safety/gx_reassessment_isolated_pg17.sh
+  isolated-pg17-free-activity-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate exact CL360 candidate, consent, atomic writes and access closure
+        shell: bash
+        run: bash scripts/data-safety/run_disposable_pg17_ci.sh scripts/data-safety/connected_live360_history_isolated_pg17.sh

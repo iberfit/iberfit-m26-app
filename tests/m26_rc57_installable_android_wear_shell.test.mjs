@@ -37,8 +37,10 @@ test("RC57 usa versionCode distinto por factor de forma", () => {
   assert.equal(Number.isInteger(wearVersion), true);
   assert.notEqual(phoneVersion, wearVersion);
 
-  // Wear remains on the RC57 shell identity while Phone advances independently.
-  assert.equal(wearVersion, 265702);
+  // Wear version increases independently when its native binary changes.
+  assert.equal(wearVersion, 265703);
+  assert.match(phone, /applicationIdSuffix = "\.qa"/);
+  assert.match(wear, /applicationIdSuffix = "\.qa"/);
 });
 
 test("RC57 Wear conserva Health Services y permiso de FC", () => {

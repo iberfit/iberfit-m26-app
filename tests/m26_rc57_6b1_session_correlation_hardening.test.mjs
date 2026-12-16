@@ -51,21 +51,16 @@ test("RC57.6B.1 consulta el ejercicio actual antes de iniciar", () => {
   assert.match(source, /getCurrentExerciseInfoAsync\(\)/);
   assert.match(
     source,
-    /info\.exerciseType == ExerciseType\.UNKNOWN/
+    /info\.exerciseTrackedStatus == ExerciseTrackedStatus\.NO_EXERCISE_IN_PROGRESS/
   );
 });
 
-test("RC57.6B.1 termina un ejercicio propio previo antes del nuevo", () => {
+test("RC57.6B.1 no termina ejercicios ajenos o sin correlación antes del nuevo", () => {
   const source = provider();
-
-  assert.match(
-    source,
-    /val endFuture = exerciseClient\.endExerciseAsync\(\)/
-  );
-  assert.match(
-    source,
-    /beginFreshExercise\(generation, context\)/
-  );
+  const reconcile = source.slice(source.indexOf("private fun reconcileThenBeginExercise"), source.indexOf("private fun beginFreshExercise"));
+  assert.doesNotMatch(reconcile, /endExerciseAsync/);
+  assert.match(reconcile, /EXERCISE_ALREADY_IN_PROGRESS/);
+  assert.match(reconcile, /beginFreshExercise\(generation, context\)/);
 });
 
 test("RC57.6B.1 protege callbacks async con generación de start", () => {
@@ -78,11 +73,7 @@ test("RC57.6B.1 protege callbacks async con generación de start", () => {
 
 test("RC57.6B.1 un ENDED previo no borra el contexto pendiente", () => {
   const source = provider();
-
-  assert.match(
-    source,
-    /if \(!pendingStart\) \{\s*sessionContext = null/s
-  );
+  assert.match(source, /if \(exerciseStarted && !pendingStart && !endInFlight && !endUnconfirmed\) \{[\s\S]*?sessionContext = null/);
 });
 
 test("RC57.6B.1 mantiene arquitectura independiente de marca", () => {

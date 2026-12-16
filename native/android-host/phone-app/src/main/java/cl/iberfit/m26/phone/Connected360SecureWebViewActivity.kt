@@ -55,6 +55,10 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
         (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0
     }
     private var browser: WebView? = null
+    private var freeBleQa: Connected360FreeBleQaChannel? = null
+    private var nativeBindingQa: Connected360NativeBindingQaChannel? = null
+    private var nativeCaptureQa: Connected360NativeBindingQaChannel? = null
+    private var freeGpsQa: Connected360FreeGpsQaChannel? = null
     private lateinit var status: TextView
     private var oneReadApproved = false
     private var approvedAtElapsedMs: Long? = null
@@ -211,6 +215,8 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                     uri.scheme, uri.host, uri.port, uri.userInfo, true, production
                 )
                 if (!allowed) {
+                    freeBleQa?.retire()
+                    freeGpsQa?.retire(); nativeBindingQa?.retire(); nativeCaptureQa?.retire()
                     resetReadApproval()
                     readFence.retire()
                     pdfExport.retire()
@@ -223,6 +229,8 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                 return !allowed
             }
             override fun onPageStarted(target: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                freeBleQa?.retire()
+                freeGpsQa?.retire(); nativeBindingQa?.retire(); nativeCaptureQa?.retire()
                 resetReadApproval()
                 readFence.retire()
                 requestIds.clear()
@@ -234,6 +242,7 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                 }
             }
             override fun onReceivedError(target: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) { freeBleQa?.retire(); freeGpsQa?.retire(); nativeBindingQa?.retire(); nativeCaptureQa?.retire() }
                 if (production && request.isForMainFrame) {
                     resetReadApproval()
                     readFence.retire()
@@ -244,6 +253,8 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                 }
             }
             override fun onReceivedSslError(target: WebView, handler: SslErrorHandler, error: SslError) {
+                freeBleQa?.retire()
+                freeGpsQa?.retire(); nativeBindingQa?.retire(); nativeCaptureQa?.retire()
                 resetReadApproval()
                 readFence.retire()
                 pdfExport.retire()
@@ -295,7 +306,9 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                     if (requestIds.size > 128) requestIds.remove(requestIds.first())
                     when (action) {
                         "health.permissions" -> {
-                            if (production && !readInFlight) {
+                            // A deliberate permission review takes priority over a silent read.
+                            // Retire the read's page lease before opening the OS screen.
+                            if (production && !healthPermissionReturnPending) {
                                 val metrics = request.optJSONArray("metrics")
                                 val values = if (metrics == null) emptyList() else
                                     (0 until metrics.length()).map { metrics.optString(it) }
@@ -499,10 +512,11 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                             scope.launch {
                                 try {
                                     val (readData, nextHistoryPage) = Connected360ReadBudget.run {
-                                        if (HealthConnectClient.getSdkStatus(
-                                                this@Connected360SecureWebViewActivity
-                                            ) != HealthConnectClient.SDK_AVAILABLE) {
-                                            throw IllegalStateException("M26_HEALTH_CONNECT_UNAVAILABLE")
+                                        when (HealthConnectClient.getSdkStatus(this@Connected360SecureWebViewActivity)) {
+                                            HealthConnectClient.SDK_AVAILABLE -> Unit
+                                            HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED ->
+                                                throw Connected360ReadFailure(Connected360ReadFailureReason.UPDATE_REQUIRED)
+                                            else -> throw Connected360ReadFailure(Connected360ReadFailureReason.UNAVAILABLE)
                                         }
                                         val client = HealthConnectClient.getOrCreate(
                                             this@Connected360SecureWebViewActivity
@@ -517,7 +531,7 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                                                     .all { it in osPermissions }
                                         }
                                         if (allowed.isEmpty()) {
-                                            throw IllegalStateException("M26_HEALTH_PERMISSION_REQUIRED")
+                                            throw Connected360ReadFailure(Connected360ReadFailureReason.PERMISSION_REQUIRED)
                                         }
                                         if (historyLease != null && historyLease.allowed != allowed)
                                             throw IllegalStateException("M26_HEALTH_V46_CURSOR_INVALID")
@@ -622,8 +636,8 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                                     if (readFence.isCurrent(documentLease) &&
                                         browser === view && !isFinishing && !isDestroyed &&
                                         trustedTopPage(view)) {
-                                        replyError(replyProxy, id, if(error.message=="M26_HEALTH_V46_CURSOR_INVALID")
-                                            "M26_HEALTH_V46_CURSOR_INVALID" else "M26_HEALTH_PERMISSION_OR_READ_FAILED")
+                                        val code = connected360ReadFailureCode(error, production)
+                                        replyError(replyProxy, id, code)
                                         status.text = "Lectura V46 no disponible. Revisa permisos y vuelve a intentar."
                                     }
                                 } finally {
@@ -665,6 +679,58 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                 }
             }
         )
+        // Isolated debug pilot: production never exposes this channel.
+        if (!production) {
+            freeBleQa = Connected360FreeBleQaChannel(this, view) {
+                !isFinishing && !isDestroyed && browser === view && hasWindowFocus() && trustedTopPage(view)
+            }
+            root.addView(Button(this).apply {
+                text = "Habilitar pulsómetro de prueba (QA)"
+                setOnClickListener {
+                    status.text = if (freeBleQa?.arm() == true) "Pulsómetro de prueba habilitado para esta página."
+                        else "Selecciona y prueba un pulsómetro preferido en el banco Bluetooth QA primero."
+                }
+            })
+            freeGpsQa = Connected360FreeGpsQaChannel(this, view) {
+                !isFinishing && !isDestroyed && browser === view && hasWindowFocus() && trustedTopPage(view)
+            }
+            root.addView(Button(this).apply {
+                text = "Habilitar GPS nativo de prueba (QA)"
+                setOnClickListener {
+                    status.text = if (freeGpsQa?.arm() == true) "GPS nativo de prueba habilitado para esta página."
+                        else "Concede ubicación precisa y notificaciones desde IBERFIT GPS QA primero."
+                }
+            })
+        }
+        if (!production) {
+            nativeBindingQa = Connected360NativeBindingQaChannel(this, view) {
+                !isFinishing && !isDestroyed && browser === view && hasWindowFocus() && trustedTopPage(view)
+            }
+            nativeCaptureQa = Connected360NativeBindingQaChannel(this, view, captureOnly = true) {
+                !isFinishing && !isDestroyed && browser === view && hasWindowFocus() && trustedTopPage(view)
+            }
+            root.addView(Button(this).apply {
+                text = "Solicitar caminata GPS autenticada (QA, primer plano)"
+                setOnClickListener {
+                    status.text = if (nativeCaptureQa?.armCapture(this@Connected360SecureWebViewActivity) == true) "Solicitando autorización QA; no indica captura iniciada."
+                        else "No se pudo solicitar la captura QA."
+                }
+            })
+            root.addView(Button(this).apply {
+                text = "Finalizar caminata autenticada (QA)"
+                setOnClickListener {
+                    status.text = if (nativeCaptureQa?.finishCapture(this@Connected360SecureWebViewActivity) == true) "Finalización solicitada; comprueba el historial."
+                        else "No hay una captura QA que pueda finalizarse."
+                }
+            })
+            root.addView(Button(this).apply {
+                text = "Habilitar historial deportivo privado (QA)"
+                setOnClickListener {
+                    status.text = if (nativeBindingQa?.armHistory() == true) "Lectura de historial QA habilitada para esta página."
+                        else "No se pudo habilitar el historial privado."
+                }
+            })
+        }
         root.addView(view, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
@@ -710,13 +776,33 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) { nativeBindingQa?.retire(); nativeCaptureQa?.retire() }
+    }
+
+    override fun onPause() {
+        freeBleQa?.retire()
+        freeGpsQa?.retire(); nativeBindingQa?.retire(); nativeCaptureQa?.retire()
+        super.onPause()
+    }
+
     override fun onStop() {
+        freeBleQa?.retire()
+        freeGpsQa?.retire(); nativeBindingQa?.retire(); nativeCaptureQa?.retire()
         resetReadApproval()
         readFence.retire()
         super.onStop()
     }
 
     override fun onDestroy() {
+        freeBleQa?.destroy()
+        nativeBindingQa?.destroy()
+        nativeCaptureQa?.destroy(); nativeCaptureQa = null
+        nativeBindingQa = null
+        freeGpsQa?.destroy()
+        freeGpsQa = null
+        freeBleQa = null
         workoutHistoryLeases.clear()
         pdfExpiryHandler.removeCallbacks(pdfExpire)
         pdfExport.retire()

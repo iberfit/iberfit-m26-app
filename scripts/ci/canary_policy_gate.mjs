@@ -240,10 +240,12 @@ const SPECIALIZED_GATES=Object.freeze([
    "supabase/migrations/20261015151000_m44_privileged_assurance_fence_v1.sql",
    "qa/sql/gx-reassessment/**",
    "scripts/data-safety/gx_reassessment_isolated_pg17.sh",
+   "qa/sql/connected-live360-postgres-*.sql",
+   "scripts/data-safety/connected_live360_history_isolated_pg17.sh",
    "scripts/data-safety/run_disposable_pg17_ci.sh",
    ".github/workflows/m26-c-connected360-isolated-pg17.yml",
   ],
-  checks:["isolated-pg17-roles-and-rollback","isolated-pg17-provider-release-chain","isolated-pg17-document-consent","isolated-pg17-reassessment"]},
+  checks:["isolated-pg17-roles-and-rollback","isolated-pg17-provider-release-chain","isolated-pg17-document-consent","isolated-pg17-reassessment","isolated-pg17-free-activity-history"]},
  {workflow:".github/workflows/connected360-android-native-qa.yml",
   paths:[
    "native/android-health-connect/**",

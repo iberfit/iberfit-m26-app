@@ -10,8 +10,16 @@ android {
         applicationId = "cl.iberfit.m26"
         minSdk = 30
         targetSdk = 36
-        versionCode = 265702
-        versionName = "26.57.1-wear"
+        versionCode = 265703
+        versionName = "26.57.2-wear"
+    }
+
+    // The phone DEBUG host already uses this suffix. Both peers must have
+    // identical application IDs and signing certificates for Wear Data Layer.
+    buildTypes {
+        getByName("debug") {
+            applicationIdSuffix = ".qa"
+        }
     }
 
     sourceSets {
