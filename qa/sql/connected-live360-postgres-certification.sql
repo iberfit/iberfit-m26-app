@@ -67,7 +67,22 @@ SELECT public.cl360_test_denied('native-binding-authority',:'native_req'::jsonb|
 SELECT public.cl360_test_denied('native-binding-authority',jsonb_set(:'native_req'::jsonb,'{challenge}','"short"'),'42501','native binding rejects invalid challenge');
 SELECT public.cl360_test_denied('native-binding-authority',jsonb_set(:'native_req'::jsonb,'{clientId}','"00000000-0000-4000-8000-000000000011"'),'42501','native binding rejects foreign client');
 
+-- CPI67: reproduce the missing canonical QA assignment in this disposable
+-- fixture only. Legacy linkage alone is not authorization. Creating a row
+-- is a fixture transition, not a test of the hosted Admin/WebAuthn command.
+RESET ROLE;
+DELETE FROM public.iberfit_coach_client_assignments WHERE id='00000000-0000-4000-8000-000000000030';
+SET LOCAL ROLE authenticated;
+SELECT public.cl360_test_assert(jsonb_array_length(public.iberfit_free_activity_v1('recipients',jsonb_build_object('clientId',:'owner_req'::jsonb->>'clientId'))->'recipients')=0,'missing canonical assignment hides recipient');
+SELECT public.cl360_test_denied('grant',:'coach_req'::jsonb,'42501','legacy assignment alone denies coach grant');
+SELECT public.cl360_test_denied('set-grant',:'coach_req'::jsonb||'{"expectedRevision":1,"allowed":true,"expectedCoachId":"00000000-0000-4000-8000-000000000003","expectedAssignmentRevision":1}','42501','missing canonical assignment denies sharing consent');
+SELECT public.cl360_test_assert((public.iberfit_free_activity_v1('grant',:'owner_req'::jsonb)->>'allowed')='false','owner grant remains independent without canonical assignment');
+RESET ROLE;
+INSERT INTO public.iberfit_coach_client_assignments(id,coach_user_id,client_id,status,starts_at,ends_at,revision)
+VALUES ('00000000-0000-4000-8000-000000000030','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000010','active',current_date-1,null,1);
+SET LOCAL ROLE authenticated;
 SELECT public.cl360_test_assert((public.iberfit_free_activity_v1('recipients',jsonb_build_object('clientId',:'owner_req'::jsonb->>'clientId'))->'recipients'->0->>'assignmentId')='00000000-0000-4000-8000-000000000030','owner recipient discovery');
+SELECT public.cl360_test_assert((public.iberfit_free_activity_v1('grant',:'coach_req'::jsonb)->>'allowed')='false','new assignment alone does not authorize sharing');
 SELECT public.cl360_test_assert((public.iberfit_free_activity_v1('set-grant',:'owner_req'::jsonb||'{"expectedRevision":1,"allowed":true}')->>'revision')='2','owner CAS');
 SELECT public.cl360_test_denied('set-grant',:'owner_req'::jsonb||'{"expectedRevision":1,"allowed":false}','40001','stale CAS');
 SELECT public.cl360_test_assert(NOT has_table_privilege(current_user,'private.cl360_history_v1','SELECT'),'no direct history read');
@@ -111,8 +126,15 @@ SELECT public.cl360_test_assert((public.iberfit_free_activity_v1('recipients',js
 SELECT public.cl360_test_denied('set-grant',:'coach_req'::jsonb||'{"expectedRevision":2,"allowed":false,"expectedCoachId":"00000000-0000-4000-8000-000000000003","expectedAssignmentRevision":1}','42501','coach cannot mutate consent');
 SELECT public.cl360_test_assert((SELECT jsonb_array_length(x->'rows')=1 AND NOT ((x->'rows'->0) ? 'heartRate') AND NOT ((x->'rows'->0) ? 'summary') FROM (SELECT public.iberfit_free_activity_v1('coach-history',:'coach_req'::jsonb||'{"consentRevision":2,"cursor":null,"limit":10}') x) q),'coach summary excludes biometrics');
 RESET ROLE;
-UPDATE public.iberfit_coach_client_assignments SET revision=2;
+UPDATE public.iberfit_coach_client_assignments SET status='ended',revision=2 WHERE id='00000000-0000-4000-8000-000000000030';
 SET LOCAL ROLE authenticated;
+SELECT public.cl360_test_denied('grant',:'coach_req'::jsonb,'42501','ended canonical assignment denies prior grant');
+SELECT public.cl360_test_denied('coach-history',:'coach_req'::jsonb||'{"consentRevision":2,"cursor":null,"limit":10}','42501','ended canonical assignment denies prior history');
+SELECT public.cl360_test_assert(jsonb_array_length(public.iberfit_free_activity_v1('recipients',jsonb_build_object('clientId',:'owner_req'::jsonb->>'clientId'))->'recipients')=0,'ended canonical assignment hides recipient');
+RESET ROLE;
+UPDATE public.iberfit_coach_client_assignments SET status='active' WHERE id='00000000-0000-4000-8000-000000000030' AND revision=2;
+SET LOCAL ROLE authenticated;
+SELECT public.cl360_test_denied('coach-history',:'coach_req'::jsonb||'{"consentRevision":2,"cursor":null,"limit":10}','42501','reactivated assignment cannot reuse old consent');
 SELECT public.cl360_test_assert((public.iberfit_free_activity_v1('grant',:'coach_req'::jsonb)->>'allowed')='false','assignment revision invalidates consent');
 RESET ROLE;
 DELETE FROM auth.sessions WHERE user_id='00000000-0000-4000-8000-000000000003';
