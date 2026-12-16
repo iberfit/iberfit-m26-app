@@ -11,6 +11,11 @@ on:
       - "native/android/health-connect/**"
       - "tests/m26_rc59_2_historical_device_acquisition.test.mjs"
       - "native/android-host/phone-app/**"
+      - "native/android-host/wear-app/**"
+      - "native/android/wear/**"
+      - "native/android/ble/**"
+      - "native/android/runtime/**"
+      - "native/android/heart-rate/**"
       - "src/m26/wearables/qa-native-channel.js"
       - "src/m26/wearables/qa-native-import.js"
       - "src/m26/wearables/controller.js"
@@ -34,6 +39,11 @@ on:
       - "native/android-health-connect/**"
       - "native/android/health-connect/**"
       - "native/android-host/phone-app/**"
+      - "native/android-host/wear-app/**"
+      - "native/android/wear/**"
+      - "native/android/ble/**"
+      - "native/android/runtime/**"
+      - "native/android/heart-rate/**"
       - "src/m26/wearables/qa-native-channel.js"
       - "src/m26/wearables/qa-native-import.js"
       - "src/m26/wearables/controller.js"
@@ -122,7 +132,7 @@ jobs:
         with:
           gradle-version: "9.5.0"
       - name: Compile existing native phone host with Health Connect permission screen
-        run: gradle --no-daemon -p native/android-host :phone-app:testDebugUnitTest :phone-app:assembleDebug :phone-app:assembleRelease
+        run: gradle --no-daemon -p native/android-host :phone-app:testDebugUnitTest :phone-app:assembleDebug :phone-app:assembleRelease :wear-app:assembleDebug
       - name: Assert authenticated QA handoff never grants remote consent
         shell: bash
         run: |
@@ -169,6 +179,43 @@ jobs:
           ! grep -Fq "package: name='cl.iberfit.m26.qa'" /tmp/iberfit-connected360-normal-badging.txt
           grep -Fq "application-label:'IBERFIT'" /tmp/iberfit-connected360-normal-badging.txt
 
+      - name: Verify paired QA phone and Wear OS APK identity and signer
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          TOOLS="${ANDROID_HOME}/build-tools/36.0.0"
+          AAPT="$TOOLS/aapt"
+          SIGNER="$TOOLS/apksigner"
+          test -x "$AAPT"
+          test -x "$SIGNER"
+          PHONE=native/android-host/phone-app/build/outputs/apk/debug/phone-app-debug.apk
+          WATCH=native/android-host/wear-app/build/outputs/apk/debug/wear-app-debug.apk
+          test -s "$PHONE"
+          test -s "$WATCH"
+          "$AAPT" dump badging "$WATCH" > /tmp/iberfit-wear-qa-badging.txt
+          grep -Fq "package: name='cl.iberfit.m26.qa'" /tmp/iberfit-wear-qa-badging.txt
+          grep -Fq "android.hardware.type.watch" /tmp/iberfit-wear-qa-badging.txt
+          "$SIGNER" verify --print-certs "$PHONE" > /tmp/iberfit-phone-cert.txt
+          "$SIGNER" verify --print-certs "$WATCH" > /tmp/iberfit-wear-cert.txt
+          test "$(grep -cE '^Signer #[0-9]+ certificate SHA-256 digest:' /tmp/iberfit-phone-cert.txt)" = 1
+          test "$(grep -cE '^Signer #[0-9]+ certificate SHA-256 digest:' /tmp/iberfit-wear-cert.txt)" = 1
+          CERT="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' /tmp/iberfit-phone-cert.txt)"
+          test "$CERT" = "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' /tmp/iberfit-wear-cert.txt)"
+          [[ "$CERT" =~ ^[a-fA-F0-9]{64}$ ]]
+          sha256sum "$WATCH" > "${WATCH}.sha256"
+          export PHONE WATCH CERT
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          import path from 'node:path';
+          const sourceSha=process.env.GITHUB_SHA;
+          if(!/^[a-f0-9]{40}$/.test(sourceSha||''))throw Error('QA_PAIR_SHA_INVALID');
+          const artifact=file=>({name:path.basename(file),sha256:crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')});
+          const evidence={schema:'iberfit.connected360.qa-apk-pair.v1',sourceSha,sourceRef:process.env.GITHUB_REF_NAME,event:process.env.GITHUB_EVENT_NAME,applicationId:'cl.iberfit.m26.qa',signerSha256:process.env.CERT.toLowerCase(),phone:artifact(process.env.PHONE),watch:artifact(process.env.WATCH),qaOnly:true,releaseCandidate:false,remoteHealthSync:false,physicalCertified:false};
+          fs.writeFileSync('CONNECTED360_QA_APK_PAIR.json',JSON.stringify(evidence,null,2)+'\n');
+          NODE
+
       # Downloadable only through the repository's GitHub Actions permissions.
       # This is a DEBUG Canary test package, never a release candidate.
       - name: Stamp isolated Canary Android QA APK
@@ -191,6 +238,9 @@ jobs:
             native/android-host/phone-app/build/outputs/apk/debug/phone-app-debug.apk
             native/android-host/phone-app/build/outputs/apk/debug/phone-app-debug.apk.sha256
             native/android-host/phone-app/build/outputs/apk/debug/phone-app-debug.apk.provenance.json
+            native/android-host/wear-app/build/outputs/apk/debug/wear-app-debug.apk
+            native/android-host/wear-app/build/outputs/apk/debug/wear-app-debug.apk.sha256
+            CONNECTED360_QA_APK_PAIR.json
           retention-days: 3
           if-no-files-found: error
 
