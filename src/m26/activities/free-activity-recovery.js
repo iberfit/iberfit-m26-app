@@ -35,7 +35,7 @@ export function createFreeActivityRecovery({identity,getIdentity,projectRef,stor
     (nativeCipher?keyVault!=null||typeof nativeCipher.acquireRecoveryLease!=='function':typeof keyVault?.acquireRecoveryLease!=='function')||!cryptoImpl?.subtle||!cryptoImpl?.getRandomValues)fail('CONFIG_INVALID');
   const owner=Object.freeze({role:'client',ownerId:identity.ownerId,clientId:identity.clientId});
   const aad=encoder.encode(`IBERFIT|free-activity|v1|${projectRef}|${owner.ownerId}|${owner.clientId}`);
-  let disposed=false;
+  let disposed=false,storageKey=null;
   function assertOwner(){if(disposed||!same(owner,getIdentity()))fail('OWNER_CHANGED');}
   function begin(){assertOwner();
     if(nativeCipher){const lease=nativeCipher.acquireRecoveryLease({ownerId:owner.ownerId,clientId:owner.clientId,projectRef});
@@ -44,7 +44,14 @@ export function createFreeActivityRecovery({identity,getIdentity,projectRef,stor
     const lease=keyVault.acquireRecoveryLease({ownerId:owner.ownerId,projectRef});
     if(lease?.key?.extractable!==false||lease.key.algorithm?.name!=='AES-GCM'||lease.key.algorithm?.length!==256||typeof lease.isCurrent!=='function')fail('KEY_INVALID');
     const check=()=>{assertOwner();if(!lease.isCurrent())fail('KEY_CHANGED');};check();return {key:lease.key,check};}
-  async function keyFor(){return (await ownerPrefix(owner.ownerId,projectRef,cryptoImpl))+hex(new Uint8Array(await cryptoImpl.subtle.digest('SHA-256',aad)));}
+  // Only the deterministic storage address is memoized, never a key lease,
+  // decrypted checkpoint or rejected/in-flight promise. Every caller still
+  // checks the current owner and lease before accessing storage.
+  async function keyFor(){
+    if(storageKey!==null)return storageKey;
+    const value=(await ownerPrefix(owner.ownerId,projectRef,cryptoImpl))+hex(new Uint8Array(await cryptoImpl.subtle.digest('SHA-256',aad)));
+    if(!disposed)storageKey=value;return value;
+  }
   async function decrypt(raw,lease){
     if(typeof raw!=='string'||raw.length>MAX_BYTES*2)fail('CIPHERTEXT_INVALID');let envelope;
     try{envelope=JSON.parse(raw);}catch{fail('CIPHERTEXT_INVALID');}
@@ -118,5 +125,5 @@ export function createFreeActivityRecovery({identity,getIdentity,projectRef,stor
     }
     lease.check();return Object.freeze(records.sort((a,b)=>b.endedAt-a.endedAt||a.id.localeCompare(b.id)));
   }
-  return Object.freeze({load,save,discard,...(historyAvailable?{archive,history}:{}),destroy(){disposed=true;}});
+  return Object.freeze({load,save,discard,...(historyAvailable?{archive,history}:{}),destroy(){disposed=true;storageKey=null;}});
 }
