@@ -3,7 +3,7 @@ import path from 'node:path';
 import {chromium} from '@playwright/test';
 import {MAX_CANARY_EDGE_ATTEMPTS,isRetryableCanaryStaticFailure} from './m43-canary-edge-policy.mjs';
 import {navigateCanaryLiveForCertification} from './canary-live-navigation.mjs';
-import {buildCanaryImportFailureEvidence} from './canary-import-evidence.mjs';
+import {buildCanaryImportFailureEvidence,classifyCanaryModuleMime} from './canary-import-evidence.mjs';
 
 const CANARY_ORIGIN='https://m26-canary.iberfit.cl';
 const QA_REF='gjztkdwfmunnzhtvxrsu';
@@ -63,6 +63,7 @@ async function inspectViewport(browser,{name,width,height}){
   const pageErrors=[];
   const requestFailures=[];
   const badResponses=[];
+  const moduleMimeFailures=[];
 
   await page.route('**/*',async(route)=>{
     const request=route.request();
@@ -113,9 +114,14 @@ async function inspectViewport(browser,{name,width,height}){
     });
   });
   page.on('response',(response)=>{
-    if(response.status()<400)return;
     let parsed;
     try{parsed=new URL(response.url());}catch{parsed=null;}
+    const status=response.status();
+    if(status>=200&&status<300&&parsed?.origin===CANARY_ORIGIN&&/\.(?:js|mjs)$/u.test(parsed.pathname)&&response.request().resourceType()==='script'){
+      const mime=classifyCanaryModuleMime(response.headers()['content-type']);
+      if(mime)moduleMimeFailures.push({origin:parsed.origin,path:parsed.pathname,status,mime});
+    }
+    if(status<400)return;
     badResponses.push({
       status:response.status(),
       origin:String(parsed?.origin||'invalid').slice(0,180),
@@ -149,22 +155,32 @@ async function inspectViewport(browser,{name,width,height}){
     // Fail closed unless the actual, full app module graph imports on LIVE.
     // The minimal sign-in DOM alone is NOT sufficient for a green gate.
     // No app mount, password submission or state-changing RPC.
-    let moduleOutcome='probe_error';
+    let moduleOutcome='probe_error',importMessageCode='unclassified';
     try{
-      moduleOutcome=await page.evaluate(async()=>{
+      const probe=await page.evaluate(async()=>{
         const moduleImport=import('/src/m26/app/application.js').then(
-          module=>typeof module.createM26Application==='function'?'ready':'missing_export',
-          error=>error instanceof TypeError?'type_error':error instanceof SyntaxError?'syntax_error':error instanceof ReferenceError?'reference_error':'other_error',
+          module=>({outcome:typeof module.createM26Application==='function'?'ready':'missing_export'}),
+          error=>{
+            const text=String(error?.message||'');
+            const code=/MIME type|non-JavaScript MIME/iu.test(text)?'module_mime'
+              :/content security policy|violat(?:es|ion).*script-src/iu.test(text)?'module_csp'
+              :/failed to resolve module specifier|bare specifier/iu.test(text)?'module_specifier'
+              :/does not provide an export|ambiguous export/iu.test(text)?'module_export'
+              :/failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script failed/iu.test(text)?'module_fetch':'unclassified';
+            return {outcome:error instanceof TypeError?'type_error':error instanceof SyntaxError?'syntax_error':error instanceof ReferenceError?'reference_error':'other_error',code};
+          },
         );
         let timer;
-        const deadline=new Promise(resolve=>{timer=setTimeout(()=>resolve('timeout'),45000);});
+        const deadline=new Promise(resolve=>{timer=setTimeout(()=>resolve({outcome:'timeout'}),45000);});
         try{return await Promise.race([moduleImport,deadline]);}
         finally{clearTimeout(timer);}
       });
+      moduleOutcome=probe.outcome;
+      importMessageCode=probe.code||'unclassified';
     }catch{/* Playwright probe failure is also fail-closed; retain a safe category. */}
     const moduleReady=moduleOutcome==='ready';
     if(!moduleReady){
-      const evidence=buildCanaryImportFailureEvidence({name,outcome:moduleOutcome,badResponses,requestFailures,bootstrapWarningCodes,blockedMutations,forbiddenOrigins,pageErrors,consoleErrors});
+      const evidence=buildCanaryImportFailureEvidence({name,outcome:moduleOutcome,badResponses,requestFailures,bootstrapWarningCodes,blockedMutations,forbiddenOrigins,pageErrors,consoleErrors,importMessageCode,moduleMimeFailures});
       const evidencePath=path.join(EVIDENCE_DIR,`PRELAUNCH_LIVE_CANARY_${name.toUpperCase()}_IMPORT_FAILURE.json`);
       await writeFile(evidencePath,`${JSON.stringify(evidence,null,2)}\n`,'utf8');
       console.error(`PRELAUNCH_LIVE_AUTH_IMPORT_DIAGNOSTICS=${JSON.stringify(evidence)}`);
