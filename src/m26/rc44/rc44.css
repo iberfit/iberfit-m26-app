@@ -509,3 +509,6 @@
 .m26-free-coach-history button[hidden]{display:none}
 
 .m26-free-coach-overview{padding:16px;margin:0 0 16px;border:1px solid #d6ddd3;border-radius:10px;background:#fff;color:#13221c}.m26-free-coach-overview[hidden]{display:none}.m26-free-coach-overview h4{margin:0 0 6px;font-size:.875rem;color:#42594c}.m26-free-coach-overview strong{display:block;font-size:1.15rem;margin:0 0 8px}.m26-free-coach-overview p{font-size:.8rem;color:#42594c}.m26-free-coach-overview dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;margin:0;font-size:.875rem}.m26-free-coach-overview dt,.m26-free-coach-overview dd{margin:0;overflow-wrap:anywhere}
+
+/* CPI60: compact secondary comparison, no fixed widths or horizontal scroll. */
+.m26-free-history-comparison{display:grid;gap:8px;border-top:1px solid #45574c;padding-top:12px;min-width:0}.m26-free-history-comparison h5{margin:0;font-size:.9rem;color:#f5f5f0}.m26-free-history-comparison p{margin:0}.m26-free-insight-sports dd small{display:block;font-weight:400;line-height:1.4;margin-top:4px}
