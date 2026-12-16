@@ -1190,8 +1190,17 @@ async function loadFullApplication(){
     const {createM26Application}=loadedModule.module;
 
     bootstrapPhase='create';
+    // Hosted free-activity history pilot is opt-in on the exact QA origin only.
+    // The application still checks the authenticated synthetic Client A / Coach
+    // identities, and the backend independently enforces its scoped release gate.
+    const hostedSportsPilot=runtime.connectedLive360HostedPilot===true
+      &&runtime.connectedLive360HistoryQaCertified===true
+      &&runtime.enabled===true&&runtime.qaOnly===true
+      &&globalThis.location?.origin==='https://m26-canary.iberfit.cl'
+      &&runtime.projectRef==='gjztkdwfmunnzhtvxrsu'
+      &&runtime.url==='https://gjztkdwfmunnzhtvxrsu.supabase.co';
     const app=await bootstrapDeadline(
-      createM26Application(),
+      hostedSportsPilot?createM26Application({connectedLive360PilotHarness:true}):createM26Application(),
       BOOTSTRAP_PHASE_TIMEOUTS.create,
       'M26_BOOTSTRAP_CREATE_TIMEOUT',
     );

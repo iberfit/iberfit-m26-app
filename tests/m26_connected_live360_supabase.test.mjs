@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,mkdirSync,rmSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {createFreeActivitySupabase,createFreeActivityOwnerRemote,freeActivityRpcQaAvailable} from '../src/m26/activities/free-activity-supabase.js';
 import {FREE_ACTIVITY_SYNC_PURPOSE as purpose} from '../src/m26/activities/free-activity-history-sync.js';
 import {FREE_ACTIVITY_COACH_PURPOSE as share} from '../src/m26/activities/free-activity-coach-history.js';
@@ -70,4 +74,37 @@ test('SQL certification exercises denied roles, expired sessions, separate conse
   const runner=readFileSync(new URL(file,import.meta.url),'utf8');
   assert.match(runner,/CL360_POST_TEST_CLOSURE_FAILED/);assert.match(runner,/count\(\*\)=0 FROM private\.cl360_grant_v1/);assert.match(runner,/NOT has_function_privilege\('authenticated','private\.cl360_gateway_v1\(text,jsonb\)','EXECUTE'\)/);
  }
+});
+
+test('hosted sports pilot runtime is explicitly opt-in, exact QA only, native features remain closed',()=>{
+ const repo=fileURLToPath(new URL('../',import.meta.url));
+ const dir=mkdtempSync(join(tmpdir(),'iberfit-cl360-runtime-'));
+ try{
+  mkdirSync(join(dir,'m26'));
+  const env={...process.env,M26_BUILD_DIR:dir,M26_SUPABASE_URL:runtime.url,M26_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_synthetic_test',M26_PROJECT_REF:ref,M26_QA_ONLY:'true',M26_QA_CLIENT_A_FREE_HISTORY_PILOT:'false'};
+  delete env.M26_CL360_HOSTED_HISTORY_PILOT;
+  const run=(overrides={})=>spawnSync(process.execPath,['scripts/generate_rc74_4_runtime_config.mjs'],{cwd:repo,env:{...env,...overrides},encoding:'utf8'});
+  const read=()=>JSON.parse(readFileSync(join(dir,'m26/runtime-config.js'),'utf8').match(/Object\.freeze\(([\s\S]+)\);/u)[1]);
+  let result=run();assert.equal(result.status,0,result.stderr);let config=read();
+  assert.equal(config.connectedLive360HostedPilot,false);assert.equal(config.connectedLive360HistoryQaCertified,false);
+  result=run({M26_CL360_HOSTED_HISTORY_PILOT:'true'});assert.equal(result.status,0,result.stderr);config=read();
+  assert.equal(config.connectedLive360HostedPilot,true);assert.equal(config.connectedLive360HistoryQaCertified,true);
+  assert.equal(config.freeClientCompletedHistoryDemand,false);
+  assert.equal(config.connectedLive360NativeHistoryQaCertified,false);assert.equal(config.connectedLive360NativeCaptureQaCertified,false);
+  assert.notEqual(run({M26_CL360_HOSTED_HISTORY_PILOT:'TRUE'}).status,0);
+  assert.notEqual(run({M26_CL360_HOSTED_HISTORY_PILOT:'true',M26_QA_ONLY:'false'}).status,0);
+  assert.notEqual(run({M26_CL360_HOSTED_HISTORY_PILOT:'true',M26_PROJECT_REF:'pjhmrhejsoofmouedavw'}).status,0);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+test('hosted browser entry requires dual flags and exact QA identity before using synthetic application harness',()=>{
+ const entry=readFileSync(new URL('../public/m26/app.js',import.meta.url),'utf8');
+ const begin=entry.indexOf('const hostedSportsPilot='),end=entry.indexOf('const app=await bootstrapDeadline(',begin);
+ assert.ok(begin>=0&&end>begin);
+ const block=entry.slice(begin,end);
+ for(const expected of ["runtime.connectedLive360HostedPilot===true","runtime.connectedLive360HistoryQaCertified===true","runtime.enabled===true","runtime.qaOnly===true","globalThis.location?.origin==='https://m26-canary.iberfit.cl'","runtime.projectRef==='gjztkdwfmunnzhtvxrsu'","runtime.url==='https://gjztkdwfmunnzhtvxrsu.supabase.co'"])assert.ok(block.includes(expected),expected);
+ assert.ok(entry.includes('hostedSportsPilot?createM26Application({connectedLive360PilotHarness:true}):createM26Application()'));
+ const app=readFileSync(new URL('../src/m26/app/application.js',import.meta.url),'utf8');
+ assert.match(app,/connectedLive360PilotHarness===true&&runtime\.qaOnly===true&&runtime\.canary===true/);
+ assert.ok(app.includes('qa.rc74.client-a@iberfit.cl'));
+ assert.ok(app.includes('qa.rc74.coach@iberfit.cl'));
 });
