@@ -28,3 +28,53 @@ test('native opt-in uses the existing online lifecycle and never reads while hid
  const calls=[];const f=fixture({nativeHistoryEnabled:true,createSync:()=>({async syncPage(){calls.push('web');return {confirmed:0,uploaded:0,nextCursor:null};},async syncNativePage(){calls.push('native');return {confirmed:0,uploaded:0,retained:[],next:null};},destroy(){}})});
  f.scope.navigator.onLine=false;await f.lifecycle.unlocked();assert.deepEqual(calls,[]);f.scope.navigator.onLine=true;f.scope.document.visibilityState='hidden';fire(f.scope,'online');await settle();assert.deepEqual(calls,[]);f.scope.document.visibilityState='visible';fire(f.scope.document,'visibilitychange');await settle();assert.deepEqual(calls,['web','native']);assert.equal(f.lifecycle.getStatus().state,'confirmed');f.lifecycle.destroy();
 });
+
+const cursor=n=>({endedAt:100,activityId:'00000000-0000-4000-8000-'+String(n).padStart(12,'0')});
+const full=n=>({confirmed:10,uploaded:10,nextCursor:cursor(n)});
+function fakeContinuations(f){
+ let next=0;const timers=new Map(),callbacks=[];
+ f.scope.setTimeout=(fn,ms)=>{assert.equal(ms,1000);const id=++next;timers.set(id,fn);callbacks.push(fn);return id;};
+ f.scope.clearTimeout=id=>timers.delete(id);
+ return {timers,callbacks,async tick(){assert.equal(timers.size,1);const [id,fn]=timers.entries().next().value;timers.delete(id);fn();await settle();}};
+}
+test('partial foreground history drains automatically without reopening, then no further timer',async()=>{
+ const f=fixture();const t=fakeContinuations(f);let n=0;
+ f.setHandler(async()=>++n<=3?full(n):{confirmed:1,uploaded:1,nextCursor:null});
+ await f.lifecycle.unlocked();assert.equal(f.calls,3);assert.equal(f.lifecycle.getStatus().state,'pending');assert.equal(t.timers.size,1);
+ await t.tick();assert.equal(f.calls,4);assert.equal(f.lifecycle.getStatus().state,'confirmed');assert.equal(t.timers.size,0);f.lifecycle.destroy();
+});
+test('continuations are bounded; explicit retry resumes without resetting the archive cursor',async()=>{
+ const f=fixture();const t=fakeContinuations(f);let n=0;f.setHandler(async()=>full(++n));
+ await f.lifecycle.unlocked();for(let i=0;i<8;i++)await t.tick();
+ assert.equal(f.calls,27);assert.equal(f.lifecycle.getStatus().state,'pending');assert.equal(t.timers.size,0);
+ f.setHandler(async()=>({confirmed:1,uploaded:0,nextCursor:null}));await f.lifecycle.retry();
+ assert.equal(f.calls,28);assert.equal(f.lifecycle.getStatus().state,'confirmed');assert.equal(t.timers.size,0);f.lifecycle.destroy();
+});
+test('scheduled batch is cancelled on lifecycle stop and stale queued callback cannot send',async()=>{
+ for(const stop of ['offline','hidden','route','revoked','destroy']){
+  const f=fixture();const t=fakeContinuations(f);let n=0;f.setHandler(async()=>full(++n));await f.lifecycle.unlocked();
+  const stale=t.callbacks[0];
+  if(stop==='offline'){f.scope.navigator.onLine=false;fire(f.scope,'offline');}
+  if(stop==='hidden'){f.scope.document.visibilityState='hidden';fire(f.scope.document,'visibilitychange');}
+  if(stop==='route'){f.setVisible(false);await f.lifecycle.surfaceChanged();}
+  if(stop==='revoked')f.setGrant(null);
+  if(stop==='destroy')f.lifecycle.destroy();
+  assert.equal(t.timers.size,0);stale();await settle();assert.equal(f.calls,3);f.lifecycle.destroy();
+ }
+});
+test('continuation rechecks account and consent even without a lifecycle notification',async()=>{
+ const f=fixture();const t=fakeContinuations(f);let n=0;f.setHandler(async()=>full(++n));await f.lifecycle.unlocked();
+ f.setActor({...identity,clientId:'00000000-0000-4000-8000-000000000003'});await t.tick();
+ assert.equal(f.calls,3);assert.equal(f.lifecycle.getStatus().state,'paused');assert.equal(t.timers.size,0);f.lifecycle.destroy();
+});
+test('uncertain receipt and retained records do not cause an automatic retry loop',async()=>{
+ const f=fixture();const t=fakeContinuations(f);let n=0;f.setHandler(async()=>{if(++n<=3)return full(n);throw Error('M26_FREE_HISTORY_SYNC_TIMEOUT');});
+ await f.lifecycle.unlocked();await t.tick();assert.equal(f.lifecycle.getStatus().state,'unconfirmed');assert.equal(t.timers.size,0);f.lifecycle.destroy();
+ const g=fixture({nativeHistoryEnabled:true,createSync:()=>({async syncPage(){return {confirmed:0,uploaded:0,nextCursor:null};},async syncNativePage(){return {confirmed:0,uploaded:0,retained:[{activityId:identity.clientId,reason:'pending-record'}],next:null};},destroy(){}})});
+ const u=fakeContinuations(g);await g.lifecycle.unlocked();assert.equal(g.lifecycle.getStatus().state,'retained');assert.equal(u.timers.size,0);g.lifecycle.destroy();
+});
+test('manual retry cancels scheduled continuation and stale timer cannot duplicate work',async()=>{
+ const f=fixture();const t=fakeContinuations(f);let n=0;f.setHandler(async()=>++n<=3?full(n):{confirmed:1,uploaded:0,nextCursor:null});await f.lifecycle.unlocked();
+ const stale=t.callbacks[0];await f.lifecycle.retry();stale();await settle();
+ assert.equal(f.calls,4);assert.equal(t.timers.size,0);assert.equal(f.lifecycle.getStatus().state,'confirmed');f.lifecycle.destroy();
+});
