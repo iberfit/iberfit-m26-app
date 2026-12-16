@@ -83,6 +83,11 @@ for(const requiredDirective of [
 const pilotValue=String(process.env.M26_QA_CLIENT_A_FREE_HISTORY_PILOT??'false').trim().toLowerCase();
 if(!['true','false'].includes(pilotValue))throw new Error('RC74_4_FREE_HISTORY_PILOT_INVALID');
 const freeClientCompletedHistoryDemand=pilotValue==='true';
+// Separate from the existing planned-session history pilot. No implicit
+// activation, native history, capture or production configuration.
+const sportsPilotValue=process.env.M26_CL360_HOSTED_HISTORY_PILOT??'false';
+if(!['true','false'].includes(sportsPilotValue))throw new Error('RC74_4_CL360_HOSTED_HISTORY_PILOT_INVALID');
+const connectedLive360HostedPilot=sportsPilotValue==='true';
 const validationOnly=String(process.env.M26_RUNTIME_VALIDATION_ONLY||'').toLowerCase()==='true';
 const config={
   enabled:true,
@@ -92,6 +97,10 @@ const config={
   publishableKey:key,
   qaOnly:true,
   freeClientCompletedHistoryDemand,
+  connectedLive360HostedPilot,
+  connectedLive360HistoryQaCertified:connectedLive360HostedPilot,
+  connectedLive360NativeHistoryQaCertified:false,
+  connectedLive360NativeCaptureQaCertified:false,
   timeoutMs:12000,
   rpc:{
     bootstrap:'iberfit_bootstrap_v26',
@@ -111,6 +120,7 @@ console.log(JSON.stringify({
   projectRef:QA_PROJECT_REF,
   qaOnly:true,
   freeClientCompletedHistoryDemand,
+  connectedLive360HostedPilot,
   validationOnly,
   productionModified:false,
   productionDeployed:false,
