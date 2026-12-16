@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createHash,generateKeyPairSync} from 'node:crypto';
+import {validateQaBindingPin} from '../native/android-host/phone-app/qa-binding-pin.mjs';
 
 test('Connected360 Android QA builds an exact merged Canary APK after sync and native transport changes',()=>{
   const yaml=readFileSync(new URL('../.github/workflows/connected360-android-native-qa.yml',import.meta.url),'utf8');
@@ -53,4 +55,30 @@ test('Phone and Wear QA pair builds together, preserves provenance and verifies 
   assert.ok(block.includes('remoteHealthSync:false'));
   assert.ok(yaml.slice(upload).includes('wear-app-debug.apk.sha256'));
   assert.ok(yaml.slice(upload).includes('CONNECTED360_QA_APK_PAIR.json'));
+});
+
+test('QA binding pin configuration is disabled by default and validates canonical P-256 public keys',()=>{
+  const make=curve=>{const {publicKey}=generateKeyPairSync('ec',{namedCurve:curve});const der=publicKey.export({type:'spki',format:'der'});return {spki:der.toString('base64'),pin:createHash('sha256').update(der).digest('hex')};};
+  const valid=make('prime256v1');
+  assert.deepEqual(validateQaBindingPin(),{schema:'iberfit.connected360.qa-pin-config.v1',enabled:false,publicPinSha256:null});
+  assert.equal(validateQaBindingPin({...valid,enabled:'false'}).enabled,false);
+  assert.equal(validateQaBindingPin({...valid,enabled:'true'}).publicPinSha256,valid.pin);
+  assert.throws(()=>validateQaBindingPin({...valid,enabled:'TRUE'}),/MODE_INVALID/);
+  assert.throws(()=>validateQaBindingPin({enabled:'true'}),/CONFIG_INVALID/);
+  assert.throws(()=>validateQaBindingPin({...valid,enabled:'true',pin:'0'.repeat(64)}),/DIGEST_MISMATCH/);
+  assert.throws(()=>validateQaBindingPin({...make('secp384r1'),enabled:'true'}),/CURVE_OR_FORMAT_INVALID/);
+  assert.throws(()=>validateQaBindingPin({...valid,enabled:'true',spki:valid.spki+'='}),/ENCODING_INVALID|CONFIG_INVALID/);
+  const malformed=Buffer.from('not a public key');
+  assert.throws(()=>validateQaBindingPin({enabled:'true',spki:malformed.toString('base64'),pin:createHash('sha256').update(malformed).digest('hex')}),/PUBLIC_KEY_INVALID/);
+});
+test('trusted Canary pin build is explicit, PR stays closed and evidence is not remote certification',()=>{
+  const yaml=readFileSync(new URL('../.github/workflows/connected360-android-native-qa.yml',import.meta.url),'utf8');
+  const gradle=readFileSync(new URL('../native/android-host/phone-app/build.gradle.kts',import.meta.url),'utf8');
+  assert.ok(yaml.includes("github.event_name != 'pull_request' && github.ref == 'refs/heads/canary/rc74-4' && vars.IBERFIT_CL360_BINDING_PIN_ENABLED == 'true'"));
+  assert.ok(yaml.includes('node native/android-host/phone-app/qa-binding-pin.mjs CONNECTED360_QA_PIN_CONFIG.json'));
+  assert.ok(yaml.includes('unset IBERFIT_CL360_BINDING_SPKI IBERFIT_CL360_BINDING_PIN_SHA256'));
+  assert.ok(yaml.includes('CONNECTED360_QA_PIN_CONFIG.json'));
+  assert.ok(yaml.includes('remoteHealthSync:false'));
+  const release=gradle.slice(gradle.indexOf('getByName("release")'));
+  assert.doesNotMatch(release,/cl360_binding_public_spki|cl360_binding_pin_sha256/);
 });

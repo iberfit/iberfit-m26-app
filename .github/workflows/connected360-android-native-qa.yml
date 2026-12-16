@@ -132,7 +132,19 @@ jobs:
         with:
           gradle-version: "9.5.0"
       - name: Compile existing native phone host with Health Connect permission screen
-        run: gradle --no-daemon -p native/android-host :phone-app:testDebugUnitTest :phone-app:assembleDebug :phone-app:assembleRelease :wear-app:assembleDebug
+        shell: bash
+        env:
+          # Optional public QA pin. PR builds and other refs always remain closed.
+          IBERFIT_CL360_BINDING_PIN_ENABLED: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/canary/rc74-4' && vars.IBERFIT_CL360_BINDING_PIN_ENABLED == 'true' }}
+          IBERFIT_CL360_BINDING_SPKI: ${{ vars.IBERFIT_CL360_BINDING_SPKI }}
+          IBERFIT_CL360_BINDING_PIN_SHA256: ${{ vars.IBERFIT_CL360_BINDING_PIN_SHA256 }}
+        run: |
+          set -euo pipefail
+          node native/android-host/phone-app/qa-binding-pin.mjs CONNECTED360_QA_PIN_CONFIG.json
+          if [[ "$IBERFIT_CL360_BINDING_PIN_ENABLED" != true ]]; then
+            unset IBERFIT_CL360_BINDING_SPKI IBERFIT_CL360_BINDING_PIN_SHA256
+          fi
+          gradle --no-daemon -p native/android-host :phone-app:testDebugUnitTest :phone-app:assembleDebug :phone-app:assembleRelease :wear-app:assembleDebug
       - name: Assert authenticated QA handoff never grants remote consent
         shell: bash
         run: |
@@ -241,6 +253,7 @@ jobs:
             native/android-host/wear-app/build/outputs/apk/debug/wear-app-debug.apk
             native/android-host/wear-app/build/outputs/apk/debug/wear-app-debug.apk.sha256
             CONNECTED360_QA_APK_PAIR.json
+            CONNECTED360_QA_PIN_CONFIG.json
           retention-days: 3
           if-no-files-found: error
 
