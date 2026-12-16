@@ -55,3 +55,26 @@ test('comparison preserves owner, duplicate and future-session safety',()=>{
  const r=signatureArchivedActivityComparison([archived(11,'2026-12-15T12:00:00Z')],{identity:actor,now,days:7});
  assert.equal(r.current.omitted,1);assert.equal(r.current.sessions+r.previous.sessions,0);
 });
+
+test('ordered overlap sweep matches pairwise oracle for nested, equal, adjacent and shuffled intervals',()=>{
+ const start=at('2026-12-10T00:00:00Z');let seed=127;const random=n=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed%n;};
+ for(let k=0;k<16;k++){
+  const records=Array.from({length:80},(_,i)=>{const a=start+random(200)*60000,b=a+(1+random(40))*60000;return row(undefined,{start:a,end:b,activeSeconds:60,sport:i%3?'running':'cycling',origin:i%7?'own':'file',provider:i%7?'iberfit':'strava'});});
+  const own=records.filter(x=>x.origin==='own'&&x.provider==='iberfit');
+  const ambiguous=own.filter((a,i)=>own.some((b,j)=>i!==j&&a.start<b.end&&b.start<a.end));
+  for(const sport of ['','running','cycling']){
+   const eligible=own.filter(x=>!sport||x.sport===sport),expected=eligible.filter(x=>!ambiguous.includes(x));
+   const result=w(records,{sport});assert.equal(result.sessions,expected.length);assert.equal(result.excludedOverlaps,eligible.length-expected.length);assert.equal(result.activeSeconds,expected.length?expected.length*60:null);
+   assert.equal(w([...records].reverse(),{sport}).sessions,result.sessions);
+  }
+ }
+});
+test('overlap sweep preserves isolated sessions, nested conflicts, adjacent endpoints and original order',()=>{
+ const start=at('2026-12-10T00:00:00Z');const interval=(a,b)=>row(undefined,{start:start+a*60000,end:start+b*60000,activeSeconds:60});
+ const records=[interval(40,50),interval(2,3),interval(0,20),interval(20,30),interval(3,4),interval(10,12),interval(30,40)];
+ const result=w(records);assert.equal(result.excludedOverlaps,4);assert.equal(result.sessions,3);assert.equal(result.activeSeconds,180);assert.deepEqual(result.rows,records);
+});
+test('shared period preparation preserves individual current-window outputs for both durations',()=>{
+ const records=Array.from({length:28},(_,i)=>archived(10+i,new Date(at('2026-12-14T12:00:00Z')-i*86400000).toISOString()));
+ for(const days of [7,28])assert.deepEqual(signatureArchivedActivityComparison(records,{identity:actor,now,days}).current,signatureArchivedActivityWindow(records,{identity:actor,now,days}));
+});

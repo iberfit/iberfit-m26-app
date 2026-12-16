@@ -11,16 +11,34 @@ const dayKey=t=>civilDateInTimeZone(new Date(t));
 const dayIndex=key=>Date.parse(`${key}T00:00:00.000Z`)/dayMs;
 const stamp=n=>new Date(n*dayMs).toISOString().slice(0,10);
 const validRow=r=>r&&sports.has(r.sport)&&Number.isSafeInteger(r.start)&&Number.isSafeInteger(r.end)&&r.end>r.start&&r.start>=0;
-export function signatureActivityWindow(rows,{now,days=28,sport='',offsetDays=0}={}){
-  if(!Array.isArray(rows)||rows.length>1040||!Number.isSafeInteger(now)||now<0||![7,28].includes(days)||![0,days].includes(offsetDays)||sport!==''&&!sports.has(sport))throw Error('M26_SIGNATURE_ACTIVITY_WINDOW');
-  const last=dayIndex(dayKey(now))-offsetDays,first=last-days+1;
-  if(!Number.isFinite(last))throw Error('M26_SIGNATURE_ACTIVITY_DATE');
+function validateWindowOptions(days,sport,offsetDays){
+  if(![7,28].includes(days)||![0,days].includes(offsetDays)||sport!==''&&!sports.has(sport))throw Error('M26_SIGNATURE_ACTIVITY_WINDOW');
+}
+function prepareWindow(rows,now){
+  if(!Array.isArray(rows)||rows.length>1040||!Number.isSafeInteger(now)||now<0)throw Error('M26_SIGNATURE_ACTIVITY_WINDOW');
+  const today=dayIndex(dayKey(now));
+  if(!Number.isFinite(today))throw Error('M26_SIGNATURE_ACTIVITY_DATE');
   const entries=rows.filter(r=>validRow(r)&&r.end<=now).map(r=>({row:r,day:dayIndex(dayKey(r.start))}));
   const own=entries.filter(e=>e.row.origin==='own'&&e.row.provider==='iberfit');
-  // Mark overlaps against ALL own rows before sport/window filters, so a filter
-  // cannot hide an ambiguity. Adjacent intervals are not overlapping.
-  const ambiguous=new Set();
-  for(let i=0;i<own.length;i++)for(let j=i+1;j<own.length;j++)if(own[i].row.start<own[j].row.end&&own[j].row.start<own[i].row.end){ambiguous.add(own[i]);ambiguous.add(own[j]);}
+  // Sort a copy only. For each interval, a preceding overlap exists iff
+  // maxPriorEnd > start; a following overlap exists iff next.start < end.
+  // Equal endpoints are adjacent, not overlaps. This identifies every
+  // ambiguous row (including nested intervals) before any window/sport filter.
+  const ordered=[...own].sort((a,b)=>a.row.start-b.row.start);
+  const ambiguous=new Set();let maxPriorEnd=-Infinity;
+  for(let i=0;i<ordered.length;i++){
+    const entry=ordered[i],{start,end}=entry.row;
+    if(maxPriorEnd>start||(i+1<ordered.length&&ordered[i+1].row.start<end))ambiguous.add(entry);
+    maxPriorEnd=Math.max(maxPriorEnd,end);
+  }
+  return {today,entries,own,ambiguous};
+}
+export function signatureActivityWindow(rows,{now,days=28,sport='',offsetDays=0}={}){
+  validateWindowOptions(days,sport,offsetDays);
+  return summarizeWindow(prepareWindow(rows,now),{days,sport,offsetDays});
+}
+function summarizeWindow({today,entries,own,ambiguous},{days,sport='',offsetDays=0}){
+  const last=today-offsetDays,first=last-days+1;
   const inside=e=>e.day>=first&&e.day<=last&&(!sport||e.row.sport===sport);
   const visible=entries.filter(inside),included=own.filter(e=>inside(e)&&!ambiguous.has(e));
   const buckets=Array.from({length:days===7?7:4},(_,i)=>({startDay:stamp(first+i*(days===7?1:7)),endDay:stamp(first+(i+1)*(days===7?1:7)-1),sessions:0,activeSeconds:0,knownActive:0}));
@@ -70,7 +88,9 @@ export function signatureArchivedActivityWindow(checkpoints,{identity,now,days=2
 // or inference about unrecorded days is warranted.
 export function signatureArchivedActivityComparison(checkpoints,{identity,now,days=28}={}){
   const {rows,omitted}=projectArchivedActivityRows(checkpoints,{identity,now});
-  const current=signatureActivityWindow(rows,{now,days});
-  const previous=signatureActivityWindow(rows,{now,days,offsetDays:days});
+  validateWindowOptions(days,'',0);
+  const prepared=prepareWindow(rows,now);
+  const current=summarizeWindow(prepared,{days});
+  const previous=summarizeWindow(prepared,{days,offsetDays:days});
   return Object.freeze({current:Object.freeze({...current,omitted}),previous,coverage:'visible-records-only',currentDayIncomplete:true});
 }

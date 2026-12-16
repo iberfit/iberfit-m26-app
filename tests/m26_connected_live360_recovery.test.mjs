@@ -16,3 +16,22 @@ test('different project scope cannot recover the prior activity',async()=>{const
 test('wrong key fails closed',async()=>{const f=await fixture(),r=f.make();await r.save(f.activity.checkpoint());const key=await webcrypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);await assert.rejects(f.make({keyVault:{acquireRecoveryLease:()=>({key,isCurrent:()=>true})}}).load(),/AUTHENTICATION_FAILED/);});
 
 test('encrypted saves cannot rewrite prior source provenance',async()=>{const f=await fixture(),r=f.make();f.time(1000);f.activity.heartRate({...identity,activityId:id,at:1000,provider:'ble_direct',bpm:120,quality:'alta'});const h=await r.save(f.activity.checkpoint());f.time(2000);await assert.rejects(r.save({...f.activity.checkpoint(),hrSource:'apple_health',hrSourceCounts:{apple_health:1}},h),/STALE_OR_TERMINAL/);f.activity.pause();f.activity.resume();f.activity.heartRate({...identity,activityId:id,at:2000,provider:'wear_os_health_services',bpm:140,quality:'alta'});await r.save(f.activity.checkpoint(),h);assert.deepEqual((await r.load()).checkpoint.hrSourceCounts,{ble_direct:1,wear_os_health_services:1});});
+
+test('deterministic storage address is reused without retaining plaintext or bypassing the lease',async()=>{
+ const f=await fixture();let digests=0,decrypts=0;
+ const cryptoImpl={getRandomValues:x=>webcrypto.getRandomValues(x),subtle:{
+  digest:(...args)=>{digests++;return webcrypto.subtle.digest(...args);},
+  encrypt:(...args)=>webcrypto.subtle.encrypt(...args),
+  decrypt:(...args)=>{decrypts++;return webcrypto.subtle.decrypt(...args);}
+ }};
+ const r=f.make({cryptoImpl});await r.load();assert.equal(digests,2);
+ await r.save(f.activity.checkpoint());await r.load();await r.load();
+ assert.equal(digests,2);assert.equal(decrypts,2);
+ f.lock();await assert.rejects(r.load(),/KEY_CHANGED/);assert.equal(decrypts,2);r.destroy();
+});
+test('failed storage address derivation is not cached; a fresh operation can recover',async()=>{
+ const f=await fixture();let digests=0;
+ const cryptoImpl={getRandomValues:x=>webcrypto.getRandomValues(x),subtle:{digest:(...args)=>{if(++digests===1)return Promise.reject(Error('TRANSIENT'));return webcrypto.subtle.digest(...args);}}};
+ const r=f.make({cryptoImpl});await assert.rejects(r.load(),/TRANSIENT/);
+ assert.equal(await r.load(),null);assert.equal(digests,3);assert.equal(await r.load(),null);assert.equal(digests,3);r.destroy();
+});
