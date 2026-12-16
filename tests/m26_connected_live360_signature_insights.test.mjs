@@ -19,7 +19,7 @@ test('speed and pace use actual active duration; swimming per 100 m',()=>{assert
 test('partial, unknown, too short and non-distance sports never produce pace',()=>{for(const x of [{gpsPartial:true},{distanceMeters:null},{distanceMeters:99},{activeSeconds:null},{activeSeconds:0},{sport:'strength'}])assert.equal(pace(row(undefined,x)),null);assert.equal(freeActivitySportMetrics({sport:'running',distanceMeters:5000,activeMs:1800000,gpsClosureIncomplete:true}).speed,'—');});
 test('owner strength metrics preserve missing loads and do not expose identifiers; file remains separate',()=>{const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`,identity={role:'client',ownerId:id(1),clientId:id(2)};let t=0;const a=createFreeActivity({id:id(3),sport:'strength',identity,getIdentity:()=>identity,clock:()=>t,wallClock:()=>at('2026-12-14T12:00:00Z')+t});a.start();t=1000;a.addStrengthSet({exerciseId:'squat',reps:8,loadKg:20});a.addStrengthSet({exerciseId:'squat',reps:10,loadKg:null});t=1800000;a.finish();const r=composeUniversalActivityPreview({identity,checkpoints:[a.checkpoint()],now});assert.equal(r.rows[0].strength.recordedVolumeKg,160);assert.equal(r.rows[0].strength.loadedSetCount,1);assert.equal(r.rows[0].heartRate,null);assert.ok(!JSON.stringify(r).includes(id(1)));assert.ok(!JSON.stringify(r).includes('squat'));});
 
-import {signatureArchivedActivityWindow} from '../src/m26/activities/signature-sport-insights.js';
+import {signatureArchivedActivityWindow,signatureArchivedActivityComparison} from '../src/m26/activities/signature-sport-insights.js';
 const aid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const actor={role:'client',ownerId:aid(1),clientId:aid(2)};
 function archived(id,day,minutes=30,owner=actor,sport='running'){
@@ -28,3 +28,30 @@ function archived(id,day,minutes=30,owner=actor,sport='running'){
 test('archive evolution uses all authorized rows, independent of visible page and period',()=>{const records=Array.from({length:14},(_,i)=>archived(10+i,`2026-12-${String(i+1).padStart(2,'0')}T12:00:00Z`));const a=signatureArchivedActivityWindow(records,{identity:actor,now,days:28}),b=signatureArchivedActivityWindow(records,{identity:actor,now,days:7});assert.equal(a.sessions,14);assert.equal(a.activeSeconds,25200);assert.equal(b.sessions,7);assert.equal(b.activeSeconds,12600);assert.equal(a.omitted,0);});
 test('archive evolution rejects foreign owner, duplicates, active and oversized inputs',()=>{const record=archived(10,'2026-12-14T12:00:00Z');for(const list of [[{...record,ownerId:aid(5)}],[record,record],[{...record,phase:'paused',endedAt:null}],Array(501).fill(record)])assert.throws(()=>signatureArchivedActivityWindow(list,{identity:actor,now}));});
 test('archive evolution excludes inconsistent wall time, future sessions and internal overlaps',()=>{const a=archived(10,'2026-12-14T12:00:00Z'),b=archived(11,'2026-12-14T12:15:00Z'),c=archived(12,'2026-12-15T12:00:00Z'),d={...archived(13,'2026-12-13T12:00:00Z'),activeMs:3600000};const r=signatureArchivedActivityWindow([a,b,c,d],{identity:actor,now});assert.equal(r.sessions,0);assert.equal(r.omitted,2);assert.equal(r.excludedOverlaps,2);assert.equal(r.activeSeconds,null);});
+
+test('adjacent archive comparisons use the same civil snapshot with no double-counting',()=>{
+ const records=Array.from({length:14},(_,i)=>archived(10+i,`2026-12-${String(i+1).padStart(2,'0')}T12:00:00Z`,i<7?20:30));
+ const r=signatureArchivedActivityComparison(records,{identity:actor,now,days:7});
+ assert.equal(r.current.startDay,'2026-12-08');assert.equal(r.current.endDay,'2026-12-14');assert.equal(r.previous.startDay,'2026-12-01');assert.equal(r.previous.endDay,'2026-12-07');
+ assert.equal(r.current.sessions,7);assert.equal(r.previous.sessions,7);assert.equal(r.current.activeSeconds,12600);assert.equal(r.previous.activeSeconds,8400);assert.equal(r.coverage,'visible-records-only');assert.equal(r.currentDayIncomplete,true);
+});
+test('overlap across comparison boundary excludes both own sessions',()=>{
+ const a=archived(10,'2026-12-08T02:50:00Z',30),b=archived(11,'2026-12-08T03:05:00Z',30);
+ const r=signatureArchivedActivityComparison([a,b],{identity:actor,now,days:7});
+ for(const p of [r.current,r.previous]){assert.equal(p.sessions,0);assert.equal(p.excludedOverlaps,1);assert.equal(p.activeSeconds,null);}
+});
+test('missing previous observations remain unknown time, not zero measured time',()=>{
+ const r=signatureArchivedActivityComparison([archived(10,'2026-12-14T12:00:00Z')],{identity:actor,now,days:28});
+ assert.equal(r.current.sessions,1);assert.equal(r.previous.sessions,0);assert.equal(r.previous.activeSeconds,null);assert.equal(r.previous.startDay,'2026-10-20');assert.equal(r.previous.endDay,'2026-11-16');
+});
+test('comparison uses calendar dates across Santiago DST and rejects unsupported offsets',()=>{
+ const r=signatureArchivedActivityComparison([],{identity:actor,now:at('2026-09-12T20:00:00Z'),days:7});
+ assert.equal(r.current.startDay,'2026-09-06');assert.equal(r.previous.startDay,'2026-08-30');assert.equal(r.previous.endDay,'2026-09-05');
+ assert.throws(()=>w([],{offsetDays:2}));assert.throws(()=>signatureArchivedActivityComparison([],{identity:actor,now,days:14}));
+});
+test('comparison preserves owner, duplicate and future-session safety',()=>{
+ const record=archived(10,'2026-12-14T12:00:00Z');
+ for(const records of [[{...record,ownerId:aid(5)}],[record,record]])assert.throws(()=>signatureArchivedActivityComparison(records,{identity:actor,now}));
+ const r=signatureArchivedActivityComparison([archived(11,'2026-12-15T12:00:00Z')],{identity:actor,now,days:7});
+ assert.equal(r.current.omitted,1);assert.equal(r.current.sessions+r.previous.sessions,0);
+});
