@@ -73,9 +73,15 @@ test('Coach photogrammetry workspace stays usable by keyboard, touch and compact
   const response=await page.goto('/qa/rc64/fixture.html',{waitUntil:'domcontentloaded',timeout:15_000});
   expect(response?.ok()).toBeTruthy();
   await page.addStyleTag({url:'/src/m26/workflows/iri-photogrammetry.css'});
-  await page.evaluate(async({CLIENT,ASSESSMENT,QA_ORIGIN})=>{
+  await page.evaluate(()=>{
     document.body.innerHTML=`<main id="iri-photo-qa"><label><input type="checkbox" name="physicalAssessmentConsent"> Consentimiento físico</label><div data-iri-photogrammetry-host></div></main>`;
-    const {createIriPhotogrammetryController}=await import('/src/m26/workflows/iri-photogrammetry-controller.js');
+  });
+  // Native module loading avoids awaiting a dynamic-import promise held only
+  // by the DevTools evaluation context. The DOM assertions still require the
+  // real controller and its complete remote-state initialization to succeed.
+  await page.addScriptTag({type:'module',content:`
+    import {createIriPhotogrammetryController} from '/src/m26/workflows/iri-photogrammetry-controller.js';
+    const {CLIENT,ASSESSMENT,QA_ORIGIN}=${JSON.stringify({CLIENT,ASSESSMENT,QA_ORIGIN})};
     const state={
       identity:{role:'coach'},
       selectedClientId:CLIENT,
@@ -94,7 +100,9 @@ test('Coach photogrammetry workspace stays usable by keyboard, touch and compact
     });
     globalThis.__IBERFIT_IRI_PHOTO_QA__=controller;
     controller.mount();
-  },{CLIENT,ASSESSMENT,QA_ORIGIN});
+    root.dataset.iriQaMounted='true';
+  `});
+  await expect(page.locator('#iri-photo-qa')).toHaveAttribute('data-iri-qa-mounted','true',{timeout:10_000});
 
   const shell=page.locator('[data-iri-photo-loaded="true"]');
   await expect(shell).toBeVisible({timeout:10_000});
