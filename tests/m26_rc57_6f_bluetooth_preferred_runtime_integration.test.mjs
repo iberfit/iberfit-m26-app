@@ -137,14 +137,14 @@ test(
 );
 
 test(
-  "RC57.6F selecciona Wear primero y BLE preferido solo si no se envia al reloj",
+  "RC57.6F selecciona Wear primero y BLE preferido si el reloj no confirma la orden",
   () => {
     const source =
       runtime();
 
     const wearDecision =
       source.indexOf(
-        "if (sentToWatch)"
+        "if (acceptedByWatch)"
       );
 
     const bleStart =

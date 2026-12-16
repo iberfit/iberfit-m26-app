@@ -92,10 +92,12 @@ test('Samsung guide separates web installation from real Android permissions',()
 test('Android guided action preserves explicit consent and truthful empty state',()=>{
   const source=read('src/m26/wearables/controller.js');
   assert.match(source,/connect\.disabled=true;[\s\S]*?updateConnect=\(\)=>\{connect\.disabled=!available/u);
-  assert.match(source,/wrap\.append\(intro,consentArea,connect,note,permissions\)/u);
+  assert.match(source,/wrap\.append\(intro,connect,note,options,permissions\)/u);
   assert.match(source,/await reviewProductionHealthPermissions\(\);/u);
-  assert.match(source,/Faltan permisos de lectura en Android/u);
-  assert.match(source,/No hay mediciones recientes disponibles/u);
+  const messages=read('src/m26/wearables/foreground-sync.js');
+  assert.match(source,/paintProductionSyncReceipt\(receipt\)/u);
+  assert.match(messages,/Faltan permisos de lectura en Android/u);
+  assert.match(messages,/No hay mediciones recientes disponibles/u);
   assert.match(source,/await productionSync\.authorize\(scopes\);[\s\S]*?productionNative\.requestPermissions\(scopes\);/u);
 });
 

@@ -21,6 +21,8 @@ const NATIVE_SCOPES=Object.freeze([
   ['generalHeartRate','Frecuencia cardíaca general'],
   ['exerciseSessions','Actividades y entrenamientos observados'],
 ]);
+// Recommended scopes are presented in plain language before explicit acceptance.
+export const CONNECTED360_QUICK_LINK_SCOPES=Object.freeze(['generalHeartRate','exerciseSessions']);
 const FINAL=new Set(['chosen','dismissed','suppressed']);
 const ACTIVE=new Set(['active','connected','conectado']);
 const INACTIVE_BY_CHOICE=new Set(['revoked','revocado','paused','pausado']);
@@ -36,6 +38,8 @@ const STYLE=[
   '[data-m26-connected360-invitation] h2{margin:0;max-width:25ch;font-size:clamp(1.4rem,3vw,1.85rem);line-height:1.17;letter-spacing:-.035em;color:#17372b}',
   '[data-m26-connected360-invitation] p{font-size:.93rem;line-height:1.55;margin:.8rem 0;color:#314d40}',
   '[data-m26-connected360-invitation] .m26-connected360-provider{border-top:1px solid rgba(23,55,43,.13);padding-top:.82rem;font-size:.88rem;font-weight:650}',
+  '[data-m26-connected360-invitation] .m26-connected360-options{margin-top:.85rem;font-size:.87rem}',
+  '[data-m26-connected360-invitation] .m26-connected360-options summary{min-height:44px;display:flex;align-items:center;cursor:pointer;text-decoration:underline;text-underline-offset:3px}',
   '[data-m26-connected360-invitation] .m26-connected360-scopes{display:grid;gap:.65rem;margin-top:1rem;border:0;padding:0;min-width:0}',
   '[data-m26-connected360-invitation] .m26-connected360-scopes legend{font-weight:750;font-size:.92rem;margin-bottom:.6rem}',
   '[data-m26-connected360-invitation] .m26-connected360-scopes label{display:flex;align-items:center;gap:.7rem;min-height:44px;font-size:.9rem;cursor:pointer}',
@@ -47,6 +51,11 @@ const STYLE=[
   '[data-m26-connected360-action=start],[data-m26-connected360-action=resume]{background:#b99348;border:1px solid #89652a;color:#192b20}',
   '[data-m26-connected360-action=later]{background:transparent;border:1px solid rgba(23,55,43,.32);color:#18362a}',
   '[data-m26-connected360-invitation] button:focus-visible{outline:3px solid #74531b;outline-offset:3px}',
+  '[data-m26-connected360-native] [data-m26-connected360-status]:empty{display:none}',
+  '[data-m26-connected360-native] .m26-connected360-actions{display:grid;grid-template-columns:1fr;margin-top:.85rem;gap:.35rem}',
+  '[data-m26-connected360-native] [data-m26-connected360-action=start]{background:#132E22;border-color:#132E22;color:#F5F5F0}',
+  '[data-m26-connected360-native] [data-m26-connected360-action=later]{border-color:transparent;color:#314D40}',
+  '[data-m26-connected360-native] .m26-connected360-privacy{margin-bottom:0}',
   '[data-m26-connected360-invitation] .m26-connected360-privacy{font-size:.77rem;line-height:1.5;margin-top:1.15rem;color:#51645a}',
   '@media(max-width:560px){[data-m26-connected360-invitation]{right:12px;bottom:calc(6.25rem + env(safe-area-inset-bottom));max-height:min(62dvh,540px)}}',
   '@media(prefers-reduced-motion:reduce){[data-m26-connected360-invitation]{scroll-behavior:auto;animation:none;transition:none}}',
@@ -109,24 +118,24 @@ export function connected360InvitationDecision({role='',userId='',recorded=null,
   // Do not solicit fresh consent for a deliberately paused/revoked source.
   if(nativeSourceOptedOut(connections,capabilities))return Object.freeze({show:false,status:'suppressed'});
   const ready=Boolean(capabilities.importReady||capabilities.direct?.length);
-  return Object.freeze({show:ready&&['completed','skipped'].includes(guideStatus),status:'pending',nativeReady:Boolean(capabilities.direct?.length)});
+  return Object.freeze({show:ready&&(['completed','skipped'].includes(guideStatus)||(capabilities.nativeReady===true&&guideStatus==='never')),status:'pending',nativeReady:Boolean(capabilities.direct?.length)});
 }
 export function connected360InvitationMarkup(capabilities,language='es'){
   const t=(value)=>iberfitSurfaceTranslate(value,{language});
   const direct=Boolean(capabilities.direct?.length);
   if(capabilities.nativeReady){
-    const choices=NATIVE_SCOPES.map(([id,label])=>'<label><input type="checkbox" data-m26-connected360-native-scope="'+id+'"><span>'+t(label)+'</span></label>').join('');
+    const choices=NATIVE_SCOPES.map(([id,label])=>'<label><input type="checkbox" data-m26-connected360-native-scope="'+id+'"'+(CONNECTED360_QUICK_LINK_SCOPES.includes(id)?' checked':'')+'><span>'+t(label)+'</span></label>').join('');
     return '<section data-m26-connected360-invitation data-m26-connected360-native role="dialog" aria-modal="false" aria-labelledby="m26-connected360-heading" aria-describedby="m26-connected360-desc">'
       +'<span class="m26-connected360-eyebrow">'+t('Tu salud, integrada en IBERFIT')+'</span>'
-      +'<h2 id="m26-connected360-heading">'+t('Tu actividad, sin anotarla a mano')+'</h2>'
-      +'<p id="m26-connected360-desc">'+t('Elige los datos de tu reloj o teléfono que quieres incorporar y confirma los permisos de Android. Después, IBERFIT consultará los datos disponibles automáticamente al abrir la aplicación, mientras mantengas los permisos.')+'</p>'
+      +'<h2 id="m26-connected360-heading">'+t('¿Quieres vincular tu dispositivo de actividad?')+'</h2>'
+      +'<p id="m26-connected360-desc">'+t('Vincula tus entrenamientos y frecuencia cardíaca una vez. Se actualizarán automáticamente al abrir la aplicación, mientras mantengas los permisos de Android.')+'</p>'
       +'<p class="m26-connected360-provider">'+t('Android y Samsung · Health Connect')+'</p>'
-      +'<fieldset class="m26-connected360-scopes"><legend>'+t('¿Qué datos quieres compartir?')+'</legend>'+choices+'</fieldset>'
-      +'<p data-m26-connected360-status role="status" aria-live="polite">'+t('Elige al menos una categoría para continuar.')+'</p>'
-      +'<div class="m26-connected360-actions"><button type="button" data-m26-connected360-action="start">'+t('Conectar y autorizar')+'</button>'
+      +'<details class="m26-connected360-options"><summary>'+t('Personalizar datos compartidos')+'</summary><fieldset class="m26-connected360-scopes"><legend>'+t('¿Qué datos quieres compartir?')+'</legend>'+choices+'</fieldset></details>'
+      +'<p data-m26-connected360-status role="status" aria-live="polite">'+''+'</p>'
+      +'<div class="m26-connected360-actions"><button type="button" data-m26-connected360-action="start">'+t('Sí, vincular dispositivo')+'</button>'
       +'<button type="button" data-m26-connected360-action="later">'+t('Ahora no')+'</button></div>'
-      +'<p class="m26-connected360-privacy">'+t('Puedes compartir después tu actividad con tu entrenador mediante un permiso independiente en Mi actividad. Conectar tu dispositivo no le da acceso automáticamente.')+'</p>'
-      +'<p class="m26-connected360-privacy">'+t('Opcional. No accederemos a datos sin tu consentimiento y el permiso de Android. Después podrás pausar, cambiar o revocar permisos desde Dispositivos y Ajustes. La procedencia exacta del reloj no está verificada.')+'</p></section>';
+      +'<p class="m26-connected360-privacy">'+t('Tu entrenador solo tendrá acceso con un permiso independiente en Mi actividad. Puedes cambiar o revocar tus permisos cuando quieras.')+'</p>'
+      +'</section>';
   }
   const description=direct
     ?'Autoriza una fuente compatible para incorporar actividad, entrenamiento y recuperación. Tú decides qué permisos conceder.'

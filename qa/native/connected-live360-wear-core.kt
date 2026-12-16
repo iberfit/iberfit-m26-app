@@ -1,0 +1,48 @@
+package cl.iberfit.nativebridge.runtime
+
+fun main() {
+    var n=0
+    fun verify(value: Boolean, name: String) { check(value) { name }; n++; println("PASS $name") }
+    val r=IBERFITWearPeerSession()
+    verify(r.begin("")==null,"empty execution rejected")
+    val a=r.begin("a")!!
+    verify(r.begin("b")==null,"single in-flight route")
+    verify(r.bind(a, listOf("watch1","watch2"))==null,"ambiguous watch rejected")
+    verify(r.bind(a, emptyList())==null,"missing watch rejected")
+    val b=r.bind(a,listOf("watch1"))!!
+    verify(r.accepts("watch1","a"),"exact watch and execution")
+    verify(!r.accepts("watch2","a"),"foreign watch rejected")
+    verify(!r.accepts("watch1","b"),"foreign execution rejected")
+    verify(r.bind(a,listOf("watch2"))==null,"cannot change peer")
+    r.clear(a); verify(r.isCurrent(b),"stale clear ignored")
+    r.reset(); verify(!r.accepts("watch1","a"),"reset retires route")
+    val c=r.begin("a")!!; verify(r.bind(a,listOf("watch1"))==null,"old discovery ignored")
+    verify(r.bind(c,listOf("watch1"))!=null,"new generation accepted")
+    val w=IBERFITWearIncomingSession()
+    verify(w.begin("phone1","x"),"first watch session")
+    verify(!w.begin("phone2","x"),"other phone cannot start")
+    verify(!w.end("phone2","x"),"other phone cannot stop")
+    verify(!w.setPaused("phone1","y",true),"other execution cannot pause")
+    verify(w.peerFor("x")=="phone1","sample exact receiver")
+    verify(w.setPaused("phone1","x",true),"pause accepted")
+    verify(w.peerFor("x")==null,"paused samples suppressed")
+    verify(w.setPaused("phone1","x",false),"resume accepted")
+    verify(w.peerFor("x")=="phone1","resume same receiver")
+    verify(w.end("phone1","x"),"exact stop")
+    verify(w.peerFor("x")==null,"no samples after stop")
+    verify(!w.begin("phone1","x"),"retired execution rejected in same process object")
+    val ack=IBERFITWearCommandReceipt("watch","run","req","start",5000)
+    verify(ack.receive("other","run","req","start",true,1)==null,"wrong receipt node")
+    verify(ack.receive("watch","other","req","start",true,1)==null,"wrong receipt execution")
+    verify(ack.receive("watch","run","other","start",true,1)==null,"wrong receipt request")
+    verify(ack.receive("watch","run","req","pause",true,1)==null,"wrong receipt action")
+    verify(ack.expire(4999)==null,"deadline not yet expired")
+    verify(ack.receive("watch","run","req","start",true,4999)==IBERFITWearCommandReceipt.Outcome.ACCEPTED,"exact positive receipt")
+    verify(ack.receive("watch","run","req","start",true,4999)==null,"duplicate receipt ignored")
+    verify(ack.expire(5000)==null,"completed receipt cannot time out")
+    val late=IBERFITWearCommandReceipt("watch","run","req","stop",5000)
+    verify(late.receive("watch","run","req","stop",true,5000)==IBERFITWearCommandReceipt.Outcome.TIMED_OUT,"late receipt not accepted")
+    val rejected=IBERFITWearCommandReceipt("watch","run","req","start",5000)
+    verify(rejected.receive("watch","run","req","start",false,100)==IBERFITWearCommandReceipt.Outcome.REJECTED,"negative receipt not success")
+    println("KOTLIN_WEAR_CORE_PASS=$n")
+}

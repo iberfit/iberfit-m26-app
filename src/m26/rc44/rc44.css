@@ -430,3 +430,82 @@
 .m26-device-hub .m26-samsung-guide-steps li::before{content:counter(connected360-step);grid-row:span 2;display:grid;place-items:center;width:1.75rem;height:1.75rem;border-radius:50%;border:1px solid #c5a059;color:#d7ba7c;font-weight:700;font-size:.83rem}
 .m26-device-hub .m26-samsung-guide-steps strong{color:#f5ecdc;font-size:.93rem;line-height:1.45}
 .m26-device-hub .m26-samsung-guide-steps span{grid-column:2;color:#cbd4ca;font-size:.88rem;line-height:1.55;overflow-wrap:anywhere}
+
+/* CL360: distinct availability and last real synchronization; no fake live link. */
+.m26-device-hub .m26-cl360-diagnostic{display:grid;gap:.5rem;margin-top:.9rem;padding:.9rem 1rem;min-width:0;border:1px solid rgba(197,160,89,.24);border-radius:.8rem;background:rgba(25,46,36,.35)}
+.m26-device-hub .m26-cl360-diagnostic h4{margin:0;color:#f5f5f0;font-size:.95rem;font-weight:650;line-height:1.35}
+.m26-device-hub .m26-cl360-diagnostic p{margin:0;overflow-wrap:anywhere;line-height:1.5}
+.m26-device-hub .m26-cl360-diagnostic [role="status"]:empty{display:none}
+.m26-device-hub .m26-cl360-diagnostic button{min-height:44px;white-space:normal;text-align:start;justify-self:start;max-width:100%}
+@media(max-width:480px){.m26-device-hub .m26-cl360-diagnostic{padding:.8rem}.m26-device-hub .m26-cl360-diagnostic button{width:100%}}
+
+/* CONNECTED & LIVE 360 · client free activity QA pilot */
+.m26-free-activity{--free-green:#19392a;--free-border:#d7ded6;--free-ink:#13221c;--free-paper:#f5f5f0;--free-muted:#52645a;color:var(--free-ink);background:var(--free-paper);border:1px solid var(--free-border);padding:clamp(18px,3vw,32px);border-radius:20px;display:grid;gap:14px;min-width:0}
+.m26-free-activity h2{font-size:clamp(24px,4vw,34px);line-height:1.12;margin:0;color:var(--free-ink);letter-spacing:-.035em}
+.m26-free-kicker{font-size:11px;letter-spacing:.12em;font-weight:700;color:var(--free-muted)}
+.m26-free-activity p{margin:0;line-height:1.5;color:var(--free-muted)}
+.m26-free-sports,.m26-free-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.m26-free-activity button{min-height:48px;padding:10px 14px;border-radius:12px;font-weight:650;white-space:normal;text-align:center}
+.m26-free-sports button{background:#fff;border:1px solid var(--free-border);color:var(--free-ink);text-align:left}
+.m26-free-sports button[aria-pressed=true]{background:#e3ece3;border-color:#52745d;box-shadow:inset 0 0 0 1px #52745d}
+.m26-free-activity button:focus-visible,.m26-free-activity input:focus-visible{outline:3px solid #8e713a;outline-offset:3px}
+.m26-free-gps-option{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--free-ink)}
+.m26-free-gps-option input{width:20px;height:20px;accent-color:var(--free-green)}
+.m26-free-activity .m26-free-primary,.m26-free-activity .m26-primary-action{background:var(--free-green);color:#fff;border:1px solid var(--free-green)}
+.m26-free-note{font-size:12px;color:var(--free-muted)}
+.m26-free-clock{display:grid;gap:8px;padding:22px 12px;background:#132e22;color:#fff;border-radius:16px;text-align:center}
+.m26-free-clock span,.m26-free-phase{font-size:12px;font-weight:650;letter-spacing:.06em}.m26-free-clock span{color:#d7ba7c}
+.m26-free-clock strong{font-size:clamp(42px,9vw,64px);line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.055em}
+.m26-free-metrics>div{display:grid;gap:6px;padding:14px;min-width:0;background:#fff;border:1px solid var(--free-border);border-radius:12px}
+.m26-free-metrics strong{font-size:28px;font-variant-numeric:tabular-nums}.m26-free-metrics span,.m26-free-metrics small{font-size:12px;color:var(--free-muted)}
+.m26-free-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.m26-free-controls button:only-child{grid-column:1/-1}
+@media(min-width:760px){.m26-free-sports{grid-template-columns:repeat(4,minmax(0,1fr))}.m26-free-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.m26-free-strength{display:grid;gap:12px}.m26-free-strength h3{margin:0;font-size:18px}.m26-free-strength form,.m26-free-strength label{display:grid;gap:8px;min-width:0}.m26-free-strength form{gap:12px}.m26-free-strength input,.m26-free-strength select{min-height:44px;min-width:0;width:100%;box-sizing:border-box;color:var(--free-ink);background:#fff;border:1px solid var(--free-border);border-radius:10px;padding:8px}.m26-free-set-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.m26-free-strength ol{padding:0;list-style:none;margin:0;display:grid;gap:8px}.m26-free-strength li{display:grid;gap:4px;border-bottom:1px solid var(--free-border);padding:10px 0}.m26-free-strength li span{font-size:13px;color:var(--free-muted)}
+.m26-free-controls button:not(.m26-primary-action){background:#fff;color:var(--free-ink);border:1px solid #8d9b91}
+@media(max-width:759px){.m26-free-metrics>div:last-child:nth-child(odd){grid-column:1/-1}.m26-free-metrics>div:last-child:nth-child(odd) small{max-width:none}}
+/* CL360 encrypted recovery pilot — explicit state and accessible touch targets. */
+.m26-free-activity [data-free-unlock],.m26-free-activity [data-free-unlock] label{display:grid;gap:10px;min-width:0}
+.m26-free-activity [data-free-unlock] label{font-size:14px;font-weight:600;color:var(--free-ink)}
+.m26-free-activity [data-free-unlock] input{min-height:48px;min-width:0;width:100%;box-sizing:border-box;background:#fff;color:var(--free-ink);border:1px solid #a7b4a8;border-radius:10px;padding:10px 12px;font:inherit}
+.m26-free-activity [data-free-save]{font-size:13px;padding:.7rem .85rem;background:#e8ede5;border-radius:9px;overflow-wrap:anywhere}
+.m26-free-activity [data-free-action=retry-save]{background:#fff;color:var(--free-ink);border:1px solid #8d9b91}
+.m26-free-activity button:disabled{opacity:.55;cursor:not-allowed}
+
+/* CL360 sport-specific summary, local QA only. */
+.m26-free-summary{display:grid;gap:12px;padding:16px;border:1px solid var(--free-border);border-radius:14px;background:#fff;min-width:0}
+.m26-free-summary h3{margin:0;font-size:18px;letter-spacing:-.02em;color:var(--free-ink)}
+.m26-free-summary dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;gap:12px 16px}
+.m26-free-summary dl>div{display:grid;gap:4px;min-width:0;padding:8px 0;border-bottom:1px solid var(--free-border)}
+.m26-free-summary dt{color:var(--free-muted);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.m26-free-summary dd{margin:0;color:var(--free-ink);font-size:22px;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media(min-width:760px){.m26-free-summary dl{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Local QA history uses the existing free-activity palette and controls. */
+.m26-free-history{border-top:1px solid var(--free-border);padding-top:16px}.m26-free-history ul{list-style:none;padding:0;margin:0;display:grid;gap:2px}.m26-free-history li{padding:12px 0}.m26-free-history button{background:#fff;color:var(--free-ink);border:1px solid var(--free-border)}
+.m26-free-controls:has([data-free-action="archive"]){grid-template-columns:1fr}
+
+.m26-free-history-insights{background:#13221c;color:#f5f5f0;border-radius:14px;padding:16px;display:grid;gap:12px;min-width:0}.m26-free-history-insights h4{margin:0;color:#f5f5f0;font-size:1.1rem}.m26-free-history-insights .m26-free-note{color:#ced8cf;font-size:.8rem}.m26-free-period{display:flex;gap:8px;flex-wrap:wrap}.m26-free-period button[aria-pressed=true]{background:#d7ba7c;color:#13221c;border-color:#d7ba7c}.m26-free-insight-metrics,.m26-free-insight-sports{display:grid;gap:8px;margin:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,105px),1fr))}.m26-free-insight-metrics>div,.m26-free-insight-sports>div{border-top:1px solid #45574c;padding-top:8px;min-width:0}.m26-free-insight-metrics dt,.m26-free-insight-sports dt{font-size:.76rem;color:#d7ba7c}.m26-free-insight-metrics dd,.m26-free-insight-sports dd{font-size:1rem;font-weight:650;margin:4px 0 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+
+/* CL360: consent and professional activity on the authenticated QA routes. */
+[data-free-activity-sharing-host]{display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}
+[data-free-activity-sharing-host] h3,[data-free-activity-sharing-host] p{margin:0}
+[data-free-activity-sharing-host] button{min-height:44px;max-width:100%;white-space:normal}
+[data-free-activity-sharing-host] button:focus-visible{outline:3px solid #8b6930;outline-offset:3px}
+[data-free-activity-sharing-host]>div{display:grid;gap:12px;min-width:0}
+[data-free-activity-sharing-host]>div>section:not(.m26-free-coach-history){display:grid;gap:8px;padding:12px 0;border-top:1px solid #d6ddd3}
+.m26-free-coach-history{box-sizing:border-box;max-width:100%;min-width:0;padding:clamp(16px,3vw,28px);border:1px solid #d6ddd3;border-radius:16px;background:#f5f5f0;color:#13221c;line-height:1.5;font-family:inherit}
+.m26-free-coach-history h3{font-size:1.3rem;line-height:1.2;margin:0 0 8px;font-weight:650;letter-spacing:-.02em}
+.m26-free-coach-history p{margin:0 0 12px;overflow-wrap:anywhere}
+.m26-free-coach-history [role=status]{color:#42594c;font-size:.875rem;margin:16px 0 12px}
+.m26-free-coach-history ul{margin:0;padding:0;list-style:none}
+.m26-free-coach-history li{border-top:1px solid #d6ddd3;padding:14px 0;min-width:0}
+.m26-free-coach-history li strong{display:block;font-weight:650;font-size:1rem;margin-bottom:4px}
+.m26-free-coach-history li p{font-size:.875rem;margin:0;color:#42594c}
+.m26-free-coach-history div{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.m26-free-coach-history button{border:1px solid #52675a;background:transparent;color:#13221c;font:inherit;font-size:.875rem;font-weight:600;padding:10px 14px;min-height:44px;max-width:100%;border-radius:9px;cursor:pointer;overflow-wrap:anywhere}
+.m26-free-coach-history button:first-child{background:#13221c;color:#f5f5f0;border-color:#13221c}
+.m26-free-coach-history button:disabled{opacity:.6;cursor:default}
+.m26-free-coach-history button:focus-visible{outline:3px solid #8b6930;outline-offset:3px}
+.m26-free-coach-history button[hidden]{display:none}
+
+.m26-free-coach-overview{padding:16px;margin:0 0 16px;border:1px solid #d6ddd3;border-radius:10px;background:#fff;color:#13221c}.m26-free-coach-overview[hidden]{display:none}.m26-free-coach-overview h4{margin:0 0 6px;font-size:.875rem;color:#42594c}.m26-free-coach-overview strong{display:block;font-size:1.15rem;margin:0 0 8px}.m26-free-coach-overview p{font-size:.8rem;color:#42594c}.m26-free-coach-overview dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;margin:0;font-size:.875rem}.m26-free-coach-overview dt,.m26-free-coach-overview dd{margin:0;overflow-wrap:anywhere}

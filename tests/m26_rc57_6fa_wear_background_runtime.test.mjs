@@ -183,7 +183,7 @@ test("RC57.6F-A recibe comandos DataLayer en background", () => {
 
   assert.match(
     appManifest,
-    /android:pathPrefix="\/iberfit\/live-command"/
+    /android:path="\/iberfit\/live-command\/v2"/
   );
 });
 
@@ -295,8 +295,10 @@ test("RC57.6F-A observa disponibilidad y updates internos de Health Services", (
 
   assert.match(
     source,
-    /EXERCISE_START_SUCCEEDED executionId=/
+    /EXERCISE_START_REQUEST_SUCCEEDED/
   );
+  assert.match(source, /EXERCISE_ACTIVE_CONFIRMED/);
+  assert.doesNotMatch(source, /EXERCISE_START_SUCCEEDED executionId=/);
 });
 
 test("RC57.6F-A permanece independiente de marca y hardware QA", () => {

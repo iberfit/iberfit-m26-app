@@ -217,6 +217,14 @@ export function summarizeWearableForegroundReceipt(receipt,savedPage){
 
 // Result of an automatic attempt is not synonymous with full recovery.
 export function wearableManualSyncMessage(receipt){
+  const missing=Array.isArray(receipt?.missingPermissions)?receipt.missingPermissions:[];
+  const permissionNote=missing.includes('exerciseSessions')
+    ?' Falta el permiso de actividades y entrenamientos en Android. Revisa los permisos de Android.'
+    :missing.length?' Faltan permisos de algunas categorías en Android. Revisa los permisos de Android.':'';
+  return wearableReceiptMessage(receipt)+permissionNote;
+}
+
+function wearableReceiptMessage(receipt){
   const savedEarlier=receipt?.skipped==='no-recent-observations'&&receipt.savedEarlierPage===true;
   if(receipt?.workoutHistoryPending===true)return receipt.ok===true||savedEarlier
     ?'Actividades guardadas. La recuperación del historial continuará al volver a sincronizar.'
@@ -224,7 +232,11 @@ export function wearableManualSyncMessage(receipt){
   if(receipt?.partial===true)return 'Se guardaron datos, pero la actualización se interrumpió. Puedes reintentar.';
   if(receipt?.ok===true||savedEarlier)return 'Sincronización automática completada.';
   if(receipt?.skipped==='android-permission-required')return 'Faltan permisos de lectura en Android. Pulsa Revisar permisos de Android.';
-  if(receipt?.skipped==='consent-required')return 'Revisa tu autorización y vuelve a realizar la lectura si es necesario.';
+  if(receipt?.skipped==='health-connect-update-required')return 'Android necesita actualizar Health Connect. Actualiza el componente desde Google Play o los ajustes del sistema y vuelve a comprobar la conexión.';
+  if(receipt?.skipped==='health-connect-unavailable')return 'Health Connect no está disponible en este teléfono. Comprueba la versión de Android y los ajustes de salud.';
+  if(receipt?.skipped==='consent-required')return 'Autoriza primero las categorías que quieres compartir en IBERFIT y confirma los permisos de Android.';
+  if(receipt?.skipped==='offline')return 'Sin conexión. La actividad podrá sincronizarse cuando recuperes la red.';
+  if(receipt?.skipped==='inactive'||receipt?.skipped==='invalidated')return 'La comprobación se ha interrumpido. Vuelve a abrir Mi actividad y reintenta.';
   if(receipt?.skipped==='release-disabled')return 'La sincronización automática no está disponible en este momento.';
   if(receipt?.skipped==='no-recent-observations')return 'No hay mediciones recientes disponibles. Comprueba que tu actividad aparece en Samsung Health y que se comparte con Health Connect.';
   return 'No se pudo confirmar la sincronización. Puedes reintentar.';

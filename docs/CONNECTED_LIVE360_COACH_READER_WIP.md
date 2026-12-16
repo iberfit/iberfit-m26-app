@@ -1,0 +1,11 @@
+# CONNECTED & LIVE 360 — Coach history LOCAL24 (not deployable)
+
+Standalone, demand-only Coach panel for self-recorded activities. No change to planned-session history or IRI. No changes to application.js, remote transport, migrations, native binaries or release configuration. No real account data is used. The panel is not mounted in the authenticated application.
+
+## Host integration contract
+
+`createFreeActivityCoachPanel({root,getScope,subscribeScope,read})` requires a trusted, authoritative host adapter. `getScope()` must return the current verified coach role, `area: 'expediente'`, coachId, clientId, assignmentId, immutable session lease, purpose `coaching-free-activity-summary-v1`, explicit allowed=true and current consentRevision. The lease must be replaced on session retirement. `subscribeScope` MUST synchronously notify on logout, role/selection/assignment/consent changes and route disposal, after updating the snapshot. `read` must recheck live authentication, privileged assurance, assignment and consent in the server on each page, forward AbortSignal, and never use caller-supplied identity as authority. `stillCurrent` is a local freshness predicate only. Mount with `free-activity-coach-panel.css` when the capability is certified. Never derive authorization from Health Connect/Apple sharing. No background polling or persistent cache. Page size ten; only the current page is kept in DOM. Hide, close, navigation, error, notification and local five-minute expiry clear the displayed data. A remote revocation with no host notification cannot be detected instantly; next read rechecks, and the local timer expires without additional traffic (subject to browser scheduling). No raw heart rate, coordinates, private exercise details or IDs in the DOM.
+
+## Evidence and remaining gates
+
+Node reader tests, real SQLite reference interoperation, and Chromium standalone UI tests with synthetic authorization and mocked responses in four viewports. No PostgreSQL/RLS/JWT/WebAuthn certification, actual app integration, device certification, or complete regression. The production route must remain disabled until verified backend and host adapter exist. LOCAL23 history synchronization remains unchanged and disabled in production.

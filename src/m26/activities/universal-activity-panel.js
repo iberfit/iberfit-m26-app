@@ -1,0 +1,55 @@
+import {createUniversalActivityPreview,UNIVERSAL_PROVIDER_LABELS,UNIVERSAL_SPORT_LABELS} from './universal-activity-preview.js';
+import {signatureActivityWindow,signatureActivityPace} from './signature-sport-insights.js';
+// Explicit pilot mount only. No production route, persistence, network or coach grant.
+export function mountUniversalActivityPanel({root,identity,getIdentity,readCheckpoints,readObservations,subscribeScope,clock,scope=globalThis}={}){
+  if(typeof subscribeScope!=='function')throw Error('M26_UNIVERSAL_PREVIEW_SCOPE_SUBSCRIPTION_REQUIRED');
+  const d=root.ownerDocument,el=(tag,text)=>{const node=d.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
+  const section=el('section');section.className='m26-universal-activity';section.setAttribute('aria-label','Actividad unificada de prueba');
+  const title=el('h2','Mi actividad');const intro=el('p','Tu entrenamiento y tus registros externos, en un solo lugar. Vista local de prueba; los archivos no acreditan una conexión ni se guardan o comparten.');
+  const kicker=el('p','IBERFIT / SEGUIMIENTO DEPORTIVO');kicker.className='m26-universal-kicker';
+  const buttons=el('div');buttons.className='m26-universal-controls';const refresh=el('button','Consultar actividades');refresh.type='button';const clear=el('button','Limpiar vista');clear.type='button';
+  const label=el('label','Archivo JSON normalizado IBERFIT');const input=el('input');input.type='file';input.accept='.json,application/json';label.append(input);buttons.append(refresh,clear,label);
+  const status=el('p');status.setAttribute('role','status');
+  const filters=el('div');filters.className='m26-universal-filters';
+  const select=(name)=>{const label=el('label',name),control=el('select');label.append(control);filters.append(label);return control;};
+  const filter=select('Origen'),sportFilter=select('Disciplina'),period=select('Período');
+  const option=(control,value,text)=>{const o=el('option',text);o.value=value;control.append(o);};
+  option(period,'28','Últimos 28 días');option(period,'7','Últimos 7 días');option(period,'all','Todos los registros disponibles');
+  const insights=el('section');insights.className='m26-universal-insights';insights.setAttribute('aria-label','Evolución de actividades propias');insights.hidden=true;
+  const listTitle=el('h3','Historial de actividades');const count=el('p');count.className='m26-universal-note';
+  const more=el('button','Ver más');more.type='button';more.hidden=true;
+  const list=el('ul');list.className='m26-universal-list';const notice=el('p','Los registros externos se muestran por separado. Una coincidencia temporal no demuestra que sea el mismo entrenamiento.');notice.className='m26-universal-note';
+  section.append(kicker,title,intro,buttons,status,filters,insights,listTitle,count,list,more,notice);root.append(section);
+  let result=null,limit=20;const date=new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Santiago'});const shortDay=new Intl.DateTimeFormat('es-CL',{day:'numeric',month:'short',timeZone:'UTC'});const number=new Intl.NumberFormat('es-CL',{maximumFractionDigits:2});
+  const dayLabel=k=>shortDay.format(new Date(`${k}T12:00:00Z`));
+  const timeLabel=s=>{if(s===null)return 'Sin medición';const min=Math.floor(s/60);return min>=60?`${Math.floor(min/60)} h ${min%60} min`:min===0&&s>0?'Menos de 1 min':`${min} min`;};
+  const metric=(parent,label,value)=>{const item=el('div');item.append(el('dt',label),el('dd',value));parent.append(item);};
+  function drawInsights(w){insights.replaceChildren();insights.hidden=!!filter.value&&filter.value!=='iberfit';if(insights.hidden)return;
+    const header=el('div');header.className='m26-universal-insight-head';header.append(el('h3','Tu actividad en IBERFIT'),el('p',`${dayLabel(w.startDay)} – ${dayLabel(w.endDay)} · registros propios disponibles`));
+    const metrics=el('dl');metrics.className='m26-universal-hero';metric(metrics,'Actividades',String(w.sessions));metric(metrics,'Tiempo activo registrado',timeLabel(w.activeSeconds));metric(metrics,'Días con registros',`${w.daysWithRecords} de ${w.days}`);header.append(metrics);insights.append(header);
+    if(!w.sessions){insights.append(el('p','No hay actividades propias computables en este período.'));}
+    else{const chartTitle=el('h4',w.days===7?'Tiempo activo por día':'Tiempo activo por semana');const chart=el('ul');chart.className='m26-universal-chart';const max=Math.max(1,...w.buckets.map(b=>b.activeSeconds??0));
+      for(const b of w.buckets){const li=el('li');const day=b.startDay===b.endDay?dayLabel(b.startDay):`${dayLabel(b.startDay)} – ${dayLabel(b.endDay)}`;const text=el('span',b.sessions?`${timeLabel(b.activeSeconds)} · ${b.sessions} act.`:'Sin registros');const bar=el('progress');bar.className='m26-universal-bar';bar.setAttribute('aria-hidden','true');bar.max=max;bar.value=b.activeSeconds??0;li.append(el('strong',day),bar,text);chart.append(li);}
+      insights.append(chartTitle,chart,el('h4','Por disciplina'));const breakdown=el('ul');breakdown.className='m26-universal-breakdown';for(const s of w.bySport){const li=el('li');li.append(el('strong',UNIVERSAL_SPORT_LABELS[s.sport]),el('span',`${s.sessions} act. · ${timeLabel(s.activeSeconds)}`));if(s.distanceEligible)li.append(el('small',`${s.distanceMeters===null?'Sin distancia completa':`${number.format(s.distanceMeters/1000)} km registrados`} · ${s.distanceKnown}/${s.distanceEligible} con distancia completa${s.partialDistance?` · ${s.partialDistance} parcial(es)`:''}`));breakdown.append(li);}insights.append(breakdown);}
+    const notes=el('p',`Cobertura: solo registros propios disponibles; los días sin registros no significan inactividad. Sesiones asignadas al día de inicio. ${w.excludedOverlaps?`${w.excludedOverlaps} registros propios solapados excluidos de totales. `:''}${w.externalRecords?`${w.externalRecords} registros externos no incluidos. `:''}${w.knownActive<w.sessions?'El tiempo activo suma únicamente las mediciones disponibles.':''}`);notes.className='m26-universal-note';insights.append(notes);
+  }
+  function draw(){list.replaceChildren();insights.replaceChildren();insights.hidden=true;filter.disabled=sportFilter.disabled=period.disabled=!result;if(!result){count.textContent='';more.hidden=true;return;}
+    const all=period.value==='all';const w=all?null:signatureActivityWindow(result.rows,{now:result.asOf,days:Number(period.value),sport:sportFilter.value});if(w)drawInsights(w);
+    const rows=(all?result.rows.filter(r=>!sportFilter.value||r.sport===sportFilter.value):w.rows).filter(r=>!filter.value||r.provider===filter.value);count.textContent=`${rows.length} ${rows.length===1?'actividad visible':'actividades visibles'}${all?'':' en el período'}`;if(!rows.length)list.append(el('li','No hay actividades con estos filtros.'));
+    for(const r of rows.slice(0,limit)){
+      const li=el('li');const heading=el('div');heading.className='m26-universal-row-head';heading.append(el('strong',UNIVERSAL_SPORT_LABELS[r.sport]),el('small',`${UNIVERSAL_PROVIDER_LABELS[r.provider]} · ${r.origin==='file'?'Archivo no verificado':r.origin==='own'?'Registro propio':'Observación autorizada'}`));const time=el('time',date.format(r.start));time.dateTime=new Date(r.start).toISOString();heading.append(time);li.append(heading);
+      const metrics=el('dl');metrics.className='m26-universal-row-metrics';metric(metrics,'Tiempo total',timeLabel(r.elapsedSeconds));metric(metrics,'Tiempo activo',timeLabel(r.activeSeconds));if(r.distanceMeters!==null)metric(metrics,r.gpsPartial?'Distancia parcial':'Distancia',`${number.format(r.distanceMeters/1000)} km`);const pace=signatureActivityPace(r);if(pace){const value=pace.kind==='speed'?number.format(pace.value):`${Math.floor(pace.value/60)}:${String(pace.value%60).padStart(2,'0')}`;metric(metrics,pace.kind==='speed'?'Velocidad media':'Ritmo medio',`${value} ${pace.unit}`);}li.append(metrics);
+      if(r.gpsPartial)li.append(el('small','Distancia parcial · cierre GPS no confirmado'));
+      if(r.overlap){const warning=el('small','Coincidencia temporal · revisar antes de contar');warning.className='m26-universal-warning';li.append(warning);}
+      if(r.origin==='own'&&(r.heartRate||r.strength)){const details=el('details');details.append(el('summary','Ver métricas registradas'));const dl=el('dl');dl.className='m26-universal-row-metrics';if(r.heartRate){metric(dl,'FC media de muestras',`${number.format(r.heartRate.meanBpm)} lpm`);metric(dl,'FC mínima / máxima',`${r.heartRate.minBpm} / ${r.heartRate.maxBpm} lpm`);metric(dl,'Muestras de pulso',number.format(r.heartRate.sampleCount));}if(r.strength){metric(dl,'Ejercicios',String(r.strength.exerciseCount));metric(dl,'Series',String(r.strength.setCount));metric(dl,'Repeticiones',String(r.strength.repetitions));metric(dl,'Volumen registrado',r.strength.recordedVolumeKg===null?'Sin carga registrada':`${number.format(r.strength.recordedVolumeKg)} kg`);metric(dl,'Series con carga',`${r.strength.loadedSetCount}/${r.strength.setCount}`);}details.append(dl);if(r.heartRate)details.append(el('small','Media de muestras, no de toda la duración.'));li.append(details);}
+      list.append(li);
+    }more.hidden=rows.length<=limit;
+  }
+  const preview=createUniversalActivityPreview({identity,getIdentity,readCheckpoints,readObservations,clock,onState:({state,result:r})=>{
+    result=r;limit=20;filter.replaceChildren();sportFilter.replaceChildren();option(filter,'','Todos');option(sportFilter,'','Todas');period.value='28';for(const p of new Set(r?.rows.map(x=>x.provider)||[]))option(filter,p,UNIVERSAL_PROVIDER_LABELS[p]);for(const sport of new Set(r?.rows.map(x=>x.sport)||[]))option(sportFilter,sport,UNIVERSAL_SPORT_LABELS[sport]);
+    refresh.disabled=state==='loading';input.disabled=state==='loading';status.textContent=state==='loading'?'Consultando…':state==='error'?'No se pudo abrir la vista. Comprueba el formato o la autorización.':state==='ready'?`${r.rows.length} registros disponibles · ${r.overlapCount} con coincidencias temporales${r.replayed?` · ${r.replayed} repeticiones de archivo omitidas`:''}${r.omittedOwn||r.omittedObservations?' · algunos registros no están disponibles en esta vista':''}`:'Sin datos en esta vista.';draw();
+  }});
+  refresh.onclick=()=>{input.value='';if(d.visibilityState==='visible')void preview.load();};clear.onclick=()=>{input.value='';preview.clear();};input.onchange=()=>{const f=input.files?.[0];input.value='';if(f&&d.visibilityState==='visible')void preview.load(f);};filter.onchange=sportFilter.onchange=period.onchange=()=>{limit=20;draw();};more.onclick=()=>{limit+=20;draw();};
+  const visibility=()=>{if(d.visibilityState!=='visible'){input.value='';preview.clear();}};d.addEventListener('visibilitychange',visibility);const unsub=subscribeScope?.(()=>{input.value='';preview.scopeChanged();});
+  preview.clear();return Object.freeze({destroy(){d.removeEventListener('visibilitychange',visibility);unsub?.();preview.destroy();section.remove();}});
+}

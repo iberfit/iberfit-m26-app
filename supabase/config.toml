@@ -433,3 +433,7 @@ verify_jwt = false
 # as well as its own user-scoped RLS/RPC checks. Never use --no-verify-jwt.
 [functions.iberfit-evolution-report-emission-v1]
 verify_jwt = true
+
+# CL360 QA-only candidate. Keep gateway verification and SQL EXECUTE closed.
+[functions.iberfit-native-binding-v1]
+verify_jwt = true

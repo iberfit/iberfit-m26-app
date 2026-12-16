@@ -4,25 +4,24 @@ import {readFileSync} from 'node:fs';
 import {parseAndroidReleaseVersion,assertAndroidReleaseUpgrade,shouldSignAndroidRelease,readAndroidNativeIdentity}
   from '../scripts/ci/android_release_version_guard.mjs';
 
-// Last actually signed release: workflow #47751003401 (artifact 16030376555).
-// Workflow #47979058368 reused that APK; no new version was signed.
-const prior={code:265907,name:'26.59.7-phone'};
+// Production workflow #49424086462 reused signed release #49411194005.
+const prior={code:265908,name:'26.59.8-phone'};
 test('Android production version must increase over the previous signed release',()=>{
   const current=parseAndroidReleaseVersion(readFileSync(
     new URL('../native/android-host/phone-app/build.gradle.kts',import.meta.url),'utf8'));
-  assert.deepEqual(current,{code:265908,name:'26.59.8-phone'});
+  assert.deepEqual(current,{code:265909,name:'26.59.9-phone'});
   assertAndroidReleaseUpgrade(current,prior,false);
   assert.throws(()=>assertAndroidReleaseUpgrade(prior,prior,false),
     /IBERFIT_ANDROID_VERSION_CODE_NOT_MONOTONIC/u);
   assert.throws(()=>assertAndroidReleaseUpgrade({code:265901,name:'26.59.0-phone'},prior,false),
     /IBERFIT_ANDROID_VERSION_CODE_NOT_MONOTONIC/u);
-  assert.throws(()=>assertAndroidReleaseUpgrade({code:265908,name:'26.59.7-phone'},prior,false),
+  assert.throws(()=>assertAndroidReleaseUpgrade({code:265909,name:'26.59.8-phone'},prior,false),
     /IBERFIT_ANDROID_VERSION_CODE_NOT_MONOTONIC/u);
 });
 test('repeat build of exact same immutable source remains reproducible',()=>{
   assert.doesNotThrow(()=>assertAndroidReleaseUpgrade(prior,prior,true));
   assert.throws(()=>assertAndroidReleaseUpgrade(
-    {code:265908,name:'26.59.8-phone'},prior,true),
+    {code:265909,name:'26.59.9-phone'},prior,true),
     /IBERFIT_ANDROID_SAME_SOURCE_VERSION_DRIFT/u);
 });
 test('parser fails closed on missing ambiguous or malformed Android version fields',()=>{

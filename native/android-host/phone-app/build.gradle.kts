@@ -10,8 +10,8 @@ android {
         applicationId = "cl.iberfit.m26"
         minSdk = 26
         targetSdk = 36
-        versionCode = 265908
-        versionName = "26.59.8-phone"
+        versionCode = 265909
+        versionName = "26.59.9-phone"
     }
 
     // Release signing is supplied ONLY by the restricted GitHub environment.
@@ -36,11 +36,18 @@ android {
         }
     }
 
+    buildFeatures { resValues = true }
+
     // Isolate sideloaded Canary DEBUG builds from a possible installed IBERFIT release.
     // Do not change the production applicationId or signing identity.
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".qa"
+            // Public pin only. Missing/invalid values leave DEBUG proof ingress absent.
+            val spki = System.getenv("IBERFIT_CL360_BINDING_SPKI").orEmpty()
+            val pin = System.getenv("IBERFIT_CL360_BINDING_PIN_SHA256").orEmpty()
+            resValue("string", "cl360_binding_public_spki", spki.takeIf { it.matches(Regex("[A-Za-z0-9+/=]{1,512}")) } ?: "disabled")
+            resValue("string", "cl360_binding_pin_sha256", pin.takeIf { it.matches(Regex("[a-f0-9]{64}")) } ?: "disabled")
         }
         getByName("release") {
             isDebuggable = false

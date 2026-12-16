@@ -1,0 +1,10 @@
+# CONNECTED PRODUCTION INTEGRATION 03 — consentimiento y expediente QA
+
+Estado: candidato local, NO-GO. No se ejecutó el SQL en ningún servidor. No se habilitaron flags ni permisos remotos. Motor nativo compilado y probado conservado byte por byte respecto a la etapa 02.
+
+- `recipients` descubre solo asignaciones canónicas vigentes y perfiles Coach; la respuesta no confiere autorización. El Coach ve exclusivamente su propia asignación. Asignaciones simultáneas ambiguas no se ofrecen.
+- Compartir resúmenes requiere un consentimiento independiente del permiso de sincronizar y de cualquier fuente de wearables. El cliente revisa el permiso y confirma el destinatario. El CAS comprueba simultáneamente la revisión del consentimiento, el identificador del Coach y la revisión de la asignación; el servidor devuelve el recibo correlacionado.
+- La consulta del Coach se integra en el expediente de Canary con WebAuthn existente, sesión vigente y consentimiento confirmado. Proyección minimizada: fecha, deporte, duración, distancia y calidad del registro; sin frecuencia cardíaca, coordenadas ni series privadas.
+- La ruta Cliente se integra en Mis actividades. Ambas pantallas permanecen tras el harness sintético explícito y `connectedLive360HistoryQaCertified`; nada se carga durante el montaje. El cambio de cuenta, selección, ocultación o navegación retira el panel y aborta peticiones. No hay polling, ni caché de permisos. La consulta visible mantiene el TTL del lector existente.
+- Pruebas Node de DOM simulado y transporte inyectado, recorrido aislado de Chromium con RPC sintético en cuatro tamaños. El ensayo PostgreSQL 17 desechable incluye descubrimiento, autorización por destinatario y revisión de asignación, pero no se ha ejecutado. No equivale a certificar RLS/Host Auth.
+- Falta: certificado PostgreSQL exacto, habilitación controlada únicamente QA, E2E autenticado real, vinculación nativa verificada por servidor, migración segura de la experiencia a release, regresión integral y certificación multidispositivo. Nunca atribuir el diario de laboratorio a una cuenta autenticada ni cambiar la identidad fija por un UUID proporcionado por JavaScript.

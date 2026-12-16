@@ -28,12 +28,13 @@ pass(
 pass(
   "rc57-6b1-provider-checks-existing-exercise",
   provider.includes("getCurrentExerciseInfoAsync()") &&
-    provider.includes("info.exerciseType == ExerciseType.UNKNOWN")
+    provider.includes("info.exerciseTrackedStatus == ExerciseTrackedStatus.NO_EXERCISE_IN_PROGRESS")
 );
 
 pass(
-  "rc57-6b1-provider-ends-owned-stale-exercise-before-fresh-start",
-  provider.includes("val endFuture = exerciseClient.endExerciseAsync()") &&
+  "rc57-6b1-provider-does-not-take-over-uncorrelated-exercise",
+  !provider.slice(provider.indexOf("private fun reconcileThenBeginExercise"), provider.indexOf("private fun beginFreshExercise")).includes("endExerciseAsync") &&
+  provider.includes("EXERCISE_ALREADY_IN_PROGRESS") &&
     provider.includes("beginFreshExercise(generation, context)")
 );
 
@@ -46,7 +47,7 @@ pass(
 
 pass(
   "rc57-6b1-ended-update-does-not-clear-pending-new-context",
-  provider.includes("if (!pendingStart)") &&
+  provider.includes("if (exerciseStarted && !pendingStart && !endInFlight && !endUnconfirmed)") &&
     provider.includes("sessionContext = null")
 );
 

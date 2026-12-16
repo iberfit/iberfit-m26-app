@@ -116,7 +116,7 @@ pass(
 pass(
   "rc57-6f-wear-first-ble-fallback",
   runtime.includes(
-    "if (sentToWatch)"
+    "if (acceptedByWatch)"
   ) &&
     runtime.includes(
       "preferredBle.start("

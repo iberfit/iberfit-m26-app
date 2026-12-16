@@ -1,0 +1,16 @@
+.m26-free-coach-history{box-sizing:border-box;max-width:100%;min-width:0;padding:clamp(16px,3vw,28px);border:1px solid #d6ddd3;border-radius:16px;background:#f5f5f0;color:#13221c;line-height:1.5;font-family:inherit}
+.m26-free-coach-history h3{font-size:1.3rem;line-height:1.2;margin:0 0 8px;font-weight:650;letter-spacing:-.02em}
+.m26-free-coach-history p{margin:0 0 12px;overflow-wrap:anywhere}
+.m26-free-coach-history [role=status]{color:#42594c;font-size:.875rem;margin:16px 0 12px}
+.m26-free-coach-history ul{margin:0;padding:0;list-style:none}
+.m26-free-coach-history li{border-top:1px solid #d6ddd3;padding:14px 0;min-width:0}
+.m26-free-coach-history li strong{display:block;font-weight:650;font-size:1rem;margin-bottom:4px}
+.m26-free-coach-history li p{font-size:.875rem;margin:0;color:#42594c}
+.m26-free-coach-history div{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.m26-free-coach-history button{border:1px solid #52675a;background:transparent;color:#13221c;font:inherit;font-size:.875rem;font-weight:600;padding:10px 14px;min-height:44px;max-width:100%;border-radius:9px;cursor:pointer;overflow-wrap:anywhere}
+.m26-free-coach-history button:first-child{background:#13221c;color:#f5f5f0;border-color:#13221c}
+.m26-free-coach-history button:disabled{opacity:.6;cursor:default}
+.m26-free-coach-history button:focus-visible{outline:3px solid #8b6930;outline-offset:3px}
+.m26-free-coach-history button[hidden]{display:none}
+
+.m26-free-coach-overview{padding:16px;margin:0 0 16px;border:1px solid #d6ddd3;border-radius:10px;background:#fff;color:#13221c}.m26-free-coach-overview[hidden]{display:none}.m26-free-coach-overview h4{margin:0 0 6px;font-size:.875rem;color:#42594c}.m26-free-coach-overview strong{display:block;font-size:1.15rem;margin:0 0 8px}.m26-free-coach-overview p{font-size:.8rem;color:#42594c}.m26-free-coach-overview dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;margin:0;font-size:.875rem}.m26-free-coach-overview dt,.m26-free-coach-overview dd{margin:0;overflow-wrap:anywhere}

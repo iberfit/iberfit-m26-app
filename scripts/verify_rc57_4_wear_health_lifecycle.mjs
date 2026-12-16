@@ -21,6 +21,8 @@ const provider =
 const manifest =
   read("native/android-host/wear-app/src/main/AndroidManifest.xml");
 
+const transport = read("native/android/runtime/IBERFITWearDataLayerRuntime.kt");
+
 const wearBuild =
   read("native/android-host/wear-app/build.gradle.kts");
 
@@ -114,20 +116,18 @@ pass(
 
 pass(
   "rc57-4-execution-correlation",
-  /json\.put\(\s*"executionId",\s*it\s*\)/s.test(
-    service
-  ) &&
-    phone.includes(
-      'sample.optString("executionId")'
-    )
+  /executionId\s*\?\.takeIf[^]*?json\.put\(\s*"executionId",\s*it\s*\)/.test(service) &&
+    /sample\.optString\(\s*"executionId"\s*\)/.test(phone) &&
+    transport.includes("route.accepts(source, executionId)") &&
+    transport.includes("confirmedExecution == executionId") &&
+    transport.includes('payload.optLong("commandSequence", -1L) == confirmedSequence')
 );
 
 pass(
   "rc57-4-phone-controls",
-  phone.includes('sendCommand("start")') &&
-    phone.includes('sendCommand("pause")') &&
-    phone.includes('sendCommand("resume")') &&
-    phone.includes('sendCommand("stop")')
+  ["start", "pause", "resume", "stop"].every(action =>
+    new RegExp(`sendCommand\\(\\s*"${action}"\\s*\\)`).test(phone)
+  )
 );
 
 pass(

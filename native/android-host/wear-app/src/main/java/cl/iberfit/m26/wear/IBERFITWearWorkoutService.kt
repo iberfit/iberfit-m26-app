@@ -12,6 +12,9 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateProviderChange
 import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateProviderError
@@ -21,6 +24,11 @@ import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateSessionContext
 import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateSessionListener
 import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateSessionManager
 import cl.iberfit.nativebridge.runtime.IBERFITWearDataLayerRuntime
+import cl.iberfit.nativebridge.runtime.IBERFITWearIncomingSession
+import cl.iberfit.nativebridge.runtime.IBERFITWearCommand
+import cl.iberfit.nativebridge.runtime.IBERFITWearCommandOrder
+import cl.iberfit.nativebridge.runtime.IBERFITWearAcceptedStop
+import cl.iberfit.nativebridge.runtime.IBERFITWearPeerSession
 import cl.iberfit.nativebridge.wear.IBERFITWearHealthServicesBridge
 import java.time.Instant
 import org.json.JSONArray
@@ -37,6 +45,22 @@ class IBERFITWearWorkoutService : Service() {
         IBERFITWearDataLayerRuntime
 
     private var foregroundStarted = false
+    private var closing = false
+    private val incoming = IBERFITWearIncomingSession()
+    private var qaOwner: String? = null
+    private var qaStartedAt = 0L
+    private val qaHandler = Handler(Looper.getMainLooper())
+    private val qaWatchdog = object : Runnable {
+        override fun run() {
+            if (closing || !Connected360WearQaPhoneConsent(this@IBERFITWearWorkoutService).enabled()) return
+            val owner = qaOwner ?: return
+            if (!Connected360WearQaPhoneConsent(this@IBERFITWearWorkoutService).permits(owner) ||
+                SystemClock.elapsedRealtime() - qaStartedAt >= 6 * 60 * 60 * 1000L) {
+                closing = true; stopWorkout(); return
+            }
+            qaHandler.postDelayed(this, 10_000L)
+        }
+    }
 
     private val commandReceiver =
         object : BroadcastReceiver() {
@@ -51,16 +75,8 @@ class IBERFITWearWorkoutService : Service() {
                     return
                 }
 
-                handleCommand(
-                    action =
-                        intent.getStringExtra(
-                            EXTRA_COMMAND_ACTION
-                        ),
-                    executionId =
-                        intent.getStringExtra(
-                            EXTRA_EXECUTION_ID
-                        )
-                )
+                val command = readCommand(intent) ?: return
+                handleCommand(command, intent.getStringExtra(EXTRA_SOURCE_NODE_ID) ?: return)
             }
         }
 
@@ -101,21 +117,24 @@ class IBERFITWearWorkoutService : Service() {
             ) {
                 Log.d(
                     TAG,
-                    "HEART_RATE_SAMPLE bpm=${sample.bpm} provider=${sample.providerId} executionId=${sample.executionId} sessionId=${sample.sessionId}"
+                    "HEART_RATE_SAMPLE bpm=redacted provider=${sample.providerId}"
                 )
 
+                val execution = sample.executionId ?: return
+                val peer = incoming.peerFor(execution) ?: return
+                if (!Connected360WearQaPhoneConsent(this@IBERFITWearWorkoutService).permits(peer)) return
                 dataLayer.sendSample(
-                    sample.toDataLayerJson()
+                    sample.toDataLayerJson().put("commandSequence", order.sequenceFor(peer, execution) ?: return), peer
                 ) { queued ->
                     if (queued) {
                         Log.d(
                             TAG,
-                            "DATALAYER_SAMPLE_SEND=QUEUED bpm=${sample.bpm} executionId=${sample.executionId}"
+                            "DATALAYER_SAMPLE_SEND=QUEUED bpm=redacted"
                         )
                     } else {
                         Log.w(
                             TAG,
-                            "DATALAYER_SAMPLE_SEND=FAILED bpm=${sample.bpm} executionId=${sample.executionId}"
+                            "DATALAYER_SAMPLE_SEND=FAILED bpm=redacted"
                         )
                     }
                 }
@@ -164,86 +183,83 @@ class IBERFITWearWorkoutService : Service() {
         flags: Int,
         startId: Int
     ): Int {
-        val action =
-            intent?.getStringExtra(
-                EXTRA_COMMAND_ACTION
-            )
-
-        val executionId =
-            intent?.getStringExtra(
-                EXTRA_EXECUTION_ID
-            )
-
-        Log.i(
-            TAG,
-            "SERVICE_COMMAND action=$action executionId=$executionId startId=$startId"
-        )
-
-        if (action == null) {
-            stopSelf(startId)
+        val command = intent?.let(::readCommand)
+        val sourceNodeId = intent?.getStringExtra(EXTRA_SOURCE_NODE_ID)
+        if (command == null || sourceNodeId == null) {
+            if (sessionManager.currentExecutionId() == null) stopSelf(startId)
             return START_NOT_STICKY
         }
-
-        ensureForeground(
-            initialText =
-                when (action) {
-                    ACTION_START ->
-                        "Preparando entrenamiento"
-
-                    ACTION_PAUSE ->
-                        "Pausando entrenamiento"
-
-                    ACTION_RESUME ->
-                        "Reanudando entrenamiento"
-
-                    ACTION_STOP ->
-                        "Finalizando entrenamiento"
-
-                    else ->
-                        "IBERFIT activo"
-                }
-        )
-
-        handleCommand(action, executionId)
+        if (!foregroundStarted) {
+            try {
+                ensureForeground("Preparando entrenamiento")
+            } catch (failure: Exception) {
+                dataLayer.sendReceipt(sourceNodeId, command, false)
+                order.retire(sourceNodeId, command.executionId)
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+        }
+        handleCommand(command, sourceNodeId)
+        if (sessionManager.currentExecutionId() == null) stopSelf(startId)
         return START_NOT_STICKY
     }
 
-    private fun handleCommand(
-        action: String?,
-        executionId: String?
-    ) {
-        when (action) {
-            ACTION_START ->
-                startHeartRateSession(executionId)
+    private fun readCommand(intent: Intent): IBERFITWearCommand? {
+        return IBERFITWearCommand(
+            intent.getStringExtra(EXTRA_COMMAND_ACTION) ?: return null,
+            intent.getStringExtra(EXTRA_EXECUTION_ID) ?: return null,
+            intent.getStringExtra(EXTRA_REQUEST_ID) ?: return null,
+            intent.getLongExtra(EXTRA_SEQUENCE, -1L)
+        ).takeIf { it.valid() }
+    }
 
-            ACTION_PAUSE -> {
-                sessionManager.pause()
-                updateNotification(
-                    "Entrenamiento en pausa"
-                )
-            }
-
-            ACTION_RESUME -> {
-                sessionManager.resume()
-                updateNotification(
-                    "Reanudando entrenamiento"
-                )
-            }
-
-            ACTION_STOP ->
-                stopWorkout()
+    private fun handleCommand(command: IBERFITWearCommand, sourceNodeId: String) {
+        if (closing) { dataLayer.sendReceipt(sourceNodeId, command, false); return }
+        if (!Connected360WearQaPhoneConsent(this).permits(sourceNodeId)) {
+            dataLayer.sendReceipt(sourceNodeId, command, false); return
         }
+        val executionId = command.executionId
+        if (!order.admit(sourceNodeId, command)) {
+            dataLayer.sendReceipt(sourceNodeId, command, false)
+            return
+        }
+        // A positive receipt means the command handler accepted the operation.
+        // The phone still requires an actual sample before claiming live pulse.
+        val accepted = runCatching {
+            when (command.action) {
+                ACTION_START -> incoming.begin(sourceNodeId, executionId) && startHeartRateSession(executionId)
+                ACTION_PAUSE -> incoming.setPaused(sourceNodeId, executionId, true).also {
+                    if (it) { sessionManager.pause(); updateNotification("Entrenamiento en pausa") }
+                }
+                ACTION_RESUME -> incoming.setPaused(sourceNodeId, executionId, false).also {
+                    if (it) { sessionManager.resume(); updateNotification("Reanudando entrenamiento") }
+                }
+                ACTION_STOP -> incoming.end(sourceNodeId, executionId).also {
+                    if (it) sessionManager.stop()
+                }
+                else -> false
+            }
+        }.getOrDefault(false)
+        if (!accepted) {
+            order.retire(sourceNodeId, executionId)
+            incoming.end(sourceNodeId, executionId)
+            runCatching { sessionManager.stop() }
+        }
+        if (accepted && command.action == ACTION_START && Connected360WearQaPhoneConsent(this).enabled()) {
+            qaOwner = sourceNodeId; qaStartedAt = SystemClock.elapsedRealtime()
+            qaHandler.removeCallbacks(qaWatchdog); qaHandler.postDelayed(qaWatchdog, 10_000L)
+        }
+        if (accepted && command.action == ACTION_STOP) acceptedStops.record(sourceNodeId, command)
+        dataLayer.sendReceipt(sourceNodeId, command, accepted)
+        if (!accepted || command.action == ACTION_STOP) { closing = true; stopWorkout() }
     }
 
     private fun startHeartRateSession(
-        commandExecutionId: String?
-    ) {
+        commandExecutionId: String
+    ): Boolean {
         val now = System.currentTimeMillis()
 
-        val executionId =
-            commandExecutionId
-                ?.takeIf { it.isNotBlank() }
-                ?: "wear-$now"
+        val executionId = commandExecutionId
 
         val started =
             sessionManager.start(
@@ -260,7 +276,7 @@ class IBERFITWearWorkoutService : Service() {
 
         Log.i(
             TAG,
-            "SESSION_START_REQUEST accepted=$started executionId=$executionId"
+            "SESSION_START_REQUEST accepted=$started"
         )
 
         if (!started) {
@@ -268,6 +284,7 @@ class IBERFITWearWorkoutService : Service() {
                 "No se pudo iniciar una nueva sesión de FC"
             )
         }
+        return started
     }
 
     private fun stopWorkout() {
@@ -302,7 +319,9 @@ class IBERFITWearWorkoutService : Service() {
             @Suppress("DEPRECATION")
             registerReceiver(
                 commandReceiver,
-                filter
+                filter,
+                "$packageName.permission.WORKOUT_INTERNAL",
+                null
             )
         }
     }
@@ -495,7 +514,9 @@ class IBERFITWearWorkoutService : Service() {
         null
 
     override fun onDestroy() {
+        qaHandler.removeCallbacks(qaWatchdog); qaOwner = null
         running = false
+        order.retireActive()
 
         runCatching {
             unregisterReceiver(
@@ -533,6 +554,13 @@ class IBERFITWearWorkoutService : Service() {
         private const val EXTRA_EXECUTION_ID =
             "cl.iberfit.m26.extra.EXECUTION_ID"
 
+        private const val EXTRA_REQUEST_ID = "cl.iberfit.m26.extra.REQUEST_ID"
+        private const val EXTRA_SEQUENCE = "cl.iberfit.m26.extra.SEQUENCE"
+        private val order = IBERFITWearCommandOrder()
+        private val acceptedStops = IBERFITWearAcceptedStop()
+
+        private const val EXTRA_SOURCE_NODE_ID = "cl.iberfit.m26.extra.SOURCE_NODE_ID"
+
         private const val INTERNAL_COMMAND_BROADCAST =
             "cl.iberfit.m26.wear.INTERNAL_WORKOUT_COMMAND"
 
@@ -546,85 +574,41 @@ class IBERFITWearWorkoutService : Service() {
         private var running =
             false
 
-        fun dispatch(
-            context: Context,
-            action: String,
-            executionId: String?
-        ): Boolean {
-            if (!isSupportedAction(action)) {
-                return false
-            }
+        internal fun isWorkoutRunning(): Boolean = running
 
-            if (running) {
-                val broadcast =
-                    Intent(
-                        INTERNAL_COMMAND_BROADCAST
-                    ).apply {
-                        setPackage(
-                            context.packageName
-                        )
-
-                        putExtra(
-                            EXTRA_COMMAND_ACTION,
-                            action
-                        )
-
-                        if (
-                            !executionId
-                                .isNullOrBlank()
-                        ) {
-                            putExtra(
-                                EXTRA_EXECUTION_ID,
-                                executionId
-                            )
-                        }
-                    }
-
-                context.sendBroadcast(
-                    broadcast
-                )
-
+        internal fun dispatch(context: Context, command: IBERFITWearCommand, sourceNodeId: String): Boolean {
+            if (!command.valid() || !IBERFITWearPeerSession.validId(sourceNodeId)) return false
+            if (!Connected360WearQaPhoneConsent(context).permits(sourceNodeId)) return false
+            // Re-send evidence of an accepted stop without dispatching any command
+            // or touching a newer workout. Never infer acceptance from a tombstone.
+            if (acceptedStops.confirms(sourceNodeId, command)) {
+                IBERFITWearDataLayerRuntime(context).sendReceipt(sourceNodeId, command, true)
                 return true
             }
-
-            if (action != ACTION_START) {
+            fun Intent.attachCommand(): Intent = apply {
+                putExtra(EXTRA_COMMAND_ACTION, command.action)
+                putExtra(EXTRA_SOURCE_NODE_ID, sourceNodeId)
+                putExtra(EXTRA_EXECUTION_ID, command.executionId)
+                putExtra(EXTRA_REQUEST_ID, command.requestId)
+                putExtra(EXTRA_SEQUENCE, command.sequence)
+            }
+            if (running) {
+                val broadcast = Intent(INTERNAL_COMMAND_BROADCAST).setPackage(context.packageName).attachCommand()
+                return runCatching {
+                    context.sendBroadcast(broadcast, "${context.packageName}.permission.WORKOUT_INTERNAL")
+                    true
+                }.getOrDefault(false)
+            }
+            if (command.action != ACTION_START) {
+                // Stop can overtake an asynchronously scheduled start. Fence it
+                // even when the service is not yet running.
+                if (command.action == ACTION_STOP) order.admit(sourceNodeId, command)
                 return false
             }
-
-            val serviceIntent =
-                Intent(
-                    context,
-                    IBERFITWearWorkoutService::class.java
-                ).apply {
-                    putExtra(
-                        EXTRA_COMMAND_ACTION,
-                        action
-                    )
-
-                    if (
-                        !executionId
-                            .isNullOrBlank()
-                    ) {
-                        putExtra(
-                            EXTRA_EXECUTION_ID,
-                            executionId
-                        )
-                    }
-                }
-
-            return try {
-                context.startForegroundService(
-                    serviceIntent
-                )
+            return runCatching {
+                context.startForegroundService(Intent(context, IBERFITWearWorkoutService::class.java).attachCommand())
                 true
-            } catch (throwable: Throwable) {
-                Log.e(
-                    "IBERFITWorkout",
-                    "Unable to start foreground workout service",
-                    throwable
-                )
-                false
-            }
+            }.getOrDefault(false)
         }
 
         fun isSupportedAction(

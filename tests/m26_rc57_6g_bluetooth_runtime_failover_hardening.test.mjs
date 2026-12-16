@@ -199,7 +199,7 @@ test(
 
     assert.equal(
       stopBody.includes(
-        "if (wearSessionQueued)"
+        'dataLayer.sendCommand("stop", currentExecutionId)'
       ),
       true
     );

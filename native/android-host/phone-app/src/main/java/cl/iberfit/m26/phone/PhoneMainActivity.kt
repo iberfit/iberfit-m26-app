@@ -3,6 +3,7 @@ package cl.iberfit.m26.phone
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
 import android.os.Build
@@ -26,6 +27,9 @@ import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateProviderState
 import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateSample
 import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateSessionContext
 import cl.iberfit.nativebridge.runtime.IBERFITWearDataLayerRuntime
+import cl.iberfit.nativebridge.runtime.IBERFITWearPreferredPeer
+import com.google.android.gms.wearable.Wearable
+import java.util.UUID
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -50,6 +54,15 @@ class PhoneMainActivity : Activity() {
 
     private lateinit var preferredStore:
         IBERFITBlePreferredDeviceStore
+
+    private lateinit var wearPreference: Connected360WearQaPreference
+    private lateinit var wearSelectionStatus: TextView
+    private var wearSelectionRevision = 0L
+    private var wearSelectionDialog: AlertDialog? = null
+    private var wearDestroyed = false
+    private var wearStopPending = false
+    private var wearCommandRevision = 0L
+    private val wearCaptureToken = Any()
 
     private var executionId:
         String? = null
@@ -114,6 +127,27 @@ class PhoneMainActivity : Activity() {
                 textSize =
                     18f
             }
+
+        wearPreference = Connected360WearQaPreference(this)
+        wearSelectionStatus = TextView(this)
+        val selectWatch = Button(this).apply {
+            text = "Elegir reloj de prueba"
+            setOnClickListener { chooseWearPeer() }
+        }
+        val forgetWatch = Button(this).apply {
+            text = "Olvidar reloj de prueba"
+            setOnClickListener {
+                if (executionId != null || wearStopPending || (!Connected360WearQaCapture.gate.available() && !Connected360WearQaCapture.gate.isUncertain())) {
+                    status.text = "Finaliza la prueba antes de cambiar el reloj."
+                } else {
+                    wearSelectionRevision++
+                    wearSelectionDialog?.dismiss()
+                    if (!wearPreference.clear()) status.text = "No se pudo guardar el cambio."
+                    refreshWearSelection()
+                }
+            }
+        }
+        refreshWearSelection()
 
         val start =
             Button(this).apply {
@@ -268,6 +302,9 @@ class PhoneMainActivity : Activity() {
 
                 addView(brandMark)
                 addView(status)
+                addView(wearSelectionStatus)
+                addView(selectWatch)
+                addView(forgetWatch)
                 addView(start)
                 addView(pause)
                 addView(resume)
@@ -351,6 +388,7 @@ class PhoneMainActivity : Activity() {
                         sample
                     )
                 },
+                requiredPeer = { wearPreference.load() },
                 onCommand = {
                     action,
                     payload ->
@@ -368,30 +406,79 @@ class PhoneMainActivity : Activity() {
         refreshPreferredStatus()
     }
 
-    private fun sendCommand(
-        action: String
-    ) {
-        if (action == "start") {
-            executionId =
-                "rc57-" +
-                    System.currentTimeMillis()
-        }
+    private fun refreshWearSelection() {
+        wearSelectionStatus.text = if (wearPreference.load() == null)
+            "Elige un reloj una sola vez para las pruebas."
+        else "Reloj de prueba guardado · se reutilizará automáticamente."
+    }
 
-        dataLayer.sendCommand(
-            action,
-            executionId
-        ) { queued ->
+    private fun chooseWearPeer() {
+        if (executionId != null || wearStopPending || wearDestroyed || !Connected360WearQaCapture.gate.available()) {
+            status.text = "Finaliza la prueba antes de cambiar el reloj."; return
+        }
+        val revision = ++wearSelectionRevision
+        wearSelectionDialog?.dismiss()
+        fun current() = !wearDestroyed && revision == wearSelectionRevision && executionId == null && !wearStopPending && Connected360WearQaCapture.gate.available()
+        status.text = "Buscando dispositivos Wear OS…"
+        runCatching {
+            Wearable.getNodeClient(this).connectedNodes.addOnSuccessListener { nodes ->
+                if (!current()) return@addOnSuccessListener
+                val offered = IBERFITWearPreferredPeer.selectable(nodes.map { it.id })
+                if (offered.isEmpty()) { status.text = "No hay dispositivos Wear OS disponibles. Abre IBERFIT en tu reloj e inténtalo de nuevo."; return@addOnSuccessListener }
+                val labels = offered.mapIndexed { index, id ->
+                    val name = nodes.first { it.id == id }.displayName.take(80).replace(Regex("[\\p{Cntrl}]"), " ")
+                    "${index + 1}. ${name.ifBlank { "Reloj" }}"
+                }.toTypedArray()
+                wearSelectionDialog = AlertDialog.Builder(this)
+                    .setTitle("¿Qué reloj quieres vincular?")
+                    .setItems(labels) { _, index ->
+                        if (!current()) return@setItems
+                        val selected = offered[index]
+                        // The exact node must still be connected when the user confirms.
+                        runCatching {
+                            Wearable.getNodeClient(this).connectedNodes.addOnSuccessListener confirm@{ fresh ->
+                                if (!current()) return@confirm
+                                val valid = IBERFITWearPreferredPeer.confirm(selected, offered, fresh.map { it.id })
+                                status.text = if (valid != null && wearPreference.save(valid))
+                                    "Reloj de prueba guardado. No tendrás que elegirlo de nuevo."
+                                else "No se pudo guardar ese reloj. Vuelve a comprobar la conexión."
+                                refreshWearSelection()
+                            }.addOnFailureListener { if (current()) status.text = "No se pudo comprobar el reloj." }
+                        }.onFailure { if (current()) status.text = "No se pudo comprobar el reloj." }
+                    }.setNegativeButton("Ahora no", null).create()
+                wearSelectionDialog?.show()
+            }.addOnFailureListener { if (current()) status.text = "No se pudo buscar relojes." }
+        }.onFailure { if (current()) status.text = "No se pudo buscar relojes." }
+    }
+
+    private fun sendCommand(action: String) {
+        if (wearDestroyed || wearStopPending) return
+        if (action == "start") {
+            if (executionId != null) { status.text = "Ya hay una prueba en curso. Finalízala primero."; return }
+            if (wearPreference.load() == null) { chooseWearPeer(); return }
+            if (!Connected360WearQaCapture.gate.claim(wearCaptureToken)) { status.text = "Otra captura del reloj está activa o su cierre no está confirmado."; return }
+            wearSelectionRevision++
+            wearSelectionDialog?.dismiss()
+            executionId = UUID.randomUUID().toString()
+        }
+        val currentExecution = executionId ?: return
+        val revision = ++wearCommandRevision
+        if (action == "stop") wearStopPending = true
+        status.text = if (action == "start") "Conectando con tu reloj guardado…" else "Comprobando respuesta del reloj…"
+        dataLayer.sendCommand(action, currentExecution) { accepted ->
             runOnUiThread {
-                status.text =
-                    if (queued) {
-                        "Comando $action enviado · " +
-                            (
-                                executionId
-                                    ?: "sin executionId"
-                                )
-                    } else {
-                        "Sin nodo Wear OS disponible"
-                    }
+                if (wearDestroyed || revision != wearCommandRevision || executionId != currentExecution) return@runOnUiThread
+                if (action == "stop") { if (accepted) executionId = null; wearStopPending = false }
+                if (action == "stop" && accepted) Connected360WearQaCapture.gate.release(wearCaptureToken, true)
+                // An uncertain start may have reached the watch: keep the execution
+                // until explicit stop, rather than issuing another start blindly.
+                status.text = when {
+                    accepted && action == "start" -> "Orden aceptada. Esperando frecuencia cardíaca real…"
+                    accepted && action == "stop" -> "Prueba finalizada."
+                    accepted -> "Orden aceptada por el reloj."
+                    action == "stop" -> "Finalización no confirmada. Comprueba el reloj y vuelve a pulsar Detener."
+                    else -> "Sin confirmación del reloj. Puedes detener la prueba y volver a intentarlo."
+                }
             }
         }
     }
@@ -809,6 +896,18 @@ class PhoneMainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        wearDestroyed = true
+        wearSelectionRevision++
+        wearSelectionDialog?.dismiss()
+        // Keep the listener alive for the bounded stop receipt. A destroyed UI
+        // cannot release the watch lease merely because a stop was queued.
+        if (::dataLayer.isInitialized) {
+            val id = executionId
+            if (id != null) dataLayer.sendCommand("stop", id) { confirmed ->
+                Connected360WearQaCapture.gate.release(wearCaptureToken, confirmed)
+                dataLayer.stopListening()
+            } else dataLayer.stopListening()
+        }
         activeBleTestProvider
             ?.stop()
 
@@ -820,7 +919,6 @@ class PhoneMainActivity : Activity() {
         // this Activity must never access lateinit properties before init.
         // DEBUG still releases both resources after normal initialization.
         if (::discovery.isInitialized) discovery.stopScan()
-        if (::dataLayer.isInitialized) dataLayer.stopListening()
 
         super.onDestroy()
     }

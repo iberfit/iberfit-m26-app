@@ -10,6 +10,7 @@ class IBERFITHeartRateSessionManager(
     private var sessionListener: IBERFITHeartRateSessionListener? = null
     private var preferredProviderId: String? = null
     private var primaryProviderId: String? = null
+    private val failedProviders = mutableSetOf<String>()
 
     init {
         require(providersById.size == providers.size) {
@@ -42,6 +43,7 @@ class IBERFITHeartRateSessionManager(
             preferredProviderId = preferredProviderId
         ) ?: return false
 
+        failedProviders.clear()
         sessionContext = context
         sessionListener = listener
         this.preferredProviderId = preferredProviderId
@@ -57,7 +59,7 @@ class IBERFITHeartRateSessionManager(
                 IBERFITHeartRateProviderChangeReason.INITIAL_SELECTION
             }
         )
-        return true
+        return sessionContext == context && primaryProviderId != null
     }
 
     fun pause() {
@@ -69,11 +71,14 @@ class IBERFITHeartRateSessionManager(
     }
 
     fun stop() {
-        primaryProvider()?.stop()
+        val previous = primaryProvider()
+        // Detach first: stop may synchronously report ERROR/DISCONNECTED.
         primaryProviderId = null
         sessionContext = null
         sessionListener = null
         preferredProviderId = null
+        failedProviders.clear()
+        previous?.stop()
     }
 
     fun currentPrimaryProviderId(): String? = primaryProviderId
@@ -86,6 +91,7 @@ class IBERFITHeartRateSessionManager(
     override fun onProviderStateChanged(
         snapshot: IBERFITHeartRateProviderSnapshot
     ) {
+        if (snapshot.descriptor.providerId != primaryProviderId) return
         sessionListener?.onProviderStateChanged(snapshot)
 
         if (snapshot.descriptor.providerId != primaryProviderId) return
@@ -138,6 +144,7 @@ class IBERFITHeartRateSessionManager(
     }
 
     override fun onProviderError(error: IBERFITHeartRateProviderError) {
+        if (error.providerId != primaryProviderId) return
         sessionListener?.onProviderError(error)
 
         if (error.providerId == primaryProviderId && error.recoverable) {
@@ -170,8 +177,10 @@ class IBERFITHeartRateSessionManager(
             return
         }
 
-        previous?.let { providersById[it] }?.stop()
+        // Fence synchronous callbacks from the old provider before stopping it.
         primaryProviderId = providerId
+        previous?.let { providersById[it] }?.stop()
+        if (primaryProviderId != providerId || sessionContext != context) return
 
         sessionListener?.onPrimaryProviderChanged(
             IBERFITHeartRateProviderChange(
@@ -181,24 +190,31 @@ class IBERFITHeartRateSessionManager(
             )
         )
 
-        next.start(context)
+        if (primaryProviderId == providerId && sessionContext == context) next.start(context)
     }
 
     private fun failOverFrom(
         providerId: String,
         reason: IBERFITHeartRateProviderChangeReason
     ) {
+        if (providerId != primaryProviderId || sessionContext == null) return
+        // A failing provider may look selectable again after stop() resets it.
+        // Never bounce between failed sources within the same execution.
+        failedProviders.add(providerId)
         val next = chooseProvider(
-            excludedProviderIds = setOf(providerId)
+            excludedProviderIds = failedProviders.toSet()
         )
 
         if (next == null) {
             val previous = primaryProviderId
-            previous?.let { providersById[it] }?.stop()
+            val listener = sessionListener
             primaryProviderId = null
             sessionContext = null
+            sessionListener = null
+            preferredProviderId = null
+            previous?.let { providersById[it] }?.stop()
 
-            sessionListener?.onPrimaryProviderChanged(
+            listener?.onPrimaryProviderChanged(
                 IBERFITHeartRateProviderChange(
                     previousProviderId = previous,
                     nextProviderId = null,

@@ -113,7 +113,13 @@ try {
   Write-Host "PHONE_CERT_SHA256=$phoneCert"
   Write-Host "WEAR_CERT_SHA256=$wearCert"
   Write-Host "PHONE_WEAR_SIGNATURE_MATCH=TRUE"
-  Write-Host "PHONE_WEAR_APPLICATION_ID=cl.iberfit.m26"
+  $aapt = Join-Path $toolchain.Sdk.Root "build-tools\36.0.0\aapt.exe"
+  if(-not(Test-Path $aapt)){ throw "AAPT_NOT_FOUND" }
+  foreach($apk in @($phoneApk,$wearApk)){
+    $badging = Invoke-IberfitNativeCapture -FilePath $aapt -ArgumentList @("dump","badging",$apk)
+    if($badging.ExitCode -ne 0 -or $badging.Combined -notmatch "package: name='cl\.iberfit\.m26\.qa'"){ throw "PHONE_WEAR_DEBUG_APPLICATION_ID_MISMATCH" }
+  }
+  Write-Host "PHONE_WEAR_APPLICATION_ID=cl.iberfit.m26.qa"
   Write-Host "PHONE_APK_BUILD=PASS"
   Write-Host "WEAR_APK_BUILD=PASS"
   Write-Host "RC57_INSTALLABLE_APKS=PASS"

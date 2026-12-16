@@ -176,11 +176,19 @@ class Connected360HealthPermissionsActivity : ComponentActivity() {
         }
     }
 
+    private fun showFirstDayPermissionFailure(copy: String) {
+        message.text = copy
+        linkButton.visibility = android.view.View.VISIBLE
+        linkButton.text = "Volver a IBERFIT"
+        linkButton.isEnabled = true
+        linkButton.setOnClickListener { finish() }
+    }
+
     private fun requestFirstDayPermissions(scopes: Set<String>) {
         if (isFinishing || isDestroyed || permissionRequestPending) return
         if (HealthConnectClient.getSdkStatus(this) != HealthConnectClient.SDK_AVAILABLE) {
-            message.text = "Salud conectada no está disponible en este teléfono. " +
-                "Se conservará tu consentimiento; no se leerá ningún dato."
+            showFirstDayPermissionFailure("Salud conectada no está disponible en este teléfono. " +
+                "Se conservará tu consentimiento; no se leerá ningún dato.")
             return
         }
         localScope.launch {
@@ -198,8 +206,8 @@ class Connected360HealthPermissionsActivity : ComponentActivity() {
                 }
             } catch (_: Exception) {
                 permissionRequestPending = false
-                message.text = "Android no pudo abrir los permisos de salud. " +
-                    "Puedes volver a intentarlo desde IBERFIT."
+                showFirstDayPermissionFailure("Android no pudo abrir los permisos de salud. " +
+                    "Puedes volver a intentarlo desde IBERFIT.")
             }
         }
     }

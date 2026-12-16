@@ -75,6 +75,9 @@ export function createConnected360ProductionSync({
     if(!Number.isSafeInteger(old?.revocationCursor)||old.revocationCursor<0
       ||(old.grantId!=null&&!UUID.test(String(old.grantId))))
       throw new Error('M26_V46_PROD_AUTHORIZATION_UNKNOWN');
+    if(old.authorized===true&&UUID.test(String(old.grantId||''))&&scopes.every(metric=>old.scopes?.includes(metric))){
+      return Object.freeze({...old,ok:true,reused:true});
+    }
     const grant=await transport.authorizeConnected360Production(token,{
       expectedGrant:old.grantId||null,expectedCursor:old.revocationCursor,
       scopes,
@@ -120,6 +123,13 @@ export function createConnected360ProductionSync({
         read=await native.readLocal({metrics:scopes,...(includeSwimming?{includeSwimming:true}:{}),...(sweep?{workoutHistoryDays:sweep.days,
           ...(sweep.cursor?{workoutCursor:sweep.cursor}:{})}:{})});
       }catch(error){
+        assertCurrent(expected,version,signal);
+        const reason={M26_HEALTH_PERMISSION_REQUIRED:'android-permission-required',
+          M26_HEALTH_CONNECT_UPDATE_REQUIRED:'health-connect-update-required',
+          M26_HEALTH_CONNECT_UNAVAILABLE:'health-connect-unavailable'};
+        if(Object.hasOwn(reason,error?.message)){
+          resetWorkoutSweep();return Object.freeze({skipped:reason[error.message]});
+        }
         if(!signal?.aborted&&version===generation&&sweep&&workoutSweep===sweep){
           if(error?.message==='M26_HEALTH_V46_CURSOR_INVALID'||(sweep.cursor&&++sweep.failures>=2))
             resetWorkoutSweep();
@@ -132,6 +142,8 @@ export function createConnected360ProductionSync({
         throw new Error('M26_V46_PROD_NATIVE_OWNER_MISMATCH');
       const granted=read.metrics.filter(x=>scopes.includes(x));
       if(!granted.length){resetWorkoutSweep();return Object.freeze({skipped:'android-permission-required'});}
+      const missingPermissions=scopes.filter(metric=>!granted.includes(metric));
+      const permissionCoverage=missingPermissions.length?{missingPermissions:Object.freeze(missingPermissions)}:{};
       // Never store pulse fields under an exercise-only scope even if the
       // phone still carries an old OS heart rate permission.
       const pulseEnabled=granted.includes('generalHeartRate');
@@ -175,7 +187,7 @@ export function createConnected360ProductionSync({
       }
       if(sweep?.cursor&&exEnabled&&!page){resetWorkoutSweep();throw new Error('M26_HEALTH_V46_CURSOR_INVALID');}
       if(!rows.heartRateDaily.length&&!rows.exerciseEvidence.length&&!dailyHealth.length&&!page)
-        return Object.freeze({skipped:'no-recent-observations'});
+        return Object.freeze({skipped:'no-recent-observations',...permissionCoverage});
       const fresh=await transport.connected360ProductionAuthorizationStatus(
         await getTokenFor(expected,version,signal)
       );
@@ -219,7 +231,7 @@ export function createConnected360ProductionSync({
         cursorIssuedAt:page.nextCursor===null?null:readStartedAt,
         coveredThrough:page.nextCursor===null?snapshotStartedAt:sweep.coveredThrough,
         seen:page.nextCursor===null?new Set():new Set([...sweep.seen,page.nextCursor])};
-      if(!results.length)return Object.freeze({skipped:'no-recent-observations',workoutHistoryPending:Boolean(page?.nextCursor)});
+      if(!results.length)return Object.freeze({skipped:'no-recent-observations',workoutHistoryPending:Boolean(page?.nextCursor),...permissionCoverage});
       lastSuccess=now();
       // A replayed workout-only page with zero changes does not require
       // rehydrating the entire app. The visible summary has its own owner-fenced read.
@@ -230,7 +242,7 @@ export function createConnected360ProductionSync({
         inserted:results.reduce((n,r)=>n+r.inserted,0),
         updated:results.reduce((n,r)=>n+r.updated,0),
         unchanged:results.reduce((n,r)=>n+r.unchanged,0),
-        metrics:Object.freeze([...granted])});
+        metrics:Object.freeze([...granted]),...permissionCoverage});
     })();
     inflight={generation,promise:operation};
     try{return await operation;}finally{if(inflight?.promise===operation)inflight=null;}

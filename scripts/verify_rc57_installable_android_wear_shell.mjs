@@ -49,10 +49,13 @@ pass(
     wearBuild.includes('applicationId = "cl.iberfit.m26"')
 );
 
+pass("same-debug-application-id", phoneBuild.includes('applicationIdSuffix = ".qa"') && wearBuild.includes('applicationIdSuffix = ".qa"'));
+
 pass(
   "distinct-version-codes",
-  phoneBuild.includes("versionCode = 265701") &&
-    wearBuild.includes("versionCode = 265702")
+  Number(phoneBuild.match(/versionCode = (\d+)/)?.[1]) >= 265701 &&
+    Number(wearBuild.match(/versionCode = (\d+)/)?.[1]) >= 265703 &&
+    Number(phoneBuild.match(/versionCode = (\d+)/)?.[1]) !== Number(wearBuild.match(/versionCode = (\d+)/)?.[1])
 );
 
 pass(
@@ -126,8 +129,8 @@ pass(
   phoneActivity.includes(
     "IBERFITWearDataLayerRuntime"
   ) &&
-    phoneActivity.includes('sendCommand("start")') &&
-    phoneActivity.includes('sendCommand("stop")')
+    /sendCommand\(\s*"start"\s*\)/.test(phoneActivity) &&
+    /sendCommand\(\s*"stop"\s*\)/.test(phoneActivity)
 );
 
 pass(

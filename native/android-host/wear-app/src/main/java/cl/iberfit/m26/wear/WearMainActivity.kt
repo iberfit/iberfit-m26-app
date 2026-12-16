@@ -2,10 +2,15 @@ package cl.iberfit.m26.wear
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Button
 import android.widget.ImageView
+import android.widget.ScrollView
+import cl.iberfit.nativebridge.runtime.IBERFITWearPreferredPeer
+import com.google.android.gms.wearable.Wearable
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -23,6 +28,62 @@ class WearMainActivity : Activity() {
     }
 
     private lateinit var status: TextView
+    private lateinit var consent: Connected360WearQaPhoneConsent
+    private lateinit var pairingStatus: TextView
+    private var pairingRevision = 0L
+    private var pairingDialog: AlertDialog? = null
+    private var pairingVisible = false
+
+    private fun canChangePairing(): Boolean = pairingVisible && !isFinishing &&
+        !isDestroyed && consent.enabled() && !IBERFITWearWorkoutService.isWorkoutRunning()
+
+    private fun refreshPairingStatus() {
+        if (::pairingStatus.isInitialized) pairingStatus.text = if (consent.load() != null)
+            "Teléfono autorizado para pruebas. Se recordará automáticamente."
+        else "Autoriza tu teléfono una sola vez para las pruebas."
+    }
+
+    private fun choosePhone() {
+        if (!canChangePairing()) { pairingStatus.text = "Finaliza el entrenamiento antes de cambiar el teléfono."; return }
+        val revision = ++pairingRevision
+        pairingDialog?.dismiss()
+        fun current() = revision == pairingRevision && canChangePairing()
+        fun failure() { if (current()) pairingStatus.text = "No se pudo comprobar el teléfono. Inténtalo de nuevo." }
+        pairingStatus.text = "Buscando teléfonos…"
+        runCatching {
+            Wearable.getNodeClient(this).connectedNodes.addOnSuccessListener { nodes ->
+                if (!current()) return@addOnSuccessListener
+                val offered = IBERFITWearPreferredPeer.selectable(nodes.map { it.id })
+                if (offered.isEmpty()) { pairingStatus.text = "No hay dispositivos disponibles. Abre IBERFIT en el teléfono."; return@addOnSuccessListener }
+                val labels = offered.mapIndexed { index, id ->
+                    val name = nodes.first { it.id == id }.displayName.take(60).filterNot { it.isISOControl() }
+                    "${index + 1}. ${name.ifBlank { "Dispositivo" }}"
+                }.toTypedArray()
+                pairingDialog = AlertDialog.Builder(this)
+                    .setTitle("Autorizar teléfono")
+                    .setItems(labels) { _, index ->
+                        if (!current()) return@setItems
+                        val selected = offered[index]
+                        runCatching {
+                            Wearable.getNodeClient(this).connectedNodes.addOnSuccessListener confirm@{ fresh ->
+                                if (!current()) return@confirm
+                                val valid = IBERFITWearPreferredPeer.confirm(selected, offered, fresh.map { it.id })
+                                if (valid != null && consent.save(valid)) refreshPairingStatus() else failure()
+                            }.addOnFailureListener { failure() }
+                        }.onFailure { failure() }
+                    }.setNegativeButton("Ahora no") { _, _ -> pairingRevision++; refreshPairingStatus() }
+                    .setOnCancelListener { pairingRevision++; refreshPairingStatus() }.create()
+                pairingDialog?.show()
+            }.addOnFailureListener { failure() }
+        }.onFailure { failure() }
+    }
+
+    private fun forgetPhone() {
+        if (!canChangePairing()) { pairingStatus.text = "Finaliza el entrenamiento antes de cambiar el teléfono."; return }
+        pairingRevision++
+        pairingDialog?.dismiss()
+        if (consent.clear()) refreshPairingStatus() else pairingStatus.text = "No se pudo retirar la autorización. Inténtalo de nuevo."
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,16 +128,38 @@ class WearMainActivity : Activity() {
             addView(status)
         }
 
-        setContentView(root)
+        consent = Connected360WearQaPhoneConsent(this)
+        if (consent.enabled()) {
+            pairingStatus = TextView(this)
+            root.addView(pairingStatus)
+            root.addView(Button(this).apply { text = "Autorizar teléfono"; setOnClickListener { choosePhone() } })
+            root.addView(Button(this).apply { text = "Detener captura del reloj"; setOnClickListener {
+                val requested = runCatching { stopService(android.content.Intent(this@WearMainActivity, IBERFITWearWorkoutService::class.java)) }.getOrDefault(false)
+                pairingStatus.text = if (requested) "Parada solicitada. Comprueba que termine la captura." else "No se encontró una captura activa."
+            } })
+            root.addView(Button(this).apply { text = "Retirar autorización"; setOnClickListener { forgetPhone() } })
+            refreshPairingStatus()
+        }
+        setContentView(if (consent.enabled()) ScrollView(this).apply { addView(root) } else root)
         ensureHealthPermissions()
     }
 
     override fun onResume() {
         super.onResume()
+        pairingVisible = true
+        refreshPairingStatus()
 
         if (::status.isInitialized) {
             updatePermissionStatus()
         }
+    }
+
+    override fun onPause() {
+        pairingVisible = false
+        pairingRevision++
+        pairingDialog?.dismiss()
+        pairingDialog = null
+        super.onPause()
     }
 
     private fun ensureHealthPermissions() {
