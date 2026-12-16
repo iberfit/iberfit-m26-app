@@ -21,6 +21,7 @@ export function validateQaBindingPin({enabled='false',spki='',pin=''}={}){
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const report=validateQaBindingPin({enabled:process.env.IBERFIT_CL360_BINDING_PIN_ENABLED??'false',
     spki:process.env.IBERFIT_CL360_BINDING_SPKI??'',pin:process.env.IBERFIT_CL360_BINDING_PIN_SHA256??''});
-  if(process.argv.length!==3)throw Error('CL360_PIN_REPORT_PATH_REQUIRED');
-  writeFileSync(process.argv[2],JSON.stringify(report,null,2)+'\n',{flag:'wx'});
+  // The report has a fixed workspace name; never accept an arbitrary output path.
+  if(process.argv.length!==3||process.argv[2]!=='CONNECTED360_QA_PIN_CONFIG.json')throw Error('CL360_PIN_REPORT_PATH_INVALID');
+  writeFileSync('CONNECTED360_QA_PIN_CONFIG.json',JSON.stringify(report,null,2)+'\n',{flag:'wx'});
 }
