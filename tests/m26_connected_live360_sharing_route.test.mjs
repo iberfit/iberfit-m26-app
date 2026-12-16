@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {freeActivityCoachRecordedRate} from '../src/m26/activities/free-activity-coach-panel.js';
 import {createFreeActivitySharingRoute} from '../src/m26/activities/free-activity-sharing-route.js';
 import {createFreeActivitySupabase} from '../src/m26/activities/free-activity-supabase.js';
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
@@ -40,3 +41,29 @@ test('coach denied grant never invokes history',async()=>{const f=fixture(coach)
 test('strict discovery rejects other actor, duplicate and extraneous data',async()=>{for(const recipients of [[{...recipient,coachId:id(9)}],[recipient,recipient],[{...recipient,secret:'no'}]]){const api=createFreeActivitySupabase({runtime,enabled:true,getScope:()=>coach,getToken:async()=> 'synthetic-token',ensureCoachAssurance:async()=>{},fetchImpl:async()=>res({clientId:owner.clientId,recipients})});try{await assert.rejects(api.recipients(),/RECEIPT/);}finally{api.destroy();}}});
 test('unscoped coach cannot read a grant and owner cannot mutate without exact recipient',async()=>{const api=createFreeActivitySupabase({runtime,enabled:true,getScope:()=>coach,getToken:async()=> 'token',fetchImpl:()=>{throw Error('unexpected fetch');}});await assert.rejects(api.grant({assignmentId:recipient.assignmentId}),/SCOPE/);api.destroy();const client=createFreeActivitySupabase({runtime,enabled:true,getScope:()=>owner,getToken:async()=> 'token',fetchImpl:()=>{throw Error('unexpected fetch');}});await assert.rejects(client.setGrant({assignmentId:recipient.assignmentId,expectedRevision:1,allowed:true}),/SCOPE/);client.destroy();});
 test('real application mount and SQL remain opt-in, fail closed and assignment revision scoped',()=>{const app=readFileSync(new URL('../src/m26/app/application.js',import.meta.url),'utf8'),render=readFileSync(new URL('../src/m26/modules/route-render.js',import.meta.url),'utf8'),sql=readFileSync(new URL('../qa/sql/connected-live360-postgres-candidate.sql',import.meta.url),'utf8');assert.match(app,/freeActivitySharing:Boolean\(freeActivitySharingScope\(\)\)/);assert.match(app,/connectedLive360PilotHarness!==true\|\|!freeActivityRpcQaAvailable/);assert.match(app,/ensureCoachAssurance:.*ensurePrivilegedActionAssurance/);assert.match(app,/freeActivitySharing\?\.destroy\(\);freeActivitySharing=null/);assert.equal((render.match(/vm\.freeActivitySharing===true\?freeActivitySharingHost\(\)/g)||[]).length,2);assert.match(sql,/expectedCoachId.*expectedAssignmentRevision.*CL360_STALE_RECIPIENT/);assert.doesNotMatch(sql,/^GRANT\s/im);assert.match(sql,/role_name='client' OR a.coach_user_id=actor/);});
+
+test('Coach rates use recorded distance and active duration, with discipline-specific units',()=>{
+ const x={sport:'running',distanceMeters:5000,activeMs:1800000,gpsPartial:false};
+ assert.equal(freeActivityCoachRecordedRate(x),'Ritmo medio registrado: 6:00 min/km');
+ assert.equal(freeActivityCoachRecordedRate({...x,sport:'walking'}),'Ritmo medio registrado: 6:00 min/km');
+ assert.equal(freeActivityCoachRecordedRate({...x,sport:'cycling'}),'Velocidad media registrada: 10,0 km/h');
+});
+test('Coach never derives rates from partial GPS, missing data, short distances or unsupported disciplines',()=>{
+ const x={sport:'running',distanceMeters:5000,activeMs:1800000,gpsPartial:false};
+ for(const patch of [{gpsPartial:true},{gpsPartial:undefined},{distanceMeters:null},{distanceMeters:99},{distanceMeters:NaN},{activeMs:0},{activeMs:999},{activeMs:null},{sport:'swimming'},{sport:'strength'}])assert.equal(freeActivityCoachRecordedRate({...x,...patch}),null);
+});
+test('Coach real panel displays dated coverage and valid rates without extra traffic or private fields',async()=>{
+ const f=fixture(coach,{respond:b=>{
+  if(b.p_operation==='recipients')return res({clientId:owner.clientId,recipients:[recipient]});
+  if(b.p_operation==='grant')return res(grant(true,2));
+  const r=b.p_request,toMs=1700000000000;
+  return res({schema:'iberfit.free-activity.coach-summary-page.v2',coachId:coach.actorId,clientId:r.clientId,assignmentId:r.assignmentId,purpose:r.purpose,consentRevision:r.consentRevision,
+   rows:[{activityId:id(8),origin:'self-recorded',sport:'running',endedAt:toMs,activeMs:1800000,distanceMeters:5000,gpsPartial:false},{activityId:id(9),origin:'self-recorded',sport:'cycling',endedAt:toMs-1,activeMs:1800000,distanceMeters:5000,gpsPartial:true}],
+   nextCursor:null,overview:{fromMs:toMs-2419200000,toMs,sports:[{sport:'running',count:1,activeMs:1800000},{sport:'cycling',count:1,activeMs:1800000}]}});
+ }});
+ try{f.find('Consultar actividades compartidas').click();await tick();await tick();const shown=f.host.textContent;
+  assert.match(shown,/hora de Chile/);assert.match(shown,/Pueden existir actividades solapadas/);assert.match(shown,/Ritmo medio registrado: 6:00 min\/km/);
+  assert.match(shown,/registro parcial/);assert.doesNotMatch(shown,/Velocidad media registrada/);assert.doesNotMatch(shown,new RegExp(id(8)));assert.equal(f.calls.length,3);
+  f.change({...coach,clientId:id(10)});assert.doesNotMatch(f.host.textContent,/Ritmo medio registrado|hora de Chile/);assert.equal(f.calls.length,3);
+ }finally{f.route.destroy();}
+});

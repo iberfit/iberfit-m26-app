@@ -91,3 +91,29 @@ test('lost readback response after successful commit retries by inspection witho
 test('readback scope change and contradictory digest do not confirm',async()=>{
   for(const mode of ['consent','conflict']){const f=fixture();let reads=0;const s=f.sync({transport:{...f.transport,inspect:async req=>{const r=await f.transport.inspect(req);if(++reads===2){if(mode==='consent')f.changeConsent({...consent,revision:2});else return {...r,items:r.items.map(x=>({...x,status:'conflict'}))};}return r;}}});await assert.rejects(s.syncPage(),/CONSENT_CHANGED|UNCONFIRMED/);}
 });
+
+test('stalled local archive releases the flight; late read cannot send and retry reconciles',async()=>{
+ const f=fixture();let release,reads=0;const blocked=new Promise(r=>{release=r;});const s=f.sync({localTimeoutMs:20,repository:{history:()=>++reads===1?blocked:Promise.resolve([cp(2)])}});
+ await assert.rejects(s.syncPage(),/TIMEOUT/);assert.equal(f.calls.length,0);
+ release([cp(1)]);await new Promise(r=>setImmediate(r));assert.equal(f.calls.length,0);
+ assert.deepEqual(await s.syncPage(),{confirmed:1,uploaded:1,nextCursor:null});assert.equal(f.stored.has(cp(1).id),false);assert.equal(f.stored.has(cp(2).id),true);
+});
+test('retirement during archive read rejects immediately and fences late result',async()=>{
+ const f=fixture();let release,entered;const ready=new Promise(r=>{entered=r;});const blocked=new Promise(r=>{release=r;});
+ const s=f.sync({repository:{history:()=>{entered();return blocked;}}});const pending=s.syncPage();await ready;s.destroy();await assert.rejects(pending,/OWNER_CHANGED/);
+ release([cp(1)]);await new Promise(r=>setImmediate(r));assert.equal(f.calls.length,0);
+});
+test('stalled local digest cannot reach remote and a fresh digest can reconcile',async()=>{
+ const f=fixture([cp(1)]);let release,calls=0;const blocked=new Promise(r=>{release=r;});const cryptoImpl={subtle:{digest:(...args)=>++calls===1?blocked:webcrypto.subtle.digest(...args)}};
+ const s=f.sync({localTimeoutMs:20,cryptoImpl});await assert.rejects(s.syncPage(),/TIMEOUT/);assert.equal(f.calls.length,0);
+ release(new Uint8Array(32).buffer);await new Promise(r=>setImmediate(r));assert.equal(f.calls.length,0);
+ assert.deepEqual(await s.syncPage(),{confirmed:1,uploaded:1,nextCursor:null});
+});
+test('retirement during digest fences the old generation before any remote inspection',async()=>{
+ const f=fixture([cp(1)]);let release,entered;const ready=new Promise(r=>{entered=r;});const blocked=new Promise(r=>{release=r;});
+ const s=f.sync({cryptoImpl:{subtle:{digest:()=>{entered();return blocked;}}}});const pending=s.syncPage();await ready;s.destroy();
+ await assert.rejects(pending,/OWNER_CHANGED/);release(new Uint8Array(32).buffer);await new Promise(r=>setImmediate(r));assert.equal(f.calls.length,0);
+});
+test('local deadline configuration fails closed for invalid durations',()=>{
+ const f=fixture();for(const localTimeoutMs of [0,-1,60001,NaN,Infinity,1.5])assert.throws(()=>f.sync({localTimeoutMs}),/CONFIG/);
+});

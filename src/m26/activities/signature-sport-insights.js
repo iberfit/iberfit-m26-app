@@ -11,9 +11,9 @@ const dayKey=t=>civilDateInTimeZone(new Date(t));
 const dayIndex=key=>Date.parse(`${key}T00:00:00.000Z`)/dayMs;
 const stamp=n=>new Date(n*dayMs).toISOString().slice(0,10);
 const validRow=r=>r&&sports.has(r.sport)&&Number.isSafeInteger(r.start)&&Number.isSafeInteger(r.end)&&r.end>r.start&&r.start>=0;
-export function signatureActivityWindow(rows,{now,days=28,sport=''}={}){
-  if(!Array.isArray(rows)||rows.length>1040||!Number.isSafeInteger(now)||now<0||![7,28].includes(days)||sport!==''&&!sports.has(sport))throw Error('M26_SIGNATURE_ACTIVITY_WINDOW');
-  const last=dayIndex(dayKey(now)),first=last-days+1;
+export function signatureActivityWindow(rows,{now,days=28,sport='',offsetDays=0}={}){
+  if(!Array.isArray(rows)||rows.length>1040||!Number.isSafeInteger(now)||now<0||![7,28].includes(days)||![0,days].includes(offsetDays)||sport!==''&&!sports.has(sport))throw Error('M26_SIGNATURE_ACTIVITY_WINDOW');
+  const last=dayIndex(dayKey(now))-offsetDays,first=last-days+1;
   if(!Number.isFinite(last))throw Error('M26_SIGNATURE_ACTIVITY_DATE');
   const entries=rows.filter(r=>validRow(r)&&r.end<=now).map(r=>({row:r,day:dayIndex(dayKey(r.start))}));
   const own=entries.filter(e=>e.row.origin==='own'&&e.row.provider==='iberfit');
@@ -48,7 +48,7 @@ export function signatureActivityPace(row){
 
 // Real QA history adapter. All rows come from the already unlocked owner
 // archive. Never truncate silently or include a different owner. No I/O.
-export function signatureArchivedActivityWindow(checkpoints,{identity,now,days=28}={}){
+function projectArchivedActivityRows(checkpoints,{identity,now}){
   if(!Array.isArray(checkpoints)||checkpoints.length>500||identity?.role!=='client'||!identity.ownerId||!identity.clientId)throw Error('M26_SIGNATURE_ARCHIVE_SCOPE');
   const ids=new Set(),rows=[];let omitted=0;
   for(const cp of checkpoints){
@@ -58,5 +58,19 @@ export function signatureArchivedActivityWindow(checkpoints,{identity,now,days=2
     if(elapsed<=0||s.endedAt>now||s.activeMs>elapsed+1000){omitted++;continue;}
     rows.push({origin:'own',provider:'iberfit',sport:s.sport,start:s.startedAt,end:s.endedAt,activeSeconds:s.activeMs/1000,distanceMeters:s.distanceMeters,gpsPartial:s.gpsPartial});
   }
+  return {rows,omitted};
+}
+export function signatureArchivedActivityWindow(checkpoints,{identity,now,days=28}={}){
+  const {rows,omitted}=projectArchivedActivityRows(checkpoints,{identity,now});
   return Object.freeze({...signatureActivityWindow(rows,{now,days}),omitted});
+}
+// Compare adjacent civil periods using the same validated snapshot and same
+// observation cutoff. Never filter before detecting own-session overlaps.
+// Current period includes today (possibly incomplete); no growth percentage
+// or inference about unrecorded days is warranted.
+export function signatureArchivedActivityComparison(checkpoints,{identity,now,days=28}={}){
+  const {rows,omitted}=projectArchivedActivityRows(checkpoints,{identity,now});
+  const current=signatureActivityWindow(rows,{now,days});
+  const previous=signatureActivityWindow(rows,{now,days,offsetDays:days});
+  return Object.freeze({current:Object.freeze({...current,omitted}),previous,coverage:'visible-records-only',currentDayIncomplete:true});
 }

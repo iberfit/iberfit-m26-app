@@ -63,24 +63,27 @@ function verifyReceipt(value,{owner,revision,rows,kind}){
  * No timer/polling; caller must schedule only after the certified consent flow.
  * A lost write response is retried by inspection, not assumed successful.
  */
-export function createFreeActivityHistorySync({identity,getIdentity,getAuthorization,projectRef,repository,transport,nativeHistory=null,cryptoImpl=globalThis.crypto,timeoutMs=10000}={}){
-  if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>30000||!validOwner(identity)||typeof getIdentity!=='function'||typeof getAuthorization!=='function'||typeof repository?.history!=='function'||!['inspect','commit'].every(k=>typeof transport?.[k]==='function')||!/^[a-z0-9]{20}$/u.test(projectRef||''))fail('CONFIG');
+export function createFreeActivityHistorySync({identity,getIdentity,getAuthorization,projectRef,repository,transport,nativeHistory=null,cryptoImpl=globalThis.crypto,timeoutMs=10000,localTimeoutMs=30000}={}){
+  if(!Number.isInteger(localTimeoutMs)||localTimeoutMs<1||localTimeoutMs>60000||!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>30000||!validOwner(identity)||typeof getIdentity!=='function'||typeof getAuthorization!=='function'||typeof repository?.history!=='function'||!['inspect','commit'].every(k=>typeof transport?.[k]==='function')||!/^[a-z0-9]{20}$/u.test(projectRef||''))fail('CONFIG');
   const owner=Object.freeze({role:'client',ownerId:identity.ownerId,clientId:identity.clientId});
   let busy=false,retired=false,cancelPending=null;
   function guard(revision){if(retired||!same(owner,getIdentity()))fail('OWNER_CHANGED');const consent=getAuthorization();if(!authorization(consent,owner)||revision!==undefined&&consent.revision!==revision)fail('CONSENT_CHANGED');return consent.revision;}
   // Timeout is not evidence of a failed commit: a later retry must inspect
   // again, and the server must enforce idempotence atomically even if it
   // cannot cancel an operation that already reached its transaction boundary.
-  async function boundedCall(action,check){
+  async function boundedCall(action,check,deadlineMs=timeoutMs){
     const controller=new AbortController();let timer;
     const deadline=new Promise((_,reject)=>{
       const stop=reason=>{controller.abort();reject(Error('M26_FREE_HISTORY_SYNC_'+reason));};
-      cancelPending=()=>stop('OWNER_CHANGED');timer=setTimeout(()=>stop('TIMEOUT'),timeoutMs);
+      cancelPending=()=>stop('OWNER_CHANGED');timer=setTimeout(()=>stop('TIMEOUT'),deadlineMs);
     });
     try{return await Promise.race([Promise.resolve().then(()=>{
       if(controller.signal.aborted)fail('OWNER_CHANGED');check();return action(controller.signal);}),deadline]);}
     finally{clearTimeout(timer);cancelPending=null;}
   }
+  // Local storage and WebCrypto may stall too. Their late results cannot
+  // reach transport after the deadline or retirement; the archive is read-only.
+  const boundedLocal=(action,check)=>boundedCall(action,check,localTimeoutMs);
   function bounded(kind,request,checkNative=()=>{}){
     return boundedCall(signal=>transport[kind](request,{signal}),()=>{guard(request.consentRevision);checkNative();});
   }
@@ -114,8 +117,8 @@ export function createFreeActivityHistorySync({identity,getIdentity,getAuthoriza
       const checkNative=()=>{if(typeof lease?.isCurrent!=='function'||lease.isCurrent()!==true)fail('NATIVE_AUTHORITY_CHANGED');};
       checkNative();const page=projectNativeActivityPage(lease.text,{identity:owner,projectRef});guard(revision);checkNative();
       if(page.summaries.length+page.retained.length>limit||page.next!==null&&after!==null&&page.next<=after)fail('NATIVE_PAGE');
-      const rows=await Promise.all(page.summaries.map(async summary=>Object.freeze({activityId:summary.activityId,
-        digest:hex(await cryptoImpl.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['IBERFIT|free-activity-owner-summary|v1',projectRef,owner.ownerId,summary])))),summary})));
+      const rows=await boundedLocal(()=>Promise.all(page.summaries.map(async summary=>Object.freeze({activityId:summary.activityId,
+        digest:hex(await cryptoImpl.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['IBERFIT|free-activity-owner-summary|v1',projectRef,owner.ownerId,summary])))),summary}))),()=>{guard(revision);checkNative();});
       guard(revision);const result=await reconcile({rows:Object.freeze(rows),nextCursor:null},revision,checkNative);
       guard(revision);checkNative();return Object.freeze({confirmed:result.confirmed,uploaded:result.uploaded,retained:page.retained,next:page.next});
     }finally{busy=false;}
@@ -123,8 +126,8 @@ export function createFreeActivityHistorySync({identity,getIdentity,getAuthoriza
   async function syncPage({cursor=null,limit=FREE_ACTIVITY_SYNC_LIMIT}={}){
     if(busy)fail('BUSY');const revision=guard();busy=true;
     try{
-      const checkpoints=await repository.history();guard(revision);
-      const page=await prepareFreeActivitySyncPage({checkpoints,identity:owner,projectRef,cursor,limit,cryptoImpl});guard(revision);
+      const checkpoints=await boundedLocal(()=>repository.history(),()=>guard(revision));guard(revision);
+      const page=await boundedLocal(()=>prepareFreeActivitySyncPage({checkpoints,identity:owner,projectRef,cursor,limit,cryptoImpl}),()=>guard(revision));guard(revision);
       return await reconcile(page,revision);
 
     }finally{busy=false;}

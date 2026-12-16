@@ -3,7 +3,7 @@ import {createFreeActivityLocation} from './free-activity-location.js';
 import {createFreeActivityNativeGps} from './free-activity-native-gps.js';
 import {createFreeActivitySensor} from './free-activity-sensor.js';
 import {createFreeActivityHistoryLifecycle} from './free-activity-history-lifecycle.js';
-import {signatureArchivedActivityWindow} from './signature-sport-insights.js';
+import {signatureArchivedActivityComparison} from './signature-sport-insights.js';
 import {escapeHtml} from '../platform/html-escape.js';
 const SPORTS=Object.freeze({strength:'Fuerza',running:'Carrera',walking:'Caminata',cycling:'Ciclismo',swimming:'Natación',hiit:'Intervalos',mobility:'Movilidad',other:'Otra actividad'});
 const GPS=new Set(['running','walking','cycling']);
@@ -79,11 +79,16 @@ export function createFreeActivityPanel({root,getIdentity,canStart=()=>true,getC
   function historyInsightsMarkup(){
     if(!historyRows||!same(recoveryOwner,getIdentity()))return '';
     try{
-      const w=signatureArchivedActivityWindow(historyRows,{identity:recoveryOwner,now:wallClock(),days:historyDays});
+      const {current:w,previous}=signatureArchivedActivityComparison(historyRows,{identity:recoveryOwner,now:wallClock(),days:historyDays});
       const time=seconds=>seconds===null?'Sin medición':duration(seconds*1000);
       const controls=[7,28].map(days=>`<button type="button" data-free-action="history-period" data-free-days="${days}" aria-pressed="${historyDays===days}">${days} días</button>`).join('');
-      const breakdown=w.bySport.map(x=>`<div><dt>${escapeHtml(SPORTS[x.sport])}</dt><dd>${x.sessions} · ${time(x.activeSeconds)}</dd></div>`).join('');
-      return `<section class="m26-free-history-insights" aria-label="Evolución de actividades propias"><h4>Tu evolución deportiva</h4><div class="m26-free-period" role="group" aria-label="Período">${controls}</div><dl class="m26-free-insight-metrics"><div><dt>Actividades</dt><dd>${w.sessions}</dd></div><div><dt>Tiempo activo</dt><dd>${time(w.activeSeconds)}</dd></div><div><dt>Días con registros</dt><dd>${w.daysWithRecords}/${w.days}</dd></div></dl>${breakdown?`<dl class="m26-free-insight-sports">${breakdown}</dl>`:''}<p class="m26-free-note">Solo actividades propias archivadas en este dispositivo. Los días sin registros no indican inactividad.${w.excludedOverlaps?` ${w.excludedOverlaps} registros solapados excluidos.`:''}${w.omitted?` ${w.omitted} registros con fechas no comparables excluidos.`:''}</p></section>`;
+      const number=new Intl.NumberFormat('es-CL',{maximumFractionDigits:2});
+      const breakdown=w.bySport.map(x=>`<div><dt>${escapeHtml(SPORTS[x.sport])}</dt><dd>${x.sessions} · ${time(x.activeSeconds)}${x.distanceEligible?`<small class="m26-free-note"> · ${x.distanceMeters===null?'Sin distancia completa':number.format(x.distanceMeters/1000)+' km registrados'} · ${x.distanceKnown}/${x.distanceEligible} con distancia completa</small>`:''}</dd></div>`).join('');
+      const fmt=new Intl.DateTimeFormat('es-CL',{dateStyle:'short',timeZone:'UTC'});
+      const date=day=>fmt.format(new Date(day+'T00:00:00Z'));
+      const range=x=>escapeHtml(date(x.startDay)+' – '+date(x.endDay));
+      const periods=`<p class="m26-free-note">Período actual: ${range(w)} (incluye hoy).</p><section class="m26-free-history-comparison" aria-label="Período anterior"><h5>Período anterior</h5><p class="m26-free-note">${range(previous)}</p><dl class="m26-free-insight-metrics"><div><dt>Actividades</dt><dd>${previous.sessions}</dd></div><div><dt>Tiempo activo</dt><dd>${time(previous.activeSeconds)}</dd></div><div><dt>Días con registros</dt><dd>${previous.daysWithRecords}/${previous.days}</dd></div></dl>${previous.excludedOverlaps?`<p class="m26-free-note">${previous.excludedOverlaps} registros solapados excluidos del período anterior.</p>`:''}${previous.knownActive<previous.sessions?'<p class="m26-free-note">Tiempo anterior: solo mediciones disponibles.</p>':''}</section>`;
+      return `<section class="m26-free-history-insights" aria-label="Evolución de actividades propias"><h4>Tu evolución deportiva</h4><div class="m26-free-period" role="group" aria-label="Período">${controls}</div><dl class="m26-free-insight-metrics"><div><dt>Actividades</dt><dd>${w.sessions}</dd></div><div><dt>Tiempo activo</dt><dd>${time(w.activeSeconds)}</dd></div><div><dt>Días con registros</dt><dd>${w.daysWithRecords}/${w.days}</dd></div></dl>${breakdown?`<dl class="m26-free-insight-sports">${breakdown}</dl>`:''}${periods}<p class="m26-free-note">Solo actividades propias archivadas en este dispositivo. El día actual puede estar incompleto.${w.knownActive<w.sessions?' El tiempo activo suma solo mediciones disponibles.':''} Los días sin registros no indican inactividad.${w.excludedOverlaps?` ${w.excludedOverlaps} registros solapados excluidos.`:''}${w.omitted?` ${w.omitted} registros con fechas no comparables excluidos.`:''}</p></section>`;
     }catch{return '<p class="m26-free-note" role="status">Evolución no disponible. El historial local se conserva.</p>';}
   }
   function historyMarkup(){

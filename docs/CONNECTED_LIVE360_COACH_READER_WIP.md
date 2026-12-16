@@ -9,3 +9,6 @@ Standalone, demand-only Coach panel for self-recorded activities. No change to p
 ## Evidence and remaining gates
 
 Node reader tests, real SQLite reference interoperation, and Chromium standalone UI tests with synthetic authorization and mocked responses in four viewports. No PostgreSQL/RLS/JWT/WebAuthn certification, actual app integration, device certification, or complete regression. The production route must remain disabled until verified backend and host adapter exist. LOCAL23 history synchronization remains unchanged and disabled in production.
+
+### CPI61: authorized recorded sport insights (QA candidate)
+The existing v2 28-day server overview displays its exact Santiago date/time range, explicit coverage and possible overlaps, with disciplines ordered by record count. Valid running/walking/cycling records show derived mean pace or speed using active duration and recorded distance only (minimum 100 m, 1 s; partial GPS and missing data excluded). No swimming rate from the current Coach contract, no biometrics, extra RPCs, persistent cache, permission or backend changes. Overview is still first-page only and is cleared on navigation, scope invalidation or expiry. Three regression cases exercise units, exclusions and the actual sharing route's rendering/clearing. Hosted QA and physical-device validation remain separate.
