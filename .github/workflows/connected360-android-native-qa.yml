@@ -166,7 +166,7 @@ jobs:
           trap 'rm -f "$log"' EXIT
           for attempt in 1 2; do
             set +e
-            gradle --no-daemon -p native/android-host :phone-app:testDebugUnitTest :phone-app:assembleDebug :phone-app:assembleRelease :wear-app:assembleDebug 2>&1 | tee "$log"
+            gradle --no-daemon -p native/android-host :phone-app:testDebugUnitTest :phone-app:assembleDebug :phone-app:assembleRelease :wear-app:assembleDebug :wear-app:assembleRelease 2>&1 | tee "$log"
             codes=("${PIPESTATUS[@]}")
             set -e
             if (( codes[1] != 0 )); then exit "${codes[1]}"; fi
