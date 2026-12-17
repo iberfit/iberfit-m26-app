@@ -2743,6 +2743,16 @@ export function createWearableController({
         diagnosticInfo.textContent='Comprueba los permisos y la actividad disponible sin volver a vincular el reloj. No equivale a una conexión en directo.';
         diagnostic.append(diagnosticTitle,diagnosticInfo,check,syncNote);
         wrap.append(diagnostic);
+        // Old APKs and normal browsers do not advertise this independent native UI.
+        if(globalThis.location?.origin==='https://app.iberfit.cl'&&
+          typeof globalThis.IBERFIT_WEAR_SETUP?.postMessage==='function'){
+          const setup=document.createElement('button');
+          setup.type='button';
+          setup.className='m26-wearable-native-action';
+          setup.dataset.wearableAction='prod-connected360-wear-setup';
+          setup.textContent='Configurar mi reloj Wear OS';
+          wrap.append(setup);
+        }
         if(!feed)appendProductionHistory(wrap,{native:true});
         nativeCard.append(wrap);
         const generation=nativeIdentityEpoch;
@@ -3086,6 +3096,12 @@ export function createWearableController({
         }catch{
           if(current()&&note)note.textContent='No se pudo confirmar la sincronización. Puedes reintentar.';
         }finally{if(current())button.disabled=false;}
+      }else if(action==='prod-connected360-wear-setup'){
+        if(!mounted||!button.isConnected||productionHistoryRetired||
+          qaClientIdentity().role!=='client'||!qaClientIdentity().ownerId||
+          globalThis.location?.origin!=='https://app.iberfit.cl'||
+          typeof globalThis.IBERFIT_WEAR_SETUP?.postMessage!=='function')return;
+        globalThis.IBERFIT_WEAR_SETUP.postMessage('iberfit.wear.setup.open.v1');
       }else if(action==='prod-connected360-permissions'){
         if(!productionNative)throw new Error('M26_V46_PROD_NATIVE_REQUIRED');
         await reviewProductionHealthPermissions();
