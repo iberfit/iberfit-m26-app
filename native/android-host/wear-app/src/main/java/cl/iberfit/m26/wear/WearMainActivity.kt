@@ -140,8 +140,18 @@ class WearMainActivity : Activity() {
             root.addView(Button(this).apply { text = "Retirar autorización"; setOnClickListener { forgetPhone() } })
             refreshPairingStatus()
         }
-        setContentView(if (consent.enabled()) ScrollView(this).apply { addView(root) } else root)
-        ensureHealthPermissions()
+        if (!consent.enabled()) {
+            root.addView(TextView(this).apply {
+                text = "Los permisos de frecuencia cardíaca son opcionales. Autorízalos solo si quieres registrar tus entrenamientos con IBERFIT."
+            })
+            root.addView(Button(this).apply {
+                text = "Revisar permisos"
+                setOnClickListener { ensureHealthPermissions() }
+            })
+        }
+        setContentView(ScrollView(this).apply { addView(root) })
+        // Preserve the existing DEBUG test flow; production never requests on launch.
+        if (consent.enabled()) ensureHealthPermissions() else updatePermissionStatus()
     }
 
     override fun onResume() {
