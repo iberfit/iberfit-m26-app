@@ -49,7 +49,35 @@ export function verifyUltimateContinuationProtectedDelta(paths){
   /^(?:supabase|backend|scripts\/auth|security)(?:\/|$)/u.test(p)))fail('CONTINUATION_BACKEND_DRIFT');
  return true;
 }
+// CPI74: one reviewed Pages-only continuation, not a new backend lane.
+export const CL360_DORMANT_PREVIOUS='70754f59c19ce273a42e3255ee55991411a09915';
+export const CL360_DORMANT_REVIEWED='146fabae6a55b27f0f8b8aed906080b9cdde57d7';
+export const CL360_DORMANT_BLOBS=Object.freeze({
+ 'supabase/config.toml':'d74439e3c1df0d70d1f446ed0363fdcbee3fd0ee',
+ 'supabase/functions/iberfit-native-binding-v1/authorized-rpc.mjs':'6f4d2c2e4417bea6e7b7c0473b1a36301514ed2a',
+ 'supabase/functions/iberfit-native-binding-v1/handler.mjs':'d923453047a554ae7ee0801a644c935f3ca5aff5',
+ 'supabase/functions/iberfit-native-binding-v1/index.ts':'9fa989d5fdd77e0308660bcb0878b258140b10c0',
+ 'supabase/functions/iberfit-native-binding-v1/issuer.mjs':'15c5e76abe38fb2215422e5d60dbd1c003fc6ccb',
+});
+const CL360_DORMANT_OPERATIONAL=new Set([
+ 'scripts/release/verify_ultimate360_report_scope.mjs',
+ 'tests/signature_report_release.test.mjs',
+]);
+export function verifyCl360DormantSource({sourceSha,expectedPreviousLiveSha,paths,operational,blobAtSource}={}){
+ if(!SHA.test(sourceSha||'')||sourceSha===expectedPreviousLiveSha||
+  expectedPreviousLiveSha!==CL360_DORMANT_PREVIOUS||
+  !Array.isArray(paths)||new Set(paths).size!==paths.length||
+  !Array.isArray(operational)||new Set(operational).size!==operational.length||
+  operational.some(p=>!CL360_DORMANT_OPERATIONAL.has(p))||typeof blobAtSource!=='function')fail('CL360_DORMANT_SCOPE');
+ const allowed=Object.keys(CL360_DORMANT_BLOBS);
+ if(allowed.some(p=>!paths.includes(p)||blobAtSource(sourceSha,p)!==CL360_DORMANT_BLOBS[p]))fail('CL360_DORMANT_BLOB_DRIFT');
+ // Every other protected path (including the report contract) is still denied.
+ verifyUltimateContinuationProtectedDelta(paths.filter(p=>!Object.hasOwn(CL360_DORMANT_BLOBS,p)));
+ return Object.freeze(allowed);
+}
 export function verifyUltimateScope(m,ctx){
+ if(m?.cl360QaDormantSource!==undefined&&(m.cl360QaDormantSource!==true||m.ultimate360ReportContinuation!==true||
+  ctx?.expectedPreviousLiveSha!==CL360_DORMANT_PREVIOUS))fail('CL360_DORMANT_MARKER');
  if(validateUltimateContinuation(m,ctx)){
   const {sourceSha,expectedPreviousLiveSha}=ctx;
   git(['merge-base','--is-ancestor',CANDIDATE,ULTIMATE_LIVE_BASE]);
@@ -57,14 +85,22 @@ export function verifyUltimateScope(m,ctx){
   git(['merge-base','--is-ancestor',ULTIMATE_LIVE_BASE,expectedPreviousLiveSha]);
   git(['merge-base','--is-ancestor',expectedPreviousLiveSha,sourceSha]);
   verifyUltimateContinuationProtectedDelta(diff(ULTIMATE_LIVE_BASE,expectedPreviousLiveSha));
-  verifyUltimateContinuationProtectedDelta(diff(ULTIMATE_LIVE_BASE,sourceSha));
+  const paths=diff(ULTIMATE_LIVE_BASE,sourceSha);
+  let dormantPaths=Object.freeze([]);
+  if(m.cl360QaDormantSource===true){
+   git(['merge-base','--is-ancestor',CL360_DORMANT_REVIEWED,sourceSha]);
+   dormantPaths=verifyCl360DormantSource({sourceSha,expectedPreviousLiveSha,paths,
+    operational:diff(CL360_DORMANT_REVIEWED,sourceSha),
+    blobAtSource:(sha,path)=>git(['rev-parse',sha+':'+path]).toString().trim()});
+  }else verifyUltimateContinuationProtectedDelta(paths);
   // The canonical report contract is materialized into the live Edge bundle.
   // Check its blob and the original report-package sources against the rehearsed candidate.
   for(const path of [...ULTIMATE_EDGE_PATHS,CONTRACT])
    if(git(['rev-parse',ULTIMATE_LIVE_BASE+':'+path]).toString().trim()!==git(['rev-parse',CANDIDATE+':'+path]).toString().trim())fail('CONTINUATION_BASE_BLOB_DRIFT');
   ultimatePackages();
-  // No path exemptions; verifySignatureReportLive performs fresh byte-level readback.
-  return Object.freeze({paths:Object.freeze([]),sourceSha,ultimate360:true,continuation:true,backendMutationsAuthorized:false});
+  // Live report readback remains mandatory. Only the explicitly reviewed,
+  // non-served QA source blobs may be excluded from the generic Pages scope.
+  return Object.freeze({paths:dormantPaths,sourceSha,ultimate360:true,continuation:true,backendMutationsAuthorized:false});
  }
  if(!validateUltimateMarker(m,ctx))return null;
  const {sourceSha}=ctx;
