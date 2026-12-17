@@ -64,6 +64,7 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
     private var approvedAtElapsedMs: Long? = null
     private var readInFlight = false
     private var healthPermissionReturnPending = false
+    private var wearSetupOpening = false
     private val requestIds = LinkedHashSet<String>()
     private val readFence = Connected360PageFence()
     private val pdfExport = SessionPdfExportLease()
@@ -690,9 +691,11 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                         !hasWindowFocus() || !trustedTopPage(view) ||
                         !Connected360OriginGate.trusted(sourceOrigin.scheme, sourceOrigin.host,
                             sourceOrigin.port, sourceOrigin.userInfo, isMainFrame, production) ||
-                        message.data != "iberfit.wear.setup.open.v1") return
-                    startActivity(android.content.Intent(this@Connected360SecureWebViewActivity,
-                        Connected360WearSetupActivity::class.java))
+                        wearSetupOpening || message.data != "iberfit.wear.setup.open.v1") return
+                    wearSetupOpening = true
+                    try { startActivity(android.content.Intent(this@Connected360SecureWebViewActivity,
+                        Connected360WearSetupActivity::class.java)) }
+                    catch (_: Exception) { wearSetupOpening = false; pdfNotice("No se pudo abrir la configuración del reloj.") }
                 }
             }
         )
@@ -773,6 +776,7 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        wearSetupOpening = false
         if (!production || !healthPermissionReturnPending) return
         healthPermissionReturnPending = false
         val view = browser ?: return
