@@ -10,8 +10,8 @@ android {
         applicationId = "cl.iberfit.m26"
         minSdk = 30
         targetSdk = 36
-        versionCode = 265703
-        versionName = "26.57.2-wear"
+        versionCode = 265704
+        versionName = "26.57.3-wear"
     }
 
     // The phone DEBUG host already uses this suffix. Both peers must have
