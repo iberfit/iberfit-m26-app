@@ -17,6 +17,15 @@ import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Wearable
 
+internal object Connected360WearSetupPolicy {
+    data class Peer(val id: String, val name: String, val detected: Boolean)
+    fun peers(nodes: List<Pair<String, String>>, capable: Set<String>): List<Peer> = nodes
+        .filter { IBERFITWearPeerSession.validId(it.first) }.distinctBy { it.first }
+        .map { (id, name) -> Peer(id, name.filterNot { it.isISOControl() }.take(60).ifBlank { "Reloj Wear OS" }, id in capable) }
+    fun storeAllowed(production: Boolean, selected: String, fresh: List<String>): Boolean =
+        production && IBERFITWearPeerSession.validId(selected) && selected in fresh
+}
+
 /**
  * Local discovery only. Capability presence is not account binding, consent,
  * a health permission, or proof of a live workout. No device IDs leave Android.
@@ -92,16 +101,15 @@ class Connected360WearSetupActivity : Activity() {
                 if (!current(revision)) return@addOnCompleteListener
                 handler.removeCallbacks(timeout)
                 if (!task.isSuccessful) { fail("No se pudo comprobar Wear OS. Revisa la conexión del teléfono."); return@addOnCompleteListener }
-                val connected = nodes.result.filter { IBERFITWearPeerSession.validId(it.id) }
-                    .distinctBy { it.id }
-                val present = capability.result.nodes.map { it.id }.toSet()
+                val connected = Connected360WearSetupPolicy.peers(nodes.result.map { it.id to it.displayName },
+                    capability.result.nodes.map { it.id }.toSet())
                 if (connected.isEmpty()) {
                     status.text = "No hay relojes Wear OS conectados. Vincula tu reloj con Galaxy Wearable o los ajustes del teléfono y reintenta."
                 } else {
                     status.text = "Relojes detectados: ${connected.size}. Selecciona solo el que quieres configurar."
                     connected.forEach { node ->
-                        val name = node.displayName.filterNot { it.isISOControl() }.take(60).ifBlank { "Reloj Wear OS" }
-                        val detected = node.id in present
+                        val name = node.name
+                        val detected = node.detected
                         devices.addView(TextView(this).apply {
                             text = name + if (detected) "\nIBERFIT detectada · vinculación sanitaria aún no verificada"
                             else "\nVersión compatible de IBERFIT no detectada"
@@ -142,7 +150,7 @@ class Connected360WearSetupActivity : Activity() {
         try {
             Wearable.getNodeClient(this).connectedNodes.addOnCompleteListener(this) { nodes ->
                 if (!current(request)) return@addOnCompleteListener
-                if (!nodes.isSuccessful || nodes.result.none { it.id == nodeId }) {
+                if (!nodes.isSuccessful || !Connected360WearSetupPolicy.storeAllowed(production, nodeId, nodes.result.map { it.id })) {
                     fail("El reloj seleccionado ya no está conectado."); return@addOnCompleteListener
                 }
                 try {
