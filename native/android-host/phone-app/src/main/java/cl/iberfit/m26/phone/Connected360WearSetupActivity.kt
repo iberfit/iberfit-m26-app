@@ -23,6 +23,7 @@ import com.google.android.gms.wearable.Wearable
  */
 class Connected360WearSetupActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
+    private val uiExecutor = java.util.concurrent.Executor { handler.post(it) }
     private val production get() = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0
     private lateinit var status: TextView
     private lateinit var devices: LinearLayout
@@ -147,7 +148,7 @@ class Connected360WearSetupActivity : Activity() {
                 try {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=cl.iberfit.m26"))
                         .addCategory(Intent.CATEGORY_BROWSABLE)
-                    val future = RemoteActivityHelper(this, mainExecutor).startRemoteActivity(intent, nodeId)
+                    val future = RemoteActivityHelper(this, uiExecutor).startRemoteActivity(intent, nodeId)
                     pendingInstall = future
                     future.addListener({
                         if (current(request)) {
@@ -158,7 +159,7 @@ class Connected360WearSetupActivity : Activity() {
                                 refresh.isEnabled = true
                             } else fail("No se pudo abrir Google Play en ese reloj. Revisa la conexión o abre la tienda en el reloj.")
                         }
-                    }, mainExecutor)
+                    }, uiExecutor)
                 } catch (_: Exception) { if (current(request)) fail("No se pudo abrir Google Play en ese reloj.") }
             }
         } catch (_: Exception) { if (current(request)) fail("No se pudo comprobar el reloj seleccionado.") }
