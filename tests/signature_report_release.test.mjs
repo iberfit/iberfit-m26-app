@@ -140,3 +140,29 @@ test('Release verifier changes trigger exact-source mandatory certification on C
  }
  for(const path of paths)assert.ok(requiredReleaseChecks([path]).includes('device-experience-gate-phase-a'),path+' must require device gate');
 });
+
+import {verifyCl360DormantSource,CL360_DORMANT_BLOBS,CL360_DORMANT_PREVIOUS,CL360_DORMANT_REVIEWED,verifyUltimateScope} from '../scripts/release/verify_ultimate360_report_scope.mjs';
+test('CPI74 dormant QA scope admits only the five immutable non-served source blobs',()=>{
+ const paths=Object.keys(CL360_DORMANT_BLOBS);
+ const operational=['scripts/release/verify_ultimate360_report_scope.mjs','tests/signature_report_release.test.mjs'];
+ const input={sourceSha:CL360_DORMANT_REVIEWED,expectedPreviousLiveSha:CL360_DORMANT_PREVIOUS,paths:[...paths,'src/m26/app/application.js'],operational,blobAtSource:(_sha,path)=>CL360_DORMANT_BLOBS[path]};
+ assert.deepEqual(verifyCl360DormantSource(input),paths);
+ assert.throws(()=>verifyUltimateContinuationProtectedDelta(input.paths),/ULTIMATE_CONTINUATION_BACKEND_DRIFT/u);
+ for(const p of paths){
+  assert.throws(()=>verifyCl360DormantSource({...input,paths:input.paths.filter(x=>x!==p)}),/CL360_DORMANT_BLOB_DRIFT/u);
+  assert.throws(()=>verifyCl360DormantSource({...input,blobAtSource:(sha,path)=>path===p?'0'.repeat(40):input.blobAtSource(sha,path)}),/CL360_DORMANT_BLOB_DRIFT/u);
+ }
+ for(const p of ['supabase/functions/other/index.ts','supabase/migrations/x.sql','backend/a','scripts/auth/a','security/a','src/m26/workflows/report-trend-contract.js','supabase'])
+  assert.throws(()=>verifyCl360DormantSource({...input,paths:[...input.paths,p]}),/ULTIMATE_CONTINUATION_BACKEND_DRIFT/u);
+ for(const p of ['qa/rc64/build-current-surface.mjs','.github/workflows/production-promote.yml','src/m26/app/application.js','scripts/release/verify_frontend_only_promotion.mjs'])
+  assert.throws(()=>verifyCl360DormantSource({...input,operational:[...operational,p]}),/CL360_DORMANT_SCOPE/u);
+ assert.throws(()=>verifyCl360DormantSource({...input,expectedPreviousLiveSha:ULTIMATE_LIVE_BASE}),/CL360_DORMANT_SCOPE/u);
+ assert.throws(()=>verifyCl360DormantSource({...input,paths:[...paths,paths[0]]}),/CL360_DORMANT_SCOPE/u);
+ assert.throws(()=>verifyCl360DormantSource({...input,blobAtSource:null}),/CL360_DORMANT_SCOPE/u);
+});
+test('CPI74 dormant scope marker is explicit, never an independent activation lane',()=>{
+ const ctx={sourceSha:CL360_DORMANT_REVIEWED,expectedPreviousLiveSha:CL360_DORMANT_PREVIOUS};
+ for(const m of [{cl360QaDormantSource:true},{cl360QaDormantSource:false,ultimate360ReportContinuation:true},{cl360QaDormantSource:'true',ultimate360ReportContinuation:true}])
+  assert.throws(()=>verifyUltimateScope(m,ctx),/CL360_DORMANT_MARKER/u);
+ assert.throws(()=>verifyUltimateScope({cl360QaDormantSource:true,ultimate360ReportContinuation:true},{...ctx,expectedPreviousLiveSha:ULTIMATE_LIVE_BASE}),/CL360_DORMANT_MARKER/u);
+});
