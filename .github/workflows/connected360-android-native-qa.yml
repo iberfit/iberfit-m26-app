@@ -160,7 +160,23 @@ jobs:
           if [[ "$IBERFIT_CL360_BINDING_PIN_ENABLED" != true ]]; then
             unset IBERFIT_CL360_BINDING_SPKI IBERFIT_CL360_BINDING_PIN_SHA256
           fi
-          gradle --no-daemon -p native/android-host :phone-app:testDebugUnitTest :phone-app:assembleDebug :phone-app:assembleRelease :wear-app:assembleDebug
+          # Match the existing Health Connect retry policy: only a confirmed
+          # Maven Central 429 permits one retry. Build/test failures remain fatal.
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2; do
+            set +e
+            gradle --no-daemon -p native/android-host :phone-app:testDebugUnitTest :phone-app:assembleDebug :phone-app:assembleRelease :wear-app:assembleDebug 2>&1 | tee "$log"
+            codes=("${PIPESTATUS[@]}")
+            set -e
+            if (( codes[1] != 0 )); then exit "${codes[1]}"; fi
+            if (( codes[0] == 0 )); then break; fi
+            if (( attempt == 2 )) || ! grep -Eiq "Could not (GET|HEAD) 'https://(repo\.maven\.apache\.org|repo1\.maven\.org)/[^']+'.*status code 429" "$log"; then
+              exit "${codes[0]}"
+            fi
+            echo 'MAVEN_CENTRAL_RATE_LIMIT: retrying once after 90 seconds; no repository or version changes.'
+            sleep 90
+          done
       - name: Assert authenticated QA handoff never grants remote consent
         shell: bash
         run: |
