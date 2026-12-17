@@ -679,6 +679,30 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                 }
             }
         )
+        // Independent, non-health setup capability; never accepts tokens, IDs or URLs.
+        // The native screen requires another explicit click to open the selected watch store.
+        WebViewCompat.addWebMessageListener(
+            view, "IBERFIT_WEAR_SETUP", setOf(Connected360OriginGate.origin(production)),
+            object : WebViewCompat.WebMessageListener {
+                override fun onPostMessage(target: WebView, message: WebMessageCompat,
+                    sourceOrigin: Uri, isMainFrame: Boolean, replyProxy: JavaScriptReplyProxy) {
+                    if (target !== view || browser !== view || isFinishing || isDestroyed ||
+                        !hasWindowFocus() || !trustedTopPage(view) ||
+                        !Connected360OriginGate.trusted(sourceOrigin.scheme, sourceOrigin.host,
+                            sourceOrigin.port, sourceOrigin.userInfo, isMainFrame, production) ||
+                        message.data != "iberfit.wear.setup.open.v1") return
+                    startActivity(android.content.Intent(this@Connected360SecureWebViewActivity,
+                        Connected360WearSetupActivity::class.java))
+                }
+            }
+        )
+        if (!production) root.addView(Button(this).apply {
+            text = "Configurar reloj Wear OS (QA)"
+            setOnClickListener {
+                startActivity(android.content.Intent(this@Connected360SecureWebViewActivity,
+                    Connected360WearSetupActivity::class.java))
+            }
+        })
         // Isolated debug pilot: production never exposes this channel.
         if (!production) {
             freeBleQa = Connected360FreeBleQaChannel(this, view) {
