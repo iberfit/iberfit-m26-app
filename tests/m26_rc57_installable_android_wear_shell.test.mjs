@@ -38,7 +38,7 @@ test("RC57 usa versionCode distinto por factor de forma", () => {
   assert.notEqual(phoneVersion, wearVersion);
 
   // Wear version increases independently when its native binary changes.
-  assert.equal(wearVersion, 265703);
+  assert.equal(wearVersion, 265704);
   assert.match(phone, /applicationIdSuffix = "\.qa"/);
   assert.match(wear, /applicationIdSuffix = "\.qa"/);
 });

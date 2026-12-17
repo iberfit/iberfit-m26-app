@@ -39,5 +39,6 @@ test('watch selection is explicit, freshly revalidated and cancelled on navigati
  assert.match(activity,/revision == pairingRevision && canChangePairing\(\)/);
  assert.match(activity,/override fun onPause\(\) \{\s*pairingVisible = false\s*pairingRevision\+\+/);
  assert.match(activity,/private fun forgetPhone\(\) \{[\s\S]*?if \(!canChangePairing\(\)\)[\s\S]*?consent.clear\(\)/);
- assert.match(activity,/if \(consent.enabled\(\)\) ScrollView\(this\)/);
+ assert.match(activity,/setContentView\(ScrollView\(this\)\.apply \{ addView\(root\) \}\)/);
+ assert.match(activity,/if \(consent\.enabled\(\)\) ensureHealthPermissions\(\) else updatePermissionStatus\(\)/);
 });

@@ -64,6 +64,7 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
     private var approvedAtElapsedMs: Long? = null
     private var readInFlight = false
     private var healthPermissionReturnPending = false
+    private var wearSetupOpening = false
     private val requestIds = LinkedHashSet<String>()
     private val readFence = Connected360PageFence()
     private val pdfExport = SessionPdfExportLease()
@@ -679,6 +680,32 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                 }
             }
         )
+        // Independent, non-health setup capability; never accepts tokens, IDs or URLs.
+        // The native screen requires another explicit click to open the selected watch store.
+        WebViewCompat.addWebMessageListener(
+            view, "IBERFIT_WEAR_SETUP", setOf(Connected360OriginGate.origin(production)),
+            object : WebViewCompat.WebMessageListener {
+                override fun onPostMessage(target: WebView, message: WebMessageCompat,
+                    sourceOrigin: Uri, isMainFrame: Boolean, replyProxy: JavaScriptReplyProxy) {
+                    if (target !== view || browser !== view || isFinishing || isDestroyed ||
+                        !hasWindowFocus() || !trustedTopPage(view) ||
+                        !Connected360OriginGate.trusted(sourceOrigin.scheme, sourceOrigin.host,
+                            sourceOrigin.port, sourceOrigin.userInfo, isMainFrame, production) ||
+                        wearSetupOpening || message.data != "iberfit.wear.setup.open.v1") return
+                    wearSetupOpening = true
+                    try { startActivity(android.content.Intent(this@Connected360SecureWebViewActivity,
+                        Connected360WearSetupActivity::class.java)) }
+                    catch (_: Exception) { wearSetupOpening = false; pdfNotice("No se pudo abrir la configuración del reloj.") }
+                }
+            }
+        )
+        if (!production) root.addView(Button(this).apply {
+            text = "Configurar reloj Wear OS (QA)"
+            setOnClickListener {
+                startActivity(android.content.Intent(this@Connected360SecureWebViewActivity,
+                    Connected360WearSetupActivity::class.java))
+            }
+        })
         // Isolated debug pilot: production never exposes this channel.
         if (!production) {
             freeBleQa = Connected360FreeBleQaChannel(this, view) {
@@ -749,6 +776,7 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        wearSetupOpening = false
         if (!production || !healthPermissionReturnPending) return
         healthPermissionReturnPending = false
         val view = browser ?: return
