@@ -10,8 +10,8 @@ android {
         applicationId = "cl.iberfit.m26"
         minSdk = 26
         targetSdk = 36
-        versionCode = 265909
-        versionName = "26.59.9-phone"
+        versionCode = 265910
+        versionName = "26.59.10-phone"
     }
 
     // Release signing is supplied ONLY by the restricted GitHub environment.
@@ -82,4 +82,5 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
+    implementation("androidx.wear:wear-remote-interactions:1.2.0")
 }
