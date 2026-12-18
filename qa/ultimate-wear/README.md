@@ -7,7 +7,7 @@ The actual clean checkout resolves the shared capture-lease overlap and includes
 the two prior checkout-only phone transformations. Existing hosted Edge package
 files remain byte-identical at this base; the successor package is in
 final-release/backend/edge-candidate, and must never be deployed from this path.
-No production credentials or app configuration are used by the new tests.
+No production credentials or app configuration are used by the new tests. The capture Edge entrypoint is also review-only: strict direct QA DB host, dedicated iberfit_capture_login, trusted TLS and separate P-256 signing pins. It has not been deployed or tested against hosted connection/serverless runtime.
 PostgreSQL fixtures are synthetic; the runner creates a fresh loopback-only
 container for each lane. No migration is installed in hosted QA/production.
 
