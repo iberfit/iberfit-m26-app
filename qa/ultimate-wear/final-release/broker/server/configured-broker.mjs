@@ -1,3 +1,4 @@
+import {Buffer} from 'node:buffer';
 // Runtime configuration is intentionally independent of the legacy hosted
 // binding keys and elevated Supabase connection. Never fall back to either.
 import {createPrivateKey,createPublicKey,createHash,sign,verify,randomBytes} from 'node:crypto';

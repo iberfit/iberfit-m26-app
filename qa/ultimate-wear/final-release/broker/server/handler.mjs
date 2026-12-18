@@ -1,3 +1,4 @@
+import {Buffer} from 'node:buffer';
 import {validOwnerHistoryRequest} from './owner-history.mjs';
 // Candidate HTTPS boundary. Browser-only existing Canary auth transport.
 // The watch sends signed domain evidence through the paired phone, not bearer.

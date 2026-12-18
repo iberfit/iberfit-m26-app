@@ -1,3 +1,4 @@
+import {Buffer} from 'node:buffer';
 // Final-review adapter for the existing bilateral protocol. No endpoint is
 // activated. Use original native-history projection verbatim, not a new engine.
 import {isDeepStrictEqual} from 'node:util';

@@ -1,3 +1,4 @@
+import {Buffer} from 'node:buffer';
 // Candidate server transport auth for QA only. A user bearer is verified by
 // the actual Auth server; JWT fields are never accepted just by decoding.
 // No service key, no client-supplied role/session override, no token logged or

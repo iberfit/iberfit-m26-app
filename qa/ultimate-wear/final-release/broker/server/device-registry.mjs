@@ -1,3 +1,4 @@
+import {Buffer} from 'node:buffer';
 // Server-side enrollment and rebind. No client-chosen account or session
 // becomes authority: every transaction binds the verified Supabase bearer.
 import {createHash,createPublicKey,randomBytes,verify} from 'node:crypto';

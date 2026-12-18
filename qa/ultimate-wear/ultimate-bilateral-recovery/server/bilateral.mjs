@@ -1,3 +1,4 @@
+import {Buffer} from 'node:buffer';
 // CP26 bilateral recovery server candidate, derived from CP25. No endpoint, key, or alternate history table.
 // The original canonical importer and authenticated DB role are mandatory.
 import {createHash, createPublicKey, verify} from 'node:crypto';

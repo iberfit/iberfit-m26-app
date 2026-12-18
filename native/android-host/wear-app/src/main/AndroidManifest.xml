@@ -35,6 +35,12 @@
         android:supportsRtl="true"
         android:theme="@style/IBERFITNativeTheme">
 
+        <!-- Initial identity, pairing and authorization depend on the phone.
+             Offline capture after authorization does not make enrollment standalone. -->
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="false" />
+
         <activity
             android:name=".WearMainActivity"
             android:exported="true">
