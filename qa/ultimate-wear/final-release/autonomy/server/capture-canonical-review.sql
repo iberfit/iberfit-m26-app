@@ -45,7 +45,7 @@ ALTER TABLE iberfit_capture_authority.reservations
  ADD COLUMN canonical_proof jsonb,
  ADD CONSTRAINT canonical_provenance_all_or_none CHECK (
  (canonical_wire IS NULL AND canonical_digest IS NULL AND canonical_proof IS NULL)
- OR (canonical_wire IS NOT NULL AND canonical_wire ~ '^[A-Za-z0-9_-]{1,1024}$'
+ OR (canonical_wire IS NOT NULL AND (pg_catalog.octet_length(canonical_wire) BETWEEN 1 AND 1024 AND canonical_wire ~ '^[A-Za-z0-9_-]+$')
  AND canonical_digest IS NOT NULL AND canonical_digest ~ '^[0-9a-f]{64}$'
  AND canonical_proof IS NOT NULL AND jsonb_typeof(canonical_proof)='object'
  AND recovery_kind IS NULL)
@@ -115,7 +115,7 @@ BEGIN
  IS DISTINCT FROM ROW(s->>'account',s->>'client',s->>'session',s->>'device',s->>'side',s->>'sport',s->>'nonce')
  OR item->>'activityId' IS DISTINCT FROM s->>'activity'
  OR item->'summary'->>'sport' IS DISTINCT FROM pg_catalog.lower(s->>'sport')
- OR wire IS NULL OR wire !~ '^[A-Za-z0-9_-]{1,1024}$'
+ OR wire IS NULL OR (pg_catalog.octet_length(wire) NOT BETWEEN 1 AND 1024 OR wire !~ '^[A-Za-z0-9_-]+$')
  THEN RAISE EXCEPTION 'CAPTURE_CANONICAL_CONFLICT'; END IF;
  grant_message:=pg_catalog.concat_ws('|','IBERFIT_EXCLUSIVE_CAPTURE_V1',r.project,r.account_id,r.client_id,r.session_id,r.device,r.capture_side,r.activity_id,r.sport,r.nonce,r.fence,r.issued_ms,r.expires_ms);
  g:=pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(grant_message,'UTF8')),'hex');

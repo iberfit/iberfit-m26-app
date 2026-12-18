@@ -57,7 +57,7 @@ ALTER TABLE iberfit_capture_authority.reservations
    AND recovery_terminal_sig IS NULL AND recovery_receipt IS NULL)
   OR (closed_at IS NOT NULL AND capture_side IN ('PHONE','WATCH')
    AND recovery_kind IS NOT NULL AND recovery_kind IN ('NO_CHECKPOINT','INTERRUPTED_CHECKPOINT','UNVERIFIED_END')
-   AND recovery_checkpoint IS NOT NULL AND recovery_checkpoint ~ '^[A-Za-z0-9_-]{1,1024}$'
+   AND recovery_checkpoint IS NOT NULL AND (pg_catalog.octet_length(recovery_checkpoint) BETWEEN 1 AND 1024 AND recovery_checkpoint ~ '^[A-Za-z0-9_-]+$')
    AND recovery_grant_sig IS NOT NULL AND recovery_grant_sig ~ '^[A-Za-z0-9_-]{1,100}$'
    AND recovery_terminal_sig IS NOT NULL AND recovery_terminal_sig ~ '^[A-Za-z0-9_-]{1,100}$'
    AND recovery_receipt IS NOT NULL AND length(recovery_receipt) <= 512)
@@ -70,7 +70,7 @@ DECLARE r iberfit_capture_authority.reservations%ROWTYPE;
  actual_grant text; expected_terminal text; expected_receipt text; g text; j text; t text;
 BEGIN
  IF p_kind IS NULL OR p_kind NOT IN ('NO_CHECKPOINT','INTERRUPTED_CHECKPOINT','UNVERIFIED_END')
-    OR p_checkpoint IS NULL OR p_checkpoint !~ '^[A-Za-z0-9_-]{1,1024}$'
+    OR p_checkpoint IS NULL OR (pg_catalog.octet_length(p_checkpoint) NOT BETWEEN 1 AND 1024 OR p_checkpoint !~ '^[A-Za-z0-9_-]+$')
     OR p_grant_sig IS NULL OR p_grant_sig !~ '^[A-Za-z0-9_-]{1,100}$'
     OR p_terminal_sig IS NULL OR p_terminal_sig !~ '^[A-Za-z0-9_-]{1,100}$'
  THEN RAISE EXCEPTION 'CAPTURE_RECOVERY_INVALID'; END IF;

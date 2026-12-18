@@ -62,7 +62,7 @@ BEGIN
  IF NOT coalesce(private.cl360_exact_v1(s,ARRAY['project','account','client','session','device','side']),false)
  OR pg_catalog.octet_length(s::text)>1000 OR s->>'project' IS DISTINCT FROM 'gjztkdwfmunnzhtvxrsu'
  OR s->>'device' IS NULL OR s->>'device' !~ '^[0-9a-f]{64}$' OR s->>'side' IS NULL OR s->>'side' NOT IN ('WATCH','PHONE')
- OR spki64 IS NULL OR spki64 !~ '^[A-Za-z0-9_-]{1,683}$'
+ OR spki64 IS NULL OR (pg_catalog.octet_length(spki64) NOT BETWEEN 1 AND 683 OR spki64 !~ '^[A-Za-z0-9_-]+$')
  THEN RAISE EXCEPTION 'CAPTURE_ENROLL_SCOPE'; END IF;
  raw:=pg_catalog.decode(pg_catalog.translate(spki64,'-_','+/')||pg_catalog.repeat('=',(4-pg_catalog.length(spki64)%4)%4),'base64');
  IF pg_catalog.octet_length(raw) NOT BETWEEN 1 AND 512 OR pg_catalog.encode(pg_catalog.sha256(raw),'hex') IS DISTINCT FROM s->>'device' THEN RAISE EXCEPTION 'CAPTURE_ENROLL_KEY'; END IF;
