@@ -28,6 +28,7 @@ class WearMainActivity : Activity() {
     }
 
     private lateinit var status: TextView
+    private lateinit var mountRoot: LinearLayout
     private lateinit var consent: Connected360WearQaPhoneConsent
     private lateinit var pairingStatus: TextView
     private var pairingRevision = 0L
@@ -134,12 +135,14 @@ class WearMainActivity : Activity() {
             root.addView(pairingStatus)
             root.addView(Button(this).apply { text = "Autorizar teléfono"; setOnClickListener { choosePhone() } })
             root.addView(Button(this).apply { text = "Detener captura del reloj"; setOnClickListener {
+                if (!WearAutonomousMount.legacyAllowed()) { pairingStatus.text = "Comprueba el cierre desde la captura del reloj."; return@setOnClickListener }
                 val requested = runCatching { stopService(android.content.Intent(this@WearMainActivity, IBERFITWearWorkoutService::class.java)) }.getOrDefault(false)
                 pairingStatus.text = if (requested) "Parada solicitada. Comprueba que termine la captura." else "No se encontró una captura activa."
             } })
             root.addView(Button(this).apply { text = "Retirar autorización"; setOnClickListener { forgetPhone() } })
             refreshPairingStatus()
         }
+        mountRoot = root
         setContentView(if (consent.enabled()) ScrollView(this).apply { addView(root) } else root)
         ensureHealthPermissions()
     }
@@ -147,6 +150,7 @@ class WearMainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         pairingVisible = true
+        if (::mountRoot.isInitialized) WearAutonomousMount.activityResumed(this, mountRoot)
         refreshPairingStatus()
 
         if (::status.isInitialized) {
@@ -157,6 +161,7 @@ class WearMainActivity : Activity() {
     override fun onPause() {
         pairingVisible = false
         pairingRevision++
+        WearAutonomousMount.activityPaused(this)
         pairingDialog?.dismiss()
         pairingDialog = null
         super.onPause()
@@ -272,6 +277,7 @@ class WearMainActivity : Activity() {
             grantResults
         )
 
+        WearAutonomousMount.permissionsChanged(this, requestCode)
         when (requestCode) {
             REQUEST_HEART_RATE_PERMISSION -> {
                 if (

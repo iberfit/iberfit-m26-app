@@ -1,3 +1,8 @@
+## ULTIMATE WEAR 360 · integración vertical en revisión (18/12/2026)
+- Base Canary comprobada: `2f5152855bd4ffc98173535ebb24b09308d175cc`. Se compuso el respaldo contra el checkout exacto y se resolvió la superposición del lease de sensores; se conservan el motor deportivo y la vinculación pública existente.
+- WIP único: candidato de compilación/revisión, código nuevo de servidor aislado en `qa/ultimate-wear`, sin activar ni instalar migraciones en QA alojado o PROD. La regresión inicial halló 15 fallos; tras corregir composición y recuperar objetos Git históricos, las 85 pruebas dirigidas quedaron aprobadas. Contratos Node del broker/autoridad/historial 246/246 localmente. No equivale a certificación de Android ni PostgreSQL.
+- No GO de merge/promoción hasta que las pruebas PG17, Android, el montaje real de identidad/transporte, fencing legado, historial original, certificación física y rollback estén acreditados. Ver `qa/ultimate-wear/README.md` para los gates verificables.
+
 ## INTERACTION EXCELLENCE 360 · checkpoint 03/12/2026
 - LIVE certificado `79853b593a40846b5c74c5218a0d2a2e0b0076ee`, promoción [47187427141](https://github.com/iberfit/iberfit-m26-app/actions/runs/47187427141): 7855 PASS, 1 omitida, 56 controles adicionales PASS, Lighthouse 98/100, LCP 2261 ms; recuperación acceso y auditoría real PASS.
 - Android independiente PR #1486: incremento obligatorio tras cambios nativos, pendiente certificación y firma; no afirmar APK publicado ni dispositivo físico probado.

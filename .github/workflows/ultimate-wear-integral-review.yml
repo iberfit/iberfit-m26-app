@@ -1,0 +1,39 @@
+name: IBERFIT Ultimate Wear Integral Review
+on:
+  pull_request:
+    branches: [canary/rc74-4]
+    paths:
+      - 'qa/ultimate-wear/**'
+      - '.github/workflows/ultimate-wear-integral-review.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ultimate-wear-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  broker-and-canonical-contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Run isolated authority, identity, history and guided contract tests
+        run: |
+          node --test qa/ultimate-wear/final-release/broker/tests/*.test.mjs \
+            qa/ultimate-wear/final-release/autonomy/tests/*.test.mjs \
+            qa/ultimate-wear/final-release/backend/edge-candidate/scope-issuer.test.mjs \
+            qa/ultimate-wear/ultimate-bilateral-recovery/tests/recovery.test.mjs
+  isolated-postgresql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [capture, guided]
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Execute real SQL and ACL fixtures on fresh PostgreSQL 17
+        run: bash qa/ultimate-wear/run-disposable-pg17-ci.sh "${{ matrix.lane }}"

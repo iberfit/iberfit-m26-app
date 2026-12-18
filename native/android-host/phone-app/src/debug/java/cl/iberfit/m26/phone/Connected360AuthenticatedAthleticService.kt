@@ -10,6 +10,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.*
 import java.util.UUID
+import cl.iberfit.m26.wear.experience.WearPhoneCommandGate as WearGate
 import cl.iberfit.nativebridge.ble.IBERFITBlePreferredDevice
 import cl.iberfit.nativebridge.ble.IBERFITBlePreferredDeviceStore
 
@@ -22,11 +23,12 @@ class Connected360AuthenticatedAthleticService : Service() {
         private const val FINISH = "cl.iberfit.qa.authenticated.FINISH"
         private const val PAUSE = "cl.iberfit.qa.authenticated.PAUSE"
         private const val RESUME = "cl.iberfit.qa.authenticated.RESUME"
+        private const val ABORT = "cl.iberfit.qa.authenticated.ABORT"
         private const val CHANNEL = "iberfit_authenticated_athletic_qa"
         private const val NOTIFICATION = 36027
         private data class Admission(val ticket: String, val grant: Connected360OfflineCaptureAuthorization.Grant,
             val sport: Connected360AthleticQaCore.Sport, val wearPeer: String?, val bleDevice: IBERFITBlePreferredDevice?,
-            val handoff: Connected360NativeCaptureAuthority.ServiceAdmission) {
+            val handoff: Connected360NativeCaptureAuthority.ServiceAdmission, val wearControl: WearServiceControlAdmission?) {
             fun stopped(confirmed: Boolean) { handoff.stopped(confirmed) }
         }
         // Reservations and legacy GPS admission all run on the main looper.
@@ -37,7 +39,8 @@ class Connected360AuthenticatedAthleticService : Service() {
         private fun main() = check(Looper.myLooper() == Looper.getMainLooper())
         internal fun launch(activity: Activity, handoff: Connected360NativeCaptureAuthority.ServiceAdmission,
                             sport: Connected360AthleticQaCore.Sport, wearPeer: String? = null,
-                            bleDevice: IBERFITBlePreferredDevice? = null): Boolean {
+                            bleDevice: IBERFITBlePreferredDevice? = null,
+                            wearControl: WearServiceControlAdmission? = null): Boolean {
             main()
             val grant = handoff.claim() ?: return false
             fun rejected(): Boolean { handoff.stopped(true); return false }
@@ -49,7 +52,8 @@ class Connected360AuthenticatedAthleticService : Service() {
                         !Connected360WearQaCapture.gate.available())) return rejected()
                 if (bleDevice != null && (wearPeer != null || IBERFITBlePreferredDeviceStore(activity).load() != bleDevice ||
                         (Build.VERSION.SDK_INT >= 31 && activity.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED))) return rejected()
-                val a = Admission(UUID.randomUUID().toString(), grant, sport, wearPeer, bleDevice, handoff)
+                if (wearControl != null && !wearControl.accepts(grant)) return rejected()
+                val a = Admission(UUID.randomUUID().toString(), grant, sport, wearPeer, bleDevice, handoff, wearControl)
                 pending = a
                 return try {
                     activity.startForegroundService(Intent(activity, Connected360AuthenticatedAthleticService::class.java)
@@ -81,6 +85,7 @@ class Connected360AuthenticatedAthleticService : Service() {
     private var thread: HandlerThread? = null
     private var worker: Handler? = null
     private var coordinator: Connected360OfflineServiceOrchestrator? = null // worker only
+    private var connectedControl: WearCanonicalWorker? = null // worker only
     private var terminal = false // worker only
     @Volatile private var closing = false
     private var gps: LocationManager? = null // worker only
@@ -100,17 +105,19 @@ class Connected360AuthenticatedAthleticService : Service() {
             (admission?.bleDevice == null || Build.VERSION.SDK_INT < 31 || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) &&
             nm.areNotificationsEnabled() && (nm.getNotificationChannel(CHANNEL)?.importance ?: 0) != NotificationManager.IMPORTANCE_NONE
     }
-    private fun notification(a: Admission, paused: Boolean): Notification {
+    private fun notification(a: Admission, paused: Boolean, recovery: Boolean = false): Notification {
         fun command(action: String): PendingIntent = PendingIntent.getService(this, 0,
             Intent(this, Connected360AuthenticatedAthleticService::class.java).setAction(action).putExtra("ticket",a.ticket)
                 .setData(android.net.Uri.parse("iberfit-qa://authenticated/${a.ticket}/$action")),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_mylocation)
+        val builder = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentTitle("IBERFIT · entrenamiento QA")
-            .setContentText(if (paused) "Entrenamiento en pausa" else "Captura GPS local autorizada")
+            .setContentText(if (recovery) "Confirmación pendiente · puedes detener la captura" else if (paused) "Entrenamiento en pausa" else "Captura GPS local autorizada")
             .setOngoing(true).setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, if (paused) "Reanudar" else "Pausar", command(if (paused) RESUME else PAUSE)).build())
-            .addAction(Notification.Action.Builder(null, "Finalizar", command(FINISH)).build()).build()
+        if (recovery) builder.addAction(Notification.Action.Builder(null, "Detener sin finalizar", command(ABORT)).build())
+        else builder.addAction(Notification.Action.Builder(null, if (paused) "Reanudar" else "Pausar", command(if (paused) RESUME else PAUSE)).build())
+            .addAction(Notification.Action.Builder(null, "Finalizar", command(FINISH)).build())
+        return builder.build()
     }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -132,7 +139,7 @@ class Connected360AuthenticatedAthleticService : Service() {
             } catch (_: Exception) { a.stopped(true); closing = true; thread?.quitSafely(); owner = null; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
         } else if (ticket != null && ticket == admission?.ticket && !closing) {
             val action = intent?.action
-            if (action in setOf(PAUSE,RESUME,FINISH)) {
+            if (action in setOf(PAUSE,RESUME,FINISH) || (action == ABORT && admission?.wearControl != null)) {
                 if (worker?.post { guarded { command(action) } } != true) failPosting()
             }
         } else if (admission == null) stopSelf(startId)
@@ -152,13 +159,21 @@ class Connected360AuthenticatedAthleticService : Service() {
             override fun stop(): Boolean = stopSensors()
         },SystemClock::elapsedRealtime)
         coordinator = c
-        check(c.start(a.sport))
+        val opt = a.wearControl
+        if (opt == null) check(c.start(a.sport))
+        else {
+            val control = opt.create(a.grant,a.sport,c,SystemClock::elapsedRealtime,
+                { task -> worker?.post { guarded { task() } } == true }, ::connectedChanged)
+            connectedControl = control
+            check(control.start())
+            opt.attach(control)
+        }
         check(worker?.postDelayed(tick,1000L)==true)
     }
     private val tick = object: Runnable {
         override fun run() = guarded {
             val c = requireNotNull(coordinator)
-            if (closing || !permitted() || wear?.healthy() == false || ble?.healthy() == false || !c.tick()) { endWorker(); return@guarded }
+            if (closing || !permitted() || wear?.healthy() == false || ble?.healthy() == false || !(connectedControl?.tick() ?: c.tick())) { endWorker(); return@guarded }
             val epoch = gpsEpoch
             if (epoch != null && !gapReported && SystemClock.elapsedRealtime() - lastAcceptedFix > 30_000L) {
                 if (c.gap(epoch)) gapReported = true else if (c.status()==Connected360OfflineServiceOrchestrator.State.RECOVERY_REQUIRED) { endWorker(); return@guarded }
@@ -169,15 +184,34 @@ class Connected360AuthenticatedAthleticService : Service() {
     private fun command(action: String?) {
         if (closing || !permitted()) { endWorker(); return }
         val c = requireNotNull(coordinator)
+        val control = connectedControl
+        if (control != null) {
+            when(action) {
+                PAUSE -> control.local(WearGate.Action.PAUSE)
+                RESUME -> control.local(WearGate.Action.RESUME)
+                FINISH -> control.local(WearGate.Action.FINISH)
+                ABORT -> control.abortCapture()
+            }
+            if (!terminal) connectedChanged()
+            return
+        }
         when (action) {
             PAUSE -> if (c.pause()) updateNotification(true)
             RESUME -> if (c.resume()) updateNotification(false)
             FINISH -> { c.finish(); endWorker() }
         }
     }
-    private fun updateNotification(paused: Boolean) {
+    private fun connectedChanged() {
+        if (terminal) return
+        when (requireNotNull(coordinator).status()) {
+            Connected360OfflineServiceOrchestrator.State.RUNNING -> updateNotification(false,connectedControl?.recoveryPending()==true)
+            Connected360OfflineServiceOrchestrator.State.PAUSED -> updateNotification(true,connectedControl?.recoveryPending()==true)
+            else -> endWorker()
+        }
+    }
+    private fun updateNotification(paused: Boolean, recovery: Boolean = false) {
         val a = requireNotNull(admission)
-        mainHandler.post { if (!closing && owner === a) runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION,notification(a,paused)) }.onFailure { a.grant.retire() } }
+        mainHandler.post { if (!closing && owner === a) runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION,notification(a,paused,recovery)) }.onFailure { a.grant.retire() } }
     }
     private fun startGps(epoch: Any) {
         check(!closing && permitted() && listener == null && !gpsUncertain)
@@ -242,7 +276,13 @@ class Connected360AuthenticatedAthleticService : Service() {
         if (terminal) return
         terminal = true; closing = true; admission?.grant?.retire()
         worker?.removeCallbacks(tick)
-        val confirmed = runCatching { coordinator?.revoke(); stopSensors() }.getOrDefault(false)
+        // Detach transport composition independently; always attempt sensor shutdown.
+        val control = connectedControl; connectedControl = null
+        runCatching { admission?.wearControl?.detach() }
+        val closedControl = runCatching { control?.close() }.isSuccess
+        val revoked = runCatching { coordinator?.revoke() }.isSuccess
+        val sensorsStopped = runCatching { stopSensors() }.getOrDefault(false)
+        val confirmed = closedControl && revoked && sensorsStopped
         val a = admission
         mainHandler.post {
             if (!confirmed) poisoned = true

@@ -602,7 +602,8 @@ class IBERFITWearHealthServicesBridge(
     }
 
     companion object {
-        private val captureLease = IBERFITWearCaptureLease()
+        internal val captureLease = IBERFITWearCaptureLease()
+        internal fun sharedCaptureLease(): IBERFITWearCaptureLease = captureLease
         private const val TAG =
             "IBERFITHealthServices"
 

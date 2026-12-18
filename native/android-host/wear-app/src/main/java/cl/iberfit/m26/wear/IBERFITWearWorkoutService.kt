@@ -45,6 +45,9 @@ class IBERFITWearWorkoutService : Service() {
         IBERFITWearDataLayerRuntime
 
     private var foregroundStarted = false
+    @Volatile private var autonomousForeground = false
+    private val autonomousMount by lazy { WearAutonomousMount(this) }
+    internal fun autonomousForegroundConfirmed(): Boolean = autonomousForeground
     private var closing = false
     private val incoming = IBERFITWearIncomingSession()
     private var qaOwner: String? = null
@@ -183,8 +186,18 @@ class IBERFITWearWorkoutService : Service() {
         flags: Int,
         startId: Int
     ): Int {
+        if (autonomousMount.handleStart(intent, sessionManager.currentExecutionId() != null || qaOwner != null || closing || foregroundStarted,
+                { text -> ensureForeground(text, autonomous = true) }, { closing = true; stopWorkout() })) {
+            if (!autonomousMount.hasOwner() && sessionManager.currentExecutionId() == null) stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val command = intent?.let(::readCommand)
         val sourceNodeId = intent?.getStringExtra(EXTRA_SOURCE_NODE_ID)
+        if (!WearAutonomousMount.legacyAllowed()) {
+            if (command != null && sourceNodeId != null) dataLayer.sendReceipt(sourceNodeId, command, false)
+            if (!autonomousMount.hasOwner() && sessionManager.currentExecutionId() == null) stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (command == null || sourceNodeId == null) {
             if (sessionManager.currentExecutionId() == null) stopSelf(startId)
             return START_NOT_STICKY
@@ -215,6 +228,7 @@ class IBERFITWearWorkoutService : Service() {
 
     private fun handleCommand(command: IBERFITWearCommand, sourceNodeId: String) {
         if (closing) { dataLayer.sendReceipt(sourceNodeId, command, false); return }
+        if (!WearAutonomousMount.legacyAllowed()) { dataLayer.sendReceipt(sourceNodeId, command, false); return }
         if (!Connected360WearQaPhoneConsent(this).permits(sourceNodeId)) {
             dataLayer.sendReceipt(sourceNodeId, command, false); return
         }
@@ -288,6 +302,7 @@ class IBERFITWearWorkoutService : Service() {
     }
 
     private fun stopWorkout() {
+        autonomousForeground = false
         Log.i(
             TAG,
             "SESSION_STOP_REQUEST"
@@ -327,7 +342,7 @@ class IBERFITWearWorkoutService : Service() {
     }
 
     private fun ensureForeground(
-        initialText: String
+        initialText: String, autonomous: Boolean = false
     ) {
         createNotificationChannel()
 
@@ -338,16 +353,20 @@ class IBERFITWearWorkoutService : Service() {
             startForeground(
                 NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH or
+                    (if (autonomous) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
             )
+        } else if (Build.VERSION.SDK_INT >= 29) {
+            // Explicit type avoids implicitly starting DEBUG's location type
+            // for the existing remote heart-rate service on older Android.
+            startForeground(NOTIFICATION_ID, notification,
+                if (autonomous) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
         } else {
-            startForeground(
-                NOTIFICATION_ID,
-                notification
-            )
+            startForeground(NOTIFICATION_ID, notification)
         }
 
         foregroundStarted = true
+        autonomousForeground = autonomous
     }
 
     private fun updateNotification(
@@ -514,6 +533,8 @@ class IBERFITWearWorkoutService : Service() {
         null
 
     override fun onDestroy() {
+        autonomousForeground = false
+        autonomousMount.destroy()
         qaHandler.removeCallbacks(qaWatchdog); qaOwner = null
         running = false
         order.retireActive()
@@ -574,7 +595,8 @@ class IBERFITWearWorkoutService : Service() {
         private var running =
             false
 
-        internal fun isWorkoutRunning(): Boolean = running
+        internal fun isLegacyServiceRunning(): Boolean = running
+        internal fun isWorkoutRunning(): Boolean = running || !WearAutonomousMount.legacyAllowed()
 
         internal fun dispatch(context: Context, command: IBERFITWearCommand, sourceNodeId: String): Boolean {
             if (!command.valid() || !IBERFITWearPeerSession.validId(sourceNodeId)) return false
@@ -585,6 +607,7 @@ class IBERFITWearWorkoutService : Service() {
                 IBERFITWearDataLayerRuntime(context).sendReceipt(sourceNodeId, command, true)
                 return true
             }
+            if (!WearAutonomousMount.legacyAllowed()) return false
             fun Intent.attachCommand(): Intent = apply {
                 putExtra(EXTRA_COMMAND_ACTION, command.action)
                 putExtra(EXTRA_SOURCE_NODE_ID, sourceNodeId)
