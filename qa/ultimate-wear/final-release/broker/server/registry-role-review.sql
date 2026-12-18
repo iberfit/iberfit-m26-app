@@ -194,7 +194,7 @@ DECLARE s jsonb; a jsonb; result text;
 BEGIN
  IF pg_catalog.jsonb_typeof(v) IS DISTINCT FROM 'array' OR pg_catalog.octet_length(v::text)>16000 THEN RAISE EXCEPTION 'CAPTURE_BROKER_REQUEST'; END IF;
  IF op IN ('context','legacy','read','recovery-read','write') THEN
-  IF pg_catalog.jsonb_array_length(v)<>CASE WHEN op='write' THEN 4 ELSE 1 END THEN RAISE EXCEPTION 'CAPTURE_BROKER_REQUEST'; END IF;
+  IF pg_catalog.jsonb_array_length(v)<>(CASE WHEN op='write' THEN 4 ELSE 1 END) THEN RAISE EXCEPTION 'CAPTURE_BROKER_REQUEST'; END IF;
   s:=v->0; PERFORM iberfit_capture_authority.canonical_context(s);
   CASE op WHEN 'context' THEN RETURN pg_catalog.jsonb_build_object('authority',iberfit_capture_authority.canonical_context(s));
    WHEN 'legacy' THEN RETURN pg_catalog.jsonb_build_object('ok',iberfit_capture_authority.legacy_exclusive(s));
@@ -216,7 +216,7 @@ BEGIN
   IF iberfit_capture_authority.canonical_read(s) IS NOT NULL THEN RAISE EXCEPTION 'CAPTURE_CANONICAL_CONFLICT'; END IF;
   RETURN pg_catalog.jsonb_build_object('receipt',result);
  ELSIF op IN ('lock','close','recover') THEN
-  IF pg_catalog.jsonb_array_length(v)<>CASE WHEN op='recover' THEN 10 ELSE 7 END THEN RAISE EXCEPTION 'CAPTURE_BROKER_REQUEST'; END IF;
+  IF pg_catalog.jsonb_array_length(v)<>(CASE WHEN op='recover' THEN 10 ELSE 7 END) THEN RAISE EXCEPTION 'CAPTURE_BROKER_REQUEST'; END IF;
   s:=iberfit_capture_authority.grant_scope(v->>4);
   IF ROW(s->>'project',s->>'activity',s->>'device',s->>'nonce') IS DISTINCT FROM ROW(v->>0,v->>1,v->>2,v->>3) THEN RAISE EXCEPTION 'CAPTURE_GRANT_SCOPE'; END IF;
   PERFORM iberfit_capture_authority.canonical_context(s);
