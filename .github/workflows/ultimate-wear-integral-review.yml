@@ -35,10 +35,10 @@ jobs:
         with: {deno-version: v2.x}
       - name: Typecheck the two actual candidate Edge entrypoints
         run: |
-          deno check --no-lock qa/ultimate-wear/final-release/broker/edge-candidate/index.ts
-          deno check --no-lock qa/ultimate-wear/final-release/backend/edge-candidate/index.ts
+          deno check --node-modules-dir=auto --no-lock qa/ultimate-wear/final-release/broker/edge-candidate/index.ts
+          deno check --node-modules-dir=auto --no-lock qa/ultimate-wear/final-release/backend/edge-candidate/index.ts
       - name: Run synthetic disabled-runtime smoke in Deno
-        run: deno test --no-lock --no-check qa/ultimate-wear/final-release/broker/edge-candidate/runtime-smoke_test.ts
+        run: deno test --node-modules-dir=auto --no-lock --no-check qa/ultimate-wear/final-release/broker/edge-candidate/runtime-smoke_test.ts
   isolated-postgresql:
     runs-on: ubuntu-24.04
     timeout-minutes: 14
