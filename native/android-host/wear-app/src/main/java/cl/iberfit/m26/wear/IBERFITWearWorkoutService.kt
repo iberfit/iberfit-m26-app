@@ -324,19 +324,22 @@ class IBERFITWearWorkoutService : Service() {
                 INTERNAL_COMMAND_BROADCAST
             )
 
+        // minSdk is 30; the signature permission protects older platforms.
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(
                 commandReceiver,
                 filter,
+                "$packageName.permission.WORKOUT_INTERNAL",
+                null,
                 Context.RECEIVER_NOT_EXPORTED
             )
         } else {
-            @Suppress("DEPRECATION")
             registerReceiver(
                 commandReceiver,
                 filter,
                 "$packageName.permission.WORKOUT_INTERNAL",
-                null
+                null,
+                0
             )
         }
     }
