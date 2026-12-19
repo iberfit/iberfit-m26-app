@@ -1,7 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {verifyOwnerHistoryPage,mergeOwnerHistory,createOwnerHistorySource} from '../server/owner-history-client.mjs';
+import {verifyOwnerHistoryPage,mergeOwnerHistory,createOwnerHistorySource,reconcileOwnerHistoryPage} from '../server/owner-history-client.mjs';
+import {createFreeActivity} from '../../../../../src/m26/activities/free-activity.js';
+import {prepareFreeActivitySyncPage} from '../../../../../src/m26/activities/free-activity-history-sync.js';
 import {createOwnerHistoryReader} from '../server/owner-history.mjs';
 const owner={project:'gjztkdwfmunnzhtvxrsu',account:'11111111-1111-4111-8111-111111111111',client:'22222222-2222-4222-8222-222222222222',role:'client'};
 const a='44444444-4444-4444-8444-444444444444',b='55555555-5555-4555-8555-555555555555',start=1800000000000;
@@ -34,4 +36,28 @@ test('retirement prevents later page',async()=>{const f=source();f.api.retire();
 test('server owner reader uses same verified transaction and private RPC',async()=>{const calls=[];const db={query:async(sql,args)=>{calls.push({sql,args});return sql.includes('owner_history')?{rows:[{history:page()}]}:{}},release:()=>{}};
  const read=createOwnerHistoryReader({pool:{connect:async()=>db},bindVerifiedContext:async(_,ctx)=>{assert.equal(ctx,'trusted');calls.push({sql:'verify'})}});
  const p=await read({client:owner.client,cursor:null,limit:10},'trusted');assert.equal(p.account,owner.account);assert.equal(calls[0].sql,'BEGIN');assert.equal(calls[1].sql,'verify');assert.match(calls[2].sql,/owner_history/);assert.equal(calls[3].sql,'COMMIT');
+});
+
+test('digest alone cannot admit invalid nested health data or contradictory strength/GPS',async()=>{
+ const malformed=[
+  {heartRate:{sampleCount:2,meanBpm:90,minBpm:80,maxBpm:100,sourceCounts:{wear_os_health_services:2},raw:[1]}},
+  {heartRate:{sampleCount:2,meanBpm:90,minBpm:80,maxBpm:100,sourceCounts:{wear_os_health_services:1}}},
+  {heartRate:{sampleCount:2,meanBpm:200,minBpm:80,maxBpm:100,sourceCounts:{wear_os_health_services:2}}},
+  {strength:{exerciseCount:1,setCount:1,repetitions:10,loadedSetCount:1,recordedVolumeKg:100}},
+  {sport:'strength',strength:{exerciseCount:1,setCount:1,repetitions:10,loadedSetCount:1,recordedVolumeKg:100}},
+  {sport:'strength',distanceMeters:null,gpsPartial:false,strength:{exerciseCount:1,setCount:1,repetitions:10,loadedSetCount:0,recordedVolumeKg:100}}
+ ];
+ for(const patch of malformed)await assert.rejects(verifyOwnerHistoryPage(page([row(a,patch)]),config));
+});
+test('owner timeline reconciliation uses the existing canonical encrypted archive and does not duplicate cloud copies',async()=>{
+ const actor={role:'client',ownerId:owner.account,clientId:owner.client};let t=0;
+ const activity=createFreeActivity({id:a,sport:'running',identity:actor,getIdentity:()=>actor,clock:()=>t,wallClock:()=>start+t});
+ activity.start();t=1000;activity.finish();const cp=activity.checkpoint();
+ const prepared=await prepareFreeActivitySyncPage({checkpoints:[cp],identity:actor,projectRef:owner.project});
+ const local=prepared.rows[0],remote=row(b),p={rows:[local,remote]};
+ const merged=await reconcileOwnerHistoryPage({owner,identity:actor,checkpoints:[cp],page:p});
+ assert.deepEqual(merged.confirmed,[a]);assert.deepEqual(merged.rows,[remote.summary]);assert.deepEqual(merged.conflicts,[]);
+ const conflict=await reconcileOwnerHistoryPage({owner,identity:actor,checkpoints:[cp],page:{rows:[row(a),remote]}});
+ assert.deepEqual(conflict.conflicts,[a]);assert.deepEqual(conflict.rows,[remote.summary]);assert.equal(cp.id,a);
+ await assert.rejects(reconcileOwnerHistoryPage({owner,identity:{...actor,ownerId:owner.client},checkpoints:[cp],page:p}));
 });

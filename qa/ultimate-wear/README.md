@@ -24,3 +24,17 @@ Mandatory gates before merge/promotion:
   activity duplicate prevention and final sync. No claim of physical certification.
 - Only thereafter complete release version/signing, protected review, exact Canary
   verification and controlled production promotion with backup/rollback.
+
+### Owner history — actual client panel (QA candidate)
+The original encrypted local archive and its local-only evolution metrics remain
+the fallback and source of local detail. The existing authenticated owner
+adapter now exposes an opt-in broker read lane guarded by the original consent
+revision and exact application session lease. The client timeline merges only
+verified remote pages, excludes incompatible remote copies, and clears remote
+state on consent/session/surface changes. No post-login fetch, polling, overwrite
+or client-to-coach sharing. The new runtime gate
+`connectedLive360WearOwnerHistoryQaCertified` must remain absent/false until
+the dedicated hosted QA broker, database ACLs, consent checks and end-to-end
+owner history path have actually been certified. Never enable it in PROD.
+The isolated review exercises the same browser implementation as the actual
+panel, rather than a duplicate candidate source.

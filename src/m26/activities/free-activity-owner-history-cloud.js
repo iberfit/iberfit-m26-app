@@ -1,3 +1,4 @@
+import {prepareFreeActivitySyncPage} from './free-activity-history-sync.js';
 // Integration seam for the original Client history. No write or deletion of
 // the local encrypted archive. Cloud and local copies deduplicate by the exact
 // original activity ID and digest; mismatched copies remain quarantined.
@@ -8,6 +9,9 @@ const exact=(x,ks)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.key
 const ts=n=>Number.isSafeInteger(n)&&n>=0&&n<=8640000000000000;
 const check=x=>{if(!x)throw Error('CAPTURE_HISTORY_INTEGRITY')};
 const id=x=>typeof x==='string'&&uuid.test(x);
+const integer=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
+const number=(n,min,max)=>typeof n==='number'&&Number.isFinite(n)&&n>=min&&n<=max;
+const sources=new Set(['apple_health','ble_direct','wear_os_health_services']);
 const fields=['schema','activityId','clientId','origin','sport','startedAt','endedAt','activeMs','distanceMeters','gpsPartial','heartRate','strength'];
 const cmp=(a,b)=>b.endedAt-a.endedAt||(a.activityId<b.activityId?-1:a.activityId>b.activityId?1:0);
 const identity=s=>s?.role==='client'&&s.project===REF&&id(s.account)&&id(s.client);
@@ -19,6 +23,19 @@ function summaryShape(s,owner){
   ['strength','running','walking','cycling','swimming','hiit','mobility','other'].includes(s.sport)&&ts(s.startedAt)&&ts(s.endedAt)&&s.endedAt>=s.startedAt&&
   Number.isSafeInteger(s.activeMs)&&s.activeMs>=0&&s.activeMs<=86400000&&typeof s.gpsPartial==='boolean'&&
   (s.distanceMeters===null||typeof s.distanceMeters==='number'&&Number.isFinite(s.distanceMeters)&&s.distanceMeters>=0&&s.distanceMeters<=3100000));
+ // Match the canonical server constraints before any value is used by the UI.
+ if(!['running','walking','cycling'].includes(s.sport))check(s.distanceMeters===null&&!s.gpsPartial);
+ if(s.heartRate!==null){
+   const h=s.heartRate;check(exact(h,['sampleCount','meanBpm','minBpm','maxBpm','sourceCounts'])&&integer(h.sampleCount,1,200000)&&
+    integer(h.minBpm,25,240)&&integer(h.maxBpm,h.minBpm,240)&&number(h.meanBpm,h.minBpm,h.maxBpm)&&h.sourceCounts&&
+    typeof h.sourceCounts==='object'&&!Array.isArray(h.sourceCounts));
+   const counts=Object.entries(h.sourceCounts);check(counts.every(([k,v])=>sources.has(k)&&integer(v,1,h.sampleCount))&&counts.reduce((n,[,v])=>n+v,0)===h.sampleCount);
+ }
+ if(s.sport==='strength'){
+   const x=s.strength;check(exact(x,['exerciseCount','setCount','repetitions','loadedSetCount','recordedVolumeKg'])&&integer(x.setCount,0,500)&&
+    integer(x.exerciseCount,x.setCount===0?0:1,x.setCount)&&integer(x.repetitions,x.setCount,x.setCount*200)&&integer(x.loadedSetCount,0,x.setCount)&&
+    (x.loadedSetCount===0?x.recordedVolumeKg===null:number(x.recordedVolumeKg,0,x.loadedSetCount*200000)));
+ }else check(s.strength===null);
  return s;
 }
 async function validateRow(row,owner,crypto){
@@ -54,6 +71,21 @@ export async function mergeOwnerHistory({owner,local=[],remote=[],cryptoImpl=glo
  }
  return Object.freeze({rows:Object.freeze([...entries.values()].sort((a,b)=>cmp(a.summary,b.summary))),conflicts:Object.freeze([...conflicts].sort())});
 }
+// Compare only local archive rows whose IDs occur in this bounded page.
+// Keep the original local archive intact; a mismatched remote copy is never
+// mixed into the visible timeline or used for evolution totals.
+export async function reconcileOwnerHistoryPage({owner,identity:actor,checkpoints,page,cryptoImpl=globalThis.crypto}={}){
+ check(identity(owner)&&actor?.role==='client'&&actor.ownerId===owner.account&&actor.clientId===owner.client&&
+  Array.isArray(checkpoints)&&Array.isArray(page?.rows)&&page.rows.length<=10);
+ const ids=new Set(page.rows.map(r=>r.activityId));
+ check(ids.size===page.rows.length);
+ const matching=checkpoints.filter(cp=>ids.has(cp.id));
+ check(matching.length<=10);
+ const local=await prepareFreeActivitySyncPage({checkpoints:matching,identity:actor,projectRef:owner.project,limit:10,cryptoImpl});
+ const result=await mergeOwnerHistory({owner,local:local.rows,remote:page.rows,cryptoImpl});
+ return Object.freeze({rows:Object.freeze(result.rows.filter(r=>r.source==='remote').map(r=>r.summary)),
+  confirmed:Object.freeze(result.rows.filter(r=>r.source==='confirmed').map(r=>r.activityId)),conflicts:result.conflicts});
+}
 // Called only by the existing authenticated Client view. One explicit page,
 // no polling, no storage or access token persisted. Recheck account/consent
 // on return, including after digest validation. Do not feed totals from a
@@ -75,7 +107,7 @@ export function createOwnerHistorySource({enabled=false,apiKey,origin,getSession
   const work=(async()=>{
    stable();
    const r=await fetchImpl('https://'+REF+'.supabase.co/functions/v1/iberfit-capture-broker-v1',{method:'POST',headers:{apikey:apiKey,authorization:'Bearer '+a.token,'content-type':'application/json'},
-    body:JSON.stringify({operation:'owner-history',payload:{client:a.client,cursor,limit}}),redirect:'error',cache:'no-store',signal:ctrl.signal});
+    body:JSON.stringify({operation:'owner-history',payload:{client:a.client,cursor,limit}}),redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:ctrl.signal});
    check(r.ok&&!ctrl.signal.aborted&&r.body?.getReader);const reader=r.body.getReader();let size=0;const parts=[];
    const stop=()=>reader.cancel().catch(()=>{});ctrl.signal.addEventListener('abort',stop,{once:true});
    try{while(true){const {done,value}=await reader.read();check(!ctrl.signal.aborted);if(done)break;size+=value.byteLength;check(size<=16000);parts.push(value)}}
