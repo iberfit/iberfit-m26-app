@@ -44,7 +44,7 @@ android {
         }
         getByName("release") {
             isDebuggable = false
-            isMinifyEnabled = false
+            isMinifyEnabled = true
             if (signingReady) signingConfig = signingConfigs.getByName("iberfitProduction")
         }
     }
