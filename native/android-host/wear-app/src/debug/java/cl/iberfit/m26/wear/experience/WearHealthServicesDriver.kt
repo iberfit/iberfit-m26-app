@@ -1,6 +1,8 @@
 package cl.iberfit.m26.wear.experience
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -14,6 +16,10 @@ import androidx.health.services.client.data.*
 import com.google.common.util.concurrent.ListenableFuture
 import cl.iberfit.m26.phone.Connected360AthleticQaCore as Core
 import cl.iberfit.m26.phone.Connected360GpsQaCore as GPS
+import cl.iberfit.nativebridge.wear.isWearExerciseDefinitelyIdle
+import cl.iberfit.nativebridge.wear.isWearExerciseDefinitelyOwned
+import cl.iberfit.nativebridge.wear.isWearExerciseDefinitelyNotOwned
+import cl.iberfit.nativebridge.wear.isWearExerciseUserEnded
 import java.util.concurrent.Executor
 
 /** Android adapter candidate. Must be owned by the existing foreground host on
@@ -40,7 +46,7 @@ internal class WearHealthServicesDriver(context:Context, private val client:Exer
     }
     private fun allowed()=runCatching{permitted()&&gps.isProviderEnabled(LocationManager.GPS_PROVIDER)}.getOrDefault(false)
     private fun type(s:Core.Sport)=when(s){Core.Sport.WALKING->ExerciseType.WALKING;Core.Sport.RUNNING->ExerciseType.RUNNING;Core.Sport.CYCLING->ExerciseType.BIKING}
-    private fun idle(done:(Boolean)->Unit)=future({client.getCurrentExerciseInfoAsync()}){done(it.getOrNull()?.exerciseTrackedStatus==ExerciseTrackedStatus.NO_EXERCISE_IN_PROGRESS)}
+    private fun idle(done:(Boolean)->Unit)=future({client.getCurrentExerciseInfoAsync()}){done(isWearExerciseDefinitelyIdle(it.getOrNull()?.exerciseTrackedStatus))}
     /** Probe only when the driver has no run/pending registration/start/end.
      * OWNED_EXERCISE after process death is NOT idle. OTHER_APP is not ours;
      * neither query result authorizes a new capture. */
@@ -48,7 +54,7 @@ internal class WearHealthServicesDriver(context:Context, private val client:Exer
         lane();if(run!=null||evidence?.healthy()==false){done(false);return}
         future({client.getCurrentExerciseInfoAsync()}){r->
             val status=r.getOrNull()?.exerciseTrackedStatus
-            done(run==null&&(status==ExerciseTrackedStatus.NO_EXERCISE_IN_PROGRESS||status==ExerciseTrackedStatus.OTHER_APP_IN_PROGRESS))
+            done(run==null&&isWearExerciseDefinitelyNotOwned(status))
         }
     }
     override fun prepare(sport:Core.Sport,events:WearAutonomousSensorPort.Driver.Events,done:(Boolean)->Unit){
@@ -67,7 +73,7 @@ internal class WearHealthServicesDriver(context:Context, private val client:Exer
             override fun onExerciseUpdateReceived(update:ExerciseUpdate){
                 if(run!==r||!r.submitted)return
                 val info=update.exerciseStateInfo;val state=info.state
-                if(state.isEnded){r.accepting=false;r.events.ended(info.endReason==ExerciseEndReason.USER_END);return}
+                if(state.isEnded){r.accepting=false;r.events.ended(isWearExerciseUserEnded(info.endReason));return}
                 if(!allowed()){r.events.interrupted();return}
                 if(state==ExerciseState.ACTIVE&&!r.cancelled){
                     if(!r.gpsRequested){r.events.interrupted();return}
@@ -96,8 +102,13 @@ internal class WearHealthServicesDriver(context:Context, private val client:Exer
                 override fun onProviderEnabled(provider:String){}
                 override fun onStatusChanged(provider:String?,status:Int,extras:Bundle?){}
             }
+            // The capture policy requires precise location. Check it immediately
+            // before requesting GPS as permission may change after readiness.
+            if(app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){done(false);return@idle}
             r.location=listener;r.gpsRequested=true // cleanup even on ambiguous request exception
-            try{gps.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000L,0f,listener,Looper.getMainLooper())}catch(e:Exception){done(false);return@idle}
+            try{gps.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000L,0f,listener,Looper.getMainLooper())}
+            catch(e:SecurityException){done(false);return@idle}
+            catch(e:Exception){done(false);return@idle}
             if(r.cancelled||!allowed()){done(false);return@idle}
             r.submitted=true
             future({client.startExerciseAsync(ExerciseConfig(exerciseType=type(r.sport),dataTypes=setOf(DataType.HEART_RATE_BPM),isAutoPauseAndResumeEnabled=false,isGpsEnabled=false))}){done(it.isSuccess)}
@@ -109,7 +120,7 @@ internal class WearHealthServicesDriver(context:Context, private val client:Exer
         runCatching{r.location?.let{gps.removeUpdates(it)}}
         if(!r.submitted){done(false);return}
         future({client.getCurrentExerciseInfoAsync()}){result->
-            if(run!==r||result.getOrNull()?.exerciseTrackedStatus!=ExerciseTrackedStatus.OWNED_EXERCISE_IN_PROGRESS){done(false);return@future}
+            if(run!==r||!isWearExerciseDefinitelyOwned(result.getOrNull()?.exerciseTrackedStatus)){done(false);return@future}
             future({client.endExerciseAsync()}){done(it.isSuccess)}
         }
     }
@@ -125,7 +136,7 @@ internal class WearHealthServicesDriver(context:Context, private val client:Exer
         if(!r.submitted){detach();return}
         future({client.getCurrentExerciseInfoAsync()}){result->
             val status=result.getOrNull()?.exerciseTrackedStatus
-            if(status==ExerciseTrackedStatus.NO_EXERCISE_IN_PROGRESS||status==ExerciseTrackedStatus.OTHER_APP_IN_PROGRESS)detach() else done(false)
+            if(isWearExerciseDefinitelyNotOwned(status))detach() else done(false)
         }
     }
 }
