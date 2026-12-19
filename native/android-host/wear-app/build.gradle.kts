@@ -67,6 +67,8 @@ android {
 dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation("androidx.health:health-services-client:1.1.0-rc02")
+    // ContextCompat receiver flags require Core >= 1.9; declare the direct public API dependency.
+    implementation("androidx.core:core:1.13.1")
 
     // ExerciseClient public methods return Guava ListenableFuture. Health Services
     // keeps Guava as an implementation dependency, so the app must expose Guava

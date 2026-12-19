@@ -51,8 +51,10 @@ test("RC57.6B.1 consulta el ejercicio actual antes de iniciar", () => {
   assert.match(source, /getCurrentExerciseInfoAsync\(\)/);
   assert.match(
     source,
-    /info\.exerciseTrackedStatus == ExerciseTrackedStatus\.NO_EXERCISE_IN_PROGRESS/
+    /isWearExerciseDefinitelyIdle\(info\.exerciseTrackedStatus\)/
   );
+  assert.match(source, /internal fun isWearExerciseDefinitelyIdle\(status: Int\): Boolean\s*=\s*status == ExerciseTrackedStatus\.NO_EXERCISE_IN_PROGRESS/);
+  assert.match(source, /!isWearExerciseDefinitelyIdle\(recheck\.get\(\)\.exerciseTrackedStatus\)/);
 });
 
 test("RC57.6B.1 no termina ejercicios ajenos o sin correlación antes del nuevo", () => {
