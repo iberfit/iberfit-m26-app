@@ -62,7 +62,7 @@ export function createPhoneCaptureTransport({enabled=false,apiKey,origin,getSess
      // verifies pinned signature and semantic scope before applying anything.
      return Object.freeze(value);
    })();
-   work.then(()=>{busy=false},()=>{busy=false});
+   void work.then(()=>{busy=false},()=>{busy=false});
    try{return await Promise.race([work,deadline])}finally{clearTimeout(timer);cancel=null;ctrl.abort()}
  }
  return Object.freeze({exchange,retire});

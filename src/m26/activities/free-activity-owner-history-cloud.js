@@ -69,7 +69,7 @@ export async function mergeOwnerHistory({owner,local=[],remote=[],cryptoImpl=glo
    entries.set(x.activityId,Object.freeze({...x,source:old?'confirmed':source}));
   }
  }
- return Object.freeze({rows:Object.freeze([...entries.values()].sort((a,b)=>cmp(a.summary,b.summary))),conflicts:Object.freeze([...conflicts].sort())});
+ return Object.freeze({rows:Object.freeze([...entries.values()].sort((a,b)=>cmp(a.summary,b.summary))),conflicts:Object.freeze([...conflicts].sort((a, b) => a.localeCompare(b)))});
 }
 // Compare only local archive rows whose IDs occur in this bounded page.
 // Keep the original local archive intact; a mismatched remote copy is never
@@ -116,7 +116,7 @@ export function createOwnerHistorySource({enabled=false,apiKey,origin,getSession
    const verified=await verifyOwnerHistoryPage(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw)),{owner:a,revision:a.revision,cursor,limit,cryptoImpl});
    stable();check(!ctrl.signal.aborted);return verified;
   })();
-  work.then(()=>{busy=false},()=>{busy=false});
+  void work.then(()=>{busy=false},()=>{busy=false});
   try{return await Promise.race([work,deadline])}finally{clearTimeout(timer);cancel=null;ctrl.abort()}
  }
  return Object.freeze({page,retire});
