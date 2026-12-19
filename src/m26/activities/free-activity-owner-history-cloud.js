@@ -116,7 +116,7 @@ export function createOwnerHistorySource({enabled=false,apiKey,origin,getSession
    const verified=await verifyOwnerHistoryPage(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw)),{owner:a,revision:a.revision,cursor,limit,cryptoImpl});
    stable();check(!ctrl.signal.aborted);return verified;
   })();
-  void work.finally(()=>{busy=false});
+  void work.then(()=>{busy=false},()=>{busy=false});
   try{return await Promise.race([work,deadline])}finally{clearTimeout(timer);cancel=null;ctrl.abort()}
  }
  return Object.freeze({page,retire});
