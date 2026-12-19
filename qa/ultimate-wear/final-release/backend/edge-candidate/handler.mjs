@@ -85,6 +85,9 @@ export function createNativeBindingHandler({enabled=false,offlineEnabled=false,o
 // Real entrypoint configuration is shared with the executable Node tests.
 // No default client, no secret logging, no production target. Invalid offline
 // configuration leaves normal identity proof available, never capture.
+/**
+ * @param {{getEnv?: (name: string) => string | undefined, cryptoImpl?: Crypto, fetchImpl?: typeof fetch, clock?: () => number}} [options]
+ */
 export async function createConfiguredNativeBindingHandler({getEnv,cryptoImpl=globalThis.crypto,fetchImpl=globalThis.fetch,clock=()=>Date.now()}={}){
  const disabled=createNativeBindingHandler();
  try{

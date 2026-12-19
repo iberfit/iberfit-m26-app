@@ -26,6 +26,14 @@ import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateQuality
 import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateSample
 import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateSessionContext
 
+// AndroidX issue 397326570: the documented status constant is erroneously
+// marked library-only in Health Services 1.1.0-rc02. Isolate the lint exception
+// here; no unknown, foreign or owned active exercise is considered safe to start.
+// https://issuetracker.google.com/issues/397326570
+@android.annotation.SuppressLint("RestrictedApi")
+internal fun isWearExerciseDefinitelyIdle(status: Int): Boolean =
+    status == ExerciseTrackedStatus.NO_EXERCISE_IN_PROGRESS
+
 class IBERFITWearHealthServicesBridge(
     context: Context
 ) : IBERFITHeartRateProvider {
@@ -406,7 +414,7 @@ class IBERFITWearHealthServicesBridge(
                     return@addListener
                 }
 
-                if (info.exerciseTrackedStatus == ExerciseTrackedStatus.NO_EXERCISE_IN_PROGRESS) {
+                if (isWearExerciseDefinitelyIdle(info.exerciseTrackedStatus)) {
                     beginFreshExercise(generation, context)
                     return@addListener
                 }
@@ -503,7 +511,7 @@ class IBERFITWearHealthServicesBridge(
                 recheck.addListener(recheckListener@{
                     if (!isCurrentStart(generation, context)) return@recheckListener
                     try {
-                        if (recheck.get().exerciseTrackedStatus != ExerciseTrackedStatus.NO_EXERCISE_IN_PROGRESS) {
+                        if (!isWearExerciseDefinitelyIdle(recheck.get().exerciseTrackedStatus)) {
                             pendingStart = false
                             captureLease.release(captureOwner)
                             setState(IBERFITHeartRateProviderState.ERROR)

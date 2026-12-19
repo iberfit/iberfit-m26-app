@@ -319,29 +319,15 @@ class IBERFITWearWorkoutService : Service() {
     }
 
     private fun registerCommandReceiver() {
-        val filter =
-            IntentFilter(
-                INTERNAL_COMMAND_BROADCAST
-            )
-
-        // minSdk is 30; the signature permission protects older platforms.
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(
-                commandReceiver,
-                filter,
-                "$packageName.permission.WORKOUT_INTERNAL",
-                null,
-                Context.RECEIVER_NOT_EXPORTED
-            )
-        } else {
-            registerReceiver(
-                commandReceiver,
-                filter,
-                "$packageName.permission.WORKOUT_INTERNAL",
-                null,
-                0
-            )
-        }
+        // Explicitly non-exported across API levels; keep signature permission as defense in depth.
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            commandReceiver,
+            IntentFilter(INTERNAL_COMMAND_BROADCAST),
+            "$packageName.permission.WORKOUT_INTERNAL",
+            null,
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
     }
 
     private fun ensureForeground(
