@@ -211,6 +211,8 @@ function verifiedResponse(reply,cmd){
  */
 export function createOccurrenceCoordinator({
   enabled=false,transport,getAuthContext,maxPages=12,journal=null,
+  readGuidedReceipt=null, // Trusted native private read; not a transport replay.
+  writeAdmission=null,
 }={}){
   if(!transport||typeof transport.occurrenceCalendar!=='function'||
     typeof transport.occurrenceCommand!=='function'||
@@ -224,6 +226,7 @@ export function createOccurrenceCoordinator({
     typeof journal.writePending!=='function'||
     typeof journal.clearPending!=='function'
   ))throw error('PRIVATE_JOURNAL_INVALID');
+  if(readGuidedReceipt!==null&&typeof readGuidedReceipt!=='function')throw error('GUIDED_READER_INVALID');
   const requireJournal=()=>{
     if(!journal)throw error('DURABLE_JOURNAL_REQUIRED');
   };
@@ -300,7 +303,13 @@ export function createOccurrenceCoordinator({
       throw error('JOURNAL_CONFLICT');
     return {cmd,signature};
   }
-  async function doSend(cmd,actor,scopeKey,signature,{recovery=false}={}){
+  async function runAdmitted(cmd,actor,scopeKey,signature,{recovery=false,permit=null}={}){
+    const run=beforeDispatch=>doSend(cmd,actor,scopeKey,signature,{recovery,beforeDispatch});
+    if(writeAdmission!==null)return writeAdmission({command:cmd,actor,recovery,permit},run);
+    if(permit!==null)throw error('WRITE_PERMIT_UNEXPECTED');
+    return run(null);
+  }
+  async function doSend(cmd,actor,scopeKey,signature,{recovery=false,beforeDispatch=null}={}){
     if(inFlight.has(scopeKey))throw error('COMMAND_IN_FLIGHT');
     inFlight.add(scopeKey);
     let dispatched=false,confirmed=null;
@@ -319,8 +328,11 @@ export function createOccurrenceCoordinator({
       }
       const dispatchActor=await authenticate();
       assertOwner(actor,dispatchActor);
+      const assertAdmission=beforeDispatch?await beforeDispatch():null;
+      const finalActor=await authenticate();assertOwner(actor,finalActor);
+      assertAdmission?.(finalActor);
       dispatched=true;
-      const reply=await transport.occurrenceCommand(dispatchActor.accessToken,cmd);
+      const reply=await transport.occurrenceCommand(finalActor.accessToken,cmd);
       assertOwner(actor,await authenticate());
       confirmed=verifiedResponse(reply,cmd);
       let result=confirmed;
@@ -342,7 +354,7 @@ export function createOccurrenceCoordinator({
       throw cause;
     }finally{inFlight.delete(scopeKey);}
   }
-  async function send(command){
+  async function send(command,permit=null){
     requireEnabled();requireJournal();
     const cmd=canonicalCommand(command),actor=await authenticate();
     canAccess(actor,cmd.clientId,cmd.type);
@@ -350,7 +362,7 @@ export function createOccurrenceCoordinator({
     const prior=usedIds.get(actor.userId+'|'+cmd.operationId);
     if(prior&&prior!==signature)throw error('OPERATION_ID_REUSED');
     usedIds.set(actor.userId+'|'+cmd.operationId,signature);
-    return doSend(cmd,actor,key,signature);
+    return runAdmitted(cmd,actor,key,signature,{permit});
   }
   async function retryUncertain({clientId,occurrenceId}={}){
     requireEnabled();requireJournal();
@@ -360,7 +372,7 @@ export function createOccurrenceCoordinator({
     const pending=await pendingRecord(key);
     if(!pending)throw error('NO_PENDING_COMMAND');
     canAccess(actor,owner,pending.cmd.type);
-    return doSend(pending.cmd,actor,key,pending.signature,{recovery:true});
+    return runAdmitted(pending.cmd,actor,key,pending.signature,{recovery:true});
   }
   async function hasUncertain({clientId,occurrenceId}={}){
     requireEnabled();requireJournal();
@@ -368,5 +380,58 @@ export function createOccurrenceCoordinator({
     canAccess(actor,owner);
     return Boolean(await pendingRecord(actor.userId+'|'+owner+'|'+id));
   }
-  return Object.freeze({calendar,send,retryUncertain,hasUncertain});
+  // Same owner-authenticated read for the bridge and U40 recovery.
+  // No call to occurrenceCommand, no mutation of the pending journal.
+  async function readGuidedCanonical(command,accountId){
+    requireEnabled();requireJournal();
+    if(readGuidedReceipt===null)throw error('GUIDED_READER_REQUIRED');
+    const cmd=canonicalCommand(command),actor=await authenticate();
+    if(actor.userId!==uuid(accountId)||cmd.type!=='OCURRENCIA_GUARDAR_PROGRESO')throw error('GUIDED_READER_SCOPE');
+    canAccess(actor,cmd.clientId,cmd.type);
+    const before=await authenticate();assertOwner(actor,before);
+    const proof=await readGuidedReceipt(before.accessToken,cmd);
+    assertOwner(actor,await authenticate());
+    if(proof==null)return null;
+    if(typeof proof.receiptHash!=='string'||! /^[a-f0-9]{64}$/u.test(proof.receiptHash))throw error('GUIDED_PROOF_INVALID');
+    const ack=verifiedResponse(proof.ack,cmd);
+    if(ack.kind!=='ack'||ack.entityType!=='training_occurrence'||ack.status!=='en_curso'||ack.remoteRevision!==cmd.baseRevision||
+      ack.executionRevision!==cmd.payload.executionBaseRevision+1)throw error('GUIDED_PROOF_INVALID');
+    return {receiptHash:proof.receiptHash,ack,sessionId:uuid(proof.sessionId)};
+  }
+  // Only the opt-in trusted phone host uses this method. It reads the
+  // original durable operation receipt; never calls occurrenceCommand.
+  async function settleGuided(command,receiptHash){
+    requireEnabled();requireJournal();
+    if(readGuidedReceipt===null||typeof receiptHash!=='string'||! /^[a-f0-9]{64}$/u.test(receiptHash))
+      throw error('GUIDED_READER_REQUIRED');
+    const cmd=canonicalCommand(command),actor=await authenticate();
+    if(cmd.type!=='OCURRENCIA_GUARDAR_PROGRESO')throw error('GUIDED_TYPE');
+    canAccess(actor,cmd.clientId,cmd.type);
+    const key=scope(actor,cmd),signature=JSON.stringify(cmd);
+    if(inFlight.has(key))throw error('COMMAND_IN_FLIGHT');
+    inFlight.add(key);
+    try{
+      const pending=await pendingRecord(key);
+      if(!pending||pending.signature!==signature)throw error('GUIDED_PENDING_MISMATCH');
+      const readerActor=await authenticate();assertOwner(actor,readerActor);
+      // Reader verifies original receipt AND exact command/result binding
+      // at the real server and computes the same receipt hash.
+      const proof=await readGuidedCanonical(cmd,readerActor.userId);
+      assertOwner(actor,await authenticate());
+      if(!proof||proof.receiptHash!==receiptHash)throw error('GUIDED_PROOF_MISMATCH');
+      const ack=verifiedResponse(proof.ack,cmd);
+      if(ack.kind!=='ack'||ack.status!=='en_curso'||ack.remoteRevision!==cmd.baseRevision||
+        ack.executionRevision!==cmd.payload.executionBaseRevision+1)throw error('GUIDED_PROOF_INVALID');
+      const again=await pendingRecord(key);
+      if(!again||again.signature!==signature)throw error('GUIDED_PENDING_CHANGED');
+      assertOwner(actor,await authenticate());
+      await journal.clearPending(key,cmd.operationId);
+      uncertain.delete(key);
+      assertOwner(actor,await authenticate());
+      return ack;
+    }finally{inFlight.delete(key);}
+  }
+  return Object.freeze({calendar,send,retryUncertain,hasUncertain,
+    ...(readGuidedReceipt!==null?{settleGuided,readGuidedCanonical}:{}),
+  });
 }

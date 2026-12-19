@@ -166,7 +166,7 @@ jobs:
           trap 'rm -f "$log"' EXIT
           for attempt in 1 2; do
             set +e
-            gradle --no-daemon -p native/android-host :phone-app:testDebugUnitTest :phone-app:assembleDebug :phone-app:assembleRelease :wear-app:assembleDebug 2>&1 | tee "$log"
+            gradle --no-daemon -p native/android-host :phone-app:testDebugUnitTest :phone-app:assembleDebug :phone-app:assembleRelease :wear-app:testDebugUnitTest :wear-app:assembleDebug :wear-app:assembleRelease :wear-app:lintDebug :wear-app:lintRelease 2>&1 | tee "$log"
             codes=("${PIPESTATUS[@]}")
             set -e
             if (( codes[1] != 0 )); then exit "${codes[1]}"; fi
@@ -177,6 +177,20 @@ jobs:
             echo 'MAVEN_CENTRAL_RATE_LIMIT: retrying once after 90 seconds; no repository or version changes.'
             sleep 90
           done
+      - name: Report every Wear OS lint error
+        if: ${{ failure() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=native/android-host/wear-app/build/intermediates/lint_intermediate_text_report
+          if [[ -d "$root" ]]; then
+            while IFS= read -r -d '' report; do
+              echo "::group::${report##*/}"
+              # Print all errors and context, not only Gradle's first error.
+              grep -A4 -E 'Error:|Fatal:|[0-9]+ errors?, [0-9]+ warnings?' "$report" || true
+              echo '::endgroup::'
+            done < <(find "$root" -type f -name 'lint-results-*.txt' -print0)
+          fi
       - name: Assert authenticated QA handoff never grants remote consent
         shell: bash
         run: |

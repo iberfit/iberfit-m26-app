@@ -129,6 +129,15 @@ internal class Connected360NativeAccountBinding(
         val current=lease ?: return false
         return current.continuity === value.continuity && isCurrent(current)
     }
+    /** Native link-only receipt lookup. This is not a capture grant or a
+     * credential source. Each replacement must have passed acceptRenewal,
+     * which verifies signature, scope, overlap and monotonic deadline. */
+    @Synchronized internal fun currentLinkReceipt(previous:Lease):Lease? {
+        val current=lease ?: return null
+        if(current.continuity !== previous.continuity || current.projectRef!=previous.projectRef ||
+            current.ownerId!=previous.ownerId || current.clientId!=previous.clientId || current.sessionId!=previous.sessionId) return null
+        return current.takeIf { isCurrent(it) }
+    }
     @Synchronized fun retire(){pending=null;lease=null}
     // Exposed only to account-scoped storage. No fallback to the fixed QA journal.
     fun cipher(value:Lease,keys:Connected360FreeActivityNativeCipher.Keys, authority:()->Boolean={true}):Connected360FreeActivityNativeCipher {

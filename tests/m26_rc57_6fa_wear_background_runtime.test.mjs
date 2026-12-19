@@ -202,7 +202,7 @@ test("RC57.6F-A comandos de sesión activa no reinician el FGS", () => {
 
   assert.match(
     source,
-    /Context\.RECEIVER_NOT_EXPORTED/
+    /ContextCompat\.RECEIVER_NOT_EXPORTED/
   );
 });
 

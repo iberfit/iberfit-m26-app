@@ -12,6 +12,7 @@ internal object Connected360AccountAthleticStore {
     private fun storage(directory:File,name:String):Connected360AthleticQaRepository.Storage {
         val base=Connected360PrivateActivityFiles.file(directory,name)
         val atomic=AtomicFile(base)
+        val maxBytes=if(name.startsWith("athletic-offline-v1-")) WearNativeSpoolStorage.MAX_ENVELOPE else 16_412
         return object:Connected360AthleticQaRepository.Storage {
             override fun read():ByteArray? = try {
                 Connected360PrivateActivityFiles.file(directory,name)
@@ -20,7 +21,7 @@ internal object Connected360AccountAthleticStore {
                 check(base.exists() || File(base.path+".bak").exists() || !File(base.path+".new").exists()) { "CL360_PRIVATE_UNCONFIRMED" }
                 atomic.openRead().use { stream ->
                     val out=ByteArrayOutputStream();val buffer=ByteArray(1024)
-                    while(true){val n=stream.read(buffer);if(n<0)break;require(out.size()+n<=16_412);out.write(buffer,0,n)}
+                    while(true){val n=stream.read(buffer);if(n<0)break;require(out.size()+n<=maxBytes);out.write(buffer,0,n)}
                     out.toByteArray()
                 }
             } catch(e:FileNotFoundException) {
@@ -28,7 +29,7 @@ internal object Connected360AccountAthleticStore {
                 null
             }
             override fun replace(bytes:ByteArray) {
-                require(bytes.size in 29..16_412)
+                require(bytes.size in 29..maxBytes)
                 Connected360PrivateActivityFiles.file(directory,name)
                 check(base.exists() || File(base.path+".bak").exists() || !File(base.path+".new").exists()) { "CL360_PRIVATE_UNCONFIRMED" }
                 val out=atomic.startWrite()
@@ -64,6 +65,43 @@ internal object Connected360AccountAthleticStore {
             { name -> require(name==lease.namespace);storage(directory,name) },
             { name -> require(name.startsWith("athletic-offline-v1-"));storage(directory,name) },
             { name -> require(name.startsWith("athletic-archive-v1-"));storage(directory,name) },catalog)
+    }
+    /** Exact read-only original phone spool. A missing base is null ONLY
+     * after the existing AtomicFile adapter proves it absent. Any unreadable
+     * ciphertext, uncertain .new/.bak or key loss throws. No new archive. */
+    fun phoneRecoveryJournal(context:Context,binding:Connected360NativeAccountBinding,
+        lease:Connected360NativeAccountBinding.Lease,activity:String,sessionStillCurrent:()->Boolean):()->Connected360AthleticQaCodec.Journal? {
+        val current={binding.isCurrent(lease)&&sessionStillCurrent()}
+        check(current())
+        val directory=context.applicationContext.noBackupFilesDir
+        val name=Connected360OfflineCaptureDisk.namespace(lease,activity)
+        val disk=storage(directory,name)
+        val scope=cl.iberfit.m26.wear.experience.WearPhoneCommandGate.Scope(lease.ownerId,lease.clientId,lease.projectRef)
+        val cipher=Connected360FreeActivityNativeCipher(lease.projectRef,lease.ownerId,lease.clientId,Connected360FreeActivityAndroidKeys,activity){current()}
+        val native=WearNativeSpoolStorage(scope,activity,cipher,disk,current)
+        return {
+            synchronized(Connected360OfflineCaptureDisk.lane){
+                check(current())
+                val raw=disk.read()
+                val journal=raw?.let(native::decode)
+                val again=disk.read()
+                check(if(raw==null)again==null else again?.contentEquals(raw)==true)
+                journal?.let{j->
+                    val r=j.current?:j.history.single()
+                    require(r.id==activity&&(if(j.current!=null)j.history.isEmpty() else j.history.size==1))
+                }
+                check(current());journal
+            }
+        }
+    }
+    /** Exact read-only final summary, fresh online identity and same disk lane. */
+    fun finalSummary(context:Context,binding:Connected360NativeAccountBinding,
+                     lease:Connected360NativeAccountBinding.Lease,sessionStillCurrent:()->Boolean):WearCanonicalSummary {
+        check(binding.isCurrent(lease) && sessionStillCurrent())
+        val directory=context.applicationContext.noBackupFilesDir
+        return WearCanonicalSummary(binding,lease,Connected360FreeActivityAndroidKeys,sessionStillCurrent) { name ->
+            require(name.startsWith("athletic-offline-v1-"));storage(directory,name)
+        }
     }
     private fun catalog(directory:File,lease:Connected360NativeAccountBinding.Lease):Connected360IndexedActivityArchive.Catalog {
         val prefix=Connected360IndexedActivityArchive.prefix(lease)

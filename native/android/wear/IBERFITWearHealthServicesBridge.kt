@@ -10,7 +10,6 @@ import androidx.health.services.client.data.DataType
 import androidx.health.services.client.data.ExerciseConfig
 import androidx.health.services.client.data.ExerciseLapSummary
 import androidx.health.services.client.data.ExerciseType
-import androidx.health.services.client.data.ExerciseTrackedStatus
 import androidx.health.services.client.data.ExerciseState
 import androidx.health.services.client.data.ExerciseUpdate
 import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateContactStatus
@@ -25,6 +24,34 @@ import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateProviderState
 import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateQuality
 import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateSample
 import cl.iberfit.nativebridge.heartrate.IBERFITHeartRateSessionContext
+
+// Public ExerciseInfo.exerciseTrackedStatus and ExerciseStateInfo.endReason
+// return Int values, but rc02 marks their constants as library-only.
+// Keep the pinned SDK wire mapping in one place, checked against the actual
+// dependency by IBERFITWearExerciseIdleTest. Unknown/null values fail closed.
+// https://issuetracker.google.com/issues/397326570
+// AndroidX source: ExerciseTrackedStatus.kt and ExerciseEndReason.kt.
+private object WearHealthServicesWireValues {
+    const val OTHER_APP = 1
+    const val OWNED = 2
+    const val IDLE = 3
+    const val USER_END = 4
+}
+
+// Only global idle permits a fresh start; foreign activity must not be superseded.
+internal fun isWearExerciseDefinitelyIdle(status: Int?): Boolean =
+    status == WearHealthServicesWireValues.IDLE
+
+// A positive ownership result is required before asking Health Services to end.
+internal fun isWearExerciseDefinitelyOwned(status: Int?): Boolean =
+    status == WearHealthServicesWireValues.OWNED
+
+// For cleanup/lease reconciliation only, not authorization to start.
+internal fun isWearExerciseDefinitelyNotOwned(status: Int?): Boolean =
+    isWearExerciseDefinitelyIdle(status) || status == WearHealthServicesWireValues.OTHER_APP
+
+internal fun isWearExerciseUserEnded(reason: Int?): Boolean =
+    reason == WearHealthServicesWireValues.USER_END
 
 class IBERFITWearHealthServicesBridge(
     context: Context
@@ -406,7 +433,7 @@ class IBERFITWearHealthServicesBridge(
                     return@addListener
                 }
 
-                if (info.exerciseTrackedStatus == ExerciseTrackedStatus.NO_EXERCISE_IN_PROGRESS) {
+                if (isWearExerciseDefinitelyIdle(info.exerciseTrackedStatus)) {
                     beginFreshExercise(generation, context)
                     return@addListener
                 }
@@ -503,7 +530,7 @@ class IBERFITWearHealthServicesBridge(
                 recheck.addListener(recheckListener@{
                     if (!isCurrentStart(generation, context)) return@recheckListener
                     try {
-                        if (recheck.get().exerciseTrackedStatus != ExerciseTrackedStatus.NO_EXERCISE_IN_PROGRESS) {
+                        if (!isWearExerciseDefinitelyIdle(recheck.get().exerciseTrackedStatus)) {
                             pendingStart = false
                             captureLease.release(captureOwner)
                             setState(IBERFITHeartRateProviderState.ERROR)
@@ -602,7 +629,8 @@ class IBERFITWearHealthServicesBridge(
     }
 
     companion object {
-        private val captureLease = IBERFITWearCaptureLease()
+        internal val captureLease = IBERFITWearCaptureLease()
+        internal fun sharedCaptureLease(): IBERFITWearCaptureLease = captureLease
         private const val TAG =
             "IBERFITHealthServices"
 

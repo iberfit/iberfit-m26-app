@@ -3,6 +3,7 @@ import {createFreeActivityLocation} from './free-activity-location.js';
 import {createFreeActivityNativeGps} from './free-activity-native-gps.js';
 import {createFreeActivitySensor} from './free-activity-sensor.js';
 import {createFreeActivityHistoryLifecycle} from './free-activity-history-lifecycle.js';
+import {reconcileOwnerHistoryPage} from './free-activity-owner-history-cloud.js';
 import {signatureArchivedActivityComparison} from './signature-sport-insights.js';
 import {escapeHtml} from '../platform/html-escape.js';
 const SPORTS=Object.freeze({strength:'Fuerza',running:'Carrera',walking:'Caminata',cycling:'Ciclismo',swimming:'Natación',hiit:'Intervalos',mobility:'Movilidad',other:'Otra actividad'});
@@ -27,7 +28,7 @@ export const freeActivityPilotHost=()=>'<section class="m26-panel m26-free-activ
 /** QA-only surface. Local recovery is explicit, encrypted and never described
  * as a server save. Native sensor capture is optional and restricted to the QA host. */
 export function createFreeActivityPanel({root,getIdentity,canStart=()=>true,getCatalog=()=>null,recoveryFactory=null,sensorBridgeFactory=null,historySyncFactory=null,autoArchiveFinished=false,scope=globalThis,geo=scope.navigator?.geolocation,clock=()=>scope.performance.now(),wallClock=()=>Date.now(),newId=()=>scope.crypto.randomUUID()}={}){
-  let activity=null,owner=null,sport='running',trackLocation=false,gpsStatus='off',location=null,timer=null,disposed=false,host=null,message='',recovery=null,recoveryOwner=null,unlocked=false,busy=false,saveState='locked',lastSave=-Infinity,retiring=Promise.resolve(),sensor=null,sensorBridge=null,sensorStatus='off',sensorWaitingSince=0,closing=null,historyRows=null,historyLimit=10,historyDays=28,historyError=false,historySync=null,historyRemote=null,syncStatus=null,archived=false;
+  let activity=null,owner=null,sport='running',trackLocation=false,gpsStatus='off',location=null,timer=null,disposed=false,host=null,message='',recovery=null,recoveryOwner=null,unlocked=false,busy=false,saveState='locked',lastSave=-Infinity,retiring=Promise.resolve(),sensor=null,sensorBridge=null,sensorStatus='off',sensorWaitingSince=0,closing=null,historyRows=null,historyLimit=10,historyDays=28,historyError=false,historySync=null,historyRemote=null,syncStatus=null,archived=false,cloudState=null,cloudRequest=null;
   const current=()=>!disposed&&getIdentity()?.role==='client';
   const owned=()=>current()&&same(owner,getIdentity());
   const visible=()=>scope.document?.visibilityState!=='hidden'&&host?.isConnected;
@@ -45,10 +46,12 @@ export function createFreeActivityPanel({root,getIdentity,canStart=()=>true,getC
   function setSyncStatus(s){syncStatus=s;const el=host?.querySelector('[data-free-sync-status]');if(el)el.textContent=syncLabel(s);const retry=host?.querySelector('[data-free-action=retry-sync]');if(retry)retry.hidden=!['pending','unconfirmed','retained'].includes(s?.state);}
   function grantMarkup(){if(!historyRemote?.refresh)return '';const g=historyRemote.getAuthorization();return `<section data-free-remote-grant aria-label="Sincronización protegida"><h3>Sincronización con IBERFIT · QA</h3><p>${g?.allowed===true?'Autorización de guardado en IBERFIT vigente.':g?'Guardado remoto desactivado.':'Autorización no confirmada. Tu archivo local se conserva.'}</p><p class="m26-free-note">Incluye resúmenes de actividad, distancia, pulso y fuerza registrados. No incluye rutas, ejercicios individuales ni autorización de acceso para tu Coach.</p>${g?`<button type="button" data-free-action="${g.allowed?'remote-revoke':'remote-authorize'}">${g.allowed?'Retirar autorización de sincronización':'Autorizar sincronización'}</button>`:''}<button type="button" data-free-action="remote-refresh">Comprobar autorización</button></section>`;}
   function updateGrant(){const el=host?.querySelector('[data-free-remote-grant]');if(el)el.outerHTML=grantMarkup();}
-  function stopHistorySync(){const prior=historySync,remote=historyRemote;historySync=null;historyRemote=null;syncStatus=null;try{prior?.destroy();}catch{}try{remote?.destroy?.();}catch{}}
+  function clearCloudHistory(){cloudState=null;cloudRequest=null;try{historyRemote?.cancelOwnerHistory?.();}catch{}}
+  function updateHistorySection(){const el=host?.querySelector('[data-free-history]');if(el&&!activity&&same(recoveryOwner,getIdentity()))el.outerHTML=historyMarkup();}
+  function stopHistorySync(){clearCloudHistory();const prior=historySync,remote=historyRemote;historySync=null;historyRemote=null;syncStatus=null;try{prior?.destroy();}catch{}try{remote?.destroy?.();}catch{}}
   function startHistorySync(instance,actor){
     if(!historySyncFactory||!canArchive()||!same(actor,getIdentity()))return;
-    try{const config=historySyncFactory({identity:actor,getIdentity,repository:instance.persistence,canCapture:()=>current()&&visible()&&unlocked&&!busy&&!activity&&canStart(),onGrant:()=>{if(recovery===instance&&same(actor,getIdentity()))updateGrant();}});if(!config)return;historyRemote=config;
+    try{const config=historySyncFactory({identity:actor,getIdentity,repository:instance.persistence,canCapture:()=>current()&&visible()&&unlocked&&!busy&&!activity&&canStart(),canReadHistory:()=>current()&&visible()&&unlocked&&!busy&&!activity&&historyRows!==null,onGrant:()=>{if(recovery===instance&&same(actor,getIdentity())){clearCloudHistory();updateGrant();updateHistorySection();}}});if(!config)return;historyRemote=config;
       const lifecycle=createFreeActivityHistoryLifecycle({identity:actor,getIdentity,isUnlocked:()=>unlocked&&recovery===instance,isSurfaceVisible:()=>visible(),scope,getAuthorization:config.getAuthorization,subscribeAuthorization:config.subscribeAuthorization,createSync:config.createSync,nativeHistoryEnabled:config.nativeHistoryEnabled===true,onStatus:s=>{if(recovery===instance&&same(actor,getIdentity()))setSyncStatus(s);}});
       historySync=lifecycle;void lifecycle.unlocked();if(typeof config.refresh==='function')void config.refresh().catch(()=>{});
     }catch{stopHistorySync();setSyncStatus({state:'unavailable'});}
@@ -91,15 +94,48 @@ export function createFreeActivityPanel({root,getIdentity,canStart=()=>true,getC
       return `<section class="m26-free-history-insights" aria-label="Evolución de actividades propias"><h4>Tu evolución deportiva</h4><div class="m26-free-period" role="group" aria-label="Período">${controls}</div><dl class="m26-free-insight-metrics"><div><dt>Actividades</dt><dd>${w.sessions}</dd></div><div><dt>Tiempo activo</dt><dd>${time(w.activeSeconds)}</dd></div><div><dt>Días con registros</dt><dd>${w.daysWithRecords}/${w.days}</dd></div></dl>${breakdown?`<dl class="m26-free-insight-sports">${breakdown}</dl>`:''}${periods}<p class="m26-free-note">Solo actividades propias archivadas en este dispositivo. El día actual puede estar incompleto.${w.knownActive<w.sessions?' El tiempo activo suma solo mediciones disponibles.':''} Los días sin registros no indican inactividad.${w.excludedOverlaps?` ${w.excludedOverlaps} registros solapados excluidos.`:''}${w.omitted?` ${w.omitted} registros con fechas no comparables excluidos.`:''}</p></section>`;
     }catch{return '<p class="m26-free-note" role="status">Evolución no disponible. El historial local se conserva.</p>';}
   }
+  // A separate read lane: no polling, no local writes, no blocking the start
+  // button. Every page belongs to the current unlocked owner/consent only.
+  const cloudAvailable=()=>historyRemote?.ownerHistoryEnabled===true&&historyRemote.getAuthorization()?.allowed===true&&historyRows!==null&&same(recoveryOwner,getIdentity());
+  async function readCloudHistory(more=false){
+    if(cloudRequest||!cloudAvailable()||!visible()||!unlocked||busy||activity)return;
+    const remote=historyRemote,actor=recoveryOwner,local=historyRows,grant=remote.getAuthorization();
+    const prior=more?cloudState:null;
+    if(more&&(!prior?.next||prior.seen.size>=500))return;
+    const state=prior||{rows:[],seen:new Set(),confirmed:new Set(),conflicts:new Set(),next:null,status:'idle'};
+    const ticket={};cloudRequest=ticket;cloudState={...state,status:'loading'};updateHistorySection();
+    const live=()=>cloudRequest===ticket&&historyRemote===remote&&historyRows===local&&remote.getAuthorization()===grant&&same(actor,getIdentity())&&unlocked&&visible()&&!activity;
+    try{
+      const page=await remote.readOwnerHistory({cursor:prior?.next||null,limit:10});
+      if(!live())return;
+      if(page.rows.some(r=>state.seen.has(r.activityId))||state.seen.size+page.rows.length>500)throw Error('M26_FREE_HISTORY_PAGE_CONFLICT');
+      const result=await reconcileOwnerHistoryPage({owner:{role:'client',project:'gjztkdwfmunnzhtvxrsu',account:actor.ownerId,client:actor.clientId},identity:actor,checkpoints:local,page});
+      if(!live())return;
+      cloudState={rows:[...state.rows,...result.rows],seen:new Set([...state.seen,...page.rows.map(x=>x.activityId)]),
+        confirmed:new Set([...state.confirmed,...result.confirmed]),conflicts:new Set([...state.conflicts,...result.conflicts]),next:page.next,status:'ready'};
+      if(more)historyLimit+=10;
+    }catch{if(live())cloudState={...state,status:'error'};}
+    finally{if(cloudRequest===ticket){cloudRequest=null;if(cloudState?.status==='loading')cloudState=null;updateHistorySection();}}
+  }
   function historyMarkup(){
     if(!canArchive())return '';
     const fmt=new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Santiago'});
-    const rows=(historyRows||[]).slice(0,historyLimit).map(cp=>{
-      const details=[duration(cp.activeMs)];if(cp.trackLocation&&cp.gpsSegments>0)details.push(`${formatKm(cp.distance)} km${cp.gpsClosureIncomplete?' · parcial':''}`);
-      if(cp.sport==='strength')details.push(`${cp.sets.length} ${cp.sets.length===1?'serie':'series'}`);if(cp.hrCount)details.push(`${Math.round(cp.hrSum/cp.hrCount)} lpm · media de muestras`);
-      return `<li><strong>${escapeHtml(SPORTS[cp.sport])}</strong><span>${escapeHtml(fmt.format(cp.endedAt))}</span><span>${escapeHtml(details.join(' · '))}</span></li>`;
+    const cloud=cloudAvailable()?cloudState:null;
+    const local=(historyRows||[]).map(cp=>({id:cp.id,endedAt:cp.endedAt,cp}));
+    const timeline=[...local,...(cloud?.rows||[]).map(summary=>({id:summary.activityId,endedAt:summary.endedAt,summary}))].sort((a,b)=>b.endedAt-a.endedAt||(a.id<b.id?-1:a.id>b.id?1:0));
+    const rows=timeline.slice(0,historyLimit).map(({id,cp,summary})=>{
+      const s=cp||summary,details=[duration(s.activeMs)];
+      if(cp){if(cp.trackLocation&&cp.gpsSegments>0)details.push(`${formatKm(cp.distance)} km${cp.gpsClosureIncomplete?' · parcial':''}`);
+        if(cp.sport==='strength')details.push(`${cp.sets.length} ${cp.sets.length===1?'serie':'series'}`);if(cp.hrCount)details.push(`${Math.round(cp.hrSum/cp.hrCount)} lpm · media de muestras`);
+      }else{if(summary.distanceMeters!==null)details.push(`${formatKm(summary.distanceMeters)} km${summary.gpsPartial?' · parcial':''}`);
+        if(summary.strength)details.push(`${summary.strength.setCount} ${summary.strength.setCount===1?'serie':'series'}`);
+        if(summary.heartRate)details.push(`${Math.round(summary.heartRate.meanBpm)} lpm · media de muestras`);
+      }
+      const origin=cloud?(cp?(cloud.conflicts.has(id)?'Local · copia remota en conflicto':cloud.confirmed.has(id)?'Local y sincronizada':'Archivo local'):'Sincronizada en IBERFIT'):'';
+      return `<li><strong>${escapeHtml(SPORTS[s.sport])}</strong><span>${escapeHtml(fmt.format(s.endedAt))}</span><span>${escapeHtml(details.join(' · '))}</span>${origin?`<small class="m26-free-note">${escapeHtml(origin)}</small>`:''}</li>`;
     }).join('');
-    return `<section class="m26-free-strength m26-free-history" aria-label="Historial local"><h3>Mi historial local</h3><p class="m26-free-note">Actividades finalizadas, de más reciente a más antigua.</p>${historyInsightsMarkup()}${historyRows===null?`<button type="button" data-free-action="history"${busy?' disabled':''}>${busy?'Consultando…':'Consultar historial'}</button>`:`${rows?`<ul>${rows}</ul>`:'<p>Aún no hay actividades archivadas.</p>'}${historyRows.length>historyLimit?'<button type="button" data-free-action="history-more">Ver más actividades</button>':''}<button type="button" data-free-action="history"${busy?' disabled':''}>Actualizar historial</button>`}${historyError?'<p role="status">No se pudo consultar el historial. Tus datos no se han eliminado.</p>':''}</section>`;
+    const cloudControls=cloudAvailable()?`<div class="m26-free-note" aria-live="polite">${cloud?.status==='loading'?'Consultando actividades sincronizadas…':cloud?.status==='error'?'No se pudo confirmar la consulta remota. Tu historial local se conserva.':cloud?.status==='ready'?(cloud.next?'Historial remoto parcial; quedan páginas por consultar.':'Consulta de historial remoto completada.'): 'Puedes consultar tus actividades sincronizadas con IBERFIT.'}${cloud?.conflicts.size?` ${cloud.conflicts.size} copias incompatibles excluidas del historial remoto.`:''}</div><button type="button" data-free-action="cloud-history"${cloudRequest||busy?' disabled':''}>${cloud?'Actualizar historial sincronizado':'Consultar historial sincronizado'}</button>${cloud?.next&&cloud.seen.size<500?`<button type="button" data-free-action="cloud-history-more"${cloudRequest||busy?' disabled':''}>Cargar más actividades sincronizadas</button>`:''}${cloud?.next&&cloud.seen.size>=500?'<p class="m26-free-note">Límite de 500 registros consultados; el historial remoto es parcial.</p>':''}`:''; 
+    return `<section class="m26-free-strength m26-free-history" data-free-history aria-label="${cloudAvailable()?'Mi historial deportivo':'Historial local'}"><h3>${cloudAvailable()?'Mi historial deportivo':'Mi historial local'}</h3><p class="m26-free-note">Actividades finalizadas, de más reciente a más antigua.</p>${historyInsightsMarkup()}${historyRows===null?`<button type="button" data-free-action="history"${busy?' disabled':''}>${busy?'Consultando…':'Consultar historial'}</button>`:`${rows?`<ul>${rows}</ul>`:'<p>Aún no hay actividades archivadas.</p>'}${timeline.length>historyLimit?'<button type="button" data-free-action="history-more">Ver más actividades</button>':''}<button type="button" data-free-action="history"${busy?' disabled':''}>Actualizar historial local</button>`}${historyError?'<p role="status">No se pudo consultar el historial. Tus datos no se han eliminado.</p>':''}${cloudControls}</section>`;
   }
   // Finalization and archiving share the same persistence queue. Keep the
   // completed summary on screen; a failed archive must never discard it.
@@ -109,7 +145,7 @@ export function createFreeActivityPanel({root,getIdentity,canStart=()=>true,getC
     try{
       if(await instance.persistence.archive()!==true)throw Error('M26_FREE_ARCHIVE_FAILED');
       if(disposed||recovery!==instance||activity!==completed||!same(actor,getIdentity()))return false;
-      historyRows=null;historyLimit=10;historyError=false;
+      clearCloudHistory();historyRows=null;historyLimit=10;historyError=false;
       if(keepSummary){archived=true;saveState='saved';}else reset();
       message='Actividad guardada en tu historial local. Puedes comenzar otra.';
       busy=false;render({focus:true});void historySync?.archived();if(!keepSummary)queueMicrotask(()=>{if(!disposed&&recovery===instance&&same(actor,getIdentity()))void readHistory();});return true;
@@ -120,7 +156,7 @@ export function createFreeActivityPanel({root,getIdentity,canStart=()=>true,getC
   }
   async function readHistory(){
     const instance=recovery,actor=recoveryOwner;if(!canArchive()||busy||!same(actor,getIdentity()))return;
-    busy=true;historyError=false;render();try{const rows=await instance.persistence.history();if(disposed||recovery!==instance||!same(actor,getIdentity()))return;historyRows=rows;}
+    clearCloudHistory();busy=true;historyError=false;render();try{const rows=await instance.persistence.history();if(disposed||recovery!==instance||!same(actor,getIdentity()))return;historyRows=rows;}
     catch{if(disposed||recovery!==instance||!same(actor,getIdentity()))return;historyRows=null;historyError=true;}
     finally{if(!disposed&&recovery===instance&&same(actor,getIdentity())){busy=false;render();}}
   }
@@ -142,8 +178,9 @@ export function createFreeActivityPanel({root,getIdentity,canStart=()=>true,getC
   }
   function startLocation(){if(!trackLocation)return;stopLocation();const native=createFreeActivityNativeGps({scope,activity,identity:owner,getIdentity,onStatus:status=>{gpsStatus=status;update();},onUpdate:update});if(native){location=native;if(!native.start())gpsStatus='unavailable';return;}location=createFreeActivityLocation({geo,clock,wallClock,canRun:()=>owned()&&visible()&&activity?.snapshot().status==='active',onSample:sample=>activity.location({...sample,...owner,activityId:activity.snapshot().id}),onStatus:status=>{gpsStatus=status;update();}});location.start();}
   function pauseForInterruption(){if(activity&&owned()&&activity.snapshot().status==='active'){if(typeof location?.close==='function'){activity.markLocationIncomplete();closing=null;}activity.pause();stopCapture();gpsStatus='off';message='Actividad pausada al salir de la pantalla. Reanuda cuando vuelvas.';saveNow();render();}}
-  function onRendered(){const changed=(activity&&!owned())||(recoveryOwner&&!same(recoveryOwner,getIdentity()));if(changed)resetAccount();const next=root.querySelector('[data-free-activity-host]');if(!next){pauseForInterruption();clearTimer();host=null;void historySync?.surfaceChanged();return;}if(next!==host||changed){render();void historySync?.surfaceChanged();}}
-  function onVisibility(){if(scope.document?.visibilityState==='hidden')pauseForInterruption();}
+  function onRendered(){const changed=(activity&&!owned())||(recoveryOwner&&!same(recoveryOwner,getIdentity()));if(changed)resetAccount();const next=root.querySelector('[data-free-activity-host]');if(!next){clearCloudHistory();pauseForInterruption();clearTimer();host=null;void historySync?.surfaceChanged();return;}if(next!==host||changed){render();void historySync?.surfaceChanged();}}
+  function onPageHide(){clearCloudHistory();updateHistorySection();pauseForInterruption();}
+  function onVisibility(){if(scope.document?.visibilityState==='hidden')onPageHide();}
   function onBeforeUnload(event){if(activity&&owned()&&!archived&&(!recovery||activity.snapshot().status==='active'||saveState!=='saved')){event.preventDefault();event.returnValue='';}}
   function onInput(event){if(!host?.contains(event.target)||!event.target?.matches?.('[data-free-exercise-search]'))return;const select=host.querySelector('[data-free-set-form] select');if(select)select.innerHTML='<option value="">Selecciona un ejercicio</option>'+exerciseOptions(event.target.value);}
   async function unlock(form){if(busy||unlocked||!current()||!recoveryFactory)return;const phrase=new scope.FormData(form).get('phrase');form.reset();busy=true;message='';const actor=Object.freeze({...getIdentity()});recoveryOwner=actor;render();let instance;try{instance=recoveryFactory({identity:actor,getIdentity,onStatus:state=>{if(recovery===instance&&same(actor,getIdentity()))setSaveStatus(state);}});recovery=instance;const checkpoint=await instance.unlock(phrase);if(disposed||recovery!==instance||!same(actor,getIdentity()))return;unlocked=true;busy=false;if(checkpoint){owner=actor;sport=checkpoint.sport;trackLocation=checkpoint.trackLocation;activity=createFreeActivity({id:checkpoint.id,sport,identity:actor,getIdentity,clock,wallClock,trackLocation,recovery:checkpoint});message=checkpoint.phase==='finished'?'Actividad finalizada recuperada del dispositivo.':'Actividad recuperada. Reanuda cuando estés listo.';}startHistorySync(instance,actor);render({focus:true});if(checkpoint?.phase==='finished'&&autoArchiveFinished&&canArchive())void archiveFinished({keepSummary:true});else if(!checkpoint&&canArchive())void readHistory();}catch{if(disposed||!same(actor,getIdentity())||(instance&&recovery!==instance))return;releaseRecovery();message='No se pudo abrir la protección local. Revisa la frase o la disponibilidad del almacenamiento. No se han eliminado datos.';render();}}
@@ -167,13 +204,15 @@ export function createFreeActivityPanel({root,getIdentity,canStart=()=>true,getC
       if(action==='retry-sync'&&historySync){if(historyRemote?.refresh){try{await historyRemote.refresh();}catch{return;}}void historySync?.retry();return;}
       if(['remote-refresh','remote-authorize','remote-revoke'].includes(action)&&historyRemote?.refresh){const remote=historyRemote;button.disabled=true;try{if(action==='remote-refresh')await remote.refresh();else if(action==='remote-authorize'){if(scope.confirm?.('¿Autorizar el guardado de resúmenes de actividad, pulso y fuerza en IBERFIT? No autoriza compartir con tu Coach.')===true)await remote.change(true);}else await remote.change(false);}catch{if(remote===historyRemote&&current())message='No se confirmó la autorización. Tu historial local se conserva.';}finally{if(remote===historyRemote&&current())render();}return;}
       if(action==='history'&&!activity){await readHistory();return;}
+      if(action==='cloud-history'&&!activity){await readCloudHistory();return;}
+      if(action==='cloud-history-more'&&!activity){await readCloudHistory(true);return;}
       if(action==='history-period'&&!activity&&historyRows&&['7','28'].includes(button.dataset.freeDays)){historyDays=Number(button.dataset.freeDays);render();host.querySelector(`[data-free-days="${historyDays}"]`)?.focus();return;}
       if(action==='history-more'&&!activity&&historyRows){historyLimit+=10;render();return;}
       if(action==='new-activity'&&archived&&owned()){reset();render({focus:true});void readHistory();return;}
       if(action==='archive'&&activity?.snapshot().status==='finished'&&canArchive()&&!archived){await archiveFinished({keepSummary:autoArchiveFinished});return;}
       if(action==='retry-save'&&recovery?.persistence.failed){recovery.persistence.retry();return;}
       if(action==='start'&&historyRemote?.captureBusy?.()){message='Hay una solicitud de captura nativa QA en curso. Comprueba su finalización antes de iniciar otra actividad.';render();return;}
-      if(action==='start'&&!activity&&!historyRemote?.captureBusy?.()&&canStart()&&(!recoveryFactory||unlocked)){owner=Object.freeze({...getIdentity()});activity=createFreeActivity({id:newId(),sport,identity:owner,getIdentity,clock,wallClock,trackLocation});activity.start();startLocation();startSensor();}
+      if(action==='start'&&!activity&&!historyRemote?.captureBusy?.()&&canStart()&&(!recoveryFactory||unlocked)){clearCloudHistory();owner=Object.freeze({...getIdentity()});activity=createFreeActivity({id:newId(),sport,identity:owner,getIdentity,clock,wallClock,trackLocation});activity.start();startLocation();startSensor();}
       else if(action==='pause'&&activity?.snapshot().status==='active'){if(typeof location?.close==='function'&&!await closeNativeSegment())return;activity.pause();stopCapture();gpsStatus='off';message=activity.snapshot().gpsClosureIncomplete?'No se confirmó el cierre GPS. Se conserva la distancia ya registrada.':'';}
       else if(action==='resume'&&activity?.snapshot().status==='paused'&&canStart()&&saveState!=='error'){activity.resume();startLocation();startSensor();}
       else if(action==='finish'&&['active','paused'].includes(activity?.snapshot().status)){if(typeof location?.close==='function'&&!await closeNativeSegment())return;activity.finish();stopCapture();gpsStatus='off';message=(recoveryFactory?'Resumen finalizado. La copia local no está sincronizada con IBERFIT.':'Resumen disponible en esta pantalla. Todavía no se ha guardado en IBERFIT.')+(activity.snapshot().gpsClosureIncomplete?' No se confirmó todo el cierre GPS; distancia parcial.':'');}
@@ -181,6 +220,6 @@ export function createFreeActivityPanel({root,getIdentity,canStart=()=>true,getC
       else return;
       saveNow();render({focus:true});if(action==='finish'&&autoArchiveFinished&&canArchive())await archiveFinished({keepSummary:true});
     }catch{if(!current()||(owner&&!owned()))return;message='No se pudo completar la acción. Revisa el estado e inténtalo de nuevo.';render();}}
-  root.addEventListener('click',onClick);root.addEventListener('change',onChange);root.addEventListener('input',onInput);root.addEventListener('submit',onSubmit);root.addEventListener('m26:shell-rendered',onRendered);scope.document?.addEventListener('visibilitychange',onVisibility);scope.addEventListener?.('beforeunload',onBeforeUnload);scope.addEventListener?.('pagehide',pauseForInterruption);onRendered();
-  return Object.freeze({destroy(){disposed=true;clearTimer();resetAccount();root.removeEventListener('click',onClick);root.removeEventListener('change',onChange);root.removeEventListener('input',onInput);root.removeEventListener('submit',onSubmit);root.removeEventListener('m26:shell-rendered',onRendered);scope.document?.removeEventListener('visibilitychange',onVisibility);scope.removeEventListener?.('beforeunload',onBeforeUnload);scope.removeEventListener?.('pagehide',pauseForInterruption);if(host?.isConnected)host.replaceChildren();host=null;return retiring;}});
+  root.addEventListener('click',onClick);root.addEventListener('change',onChange);root.addEventListener('input',onInput);root.addEventListener('submit',onSubmit);root.addEventListener('m26:shell-rendered',onRendered);scope.document?.addEventListener('visibilitychange',onVisibility);scope.addEventListener?.('beforeunload',onBeforeUnload);scope.addEventListener?.('pagehide',onPageHide);onRendered();
+  return Object.freeze({destroy(){disposed=true;clearTimer();resetAccount();root.removeEventListener('click',onClick);root.removeEventListener('change',onChange);root.removeEventListener('input',onInput);root.removeEventListener('submit',onSubmit);root.removeEventListener('m26:shell-rendered',onRendered);scope.document?.removeEventListener('visibilitychange',onVisibility);scope.removeEventListener?.('beforeunload',onBeforeUnload);scope.removeEventListener?.('pagehide',onPageHide);if(host?.isConnected)host.replaceChildren();host=null;return retiring;}});
 }

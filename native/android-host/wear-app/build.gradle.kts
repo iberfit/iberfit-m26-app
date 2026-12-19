@@ -14,11 +14,38 @@ android {
         versionName = "26.57.2-wear"
     }
 
+    // Release signing is supplied ONLY by the restricted GitHub environment.
+    // Empty/missing credentials continue to allow CI compilation of unsigned
+    // binaries, but the publication workflow refuses to ship them.
+    val signingReady = listOf(
+        "IBERFIT_ANDROID_RELEASE_KEYSTORE_PATH",
+        "IBERFIT_ANDROID_RELEASE_STORE_PASSWORD",
+        "IBERFIT_ANDROID_RELEASE_KEY_ALIAS",
+        "IBERFIT_ANDROID_RELEASE_KEY_PASSWORD"
+    ).all { !System.getenv(it).isNullOrBlank() }
+    signingConfigs {
+        if (signingReady) {
+            create("iberfitProduction") {
+                storeFile = file(System.getenv("IBERFIT_ANDROID_RELEASE_KEYSTORE_PATH"))
+                storePassword = System.getenv("IBERFIT_ANDROID_RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("IBERFIT_ANDROID_RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("IBERFIT_ANDROID_RELEASE_KEY_PASSWORD")
+                enableV1Signing = false
+                enableV2Signing = true
+            }
+        }
+    }
+
     // The phone DEBUG host already uses this suffix. Both peers must have
     // identical application IDs and signing certificates for Wear Data Layer.
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".qa"
+        }
+        getByName("release") {
+            isDebuggable = false
+            isMinifyEnabled = true
+            if (signingReady) signingConfig = signingConfigs.getByName("iberfitProduction")
         }
     }
 
@@ -38,7 +65,10 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.health:health-services-client:1.1.0-rc02")
+    // ContextCompat receiver flags require Core >= 1.9; declare the direct public API dependency.
+    implementation("androidx.core:core:1.13.1")
 
     // ExerciseClient public methods return Guava ListenableFuture. Health Services
     // keeps Guava as an implementation dependency, so the app must expose Guava

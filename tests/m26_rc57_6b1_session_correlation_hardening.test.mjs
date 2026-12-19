@@ -51,8 +51,12 @@ test("RC57.6B.1 consulta el ejercicio actual antes de iniciar", () => {
   assert.match(source, /getCurrentExerciseInfoAsync\(\)/);
   assert.match(
     source,
-    /info\.exerciseTrackedStatus == ExerciseTrackedStatus\.NO_EXERCISE_IN_PROGRESS/
+    /isWearExerciseDefinitelyIdle\(info\.exerciseTrackedStatus\)/
   );
+  assert.match(source, /internal fun isWearExerciseDefinitelyIdle\(status: Int\?\): Boolean\s*=\s*status == WearHealthServicesWireValues\.IDLE/);
+  assert.match(source, /const val IDLE = 3/);
+  assert.doesNotMatch(source, /ExerciseTrackedStatus\.[A-Z]|@android\.annotation\.SuppressLint\("RestrictedApi"\)/);
+  assert.match(source, /!isWearExerciseDefinitelyIdle\(recheck\.get\(\)\.exerciseTrackedStatus\)/);
 });
 
 test("RC57.6B.1 no termina ejercicios ajenos o sin correlación antes del nuevo", () => {
@@ -83,4 +87,15 @@ test("RC57.6B.1 mantiene arquitectura independiente de marca", () => {
     source,
     /Samsung|Galaxy|SM-R860|SM_J600G|SM-J600G|RFATA0LSLFR|5200bf3d8d5b45a3/i
   );
+});
+test("Wear autónomo comprueba propiedad y permisos sin desactivar lint", () => {
+  const driver = read("native/android-host/wear-app/src/debug/java/cl/iberfit/m26/wear/experience/WearHealthServicesDriver.kt");
+  assert.match(driver, /done\(isWearExerciseDefinitelyIdle\(it\.getOrNull\(\)\?\.exerciseTrackedStatus\)\)/);
+  assert.match(driver, /!isWearExerciseDefinitelyOwned\(result\.getOrNull\(\)\?\.exerciseTrackedStatus\)/);
+  assert.match(driver, /isWearExerciseDefinitelyNotOwned\(status\)/);
+  assert.match(driver, /isWearExerciseUserEnded\(info\.endReason\)/);
+  assert.match(driver, /checkSelfPermission\(Manifest\.permission\.ACCESS_FINE_LOCATION\)!=PackageManager\.PERMISSION_GRANTED\)\{done\(false\);return@idle\}/);
+  assert.ok(driver.indexOf("checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)") < driver.indexOf("gps.requestLocationUpdates("));
+  assert.match(driver, /catch\(e:SecurityException\)\{done\(false\);return@idle\}/);
+  assert.doesNotMatch(driver, /ExerciseTrackedStatus\.[A-Z]|ExerciseEndReason\.[A-Z]|SuppressLint/);
 });
