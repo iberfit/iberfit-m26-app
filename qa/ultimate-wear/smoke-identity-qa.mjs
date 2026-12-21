@@ -1,6 +1,5 @@
 // Real synthetic QA identities. Never logs credentials, JWTs or receipt payloads.
 import { randomBytes, randomUUID, createHash, createPublicKey, verify } from 'node:crypto';
-import {recoverPublicQaCandidates} from './recover-identity-public-pin.mjs';
 const REF='gjztkdwfmunnzhtvxrsu', BASE='https://'+REF+'.supabase.co', CLIENT='57f56a87-d04e-47d5-b1cc-8d4939d7c804';
 const check=(v,c)=>{if(!v)throw Error('WEAR_IDENTITY_QA_'+c)};
 const key=process.env.M26_SUPABASE_PUBLISHABLE_KEY;
@@ -32,19 +31,17 @@ try{
  check(old.status===403,'LEGACY_HTTP_'+old.status);
  const denial=await old.json();check(denial?.code==='CL360_BINDING_DENIED','LEGACY_DENIAL_BODY');
  console.log('WEAR_IDENTITY_QA_LEGACY_DENIED_'+old.status);
+ const deniedEdge=await edge(request,b.token);
+ check(deniedEdge.status===403,'EDGE_FOREIGN_HTTP_'+deniedEdge.status);
+ check((await deniedEdge.json())?.code==='CL360_BINDING_DENIED','EDGE_FOREIGN_BODY');
  const signed=await edge(request,a.token);
  {
   check(signed.status===200,'EDGE_HTTP_'+signed.status);
   const p=await signed.json();
   const spki=Buffer.from(process.env.IBERFIT_CL360_BINDING_SPKI||'','base64'),pin=process.env.IBERFIT_CL360_BINDING_PIN_SHA256;
-  // Diagnostic only: candidates are not trusted until independently matched against the existing Supabase secret digests. Never output message, signature or session.
-  if(!spki.length&&!pin){
-   for(const candidate of recoverPublicQaCandidates(p.message,p.signature))console.log('WEAR_QA_PUBLIC_PIN_CANDIDATE '+candidate.spki+' '+candidate.pin);
-   throw Error('WEAR_IDENTITY_QA_VERIFY_PIN');
-  }
   check(/^[a-f0-9]{64}$/.test(pin||'')&&createHash('sha256').update(spki).digest('hex')===pin,'VERIFY_PIN');
   const publicKey=createPublicKey({key:spki,format:'der',type:'spki'}),f=p.message?.split('|');
-  check(publicKey.asymmetricKeyType==='ec'&&publicKey.asymmetricKeyDetails?.namedCurve==='prime256v1'&&f?.length===8&&f.slice(0,6).join('|')===['IBERFIT_NATIVE_BINDING_V1',REF,a.claims.sub,CLIENT,a.claims.session_id,challenge].join('|')&&/^\d+$/.test(f[6])&&Number(f[7])-Number(f[6])===60000&&/^[a-f0-9]{128}$/.test(p.signature||'')&&verify('sha256',Buffer.from(p.message),{key:publicKey,dsaEncoding:'ieee-p1363'},Buffer.from(p.signature,'hex')),'EDGE_SIGNATURE');
+  check(publicKey.asymmetricKeyType==='ec'&&publicKey.asymmetricKeyDetails?.namedCurve==='prime256v1'&&f?.length===8&&f.slice(0,6).join('|')===['IBERFIT_NATIVE_BINDING_V1',REF,a.claims.sub,CLIENT,a.claims.session_id,challenge].join('|')&&/^\d+$/.test(f[6])&&Number(f[7])-Number(f[6])===60000&&Math.abs(Date.now()-Number(f[6]))<=30000&&Number(f[7])>Date.now()&&/^[a-f0-9]{128}$/.test(p.signature||'')&&verify('sha256',Buffer.from(p.message),{key:publicKey,dsaEncoding:'ieee-p1363'},Buffer.from(p.signature,'hex')),'EDGE_SIGNATURE');
   console.log('WEAR_IDENTITY_QA_EDGE_SIGNED_REAL_SESSION_PASS');
  }
 
