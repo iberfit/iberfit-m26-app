@@ -108,3 +108,12 @@ test('hosted browser entry requires dual flags and exact QA identity before usin
  assert.ok(app.includes('qa.rc74.client-a@iberfit.cl'));
  assert.ok(app.includes('qa.rc74.coach@iberfit.cl'));
 });
+
+test('exclusive QA owner uses canonical consent without legacy commit',async()=>{
+ const s={...owner,clientId:'57f56a87-d04e-47d5-b1cc-8d4939d7c804'};
+ const calls=[];const f=setup({getScope:()=>s,fetchImpl:async(url,opts)=>{calls.push({url,opts});return response({...grant(),clientId:s.clientId});}});
+ assert.equal((await f.api.grant()).allowed,false);
+ assert.equal(calls[0].url,runtime.url+'/rest/v1/rpc/iberfit_wear_consent_read_v1');
+ await assert.rejects(f.api.commit({clientId:s.clientId,items:[]}),/DENIED/);
+ assert.equal(calls.length,1);
+});

@@ -10,4 +10,4 @@ pg=(psql -X -w -v ON_ERROR_STOP=1)
 "${pg[@]}" -f backend/originals/connected-live360-postgres-fixture.sql -f backend/originals/connected-live360-postgres-candidate.sql -f tests/guided-fixture.sql
 for f in ../ultimate-guided-authority/qa-originals/*.sql; do "${pg[@]}" -f "$f"; done
 "${pg[@]}" -c "REVOKE ALL ON FUNCTION private.cl360_gateway_v1(text,jsonb),public.iberfit_free_activity_v1(text,jsonb),private.iberfit_u60_occurrence_detail_v1(uuid,uuid),public.iberfit_occurrence_detail_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.iberfit_occurrence_detail_v1(uuid,uuid) TO authenticated;"
-"${pg[@]}" -f backend/identity-scope-review.sql -f tests/guided-pg.sql
+"${pg[@]}" -f backend/identity-scope-review.sql -f tests/guided-pg.sql -f backend/consent-read-scope-qa.sql -f tests/consent-read-pg.sql
