@@ -9,6 +9,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import cl.iberfit.m26.wear.experience.*
+import cl.iberfit.nativebridge.runtime.IBERFITWearQaDurableSelection
 import java.util.concurrent.Executors
 
 /** Actual QA foreground identity and link owner. Reuses the existing pinned
@@ -17,7 +18,7 @@ import java.util.concurrent.Executors
 internal class WearAccountLinkHost(private val activity:Activity, private val selected:()->String?) {
     private val main=Handler(Looper.getMainLooper())
     private val worker=Executors.newSingleThreadExecutor()
-    private val prefs=activity.getSharedPreferences("iberfit_wear_account_consent_qa_v1",android.content.Context.MODE_PRIVATE)
+    private val consentStore=IBERFITWearQaDurableSelection(activity,"iberfit_wear_account_consent_qa_v1")
     private val pin=WearAccountProofWire.Verifier.pinned(activity.getString(R.string.cl360_binding_public_spki),
         activity.getString(R.string.cl360_binding_pin_sha256))
     private val status=TextView(activity)
@@ -41,14 +42,17 @@ internal class WearAccountLinkHost(private val activity:Activity, private val se
         fun close(){proofPort.close();linkPort.close();proof.retire();link.retire()}
     }
     private fun approved(peer:String,a:WearAccountProofWire.Account)=runCatching{
-        prefs.getString("scope",null)==WearAccountConsentFingerprint.of(peer,a)
+        consentStore.load()==WearAccountConsentFingerprint.of(peer,a)
     }.getOrDefault(false)
     private fun current(a:Attempt)=visible&&active===a&&runCatching{selected()==a.peer}.getOrDefault(false)
     fun mount(root:LinearLayout){if(pin!=null){root.addView(status);root.addView(button)}}
     fun resume(){if(destroyed)return;visible=true;status.text=if(selected()==null)"Autoriza primero tu teléfono." else "Abre IBERFIT en tu teléfono para vincular tu cuenta."}
     fun pause(){visible=false;stop("Vinculación en pausa.")}
-    fun peerChanged(){stop("Autoriza tu cuenta en el teléfono.");prefs.edit().remove("scope").apply()}
-    fun destroy(){if(destroyed)return;destroyed=true;pause();worker.shutdownNow()}
+    fun peerChanged(){stop("Autoriza tu cuenta en el teléfono.");if(!consentStore.clear())status.text="No se pudo retirar la autorización. Inténtalo de nuevo."}
+    fun destroy(){if(destroyed)return;destroyed=true;pause();worker.shutdownNow();
+        (status.parent as? android.view.ViewGroup)?.removeView(status)
+        (button.parent as? android.view.ViewGroup)?.removeView(button)
+    }
     private fun submit(run:()->Unit){runCatching{worker.execute{run()}}}
     private fun stop(message:String){
         val old=active;active=null;main.removeCallbacks(tick);dialog?.dismiss();dialog=null
@@ -101,7 +105,7 @@ internal class WearAccountLinkHost(private val activity:Activity, private val se
         a.offerPresented=true
         main.post{
             if(!current(a)||a.proof.candidate()!==offer)return@post
-            if(prefs.getString("scope",null)!=null){
+            if(consentStore.load()!=null){
                 stop("Esta cuenta es distinta. Retira la autorización anterior para vincularla.");return@post
             }
             dialog=AlertDialog.Builder(activity).setTitle("Vincular tu cuenta")
@@ -109,10 +113,10 @@ internal class WearAccountLinkHost(private val activity:Activity, private val se
                 .setPositiveButton("Confirmar"){_,_->
                     if(current(a)&&a.proof.candidate()===offer)submit{
                         if(!current(a)||a.proof.candidate()!==offer)return@submit
-                        if(!prefs.edit().putString("scope",WearAccountConsentFingerprint.of(offer.peer,offer.account)).commit()){
+                        if(!consentStore.save(WearAccountConsentFingerprint.of(offer.peer,offer.account))){
                             fail(a,"No se pudo guardar tu autorización.");return@submit
                         }
-                        if(!current(a)){prefs.edit().remove("scope").commit();return@submit}
+                        if(!current(a)){consentStore.clear();return@submit}
                         activate(a,offer)
                     }
                 }.setNegativeButton("Ahora no"){_,_->if(current(a))stop("Vinculación cancelada.")}

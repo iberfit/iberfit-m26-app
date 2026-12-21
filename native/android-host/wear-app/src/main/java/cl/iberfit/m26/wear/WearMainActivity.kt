@@ -146,7 +146,6 @@ class WearMainActivity : Activity() {
             } })
             root.addView(Button(this).apply { text = "Retirar autorización"; setOnClickListener { forgetPhone() } })
             refreshPairingStatus()
-            accountLink=WearAccountLinkHost(this,consent::load).also{it.mount(root)}
         }
         mountRoot = root
         setContentView(if (consent.enabled()) ScrollView(this).apply { addView(root) } else root)
@@ -158,7 +157,9 @@ class WearMainActivity : Activity() {
         pairingVisible = true
         if (::mountRoot.isInitialized) WearAutonomousMount.activityResumed(this, mountRoot)
         refreshPairingStatus()
-        accountLink?.resume()
+        if(consent.enabled()&&::mountRoot.isInitialized&&accountLink==null) {
+            accountLink=WearAccountLinkHost(this,consent::load).also{it.mount(mountRoot);it.resume()}
+        }
 
         if (::status.isInitialized) {
             updatePermissionStatus()
@@ -167,15 +168,13 @@ class WearMainActivity : Activity() {
 
     override fun onPause() {
         pairingVisible = false
-        accountLink?.pause()
         pairingRevision++
+        accountLink?.destroy(); accountLink=null
         WearAutonomousMount.activityPaused(this)
         pairingDialog?.dismiss()
         pairingDialog = null
         super.onPause()
     }
-
-    override fun onDestroy() { accountLink?.destroy(); accountLink=null; super.onDestroy() }
 
     private fun ensureHealthPermissions() {
         if (!hasHeartRatePermission()) {
