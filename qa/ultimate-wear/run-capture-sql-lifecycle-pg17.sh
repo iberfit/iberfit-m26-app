@@ -33,11 +33,21 @@ grep -Fq 'depends on' "$stage/dependency.log" || { cat "$stage/dependency.log" >
 [[ "$("${pg[@]}" -Atc "SELECT to_regnamespace('iberfit_capture_authority') IS NULL AND to_regnamespace('iberfit_capture_broker') IS NULL AND NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='iberfit_capture_worker')")" == t ]]
 [[ "$("${pg[@]}" -Atc "SELECT pg_catalog.pg_get_functiondef('private.cl360_gateway_v1(text,jsonb)'::regprocedure)")" == "$gateway_before" ]]
 "${pg[@]}" -f "$stage/install-disabled.sql"
+# Additive history fence is reversible before any use and leaves the original
+# gateway and history untouched. Reinstall to prove no stale dependencies.
+"${pg[@]}" -f final-release/autonomy/server/history-admission-fence-qa.sql
+"${pg[@]}" -f capture-sql/rollback-history-fence-preuse.sql
+[[ "$("${pg[@]}" -Atc "SELECT count(*)=0 FROM pg_trigger WHERE tgname IN ('capture_history_admission_lock','capture_history_admission_at_commit','capture_reservation_history_guard')")" == t ]]
+"${pg[@]}" -f final-release/autonomy/server/history-admission-fence-qa.sql
 # A previously activated installation remains forward-only, even with no captures.
 "${pg[@]}" -c 'UPDATE iberfit_capture_authority.activation SET enabled=true,legacy_fenced=true; UPDATE iberfit_capture_authority.activation SET enabled=false,legacy_fenced=false,ever_opened=false'
 [[ "$("${pg[@]}" -Atc 'SELECT ever_opened FROM iberfit_capture_authority.activation')" == t ]]
 if "${pg[@]}" -f "$stage/rollback-preuse.sql" >"$stage/used.log" 2>&1; then
   echo 'CAPTURE_ROLLBACK_AFTER_ACTIVATION_UNEXPECTED_SUCCESS' >&2;exit 1
 fi
-grep -Fq 'CAPTURE_ROLLBACK_USED_FORWARD_ONLY' "$stage/used.log" || { cat "$stage/used.log" >&2; exit 1; }
+grep -Fq 'CAPTURE_ROLLBACK_USED_FORWARD_ONLY' "$stage/used.log"
+if "${pg[@]}" -f capture-sql/rollback-history-fence-preuse.sql >"$stage/fence-used.log" 2>&1; then
+  echo 'CAPTURE_FENCE_ROLLBACK_AFTER_ACTIVATION_UNEXPECTED_SUCCESS' >&2;exit 1
+fi
+grep -Fq 'CAPTURE_FENCE_ROLLBACK_USED_FORWARD_ONLY' "$stage/fence-used.log" || { cat "$stage/used.log" >&2; exit 1; }
 echo 'CAPTURE_ATOMIC_INSTALL_PREUSE_ROLLBACK_AND_FORWARD_ONLY_PASS'
