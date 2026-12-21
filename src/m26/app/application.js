@@ -2271,6 +2271,7 @@ export async function createM26Application({root=document.querySelector('#app'),
           const actor=store.getSessionActorSnapshot().identity;
           return freeActivityPilotAllowed()&&actor.id===session?.user?.id?{role:'client',ownerId:actor.id,clientId:actor.clientId}:null;
         },canStart:()=>!sessionUi&&!datedUi?.hasBlockingWorkout(),getCatalog:()=>catalog,autoArchiveFinished:true,
+          exclusiveSportMode:runtimeConfig?.connectedLive360WearExclusiveQaPilot===true&&store.getSessionActorSnapshot().identity?.clientId==='57f56a87-d04e-47d5-b1cc-8d4939d7c804',
           recoveryFactory:options=>createFreeActivityPilotRecovery({...options,projectRef:runtime.projectRef}),
           sensorBridgeFactory:()=>freeActivityPilotAllowed()?createFreeActivityNativeBleBridge():null,
           historySyncFactory:freeActivityRpcQaAvailable(runtime,runtimeConfig?.connectedLive360HistoryQaCertified)?options=>{

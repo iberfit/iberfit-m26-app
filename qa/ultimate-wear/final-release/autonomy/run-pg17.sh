@@ -10,3 +10,7 @@ pg=(psql -X -w -v ON_ERROR_STOP=1)
 "${pg[@]}" -c 'REVOKE ALL ON FUNCTION private.cl360_gateway_v1(text,jsonb) FROM PUBLIC,anon,authenticated,service_role'
 for f in ultimate-authority/server/reservation-review.sql ultimate-reservation/server/recovery-review.sql ultimate-bound-recovery/server/bound-recovery-review.sql ultimate-completion/server/completion-review.sql ultimate-bilateral/server/bilateral-review.sql ultimate-bilateral-recovery/server/recovery-review.sql; do "${pg[@]}" -f "../../$f"; done
 "${pg[@]}" -f server/capture-canonical-review.sql -f server/history-admission-fence-qa.sql -f tests/capture-pg.sql
+
+# Certify the scoped strict guard separately: canonical completion still works, unreserved outdoor writes fail.
+"${pg[@]}" -f server/exclusive-outdoor-history-fence-qa.sql -f tests/capture-pg.sql -f ../../capture-sql/rollback-exclusive-outdoor-fence-preuse.sql
+echo 'CAPTURE_EXCLUSIVE_OUTDOOR_FENCE_PG17_PASS'

@@ -47,7 +47,7 @@ test('exclusive WebView prevents legacy outdoor capture but preserves finish and
  const panel=read('src/m26/activities/free-activity-panel.js');
  assert.match(native,/setGeolocationEnabled\(false\)/);
  assert.match(native,/addDocumentStartJavaScript[\s\S]*?__IBERFIT_EXCLUSIVE_SPORT_QA__/);
- assert.match(panel,/scope\.__IBERFIT_EXCLUSIVE_SPORT_QA__===true&&GPS\.has/);
+ assert.match(panel,/scope\.__IBERFIT_EXCLUSIVE_SPORT_QA__===true\|\|exclusiveSportMode===true\)\&\&GPS\.has/);
  assert.match(panel,/\['start','resume'\]\.includes\(action\)&&exclusiveSport\(\)/);
  assert.match(panel,/action==='finish'&&\['active','paused'\]/);
 });

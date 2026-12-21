@@ -27,9 +27,9 @@ export function freeActivitySportMetrics(s){
 export const freeActivityPilotHost=()=>'<section class="m26-panel m26-free-activity" data-free-activity-host aria-label="Entrenamiento libre"></section>';
 /** QA-only surface. Local recovery is explicit, encrypted and never described
  * as a server save. Native sensor capture is optional and restricted to the QA host. */
-export function createFreeActivityPanel({root,getIdentity,canStart=()=>true,getCatalog=()=>null,recoveryFactory=null,sensorBridgeFactory=null,historySyncFactory=null,autoArchiveFinished=false,scope=globalThis,geo=scope.navigator?.geolocation,clock=()=>scope.performance.now(),wallClock=()=>Date.now(),newId=()=>scope.crypto.randomUUID()}={}){
+export function createFreeActivityPanel({root,getIdentity,canStart=()=>true,getCatalog=()=>null,recoveryFactory=null,sensorBridgeFactory=null,historySyncFactory=null,autoArchiveFinished=false,exclusiveSportMode=false,scope=globalThis,geo=scope.navigator?.geolocation,clock=()=>scope.performance.now(),wallClock=()=>Date.now(),newId=()=>scope.crypto.randomUUID()}={}){
   let activity=null,owner=null,sport='running',trackLocation=false,gpsStatus='off',location=null,timer=null,disposed=false,host=null,message='',recovery=null,recoveryOwner=null,unlocked=false,busy=false,saveState='locked',lastSave=-Infinity,retiring=Promise.resolve(),sensor=null,sensorBridge=null,sensorStatus='off',sensorWaitingSince=0,closing=null,historyRows=null,historyLimit=10,historyDays=28,historyError=false,historySync=null,historyRemote=null,syncStatus=null,archived=false,cloudState=null,cloudRequest=null;
-  const exclusiveSport=()=>scope.__IBERFIT_EXCLUSIVE_SPORT_QA__===true&&GPS.has(activity?.snapshot().sport??sport);
+  const exclusiveSport=()=>(scope.__IBERFIT_EXCLUSIVE_SPORT_QA__===true||exclusiveSportMode===true)&&GPS.has(activity?.snapshot().sport??sport);
   const current=()=>!disposed&&getIdentity()?.role==='client';
   const owned=()=>current()&&same(owner,getIdentity());
   const visible=()=>scope.document?.visibilityState!=='hidden'&&host?.isConnected;

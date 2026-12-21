@@ -167,6 +167,8 @@ jobs:
           M26_QA_ONLY: 'true'
           # Only visible to QA synthetic Client A; SQL backend flag remains independently OFF.
           M26_QA_CLIENT_A_FREE_HISTORY_PILOT: 'true'
+          # Exclusive synthetic QA pairing and history only; legacy capture and broker activation remain independently closed.
+          M26_CL360_WEAR_EXCLUSIVE_QA_PILOT: 'true'
         run: node scripts/generate_rc74_4_runtime_config.mjs
 
       - name: Seal exact Canary surface

@@ -83,6 +83,15 @@ BEGIN
  summary:=summary||jsonb_build_object('activityId',s2->>'activity');
  hx:=encode(sha256(convert_to('["IBERFIT|free-activity-owner-summary|v1","'||p||'","'||a||'",'||private.cl360_canonical_v1(summary,c,(s2->>'activity')::uuid)||']','UTF8')),'hex');
  item:=jsonb_build_object('activityId',s2->>'activity','summary',summary,'digest',hx);
+ IF to_regprocedure('iberfit_capture_authority.assert_exclusive_outdoor_history()') IS NOT NULL THEN
+  BEGIN
+   PERFORM private.cl360_gateway_v1('commit',jsonb_build_object('clientId',c,'consentRevision',2,'items',jsonb_build_array(item)));
+   SET CONSTRAINTS ALL IMMEDIATE;
+   RAISE EXCEPTION 'TEST_UNRESERVED_LEGACY_BYPASS';
+  EXCEPTION WHEN insufficient_privilege THEN
+   IF SQLERRM<>'CAPTURE_EXCLUSIVE_HISTORY_REQUIRED' THEN RAISE; END IF;
+  END;
+ ELSE
  PERFORM private.cl360_gateway_v1('commit',jsonb_build_object('clientId',c,'consentRevision',2,'items',jsonb_build_array(item)));
  SET CONSTRAINTS ALL IMMEDIATE;
  BEGIN
@@ -91,6 +100,7 @@ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN
   IF SQLERRM<>'CAPTURE_HISTORY_ALREADY_EXISTS' THEN RAISE; END IF;
  END;
+ END IF;
  SET CONSTRAINTS ALL DEFERRED;
  IF pg_catalog.has_function_privilege('authenticated','iberfit_capture_authority.canonical_write(jsonb,jsonb,text,jsonb)','EXECUTE')
  OR pg_catalog.has_function_privilege('anon','iberfit_capture_authority.canonical_context(jsonb)','EXECUTE')
