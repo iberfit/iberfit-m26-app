@@ -1,4 +1,4 @@
-name: IBERFIT Capture QA Credential Provisioning
+name: IBERFIT Capture QA Disabled Runtime Smoke
 on:
   push:
     branches: [review/ultimate-wear-qa-package-20261220]
@@ -9,8 +9,9 @@ concurrency:
   group: iberfit-capture-qa-credential-provision
   cancel-in-progress: false
 jobs:
-  provision-disabled-qa:
+  smoke-disabled-qa:
     if: github.repository == 'iberfit/iberfit-m26-app' && github.actor == 'iberfit' && github.run_attempt == 1
+    environment: m26-canary-readonly
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -18,17 +19,11 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
-      - name: Verify one-time provisioning guards without network
-        run: node --test qa/ultimate-wear/provision-capture-qa.test.mjs
-      - name: Provision disabled QA-only broker credentials, never log private material
+      - name: Verify private-key-free public pin artifacts
+        run: node --test tests/m26_connected_live360_native_capture_signers.test.mjs
+      - name: Certify authenticated disabled broker response, no sporting writes
         env:
-          CAPTURE_PROJECT_REF: 'gjztkdwfmunnzhtvxrsu'
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           M26_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_XiGDwcrOUiJytgZaQCpzlA_GkPlXS8F'
-        run: node qa/ultimate-wear/provision-capture-qa.mjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: iberfit-capture-qa-public-pins-${{ github.run_id }}
-          path: CAPTURE_QA_PUBLIC_PINS.json
-          if-no-files-found: error
-          retention-days: 30
+          M26_QA_CLIENT_A_EMAIL: ${{ secrets.M26_QA_CLIENT_A_EMAIL }}
+          M26_QA_CLIENT_A_PASSWORD: ${{ secrets.M26_QA_CLIENT_A_PASSWORD }}
+        run: node qa/ultimate-wear/smoke-capture-qa-disabled.mjs

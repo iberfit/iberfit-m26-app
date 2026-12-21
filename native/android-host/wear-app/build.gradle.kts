@@ -50,6 +50,10 @@ android {
     }
 
     sourceSets {
+        getByName("debug") {
+            kotlin.directories.addAll(listOf("../shared-debug/java"))
+            res.srcDir("../shared-debug/res")
+        }
         getByName("main") {
             kotlin.directories.addAll(
                 listOf(
