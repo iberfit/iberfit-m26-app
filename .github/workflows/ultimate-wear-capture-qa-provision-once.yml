@@ -1,0 +1,34 @@
+name: IBERFIT Capture QA Credential Provisioning
+on:
+  push:
+    branches: [review/ultimate-wear-qa-package-20261220]
+    paths: ['.github/workflows/ultimate-wear-capture-qa-provision-once.yml']
+permissions:
+  contents: read
+concurrency:
+  group: iberfit-capture-qa-credential-provision
+  cancel-in-progress: false
+jobs:
+  provision-disabled-qa:
+    if: github.repository == 'iberfit/iberfit-m26-app' && github.actor == 'iberfit' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Verify one-time provisioning guards without network
+        run: node --test qa/ultimate-wear/provision-capture-qa.test.mjs
+      - name: Provision disabled QA-only broker credentials, never log private material
+        env:
+          CAPTURE_PROJECT_REF: 'gjztkdwfmunnzhtvxrsu'
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          M26_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.M26_SUPABASE_PUBLISHABLE_KEY }}
+        run: node qa/ultimate-wear/provision-capture-qa.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iberfit-capture-qa-public-pins-${{ github.run_id }}
+          path: CAPTURE_QA_PUBLIC_PINS.json
+          if-no-files-found: error
+          retention-days: 30
