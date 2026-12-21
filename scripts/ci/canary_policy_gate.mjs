@@ -281,6 +281,8 @@ const SPECIALIZED_GATES=Object.freeze([
    "tests/m26_connected360_qa_session_transport.test.mjs",
    "tests/m26_connected360_qa_native_import.test.mjs",
    "tests/m26_connected360_native_consent_generation.test.mjs",
+   "native/android-host/shared-debug/**",
+   "qa/ultimate-wear/capture-qa-public-pins.json",
    ".github/workflows/connected360-android-native-qa.yml",
   ],
   checks:["android-health-connect-library","android-existing-phone-host"]},
