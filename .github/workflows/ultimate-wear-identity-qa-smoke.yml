@@ -1,5 +1,6 @@
 name: IBERFIT Wear QA Real Identity Scope
 on:
+  workflow_dispatch:
   push:
     branches: [review/ultimate-wear-qa-package-20261220]
     paths: ['.github/workflows/ultimate-wear-identity-qa-smoke.yml', 'qa/ultimate-wear/smoke-identity-qa.mjs']
@@ -10,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   smoke-identity-qa:
-    if: github.repository == 'iberfit/iberfit-m26-app' && github.actor == 'iberfit' && github.run_attempt == 1
+    if: github.repository == 'iberfit/iberfit-m26-app' && github.actor == 'iberfit' && github.ref == 'refs/heads/review/ultimate-wear-qa-package-20261220' && github.run_attempt == 1
     environment: m26-canary-readonly
     runs-on: ubuntu-24.04
     timeout-minutes: 5
