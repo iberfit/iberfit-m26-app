@@ -30,3 +30,37 @@ test('logout and page hide abort in-flight proof and suppress late replies',asyn
 test('missing port leaves existing history host unaffected',()=>{
  assert.equal(createWearAccountProofHost({scope:{}}),null)
 });
+
+const account='11111111-1111-4111-8111-111111111111',client='22222222-2222-4222-8222-222222222222',session='33333333-3333-4333-8333-333333333333';
+const authority={peer:'watch-a',channel:'44444444-4444-4444-8444-444444444444',device:'a'.repeat(64),side:'WATCH',account,client,session};
+const identity={project:'gjztkdwfmunnzhtvxrsu',account,client,session,device:authority.device,side:'WATCH'};
+const request={schema:SCHEMA,action:'broker',id:msg.id,authority,operation:'enroll-challenge',payload:{scope:identity,spki:'test-public-key'}};
+function brokerFixture(fetchImpl){
+ const scope=new EventTarget(),doc=new EventTarget(),sent=[];
+ scope.location={origin:'https://m26-canary.iberfit.cl'};doc.visibilityState='visible';
+ scope[CHANNEL]={onmessage:null,postMessage:raw=>sent.push(JSON.parse(raw))};
+ let owner={actorId:account,clientId:client},change;
+ const host=createWearAccountProofHost({scope,doc,currentScope:()=>owner,subscribeScope:fn=>{change=fn;return()=>{}},
+  issueProof:async()=>({}),bind:async()=>{},apiKey:'qa-public-key',getToken:()=> 'test-token',fetchImpl});
+ return {host,sent,gesture:async()=>{scope.dispatchEvent(new Event('m26:wear-proof-qa-gesture'));await Promise.resolve();await Promise.resolve()},
+  request:m=>scope[CHANNEL].onmessage({data:JSON.stringify(m)}),logout:()=>{owner=null;change()}};
+}
+test('broker lane only admits enrollment for current authenticated native owner',async()=>{
+ const nonce='b'.repeat(64),expires=1797840000000;
+ const result={message:['IBERFIT_CAPTURE_DEVICE_ENROLL_V1',...Object.values(identity),nonce,expires].join('|'),nonce,expires};
+ let calls=0;
+ const f=brokerFixture(async(url,options)=>{calls++;assert.equal(url,'https://gjztkdwfmunnzhtvxrsu.supabase.co/functions/v1/iberfit-capture-broker-v1');
+  assert.equal(options.headers.authorization,'Bearer test-token');assert.deepEqual(JSON.parse(options.body),{operation:request.operation,payload:request.payload});
+  return new Response(JSON.stringify(result))});
+ await f.request(request);assert.equal(calls,0);await f.gesture();
+ await f.request({...request,operation:'reserve'});await f.request({...request,authority:{...authority,account:session}});
+ assert.equal(calls,0);await f.request(request);assert.equal(calls,1);
+ assert.deepEqual(f.sent.at(-1),{schema:SCHEMA,action:'broker-result',id:msg.id,result});assert.ok(!JSON.stringify(f.sent).includes('test-token'));f.host.destroy();
+});
+test('disabled broker returns immediate failure and logout suppresses late receipt',async()=>{
+ const f=brokerFixture(async()=>new Response('{}',{status:503}));await f.gesture();await f.request(request);
+ assert.equal(f.sent.at(-1).action,'broker-error');f.host.destroy();
+ let resolve,signal;const g=brokerFixture(async(_,opts)=>{signal=opts.signal;return new Promise(r=>{resolve=r})});
+ await g.gesture();const work=g.request(request);assert.ok(signal);g.logout();assert.equal(signal.aborted,true);resolve(new Response('{}'));await work;
+ assert.ok(!g.sent.some(x=>x.action==='broker-result'));g.host.destroy();
+});

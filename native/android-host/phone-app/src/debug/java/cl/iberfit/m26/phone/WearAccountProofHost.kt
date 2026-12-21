@@ -1,6 +1,8 @@
 package cl.iberfit.m26.phone
 
 import android.content.Context
+import android.app.Activity
+import android.app.AlertDialog
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -13,6 +15,8 @@ import cl.iberfit.m26.wear.experience.WearAccountProofWire
 import cl.iberfit.m26.wear.experience.WearBoundLinkWire
 import cl.iberfit.m26.wear.experience.WearLinkWire
 import cl.iberfit.m26.wear.experience.WearPhoneLink
+import cl.iberfit.m26.wear.experience.WearDeviceApprovalWire
+import cl.iberfit.m26.wear.experience.WearCaptureRelayLane
 import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
@@ -35,6 +39,8 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
         private const val SCHEMA = "iberfit.wear.account-proof.host.v1"
     }
     private val app = context.applicationContext
+    private val activity=context as? Activity
+    private var approvalDialog:AlertDialog?=null
     private val selected = Connected360WearQaPreference(app)
     private val radio = Wearable.getMessageClient(app)
     private val main = Handler(Looper.getMainLooper())
@@ -49,9 +55,14 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
         val proof:WearRenewingAccountProof,val link:WearPhoneLink,
         val account:WearAccountProofWire.Account) {
         @Volatile var issued=false
+        @Volatile var approved:WearDeviceApprovalWire.Candidate?=null
+        @Volatile var requested:WearDeviceApprovalWire.Candidate?=null
+        var broker:WearCapturePhoneRelay?=null
     }
     @Volatile private var live:Live?=null
     @Volatile private var pending:Pending?=null
+    private data class BrokerPending(val id:String,val latch:CountDownLatch=CountDownLatch(1),@Volatile var result:ByteArray?=null)
+    @Volatile private var brokerPending:BrokerPending?=null
     private var armedUntil=0L
     private var armedPeer:String?=null
     @Volatile private var destroyed=false
@@ -66,13 +77,22 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
                     if(target!==view||!Connected360OriginGate.trusted(sourceOrigin.scheme,sourceOrigin.host,
                         sourceOrigin.port,sourceOrigin.userInfo,isMainFrame,false))return
                     val raw=message.data?:return
-                    if(raw.length>1024)return
+                    if(raw.length>8192)return
                     val m=runCatching{JSONObject(raw)}.getOrNull()?:return
                     if(m.optString("schema")!=SCHEMA)return
                     when(m.optString("action")){
                         "retire" -> if(m.length()==2)retire()
                         "ready" -> if(m.length()==2)ready(replyProxy)
+                        "broker-result" -> {
+                            val p=brokerPending?:return
+                            if(m.length()!=4||m.optString("id")!=p.id)return
+                            val result=m.optJSONObject("result")?.toString()?.toByteArray(Charsets.UTF_8)
+                            if(result!=null&&result.size in 2..4096)p.result=result
+                            p.latch.countDown()
+                        }
+                        "broker-error" -> {if(m.length()==3&&m.optString("id")==brokerPending?.id)brokerPending?.latch?.countDown()}
                         "result" -> {
+                            if(raw.length>1024)return
                             val p=pending?:return
                             if(m.optString("id")!=p.id||m.length()!=5)return
                             val envelope=runCatching{WearAccountProofWire.Envelope(m.getString("message"),m.getString("signature"))}.getOrNull()
@@ -109,8 +129,57 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
         val bound=Live(peer,receipt,proxy,relay,proof,link,
             WearAccountProofWire.Account(receipt.ownerId,receipt.clientId,receipt.sessionId))
         instance=bound;live=bound
+        bound.broker=WearCapturePhoneRelay(app,{brokerBinding(bound)},{current(bound)}){peer,channel,op,json,guard->
+            brokerExchange(bound,peer,channel,op,json,guard)
+        }.also{it.start()}
     }
     private fun current(b:Live)=live===b&&selected.load()==b.peer&&verifier.currentLinkReceipt(b.receipt)!=null
+    private fun brokerBinding(b:Live):WearCaptureRelayLane.Binding?=runCatching{
+        val approved=b.approved?:return null
+        val link=b.link.binding()?:return null
+        if(!current(b)||link.peer!=b.peer||link.channel!=approved.channel)return null
+        WearCaptureRelayLane.Binding(link.peer,link.channel)
+    }.getOrNull()
+    private fun approveDevice(b:Live,c:WearDeviceApprovalWire.Candidate){
+        if(!current(b)||!visible()||b.link.binding()?.channel!=c.channel||b.requested!=null)return
+        val a=activity?:return
+        if(a.isFinishing||a.isDestroyed)return
+        b.requested=c
+        approvalDialog=AlertDialog.Builder(a).setTitle("Vincular reloj")
+            .setMessage("Comprueba que el código coincide con el mostrado en tu reloj: "+c.code())
+            .setPositiveButton("Coincide"){_,_->
+                if(current(b)&&visible()&&b.link.binding()?.channel==c.channel&&b.requested==c){
+                    b.approved=c
+                    runCatching{radio.sendMessage(b.peer,WearDeviceApprovalWire.REPLY,c.encode())}
+                }
+            }.setNegativeButton("Cancelar"){_,_->b.requested=null}
+            .setOnCancelListener{b.requested=null}.create()
+        approvalDialog?.show()
+    }
+    /** Enrollment only until the service owner and legacy START fence are certified. */
+    private fun brokerExchange(b:Live,peer:String,channel:String,op:String,json:ByteArray,guard:()->Boolean):ByteArray? {
+        if(op !in setOf("enroll-challenge","enroll-finish")||!guard()||!current(b)||brokerPending!=null)return null
+        val candidate=b.approved?:return null
+        val payload=runCatching{JSONObject(json.toString(Charsets.UTF_8))}.getOrNull()?:return null
+        val scope=payload.optJSONObject("scope")?:return null
+        if(scope.length()!=6||scope.optString("project")!=WearAccountProofWire.PROJECT||scope.optString("account")!=b.account.owner||
+            scope.optString("client")!=b.account.client||scope.optString("session")!=b.account.session||
+            scope.optString("side")!="WATCH"||scope.optString("device")!=candidate.pin||candidate.channel!=channel||peer!=b.peer)return null
+        val p=BrokerPending(UUID.randomUUID().toString());brokerPending=p
+        val authority=JSONObject().put("peer",peer).put("channel",channel).put("device",candidate.pin).put("side","WATCH")
+            .put("account",b.account.owner).put("client",b.account.client).put("session",b.account.session)
+        try{
+            if(!main.post{
+                if(guard()&&current(b)&&visible()&&brokerPending===p)runCatching{
+                    b.proxy.postMessage(JSONObject().put("schema",SCHEMA).put("action","broker")
+                        .put("id",p.id).put("authority",authority).put("operation",op).put("payload",payload).toString())
+                }.onFailure{p.latch.countDown()}else p.latch.countDown()
+            })return null
+            if(!p.latch.await(15,TimeUnit.SECONDS)||!guard()||!current(b))return null
+            return p.result
+        }catch(_:InterruptedException){Thread.currentThread().interrupt();return null}
+        finally{if(brokerPending===p)brokerPending=null}
+    }
     private fun issue(b:Live?,client:String,nonce:String):WearAccountProofWire.Envelope? {
         if(b==null||!current(b)||pending!=null)return null
         val p=Pending(UUID.randomUUID().toString());pending=p
@@ -132,13 +201,17 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
         val limit=when(path){
             WearAccountProofWire.REQUEST_PATH->WearAccountProofWire.MAX_BYTES
             WearBoundLinkWire.REQUEST_PATH->WearBoundLinkWire.MAX_BYTES
+            WearDeviceApprovalWire.REQUEST->WearDeviceApprovalWire.MAX_BYTES
             else->return
         }
         if(event.sourceNodeId!=b.peer||event.data.size !in 1..limit)return
         val bytes=event.data.copyOf()
         runCatching{worker.execute{
             if(!current(b))return@execute
-            if(path==WearAccountProofWire.REQUEST_PATH){
+            if(path==WearDeviceApprovalWire.REQUEST){
+                val candidate=WearDeviceApprovalWire.decode(bytes)?:return@execute
+                main.post{approveDevice(b,candidate)}
+            }else if(path==WearAccountProofWire.REQUEST_PATH){
                 val reply=b.relay.receive(b.peer,path,bytes)?:return@execute
                 main.post{if(current(b)&&visible())reply.payload()?.let{raw->
                     b.issued=true
@@ -161,7 +234,9 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
     }
     fun retire(){
         armedPeer=null;armedUntil=0
-        val old=live;live=null;old?.let{it.relay.retire();it.link.retire();it.proof.retire()}
+        val old=live;live=null;old?.let{it.broker?.close();it.relay.retire();it.link.retire();it.proof.retire()}
+        approvalDialog?.dismiss();approvalDialog=null
+        brokerPending?.latch?.countDown();brokerPending=null
         pending?.latch?.countDown();pending=null
     }
     fun destroy(){retire();destroyed=true;radioReady=false;runCatching{radio.removeListener(this)};worker.shutdownNow();if(registered){WebViewCompat.removeWebMessageListener(view,CHANNEL);registered=false}}

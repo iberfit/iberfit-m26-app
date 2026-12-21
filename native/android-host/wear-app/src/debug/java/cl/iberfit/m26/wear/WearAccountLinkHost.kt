@@ -11,6 +11,10 @@ import android.widget.TextView
 import cl.iberfit.m26.wear.experience.*
 import cl.iberfit.nativebridge.runtime.IBERFITWearQaDurableSelection
 import java.util.concurrent.Executors
+import java.io.File
+import com.google.android.gms.wearable.MessageClient
+import com.google.android.gms.wearable.MessageEvent
+import com.google.android.gms.wearable.Wearable
 
 /** Actual QA foreground identity and link owner. Reuses the existing pinned
  * proof and link contracts. Persists only the exact peer/account consent
@@ -18,16 +22,18 @@ import java.util.concurrent.Executors
 internal class WearAccountLinkHost(private val activity:Activity, private val selected:()->String?) {
     private val main=Handler(Looper.getMainLooper())
     private val worker=Executors.newSingleThreadExecutor()
+    private val enrollmentWorker=Executors.newSingleThreadExecutor()
+    private val radio=Wearable.getMessageClient(activity.applicationContext)
     private val consentStore=IBERFITWearQaDurableSelection(activity,"iberfit_wear_account_consent_qa_v1")
     private val pin=WearAccountProofWire.Verifier.pinned(activity.getString(R.string.cl360_binding_public_spki),
         activity.getString(R.string.cl360_binding_pin_sha256))
     private val status=TextView(activity)
-    private val button=Button(activity).apply{text="Vincular cuenta";setOnClickListener{begin()}}
+    private val button=Button(activity).apply{text="Vincular cuenta";setOnClickListener{val a=active;if(a?.linked==true)prepareDevice(a)else begin()}}
     @Volatile private var visible=false
     @Volatile private var active:Attempt?=null
     private var dialog:AlertDialog?=null
     private var destroyed=false
-    private inner class Attempt(val peer:String,val started:Long) {
+    private inner class Attempt(val peer:String,val started:Long):MessageClient.OnMessageReceivedListener {
         val proof=WearWatchAccountProof(requireNotNull(pin),System::currentTimeMillis,SystemClock::elapsedRealtime,
             selected,{current(this)},{p,a->approved(p,a)})
         val link=WearWatchLink(SystemClock::elapsedRealtime,selected){current(this)&&proof.current()!=null}
@@ -36,10 +42,22 @@ internal class WearAccountLinkHost(private val activity:Activity, private val se
         val linkPort=WearSportDataLayerPort(activity,WearSportDataLayerPort.Side.WATCH,worker,
             WearSportDataLayerPort.Lane.LINK){source,path,raw->receiveLink(this,source,path,raw)}
         var requested=false // worker
-        var linked=false // worker
+        @Volatile var linked=false // worker
+        @Volatile var radioReady=false
+        @Volatile var candidate:WearDeviceApprovalWire.Candidate?=null
+        @Volatile var deviceKey:WearCaptureDeviceKey?=null
+        @Volatile var transport:WearCaptureBrokerTransport?=null
+        @Volatile var registering=false
+        var registrationStarted=false // worker
+        fun startRadio(){runCatching{radio.addListener(this).addOnSuccessListener{if(current(this))radioReady=true else radio.removeListener(this)}}}
+        override fun onMessageReceived(event:MessageEvent){
+            if(!current(this)||event.path!=WearDeviceApprovalWire.REPLY||event.sourceNodeId!=peer)return
+            val c=WearDeviceApprovalWire.decode(event.data)?:return
+            submit{if(current(this)&&candidate==c&&link.binding()?.channel==c.channel)acceptDevice(this,c)}
+        }
         var offerPresented=false // worker
         var activatedAt=0L // worker
-        fun close(){proofPort.close();linkPort.close();proof.retire();link.retire()}
+        fun close(){radioReady=false;runCatching{radio.removeListener(this)};transport?.close();proofPort.close();linkPort.close();proof.retire();link.retire()}
     }
     private fun approved(peer:String,a:WearAccountProofWire.Account)=runCatching{
         consentStore.load()==WearAccountConsentFingerprint.of(peer,a)
@@ -49,14 +67,14 @@ internal class WearAccountLinkHost(private val activity:Activity, private val se
     fun resume(){if(destroyed)return;visible=true;status.text=if(selected()==null)"Autoriza primero tu teléfono." else "Abre IBERFIT en tu teléfono para vincular tu cuenta."}
     fun pause(){visible=false;stop("Vinculación en pausa.")}
     fun peerChanged(){stop("Autoriza tu cuenta en el teléfono.");if(!consentStore.clear())status.text="No se pudo retirar la autorización. Inténtalo de nuevo."}
-    fun destroy(){if(destroyed)return;destroyed=true;pause();worker.shutdownNow();
+    fun destroy(){if(destroyed)return;destroyed=true;pause();worker.shutdownNow();enrollmentWorker.shutdownNow();
         (status.parent as? android.view.ViewGroup)?.removeView(status)
         (button.parent as? android.view.ViewGroup)?.removeView(button)
     }
     private fun submit(run:()->Unit){runCatching{worker.execute{run()}}}
     private fun stop(message:String){
         val old=active;active=null;main.removeCallbacks(tick);dialog?.dismiss();dialog=null
-        old?.close();status.text=message;button.isEnabled=true
+        old?.close();status.text=message;button.text="Vincular cuenta";button.isEnabled=true
     }
     private fun fail(a:Attempt,message:String){main.post{if(active===a)stop(message)}}
     private fun begin(){
@@ -65,7 +83,7 @@ internal class WearAccountLinkHost(private val activity:Activity, private val se
         stop("Comprobando tu cuenta…")
         val a=Attempt(peer,SystemClock.elapsedRealtime());active=a;button.isEnabled=false
         if(!a.proofPort.start()||!a.linkPort.start()){stop("No se pudo conectar. Inténtalo de nuevo.");return}
-        main.post(tick)
+        a.startRadio();main.post(tick)
     }
     private val tick=object:Runnable{
         override fun run(){
@@ -88,7 +106,8 @@ internal class WearAccountLinkHost(private val activity:Activity, private val se
                 }else{
                     val b=a.link.binding()
                     if(b!=null){
-                        if(!a.linked){a.linked=true;main.post{if(current(a))status.text="Cuenta vinculada de forma segura."}}
+                        if(!a.linked){a.linked=true;main.post{if(current(a)){status.text="Cuenta vinculada de forma segura.";button.text="Registrar reloj";button.isEnabled=true}}}
+                        if(a.registering&&!a.registrationStarted&&a.transport?.available()==true)registerDevice(a)
                         a.link.renewIfDue()?.let{sendLink(a,it,account)}
                     }else if(a.linked||a.activatedAt>0&&SystemClock.elapsedRealtime()-a.activatedAt>=15000L){fail(a,"Se perdió la conexión. Vuelve a vincular.");return@submit}
                     if(SystemClock.elapsedRealtime()-a.started>=75000L){fail(a,"Vuelve a conectar desde el teléfono.");return@submit}
@@ -96,6 +115,67 @@ internal class WearAccountLinkHost(private val activity:Activity, private val se
                 main.post{if(current(a))main.postDelayed(this,1000L)}
             }
         }
+    }
+    private fun prepareDevice(a:Attempt){
+        if(!current(a)||!a.linked||!a.radioReady||a.candidate!=null)return
+        button.isEnabled=false
+        status.text="Preparando vinculación del reloj…"
+        submit{
+            val account=a.proof.current()
+            val binding=a.link.binding()
+            if(!current(a)||account==null||binding==null){fail(a,"Vuelve a vincular tu cuenta.");return@submit}
+            val scope=account.scope()
+            val marker=File(activity.noBackupFilesDir,"wear-sign-v1-"+WearExclusiveCapture.sha(
+                listOf(scope.project,scope.account,scope.client).joinToString("|").toByteArray(Charsets.US_ASCII)))
+            val authorized={current(a)&&a.proof.current()==account&&a.link.binding()?.channel==binding.channel}
+            // A durable first-use marker is written BEFORE generating a key.
+            // Uncertain creation or missing previously marked key fails closed.
+            val key=WearCaptureDeviceKey.open(scope,WearExclusiveCapture.Side.WATCH,authorized){
+                runCatching{marker.createNewFile()}.getOrDefault(false)
+            }
+            if(key==null||!authorized()){fail(a,"No se pudo preparar el reloj de forma segura.");return@submit}
+            if(!marker.exists()&&!runCatching{marker.createNewFile()}.getOrDefault(false)){
+                fail(a,"No se pudo guardar la vinculación.");return@submit
+            }
+            val c=WearDeviceApprovalWire.Candidate(binding.channel,key.pin)
+            a.deviceKey=key;a.candidate=c
+            main.post{if(current(a)){
+                status.text="Comprueba este código en tu teléfono: "+c.code()
+                runCatching{radio.sendMessage(a.peer,WearDeviceApprovalWire.REQUEST,c.encode())}
+                    .onFailure{fail(a,"No se pudo enviar la solicitud.")}
+            }}
+        }
+    }
+    private fun acceptDevice(a:Attempt,c:WearDeviceApprovalWire.Candidate){
+        if(a.registering||a.transport!=null||a.candidate!=c)return
+        val key=a.deviceKey?:return
+        val transport=WearCaptureBrokerTransport(activity,{runCatching{
+            val b=a.link.binding()?:return@runCatching null
+            if(!current(a)||a.proof.current()?.scope()!=key.scope||b.channel!=c.channel)null
+            else WearCaptureRelayLane.Binding(a.peer,b.channel)
+        }.getOrNull()},key::signSport,key.verifier)
+        if(!transport.start()){fail(a,"No se pudo conectar al servicio.");return}
+        a.transport=transport;a.registering=true
+        main.post{if(current(a))status.text="Comprobando registro del reloj…"}
+    }
+    private fun registerDevice(a:Attempt){
+        a.registrationStarted=true
+        val key=a.deviceKey?:return
+        val transport=a.transport?:return
+        val account=a.proof.current()?:return
+        val c=a.candidate?:return
+        val authorized={current(a)&&a.proof.current()==account&&a.link.binding()?.channel==c.channel&&transport.available()}
+        runCatching{enrollmentWorker.execute{
+            val pins=WearCaptureSignerPins.load(activity.getString(R.string.cl360_capture_grant_spki),
+                activity.getString(R.string.cl360_capture_grant_pin_sha256),activity.getString(R.string.cl360_capture_receipt_spki),
+                activity.getString(R.string.cl360_capture_receipt_pin_sha256))
+            val ok=pins!=null&&authorized()&&WearCaptureEnrollment(key,pins.receipt,SystemClock::elapsedRealtime,
+                authorized,transport::enrollmentCall).register(account.session,authorized)
+            main.post{if(current(a)){
+                if(ok&&authorized())stop("Reloj registrado. La actividad deportiva todavía no está habilitada.")
+                else stop("No se pudo completar el registro. Inténtalo de nuevo.")
+            }}
+        }}.onFailure{fail(a,"No se pudo iniciar el registro.")}
     }
     private fun receiveProof(a:Attempt,source:String,path:String,raw:ByteArray){
         if(!current(a))return

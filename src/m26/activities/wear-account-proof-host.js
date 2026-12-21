@@ -1,10 +1,11 @@
+import {createPhoneCaptureTransport} from './wear-capture-broker-client.js';
 // Foreground QA account-proof issuer. Native selects the peer and verifies the
 // signature, scope and deadline. This host never sends a bearer or starts capture.
 const CHANNEL='IBERFIT_WEAR_ACCOUNT_PROOF_QA';
 const SCHEMA='iberfit.wear.account-proof.host.v1';
 const GESTURE='m26:wear-proof-qa-gesture';
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
-export function createWearAccountProofHost({scope,doc,currentScope,subscribeScope,issueProof,bind}){
+export function createWearAccountProofHost({scope,doc,currentScope,subscribeScope,issueProof,bind,apiKey,getToken,fetchImpl}){
  const port=scope[CHANNEL];
  if(typeof port?.postMessage!=='function'||port.onmessage!=null)return null;
  let closed=false,armed=false,run=null,version=0,unsubscribe=()=>{};
@@ -18,10 +19,29 @@ export function createWearAccountProofHost({scope,doc,currentScope,subscribeScop
   catch{if(v===version)invalidate()}
  };
  const listener=async e=>{
-  if(!armed||!visible()||run||typeof e?.data!=='string'||e.data.length>512)return;
+  if(!armed||!visible()||run||typeof e?.data!=='string'||e.data.length>12000)return;
   let m;try{m=JSON.parse(e.data)}catch{return}
   const owner=currentScope();
-  if(!exact(m,['schema','action','id','clientId','challenge'])||m.schema!==SCHEMA||m.action!=='issue'||
+  if(m?.schema===SCHEMA&&m.action==='broker'){
+   if(!exact(m,['schema','action','id','authority','operation','payload'])||typeof m.id!=='string'||!/^[0-9a-f-]{36}$/.test(m.id))return;
+   const a=m.authority;
+   if(!exact(a,['peer','channel','device','side','account','client','session'])||a.account!==owner.actorId||a.client!==owner.clientId||a.side!=='WATCH'||
+    !['enroll-challenge','enroll-finish'].includes(m.operation)||typeof getToken!=='function'||typeof apiKey!=='string'){send('broker-error',{id:m.id});return}
+   const authority=Object.freeze({...a}),v=version;
+   let transport;
+   const live=()=>armed&&visible()&&v===version&&currentScope()===owner;
+   try{
+    transport=createPhoneCaptureTransport({enabled:true,apiKey,origin:scope.location?.origin,
+      getSession:()=>live()?{role:'client',project:'gjztkdwfmunnzhtvxrsu',account:owner.actorId,client:owner.clientId,session:authority.session,token:getToken()}:null,
+      getPeerAuthority:()=>live()?authority:null,fetchImpl});
+    const ctrl={abort:()=>transport.retire()};run=ctrl;
+    const result=await transport.exchange(a.peer,a.channel,m.operation,m.payload);
+    if(run===ctrl&&live())send('broker-result',{id:m.id,result});
+   }catch{if(live())send('broker-error',{id:m.id})}
+   finally{transport?.retire();if(run&&v===version)run=null}
+   return;
+  }
+  if(e.data.length>512||!exact(m,['schema','action','id','clientId','challenge'])||m.schema!==SCHEMA||m.action!=='issue'||
    typeof m.id!=='string'||!/^[0-9a-f-]{36}$/.test(m.id)||m.clientId!==owner.clientId||
    typeof m.challenge!=='string'||!/^[a-f0-9]{64}$/.test(m.challenge))return;
   const ctrl=new AbortController(),v=version;run=ctrl;

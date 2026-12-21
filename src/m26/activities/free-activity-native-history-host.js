@@ -29,7 +29,7 @@ export function createFreeActivityNativeHistoryHost({enabled=false,captureEnable
   };
   bridge=createNativeProofBridge({enabled:true,runtime,port,historyEnabled:true,isVisible:visible,subscribeVisibility,cryptoImpl,monotonic:()=>scope.performance.now()});
   binding=createFreeActivityNativeBinding({runtime,enabled:true,bridge,issueProof,getScope:currentScope,subscribeScope,historyEnabled:true});
-  wearProof=createWearAccountProofHost({scope,doc,currentScope,subscribeScope,issueProof,bind:()=>binding.bind()});
+  wearProof=createWearAccountProofHost({scope,doc,currentScope,subscribeScope,issueProof,bind:()=>binding.bind(),apiKey:runtime.publishableKey,getToken,fetchImpl});
   if(captureEnabled===true){
    // An independent channel prevents history renewals from revoking a capture.
    // The Android arm is mandatory; a synthetic DOM event is not authority.
