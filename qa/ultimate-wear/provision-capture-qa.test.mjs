@@ -17,7 +17,7 @@ function mock({existing=false,dbSafe=true,failSecret=false}={}){
    secrets=JSON.parse(opts.body);return response({},201);
   }
   const body=JSON.parse(opts.body);sql.push(body);
-  return response(body.read_only?[{safe:dbSafe}]:[]);
+  return response(body.query.startsWith('SELECT')?[{safe:dbSafe}]:[]);
  }};
 }
 test('QA-only guard refuses all other project refs before contacting network',async()=>{
@@ -39,23 +39,23 @@ test('creates distinct signing pins, stores secrets only via QA API, never enabl
   assert.equal(values[prefix+'_PIN_SHA256'],proof.sha256);
   assert.ok(!JSON.stringify(e).includes(values[prefix+'_PKCS8']));
  }
- const ddl=m.sql.find(x=>!x.read_only).query;
+ const ddl=m.sql.find(x=>x.query.startsWith('BEGIN;')).query;
  assert.match(ddl,/PASSWORD 'SCRAM-SHA-256\$16384:/);assert.ok(!ddl.includes(url.password));
  assert.match(ddl,/NOINHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS/);
  assert.match(ddl,/WITH ADMIN FALSE, SET TRUE, INHERIT FALSE/);
- assert.equal(m.sql.filter(x=>!x.read_only).length,1);
+ assert.equal(m.sql.filter(x=>x.query.startsWith('BEGIN;')).length,1);
 });
 test('preexisting configuration or unsafe QA state blocks every write',async()=>{
  for(const opts of [{existing:true},{dbSafe:false}]){
   const m=mock(opts);
   await assert.rejects(provisionCaptureQa({projectRef:QA_REF,token,publishableKey,fetchImpl:m.fetch}),/CAPTURE_PROVISION_(ALREADY_PRESENT|DB_PREFLIGHT)/);
-  assert.equal(m.secrets.length,0);assert.equal(m.sql.filter(x=>!x.read_only).length,0);
+  assert.equal(m.secrets.length,0);assert.equal(m.sql.filter(x=>x.query.startsWith('BEGIN;')).length,0);
  }
 });
 test('uncertain secret upload prevents role creation and never retries',async()=>{
  const m=mock({failSecret:true});
- await assert.rejects(provisionCaptureQa({projectRef:QA_REF,token,publishableKey,fetchImpl:m.fetch}),/HTTP_POST_500/);
- assert.equal(m.sql.filter(x=>!x.read_only).length,0);
+ await assert.rejects(provisionCaptureQa({projectRef:QA_REF,token,publishableKey,fetchImpl:m.fetch}),/HTTP_SECRETS_POST_500/);
+ assert.equal(m.sql.filter(x=>x.query.startsWith('BEGIN;')).length,0);
  assert.equal(m.calls.filter(([u,m])=>u.endsWith('/secrets')&&m==='POST').length,1);
 });
 test('SCRAM verifier format and deterministic salt',()=>{

@@ -59,10 +59,12 @@ export async function provisionCaptureQa({projectRef,token,publishableKey,fetchI
   let response;
   try{response=await fetchImpl(BASE+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(30000)});}
   catch{throw Error('CAPTURE_PROVISION_TRANSPORT_'+method);}
-  check(response.ok,'CAPTURE_PROVISION_HTTP_'+method+'_'+response.status);
+  check(response.ok,'CAPTURE_PROVISION_HTTP_'+(path==='/secrets'?'SECRETS':'DATABASE')+'_'+method+'_'+response.status);
   try{return await response.json();}catch{if(method==='POST'&&path==='/secrets')return {};throw Error('CAPTURE_PROVISION_RESPONSE');}
  }
- const query=(query,read_only)=>api('/database/query','POST',{query,read_only});
+ // The Management API read-only role cannot inspect the private capture schema.
+ // Use the exact fixed SELECT with the same postgres owner as the guarded DDL.
+ const query=(sql,readOnly)=>{check(readOnly?sql===PRE||sql===POST:sql.startsWith('BEGIN; SET LOCAL lock_timeout='),'CAPTURE_PROVISION_QUERY_SCOPE');return api('/database/query','POST',{query:sql});};
  const verified=r=>Array.isArray(r)&&r.length===1&&r[0].safe===true;
  const names=async()=>{
   const list=await api('/secrets','GET');
