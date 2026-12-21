@@ -38,3 +38,13 @@ the dedicated hosted QA broker, database ACLs, consent checks and end-to-end
 owner history path have actually been certified. Never enable it in PROD.
 The isolated review exercises the same browser implementation as the actual
 panel, rather than a duplicate candidate source.
+
+### QA broker package — staged, not activated
+The deployable layout is now generated in a new temporary directory using
+`node qa/ultimate-wear/stage-capture-broker-qa.mjs --project-ref gjztkdwfmunnzhtvxrsu`.
+This only creates a self-contained, JWT-required QA package and SHA-256 file
+manifest. It does not provision a role, set secrets, apply SQL, deploy an Edge
+function or authorize activation. The production project is rejected. The
+review workflow typechecks the exact staged entrypoint in Deno and checks its
+disabled configuration. Hosted rollback, independently provisioned signing pins,
+dedicated role, and verified native enrollment remain mandatory before deployment.
