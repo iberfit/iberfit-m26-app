@@ -109,14 +109,14 @@ export function createOwnerHistorySource({enabled=false,apiKey,origin,getSession
    const r=await fetchImpl('https://'+REF+'.supabase.co/functions/v1/iberfit-capture-broker-v1',{method:'POST',headers:{apikey:apiKey,authorization:'Bearer '+a.token,'content-type':'application/json'},
     body:JSON.stringify({operation:'owner-history',payload:{client:a.client,cursor,limit}}),redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:ctrl.signal});
    check(r.ok&&!ctrl.signal.aborted&&r.body?.getReader);const reader=r.body.getReader();let size=0;const parts=[];
-   const stop=()=>reader.cancel().catch(()=>{});ctrl.signal.addEventListener('abort',stop,{once:true});
+   const stop=()=>{void reader.cancel().catch(()=>{})};ctrl.signal.addEventListener('abort',stop,{once:true});
    try{while(true){const {done,value}=await reader.read();check(!ctrl.signal.aborted);if(done)break;size+=value.byteLength;check(size<=16000);parts.push(value)}}
    finally{ctrl.signal.removeEventListener('abort',stop);stop()}
    const raw=new Uint8Array(size);let off=0;for(const p of parts){raw.set(p,off);off+=p.byteLength}
    const verified=await verifyOwnerHistoryPage(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw)),{owner:a,revision:a.revision,cursor,limit,cryptoImpl});
    stable();check(!ctrl.signal.aborted);return verified;
   })();
-  work.then(()=>{busy=false},()=>{busy=false}).catch(()=>{});
+  void work.then(()=>{busy=false},()=>{busy=false}).catch(()=>{});
   try{return await Promise.race([work,deadline])}finally{clearTimeout(timer);cancel=null;ctrl.abort()}
  }
  return Object.freeze({page,retire});

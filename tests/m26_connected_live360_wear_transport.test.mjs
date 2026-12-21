@@ -75,3 +75,11 @@ test('late resume and stop receipts cannot alter a newer local command or sessio
  assert.match(phone,/WEAR_STOP_UNCONFIRMED/);
  assert.match(runtime,/if \(registration == null\) runCatching \{ messageClient\.removeListener\(this\) \}/);
 });
+
+test('Wear debug and release prohibit cleartext and backups explicitly',()=>{
+ for(const variant of ['main','debug']){
+  const manifest=read('native/android-host/wear-app/src/'+variant+'/AndroidManifest.xml');
+  const app=manifest.match(/<application\b[^>]*>/u)?.[0];
+  assert.ok(app);assert.match(app,/android:allowBackup="false"/u);assert.match(app,/android:usesCleartextTraffic="false"/u);
+ }
+});

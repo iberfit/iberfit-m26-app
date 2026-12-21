@@ -48,9 +48,9 @@ export function createPhoneCaptureTransport({enabled=false,apiKey,origin,getSess
    const deadline=new Promise((_,reject)=>{ctrl.signal.addEventListener('abort',()=>reject(Error('CAPTURE_TIMEOUT')),{once:true});timer=setTimeout(cancel,timeoutMs)});
    const work=(async()=>{
      still();
-     const response=await fetchImpl(URL,{method:'POST',headers:{apikey:apiKey,authorization:'Bearer '+before.token,'content-type':'application/json'},body:JSON.stringify({operation,payload:p}),redirect:'error',cache:'no-store',signal:ctrl.signal});
+     const response=await fetchImpl(URL,{method:'POST',headers:{apikey:apiKey,authorization:'Bearer '+before.token,'content-type':'application/json'},body:JSON.stringify({operation,payload:p}),redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:ctrl.signal});
      if(!response.ok||ctrl.signal.aborted||!response.body?.getReader)deny();
-     const reader=response.body.getReader(),parts=[];let size=0;const stop=()=>reader.cancel().catch(()=>{});ctrl.signal.addEventListener('abort',stop,{once:true});
+     const reader=response.body.getReader(),parts=[];let size=0;const stop=()=>{void reader.cancel().catch(()=>{})};ctrl.signal.addEventListener('abort',stop,{once:true});
      try{while(true){const {done,value}=await reader.read();if(ctrl.signal.aborted)deny();if(done)break;size+=value.byteLength;if(size>4096)deny();parts.push(value)}}
      finally{ctrl.signal.removeEventListener('abort',stop);stop()}
      const raw=new Uint8Array(size);let offset=0;for(const part of parts){raw.set(part,offset);offset+=part.byteLength}
@@ -62,7 +62,7 @@ export function createPhoneCaptureTransport({enabled=false,apiKey,origin,getSess
      // verifies pinned signature and semantic scope before applying anything.
      return Object.freeze(value);
    })();
-   work.then(()=>{busy=false},()=>{busy=false}).catch(()=>{});
+   void work.then(()=>{busy=false},()=>{busy=false}).catch(()=>{});
    try{return await Promise.race([work,deadline])}finally{clearTimeout(timer);cancel=null;ctrl.abort()}
  }
  return Object.freeze({exchange,retire});
