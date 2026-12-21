@@ -1,5 +1,6 @@
 package cl.iberfit.m26.phone
 
+import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.net.http.SslError
@@ -183,8 +184,20 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
             return
         }
 
+        val exclusiveQa=!IBERFITLegacySportAdmission.allows(this)
+        if(exclusiveQa&&!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
+            status.text="Actualiza Android WebView para vincular el reloj de forma segura."
+            status.visibility=View.VISIBLE
+            return
+        }
         val view = WebView(this)
         browser = view
+        if(exclusiveQa){
+            view.settings.setGeolocationEnabled(false)
+            WebViewCompat.addDocumentStartJavaScript(view,
+                "if(window===window.top)Object.defineProperty(window,'__IBERFIT_EXCLUSIVE_SPORT_QA__',{value:true,writable:false,configurable:false});",
+                setOf(Connected360OriginGate.QA_ORIGIN))
+        }
         view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true

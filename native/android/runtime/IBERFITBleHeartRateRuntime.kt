@@ -30,6 +30,7 @@ class IBERFITBleHeartRateRuntime(
 
     @SuppressLint("MissingPermission")
     fun start() {
+        if (!IBERFITLegacySportAdmission.allows(appContext)) return
         paused = false
         val scanner = adapter?.bluetoothLeScanner ?: return
         val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(HR_SERVICE)).build()
@@ -38,7 +39,7 @@ class IBERFITBleHeartRateRuntime(
     }
 
     fun pause() { paused = true }
-    fun resume() { paused = false }
+    fun resume() { if (IBERFITLegacySportAdmission.allows(appContext)) paused = false }
 
     @SuppressLint("MissingPermission")
     fun stop() {

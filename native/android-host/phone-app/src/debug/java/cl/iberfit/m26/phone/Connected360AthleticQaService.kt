@@ -1,5 +1,6 @@
 package cl.iberfit.m26.phone
 
+import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import android.Manifest
 import android.app.*
 import android.content.Intent
@@ -158,6 +159,10 @@ class Connected360AthleticQaService : Service(), LocationListener {
     override fun onBind(intent:Intent?):IBinder?=null
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
         val id=intent?.getStringExtra("ticket")
+        if(intent?.action in setOf(START,RESUME)&&!IBERFITLegacySportAdmission.allows(this)){
+            if(ticket==null){if(id!=null)cancelReservation(id);stopSelf(startId)}
+            return START_NOT_STICKY
+        }
         if(intent?.action==START && ticket==null && id!=null && view.ticket==id && view.status=="starting") {
             ticket=id; claimedTicket=id; serviceStarted=now()
             val expectedWear=intent.getStringExtra("expectedWear")

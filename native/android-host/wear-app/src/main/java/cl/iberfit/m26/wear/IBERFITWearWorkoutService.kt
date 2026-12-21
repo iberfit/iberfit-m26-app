@@ -1,5 +1,6 @@
 package cl.iberfit.m26.wear
 
+import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -193,6 +194,11 @@ class IBERFITWearWorkoutService : Service() {
         }
         val command = intent?.let(::readCommand)
         val sourceNodeId = intent?.getStringExtra(EXTRA_SOURCE_NODE_ID)
+        if(command!=null&&!IBERFITLegacySportAdmission.allowsCommand(this,command.action)){
+            if(sourceNodeId!=null)dataLayer.sendReceipt(sourceNodeId,command,false)
+            if(!autonomousMount.hasOwner()&&sessionManager.currentExecutionId()==null)stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (!WearAutonomousMount.legacyAllowed()) {
             if (command != null && sourceNodeId != null) dataLayer.sendReceipt(sourceNodeId, command, false)
             if (!autonomousMount.hasOwner() && sessionManager.currentExecutionId() == null) stopSelf(startId)
@@ -228,6 +234,7 @@ class IBERFITWearWorkoutService : Service() {
 
     private fun handleCommand(command: IBERFITWearCommand, sourceNodeId: String) {
         if (closing) { dataLayer.sendReceipt(sourceNodeId, command, false); return }
+        if (!IBERFITLegacySportAdmission.allowsCommand(this,command.action)) { dataLayer.sendReceipt(sourceNodeId,command,false);return }
         if (!WearAutonomousMount.legacyAllowed()) { dataLayer.sendReceipt(sourceNodeId, command, false); return }
         if (!Connected360WearQaPhoneConsent(this).permits(sourceNodeId)) {
             dataLayer.sendReceipt(sourceNodeId, command, false); return
@@ -596,6 +603,7 @@ class IBERFITWearWorkoutService : Service() {
                 IBERFITWearDataLayerRuntime(context).sendReceipt(sourceNodeId, command, true)
                 return true
             }
+            if (!IBERFITLegacySportAdmission.allowsCommand(context,command.action)) return false
             if (!WearAutonomousMount.legacyAllowed()) return false
             fun Intent.attachCommand(): Intent = apply {
                 putExtra(EXTRA_COMMAND_ACTION, command.action)

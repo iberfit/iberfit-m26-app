@@ -1,5 +1,6 @@
 package cl.iberfit.m26.phone
 
+import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import android.content.Context
 import android.app.Activity
 import android.Manifest
@@ -137,6 +138,7 @@ internal class Connected360NativeBindingQaChannel(context: Context, private val 
     internal fun armWearCapture(activity: Activity,approval: WearNativeStartApproval,control: WearServiceControlAdmission): Boolean =
         armCaptureInternal(activity,approval,control)
     private fun armCaptureInternal(activity: Activity,approval: WearNativeStartApproval?,control: WearServiceControlAdmission?): Boolean {
+        if (!IBERFITLegacySportAdmission.allows(activity)) return false
         val binding = verifier ?: return false
         if (!captureOnly || !registered || !allowed() || captureArm != null || Connected360AuthenticatedAthleticService.busy) return false
         if (activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ||

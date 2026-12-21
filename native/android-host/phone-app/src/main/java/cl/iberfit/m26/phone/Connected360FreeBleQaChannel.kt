@@ -1,5 +1,6 @@
 package cl.iberfit.m26.phone
 
+import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import android.content.Context
 import android.net.Uri
 import android.os.Handler
@@ -24,6 +25,7 @@ internal class Connected360FreeBleQaChannel(
         const val CHANNEL = "IBERFIT_CONNECTED360_FREE_BLE_QA"
         const val SCHEMA = "iberfit.free-activity.ble.qa.v1"
     }
+    private val legacyAllowed={IBERFITLegacySportAdmission.allows(context)}
     private val lease = Connected360FreeBleQaLease()
     private val handler = Handler(Looper.getMainLooper())
     private var reply: JavaScriptReplyProxy? = null
@@ -58,7 +60,7 @@ internal class Connected360FreeBleQaChannel(
                     when (request.optString("action")) {
                         "stop" -> if (lease.end(segment)) { reply = null; runCatching { sensor.stop() } }
                         "start" -> {
-                            if (!lease.begin(segment, trustedVisible())) { ack(replyProxy, segment, false); return }
+                            if (!legacyAllowed() || !lease.begin(segment, trustedVisible())) { ack(replyProxy, segment, false); return }
                             reply = replyProxy
                             val started = runCatching { sensor.start(segment) }.getOrDefault(false)
                             if (!started) { lease.end(segment); reply = null; runCatching { sensor.stop() } }
@@ -75,7 +77,7 @@ internal class Connected360FreeBleQaChannel(
         JSONObject().put("schema", SCHEMA).put("type", "ack").put("segmentId", segment)
             .put("status", if (started) "started" else "unavailable"))
     fun arm(): Boolean {
-        if (destroyed || !trustedVisible() || !runCatching { sensor.hasPreferredDevice() }.getOrDefault(false)) return false
+        if (!legacyAllowed() || destroyed || !trustedVisible() || !runCatching { sensor.hasPreferredDevice() }.getOrDefault(false)) return false
         lease.arm(); return true
     }
     fun retire() { lease.retire(); reply = null; runCatching { sensor.stop() }; handler.removeCallbacksAndMessages(null) }
