@@ -27,6 +27,12 @@ try{
  const broad=await rpc('iberfit_free_activity_v1',{p_operation:'native-binding-authority',p_request:request},a.token);check([401,403,404].includes(broad.status),'BROAD_HTTP_'+broad.status);
  const wrong=await rpc(path,{p_request:{...request,clientId:randomUUID()}},a.token);check([401,403,404].includes(wrong.status),'WRONG_SCOPE_HTTP_'+wrong.status);
  console.log('WEAR_IDENTITY_QA_CANONICAL_REAL_SESSION_AND_ISOLATION_PASS');
+ const consentPath='iberfit_wear_consent_read_v1',consentRequest={p_operation:'grant',p_request:{clientId:CLIENT,purpose:'free-activity-owner-sync-v1'}};
+ const consent=await rpc(consentPath,consentRequest,a.token);check(consent.status===200,'CONSENT_HTTP_'+consent.status);
+ const grant=await consent.json();check(grant?.clientId===CLIENT&&grant.ownerId===a.claims.sub&&grant.purpose==='free-activity-owner-sync-v1'&&typeof grant.allowed==='boolean'&&Number.isInteger(grant.revision)&&grant.revision>=1,'CONSENT_RECEIPT');
+ for(const token of [b.token,undefined]){const denied=await rpc(consentPath,consentRequest,token);check([401,403,404].includes(denied.status),'CONSENT_ISOLATION_'+denied.status);}
+ const deniedCommit=await rpc(consentPath,{p_operation:'commit',p_request:{clientId:CLIENT,consentRevision:grant.revision,items:[]}},a.token);check(deniedCommit.status===403,'CONSENT_LEGACY_COMMIT_'+deniedCommit.status);
+ console.log('WEAR_IDENTITY_QA_CONSENT_READ_AND_LEGACY_COMMIT_DENIED_PASS');
  const old=await edge({operation:'offline-capture',clientId:CLIENT,challenge:randomBytes(32).toString('hex'),workoutId:randomUUID()},a.token);
  check(old.status===403,'LEGACY_HTTP_'+old.status);
  const denial=await old.json();check(denial?.code==='CL360_BINDING_DENIED','LEGACY_DENIAL_BODY');
