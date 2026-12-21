@@ -724,6 +724,13 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                 }
             })
             root.addView(Button(this).apply {
+                text = "Autorizar identidad del reloj (QA)"
+                setOnClickListener {
+                    status.text = if (nativeBindingQa?.armWearLink() == true) "Comprobando la identidad para el reloj seleccionado."
+                        else "Selecciona el reloj y abre tu cuenta de cliente antes de autorizarlo."
+                }
+            })
+            root.addView(Button(this).apply {
                 text = "Habilitar historial deportivo privado (QA)"
                 setOnClickListener {
                     status.text = if (nativeBindingQa?.armHistory() == true) "Lectura de historial QA habilitada para esta página."

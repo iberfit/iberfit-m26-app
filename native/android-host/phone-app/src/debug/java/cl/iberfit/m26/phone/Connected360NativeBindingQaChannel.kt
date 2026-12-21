@@ -43,6 +43,10 @@ internal class Connected360NativeBindingQaChannel(context: Context, private val 
     private var captureAdmission: Connected360NativeCaptureAuthority.ServiceAdmission? = null
     private fun allowed() = !destroyed && runCatching(trustedVisible).getOrDefault(false)
     private val authority = verifier?.let { Connected360ForegroundAccountAuthority(it, ::allowed) }
+    private val wearProofHost = if (!captureOnly && verifier != null && authority != null)
+        runCatching { WearAccountProofHost(context,view,verifier,authority::historyLease,::allowed) }.getOrNull()
+        else null
+    fun armWearLink(): Boolean = wearProofHost?.arm() == true
     init {
         val v = authority
         if (v != null) {
@@ -183,10 +187,11 @@ internal class Connected360NativeBindingQaChannel(context: Context, private val 
         } catch (_: Exception) { historyBusy = false; retire(); denied() }
     }
     fun retire() {
+        wearProofHost?.retire()
         historyArmed = false
         captureFence?.set(false); captureFence = null
         captureArm = null; captureAdmission = null; captureLifecycle?.retire(); captureLifecycle = null
         authority?.retire()
     }
-    fun destroy() { retire(); destroyed = true; worker.shutdownNow(); if (registered) { WebViewCompat.removeWebMessageListener(view, channel); registered = false } }
+    fun destroy() { retire(); wearProofHost?.destroy(); destroyed = true; worker.shutdownNow(); if (registered) { WebViewCompat.removeWebMessageListener(view, channel); registered = false } }
 }
