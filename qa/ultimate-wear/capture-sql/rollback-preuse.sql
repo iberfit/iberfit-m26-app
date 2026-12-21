@@ -7,7 +7,9 @@ DO $guard$
 BEGIN
  IF public.iberfit_environment()->>'environment' IS DISTINCT FROM 'QA' OR current_user IS DISTINCT FROM 'postgres'
  OR EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='iberfit_capture_login')
- OR EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles r ON r.oid=m.roleid OR r.oid=m.member WHERE r.rolname='iberfit_capture_worker')
+ OR EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles r ON r.oid=m.roleid OR r.oid=m.member
+   WHERE r.rolname='iberfit_capture_worker' AND NOT (m.roleid=r.oid AND m.member=current_user::regrole
+     AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option))
  THEN RAISE EXCEPTION 'CAPTURE_ROLLBACK_TARGET_OR_ROLE'; END IF;
 END $guard$;
 LOCK TABLE iberfit_capture_authority.activation,iberfit_capture_authority.reservations,
@@ -44,7 +46,7 @@ DROP FUNCTION
  iberfit_capture_authority.grant_scope(text),
  iberfit_capture_authority.reserve(text,uuid,uuid,uuid,text,text,uuid,text,text,bigint),
  iberfit_capture_authority.cancel_unstarted_bilateral(text,uuid,uuid,uuid,text,text,uuid,text,text,text),
- iberfit_capture_authority.cancel_unstarted(text,uuid,uuid,uuid,text,text,uuid,text,text,text),
+ iberfit_capture_authority.cancel_unstarted(text,uuid,uuid,uuid,text,uuid,text,text,text),
  iberfit_capture_authority.close_bound_recovery(text,uuid,text,text,text,text,text,text,text,text),
  iberfit_capture_authority.lock_finished(text,uuid,text,text,text,text,text),
  iberfit_capture_authority.close_finished(text,uuid,text,text,text,text,text) RESTRICT;

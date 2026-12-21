@@ -12,6 +12,15 @@ stage="$(node stage-capture-sql-qa.mjs --project-ref gjztkdwfmunnzhtvxrsu)"
 trap 'rm -rf "$stage"' EXIT
 gateway_before="$("${pg[@]}" -Atc "SELECT pg_catalog.pg_get_functiondef('private.cl360_gateway_v1(text,jsonb)'::regprocedure)")"
 "${pg[@]}" -f "$stage/install-disabled.sql"
+# Supabase postgres owns the automatic ADMIN-only membership (no SET/INHERIT).
+"${pg[@]}" -c 'GRANT iberfit_capture_worker TO postgres WITH ADMIN TRUE, SET FALSE, INHERIT FALSE'
+# Any other membership prevents pre-use rollback.
+"${pg[@]}" -c 'CREATE ROLE capture_untrusted_test NOLOGIN; GRANT iberfit_capture_worker TO capture_untrusted_test'
+if "${pg[@]}" -f "$stage/rollback-preuse.sql" >"$stage/member.log" 2>&1; then
+  echo 'CAPTURE_ROLLBACK_UNEXPECTED_MEMBERSHIP_SUCCESS' >&2;exit 1
+fi
+grep -Fq 'CAPTURE_ROLLBACK_TARGET_OR_ROLE' "$stage/member.log" || { cat "$stage/member.log" >&2;exit 1; }
+"${pg[@]}" -c 'REVOKE iberfit_capture_worker FROM capture_untrusted_test; DROP ROLE capture_untrusted_test'
 # Unknown external dependency must cause RESTRICT failure and transaction rollback.
 "${pg[@]}" -c 'CREATE VIEW public.capture_rollback_dependency_test AS SELECT singleton FROM iberfit_capture_authority.activation'
 if "${pg[@]}" -f "$stage/rollback-preuse.sql" >"$stage/dependency.log" 2>&1; then

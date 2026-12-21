@@ -16,6 +16,9 @@ BEGIN
  OR EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='iberfit_capture_worker'
    AND (rolcanlogin OR rolinherit OR rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls))
  OR EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='iberfit_capture_login')
+ OR EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles r ON r.oid=m.roleid OR r.oid=m.member
+   WHERE r.rolname='iberfit_capture_worker' AND NOT (m.roleid=r.oid AND m.member=current_user::regrole
+     AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option))
  OR EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n CROSS JOIN (VALUES ('anon'),('authenticated'),('service_role')) a(role_name)
    WHERE n.nspname IN ('iberfit_capture_authority','iberfit_capture_broker')
    AND pg_catalog.has_schema_privilege(a.role_name,n.oid,'USAGE,CREATE'))
