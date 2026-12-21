@@ -25,8 +25,8 @@ export function createWearAccountProofHost({scope,doc,currentScope,subscribeScop
   if(m?.schema===SCHEMA&&m.action==='broker'){
    if(!exact(m,['schema','action','id','authority','operation','payload'])||typeof m.id!=='string'||!/^[0-9a-f-]{36}$/.test(m.id))return;
    const a=m.authority;
-   if(!exact(a,['peer','channel','device','side','account','client','session'])||a.account!==owner.actorId||a.client!==owner.clientId||a.side!=='WATCH'||
-    !['enroll-challenge','enroll-finish'].includes(m.operation)||typeof getToken!=='function'||typeof apiKey!=='string'){send('broker-error',{id:m.id});return}
+   if(!exact(a,['peer','channel','device','side','account','client','session','registered'])||a.account!==owner.actorId||a.client!==owner.clientId||a.side!=='WATCH'||
+    !['enroll-challenge','enroll-finish','reserve','cancel-unstarted','recover-bound','complete'].includes(m.operation)||typeof a.registered!=='boolean'||(!['enroll-challenge','enroll-finish'].includes(m.operation)&&a.registered!==true)||typeof getToken!=='function'||typeof apiKey!=='string'){send('broker-error',{id:m.id});return}
    const authority=Object.freeze({...a}),v=version;
    let transport;
    const live=()=>armed&&visible()&&v===version&&currentScope()===owner;

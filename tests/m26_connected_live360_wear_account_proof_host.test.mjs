@@ -32,7 +32,7 @@ test('missing port leaves existing history host unaffected',()=>{
 });
 
 const account='11111111-1111-4111-8111-111111111111',client='22222222-2222-4222-8222-222222222222',session='33333333-3333-4333-8333-333333333333';
-const authority={peer:'watch-a',channel:'44444444-4444-4444-8444-444444444444',device:'a'.repeat(64),side:'WATCH',account,client,session};
+const authority={peer:'watch-a',channel:'44444444-4444-4444-8444-444444444444',device:'a'.repeat(64),side:'WATCH',account,client,session,registered:false};
 const identity={project:'gjztkdwfmunnzhtvxrsu',account,client,session,device:authority.device,side:'WATCH'};
 const request={schema:SCHEMA,action:'broker',id:msg.id,authority,operation:'enroll-challenge',payload:{scope:identity,spki:'test-public-key'}};
 function brokerFixture(fetchImpl){
@@ -45,7 +45,7 @@ function brokerFixture(fetchImpl){
  return {host,sent,gesture:async()=>{scope.dispatchEvent(new Event('m26:wear-proof-qa-gesture'));await Promise.resolve();await Promise.resolve()},
   request:m=>scope[CHANNEL].onmessage({data:JSON.stringify(m)}),logout:()=>{owner=null;change()}};
 }
-test('broker lane only admits enrollment for current authenticated native owner',async()=>{
+test('broker lane denies sport before registered native owner and preserves enrollment',async()=>{
  const nonce='b'.repeat(64),expires=1797840000000;
  const result={message:['IBERFIT_CAPTURE_DEVICE_ENROLL_V1',...Object.values(identity),nonce,expires].join('|'),nonce,expires};
  let calls=0;
@@ -63,4 +63,13 @@ test('disabled broker returns immediate failure and logout suppresses late recei
  let resolve,signal;const g=brokerFixture(async(_,opts)=>{signal=opts.signal;return new Promise(r=>{resolve=r})});
  await g.gesture();const work=g.request(request);assert.ok(signal);g.logout();assert.equal(signal.aborted,true);resolve(new Response('{}'));await work;
  assert.ok(!g.sent.some(x=>x.action==='broker-result'));g.host.destroy();
+});
+
+test('sport relay accepts exact registered scope, rejects wrong device and unregistered authority before network',async()=>{
+ const payload={request:{...identity,activity:'55555555-5555-4555-8555-555555555555',sport:'RUN',nonce:'b'.repeat(64)},duration:60000,proof:{message:'signed',signature:'abc'}};
+ const reserve={...request,operation:'reserve',payload};let calls=0;
+ const f=brokerFixture(async(_,o)=>{calls++;assert.deepEqual(JSON.parse(o.body),{operation:'reserve',payload});return Response.json({message:'signed-result',signature:'abcdefghijk'})});
+ await f.gesture();await f.request(reserve);assert.equal(calls,0);
+ await f.request({...reserve,authority:{...authority,registered:true,device:'c'.repeat(64)}});assert.equal(calls,0);
+ await f.request({...reserve,authority:{...authority,registered:true}});assert.equal(calls,1);assert.equal(f.sent.at(-1).action,'broker-result');f.host.destroy();
 });

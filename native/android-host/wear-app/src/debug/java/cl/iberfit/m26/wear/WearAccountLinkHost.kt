@@ -20,6 +20,7 @@ import com.google.android.gms.wearable.Wearable
  * proof and link contracts. Persists only the exact peer/account consent
  * digest, never a receipt, token, channel or sporting authority. */
 internal class WearAccountLinkHost(private val activity:Activity, private val selected:()->String?) {
+    private val app=activity.applicationContext
     private val main=Handler(Looper.getMainLooper())
     private val worker=Executors.newSingleThreadExecutor()
     private val enrollmentWorker=Executors.newSingleThreadExecutor()
@@ -57,16 +58,16 @@ internal class WearAccountLinkHost(private val activity:Activity, private val se
         }
         var offerPresented=false // worker
         var activatedAt=0L // worker
-        fun close(){radioReady=false;runCatching{radio.removeListener(this)};transport?.close();proofPort.close();linkPort.close();proof.retire();link.retire()}
+        fun close(){radioReady=false;runCatching{radio.removeListener(this)};transport?.let{WearCaptureEnrollmentMount.detachTransport(it);it.close()};proofPort.close();linkPort.close();proof.retire();link.retire()}
     }
     private fun approved(peer:String,a:WearAccountProofWire.Account)=runCatching{
         consentStore.load()==WearAccountConsentFingerprint.of(peer,a)
     }.getOrDefault(false)
     private fun current(a:Attempt)=visible&&active===a&&runCatching{selected()==a.peer}.getOrDefault(false)
     fun mount(root:LinearLayout){if(pin!=null){root.addView(status);root.addView(button)}}
-    fun resume(){if(destroyed)return;visible=true;status.text=if(selected()==null)"Autoriza primero tu teléfono." else "Abre IBERFIT en tu teléfono para vincular tu cuenta."}
+    fun resume(){if(destroyed)return;visible=true;status.text=if(selected()==null)"Autoriza primero tu teléfono." else "Abre IBERFIT en tu teléfono para vincular tu cuenta.";if(selected()!=null&&consentStore.load()!=null)begin()}
     fun pause(){visible=false;stop("Vinculación en pausa.")}
-    fun peerChanged(){stop("Autoriza tu cuenta en el teléfono.");if(!consentStore.clear())status.text="No se pudo retirar la autorización. Inténtalo de nuevo."}
+    fun peerChanged(){WearCaptureEnrollmentMount.revokeLocal();stop("Autoriza tu cuenta en el teléfono.");if(!consentStore.clear())status.text="No se pudo retirar la autorización. Inténtalo de nuevo."}
     fun destroy(){if(destroyed)return;destroyed=true;pause();worker.shutdownNow();enrollmentWorker.shutdownNow();
         (status.parent as? android.view.ViewGroup)?.removeView(status)
         (button.parent as? android.view.ViewGroup)?.removeView(button)
@@ -110,7 +111,8 @@ internal class WearAccountLinkHost(private val activity:Activity, private val se
                         if(a.registering&&!a.registrationStarted&&a.transport?.available()==true)registerDevice(a)
                         a.link.renewIfDue()?.let{sendLink(a,it,account)}
                     }else if(a.linked||a.activatedAt>0&&SystemClock.elapsedRealtime()-a.activatedAt>=15000L){fail(a,"Se perdió la conexión. Vuelve a vincular.");return@submit}
-                    if(SystemClock.elapsedRealtime()-a.started>=75000L){fail(a,"Vuelve a conectar desde el teléfono.");return@submit}
+                    a.proof.begin(a.peer,true)?.let{a.proofPort.send(a.peer,it)}
+                    if(!a.registrationStarted&&SystemClock.elapsedRealtime()-a.started>=75000L){fail(a,"Vuelve a conectar desde el teléfono.");return@submit}
                 }
                 main.post{if(current(a))main.postDelayed(this,1000L)}
             }
@@ -166,20 +168,28 @@ internal class WearAccountLinkHost(private val activity:Activity, private val se
         val c=a.candidate?:return
         val authorized={current(a)&&a.proof.current()==account&&a.link.binding()?.channel==c.channel&&transport.available()}
         runCatching{enrollmentWorker.execute{
-            val pins=WearCaptureSignerPins.load(activity.getString(R.string.cl360_capture_grant_spki),
-                activity.getString(R.string.cl360_capture_grant_pin_sha256),activity.getString(R.string.cl360_capture_receipt_spki),
-                activity.getString(R.string.cl360_capture_receipt_pin_sha256))
-            val ok=pins!=null&&authorized()&&WearCaptureEnrollment(key,pins.receipt,SystemClock::elapsedRealtime,
-                authorized,transport::enrollmentCall).register(account.session,authorized)
+            // Keep no Activity, proof heartbeat or transport in the granted
+            // owner's independent local-consent closure. They are online-only.
+            val peer=a.peer
+            val fingerprint=WearAccountConsentFingerprint.of(peer,account)
+            val selection=Connected360WearQaPhoneConsent(app)
+            val persisted=IBERFITWearQaDurableSelection(app,"iberfit_wear_account_consent_qa_v1")
+            val local={selection.load()==peer&&persisted.load()==fingerprint}
+            val mount=WearCaptureEnrollmentMount.fromCompiledPins(app,a.proof,key,transport,
+                SystemClock::elapsedRealtime,local,local,{authorized()&&local()})
+            val receipt=if(!cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission.allows(app))mount?.register(authorized) else null
             main.post{if(current(a)){
-                if(ok&&authorized())stop("Reloj registrado. La actividad deportiva todavía no está habilitada.")
-                else stop("No se pudo completar el registro. Inténtalo de nuevo.")
+                if(mount!=null&&receipt!=null&&authorized()&&!cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission.allows(app)&&mount.install(receipt)){
+                    status.text="Reloj vinculado. Ya puedes preparar tu entrenamiento."
+                    button.isEnabled=false
+                }else stop("No se pudo completar el registro. Inténtalo de nuevo.")
             }}
         }}.onFailure{fail(a,"No se pudo iniciar el registro.")}
     }
     private fun receiveProof(a:Attempt,source:String,path:String,raw:ByteArray){
         if(!current(a))return
         val offer=a.proof.receive(source,path,raw)?:return
+        if(a.proof.current()==offer.account)return // verified same-session renewal
         if(approved(offer.peer,offer.account)){activate(a,offer);return}
         if(a.offerPresented)return
         a.offerPresented=true

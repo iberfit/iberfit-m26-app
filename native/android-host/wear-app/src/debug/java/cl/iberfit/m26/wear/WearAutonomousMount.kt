@@ -212,6 +212,7 @@ internal class WearAutonomousMount(private val service:IBERFITWearWorkoutService
             active?.revokeEnrollment()
             if(active==null)visible?.let{idlePanel(it)}
         }
+        internal fun transportChanged(){main();active?.environmentChanged()}
         fun legacyAllowed():Boolean=synchronized(gate){gate.legacyAllowed(now())}
         fun activityResumed(activity:Activity,root:LinearLayout) {
             main();visible?.let{activityPaused(it.activity)}

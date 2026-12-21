@@ -17,6 +17,9 @@ import cl.iberfit.m26.wear.experience.WearLinkWire
 import cl.iberfit.m26.wear.experience.WearPhoneLink
 import cl.iberfit.m26.wear.experience.WearDeviceApprovalWire
 import cl.iberfit.m26.wear.experience.WearCaptureRelayLane
+import cl.iberfit.m26.wear.experience.WearCaptureSignerPins
+import cl.iberfit.m26.wear.experience.WearAutonomousTransfer
+import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
@@ -48,6 +51,9 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
         { r -> Thread(r,"IBERFIT-Wear-Account-Proof") },ThreadPoolExecutor.AbortPolicy())
     private val pin = WearAccountProofWire.Verifier.pinned(context.getString(R.string.cl360_binding_public_spki),
         context.getString(R.string.cl360_binding_pin_sha256))
+    private val capturePins=WearCaptureSignerPins.load(context.getString(R.string.cl360_capture_grant_spki),
+        context.getString(R.string.cl360_capture_grant_pin_sha256),context.getString(R.string.cl360_capture_receipt_spki),
+        context.getString(R.string.cl360_capture_receipt_pin_sha256))
     private data class Pending(val id:String,val latch:CountDownLatch=CountDownLatch(1),
         @Volatile var result:WearAccountProofWire.Envelope?=null)
     private data class Live(val peer:String,val receipt:Connected360NativeAccountBinding.Lease,
@@ -57,6 +63,7 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
         @Volatile var issued=false
         @Volatile var approved:WearDeviceApprovalWire.Candidate?=null
         @Volatile var requested:WearDeviceApprovalWire.Candidate?=null
+        @Volatile var registered:WearDeviceApprovalWire.Candidate?=null
         var broker:WearCapturePhoneRelay?=null
     }
     @Volatile private var live:Live?=null
@@ -156,18 +163,27 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
             .setOnCancelListener{b.requested=null}.create()
         approvalDialog?.show()
     }
-    /** Enrollment only until the service owner and legacy START fence are certified. */
+    /** Sporting relay requires the exclusive QA build AND a verified broker registration receipt. */
     private fun brokerExchange(b:Live,peer:String,channel:String,op:String,json:ByteArray,guard:()->Boolean):ByteArray? {
-        if(op !in setOf("enroll-challenge","enroll-finish")||!guard()||!current(b)||brokerPending!=null)return null
+        val enrollment=op in setOf("enroll-challenge","enroll-finish")
+        if(op !in setOf("enroll-challenge","enroll-finish","reserve","cancel-unstarted","recover-bound","complete")||
+            !guard()||!current(b)||brokerPending!=null)return null
         val candidate=b.approved?:return null
+        if(!enrollment&&(IBERFITLegacySportAdmission.allows(app)||b.registered!=candidate))return null
         val payload=runCatching{JSONObject(json.toString(Charsets.UTF_8))}.getOrNull()?:return null
-        val scope=payload.optJSONObject("scope")?:return null
-        if(scope.length()!=6||scope.optString("project")!=WearAccountProofWire.PROJECT||scope.optString("account")!=b.account.owner||
+        val keys=listOf("project","account","client","session","device","side")
+        val scope=when(op){
+            "enroll-challenge","enroll-finish"->payload.optJSONObject("scope")?.takeIf{it.length()==6}
+            "reserve","cancel-unstarted"->payload.optJSONObject("request")?.takeIf{it.length()==9}
+            else->payload.optJSONObject("grant")?.optString("message")?.split('|')?.takeIf{it.size==13&&it[0]=="IBERFIT_EXCLUSIVE_CAPTURE_V1"}
+                ?.let{f->JSONObject().apply{keys.forEachIndexed{i,k->put(k,f[i+1])}}}
+        }?:return null
+        if(scope.optString("project")!=WearAccountProofWire.PROJECT||scope.optString("account")!=b.account.owner||
             scope.optString("client")!=b.account.client||scope.optString("session")!=b.account.session||
             scope.optString("side")!="WATCH"||scope.optString("device")!=candidate.pin||candidate.channel!=channel||peer!=b.peer)return null
         val p=BrokerPending(UUID.randomUUID().toString());brokerPending=p
         val authority=JSONObject().put("peer",peer).put("channel",channel).put("device",candidate.pin).put("side","WATCH")
-            .put("account",b.account.owner).put("client",b.account.client).put("session",b.account.session)
+            .put("account",b.account.owner).put("client",b.account.client).put("session",b.account.session).put("registered",b.registered==candidate)
         try{
             if(!main.post{
                 if(guard()&&current(b)&&visible()&&brokerPending===p)runCatching{
@@ -176,7 +192,21 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
                 }.onFailure{p.latch.countDown()}else p.latch.countDown()
             })return null
             if(!p.latch.await(15,TimeUnit.SECONDS)||!guard()||!current(b))return null
-            return p.result
+            val result=p.result?:return null
+            if(op=="enroll-finish"){
+                val verified=runCatching{
+                    val response=JSONObject(result.toString(Charsets.UTF_8))
+                    check(response.length()==2)
+                    val nonce=payload.getString("nonce");check(nonce.matches(Regex("[a-f0-9]{64}")))
+                    val expires=payload.getLong("expires")
+                    val expected=(listOf("IBERFIT_CAPTURE_DEVICE_REGISTERED_V1")+keys.map{scope.getString(it)}+listOf(nonce,expires.toString())).joinToString("|")
+                    checkNotNull(capturePins).receipt.verify(WearAutonomousTransfer.Signed(response.getString("message"),response.getString("signature")),expected)
+                    check(guard()&&current(b));true
+                }.getOrDefault(false)
+                if(!verified)return null
+                b.registered=candidate
+            }
+            return result
         }catch(_:InterruptedException){Thread.currentThread().interrupt();return null}
         finally{if(brokerPending===p)brokerPending=null}
     }
