@@ -206,7 +206,7 @@ export function selectM43QaFixtureForU47Isolation(primary,secondary,{runId}={}){
     ['en_curso','pausada'].includes(String(e.status||''))))return original;
   const budget=assessM43SyntheticFixtureBudget(secondary);
   if(budget.exhausted||!Number.isSafeInteger(budget.count)||
-     budget.count>budget.limit-2||
+     budget.count>budget.limit-3||
      !secondary?.data?.clients?.some(c=>String(c?.id)===b&&
        c.trainingServiceStatus==='active'))return original;
   return Object.freeze({label:'B',reason:'EXACT_U47_LOCK_ISOLATION'});
