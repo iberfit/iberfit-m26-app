@@ -43,9 +43,11 @@ internal class Connected360NativeBindingQaChannel(context: Context, private val 
     private var captureAdmission: Connected360NativeCaptureAuthority.ServiceAdmission? = null
     private fun allowed() = !destroyed && runCatching(trustedVisible).getOrDefault(false)
     private val authority = verifier?.let { Connected360ForegroundAccountAuthority(it, ::allowed) }
-    private val wearProofHost = if (!captureOnly && verifier != null && authority != null)
-        runCatching { WearAccountProofHost(context,view,verifier,authority::historyLease,::allowed) }.getOrNull()
-        else null
+    private val wearProofHost = if (captureOnly) null else verifier?.let { verified ->
+        authority?.let { foreground ->
+            runCatching { WearAccountProofHost(context,view,verified,foreground::historyLease,::allowed) }.getOrNull()
+        }
+    }
     fun armWearLink(): Boolean = wearProofHost?.arm() == true
     init {
         val v = authority
