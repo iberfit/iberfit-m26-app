@@ -34,6 +34,7 @@ class WearMainActivity : Activity() {
     private var pairingRevision = 0L
     private var pairingDialog: AlertDialog? = null
     private var pairingVisible = false
+    private var accountLink: WearAccountLinkHost? = null
 
     private fun canChangePairing(): Boolean = pairingVisible && !isFinishing &&
         !isDestroyed && consent.enabled() && !IBERFITWearWorkoutService.isWorkoutRunning()
@@ -69,7 +70,11 @@ class WearMainActivity : Activity() {
                             Wearable.getNodeClient(this).connectedNodes.addOnSuccessListener confirm@{ fresh ->
                                 if (!current()) return@confirm
                                 val valid = IBERFITWearPreferredPeer.confirm(selected, offered, fresh.map { it.id })
-                                if (valid != null && consent.save(valid)) refreshPairingStatus() else failure()
+                                val previous=consent.load()
+                                if (valid != null && consent.save(valid)) {
+                                    if(previous!=valid)accountLink?.peerChanged()
+                                    refreshPairingStatus()
+                                } else failure()
                             }.addOnFailureListener { failure() }
                         }.onFailure { failure() }
                     }.setNegativeButton("Ahora no") { _, _ -> pairingRevision++; refreshPairingStatus() }
@@ -83,7 +88,7 @@ class WearMainActivity : Activity() {
         if (!canChangePairing()) { pairingStatus.text = "Finaliza el entrenamiento antes de cambiar el teléfono."; return }
         pairingRevision++
         pairingDialog?.dismiss()
-        if (consent.clear()) refreshPairingStatus() else pairingStatus.text = "No se pudo retirar la autorización. Inténtalo de nuevo."
+        if (consent.clear()) { accountLink?.peerChanged(); refreshPairingStatus() } else pairingStatus.text = "No se pudo retirar la autorización. Inténtalo de nuevo."
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -141,6 +146,7 @@ class WearMainActivity : Activity() {
             } })
             root.addView(Button(this).apply { text = "Retirar autorización"; setOnClickListener { forgetPhone() } })
             refreshPairingStatus()
+            accountLink=WearAccountLinkHost(this,consent::load).also{it.mount(root)}
         }
         mountRoot = root
         setContentView(if (consent.enabled()) ScrollView(this).apply { addView(root) } else root)
@@ -152,6 +158,7 @@ class WearMainActivity : Activity() {
         pairingVisible = true
         if (::mountRoot.isInitialized) WearAutonomousMount.activityResumed(this, mountRoot)
         refreshPairingStatus()
+        accountLink?.resume()
 
         if (::status.isInitialized) {
             updatePermissionStatus()
@@ -160,12 +167,15 @@ class WearMainActivity : Activity() {
 
     override fun onPause() {
         pairingVisible = false
+        accountLink?.pause()
         pairingRevision++
         WearAutonomousMount.activityPaused(this)
         pairingDialog?.dismiss()
         pairingDialog = null
         super.onPause()
     }
+
+    override fun onDestroy() { accountLink?.destroy(); accountLink=null; super.onDestroy() }
 
     private fun ensureHealthPermissions() {
         if (!hasHeartRatePermission()) {
