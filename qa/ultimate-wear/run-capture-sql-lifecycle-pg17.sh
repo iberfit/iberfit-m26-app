@@ -17,7 +17,7 @@ gateway_before="$("${pg[@]}" -Atc "SELECT pg_catalog.pg_get_functiondef('private
 if "${pg[@]}" -f "$stage/rollback-preuse.sql" >"$stage/dependency.log" 2>&1; then
   echo 'CAPTURE_ROLLBACK_EXTERNAL_DEPENDENCY_UNEXPECTED_SUCCESS' >&2;exit 1
 fi
-grep -Fq 'depends on' "$stage/dependency.log"
+grep -Fq 'depends on' "$stage/dependency.log" || { cat "$stage/dependency.log" >&2; exit 1; }
 [[ "$("${pg[@]}" -Atc "SELECT to_regnamespace('iberfit_capture_authority') IS NOT NULL AND to_regclass('public.capture_rollback_dependency_test') IS NOT NULL")" == t ]]
 "${pg[@]}" -c 'DROP VIEW public.capture_rollback_dependency_test'
 "${pg[@]}" -f "$stage/rollback-preuse.sql"
@@ -30,5 +30,5 @@ grep -Fq 'depends on' "$stage/dependency.log"
 if "${pg[@]}" -f "$stage/rollback-preuse.sql" >"$stage/used.log" 2>&1; then
   echo 'CAPTURE_ROLLBACK_AFTER_ACTIVATION_UNEXPECTED_SUCCESS' >&2;exit 1
 fi
-grep -Fq 'CAPTURE_ROLLBACK_USED_FORWARD_ONLY' "$stage/used.log"
+grep -Fq 'CAPTURE_ROLLBACK_USED_FORWARD_ONLY' "$stage/used.log" || { cat "$stage/used.log" >&2; exit 1; }
 echo 'CAPTURE_ATOMIC_INSTALL_PREUSE_ROLLBACK_AND_FORWARD_ONLY_PASS'
