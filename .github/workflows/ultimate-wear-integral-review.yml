@@ -22,6 +22,7 @@ jobs:
       - name: Run isolated authority, identity, history and guided contract tests
         run: |
           node --test qa/ultimate-wear/stage-capture-broker-qa.test.mjs \
+            qa/ultimate-wear/stage-capture-sql-qa.test.mjs \
             qa/ultimate-wear/final-release/broker/tests/*.test.mjs \
             qa/ultimate-wear/final-release/autonomy/tests/*.test.mjs \
             qa/ultimate-wear/final-release/backend/edge-candidate/scope-issuer.test.mjs \
@@ -53,9 +54,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [capture, guided]
+        lane: [capture, guided, capture-lifecycle]
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
       - name: Execute real SQL and ACL fixtures on fresh PostgreSQL 17
         run: bash qa/ultimate-wear/run-disposable-pg17-ci.sh "${{ matrix.lane }}"

@@ -48,3 +48,6 @@ function or authorize activation. The production project is rejected. The
 review workflow typechecks the exact staged entrypoint in Deno and checks its
 disabled configuration. Hosted rollback, independently provisioned signing pins,
 dedicated role, and verified native enrollment remain mandatory before deployment.
+
+### Disabled QA SQL transaction and pre-use recovery
+`node qa/ultimate-wear/stage-capture-sql-qa.mjs --project-ref gjztkdwfmunnzhtvxrsu` stages the nine reviewed units in one transaction with private roles and schemas, disabled activation, a SHA-256 inventory and a restrictive pre-use rollback. Staging never contacts a database. A separate disposable PG17 lifecycle lane certifies install, rejection of external dependencies, full pre-use rollback and permanent forward-only enforcement after any activation. The new sticky activation flag protects against mistaken rollback even if current activation is disabled. Do not apply the review units individually, do not activate the authority before legacy admission is genuinely fenced, and do not drop used data. Hosted QA credentials, role membership, actual runtime and native admission remain separate gates.
