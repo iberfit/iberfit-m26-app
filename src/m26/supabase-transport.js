@@ -1344,6 +1344,31 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     return result;
   }
 
+  // CP31 private receipt READ. QA-only AND an independent explicit host
+  // dependency; not a generic gateway action or fallback write transport.
+  async function occurrenceGuidedReceipt(token,command){
+    requirePreparationReadCertification(dependencies.wearGuidedReceiptCandidate===true,token,'M26_GUIDED_RECEIPT_NOT_RELEASED');
+    if(!command||typeof command!=='object'||Array.isArray(command)
+       ||command.type!=='OCURRENCIA_GUARDAR_PROGRESO'
+       ||!UUID_PATTERN.test(String(command.operationId||''))
+       ||!UUID_PATTERN.test(String(command.clientId||''))
+       ||!UUID_PATTERN.test(String(command.entityId||''))
+       ||!UUID_PATTERN.test(String(command.payload?.executionId||''))
+       ||!Number.isSafeInteger(command.baseRevision)||command.baseRevision<0
+       ||!Number.isSafeInteger(command.payload?.executionBaseRevision)||command.payload.executionBaseRevision<1
+       ||jsonByteLength(command)>524288)throw new Error('M26_GUIDED_RECEIPT_COMMAND_INVALID');
+    const result=await request('/rest/v1/rpc/'+OCCURRENCE_STAGED_RPC,{
+      method:'POST',token,body:JSON.stringify({p_action:'RECIBO_GUIADO',p_payload:command}),
+    });
+    if(result===null)return null;
+    if(!result||typeof result!=='object'||Array.isArray(result)
+       ||Object.keys(result).length!==3||Object.keys(result).some(k=>!['receiptHash','ack','sessionId'].includes(k))
+       ||! /^[a-f0-9]{64}$/u.test(result.receiptHash)||!UUID_PATTERN.test(String(result.sessionId||''))
+       ||!result.ack||typeof result.ack!=='object'||Array.isArray(result.ack))
+      throw new Error('M26_GUIDED_RECEIPT_RESPONSE_INVALID');
+    return result;
+  }
+
   async function occurrenceCommand(token,command){
     if(!command||typeof command!=='object'||Array.isArray(command))
       throw new Error('M26_OCCURRENCE_COMMAND_INVALID');
@@ -2844,6 +2869,11 @@ export function createM26Transport(rawRuntime, dependencies = {}) {
     ordinaryPauseResumeProof,
     ordinaryCancellationProof,
     occurrenceCommand,
+    occurrenceGuidedReceipt,
+    guidedReceiptCapability:dependencies.wearGuidedReceiptCandidate===true&&runtime.qaOnly===true
+      &&runtime.canary===true&&runtime.host==='m26-canary.iberfit.cl'
+      &&runtime.projectRef===M26_QA_PROJECT_REF&&runtime.url===M26_QA_SUPABASE_ORIGIN
+      ?'qa-private-guided-receipt-v1':null,
     clientOnboardingPreflight,
     coachInviteClient,
     createReportDraft,

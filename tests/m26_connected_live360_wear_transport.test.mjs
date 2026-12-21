@@ -32,7 +32,7 @@ test('phone stop and destruction retire even a pending start',()=>{
 test('private internal broadcast on older Wear versions uses signature permission',()=>{
  const manifest=read('native/android-host/wear-app/src/main/AndroidManifest.xml');
  assert.match(manifest,/permission\.WORKOUT_INTERNAL" android:protectionLevel="signature"/);
- assert.match(watch,/Context\.RECEIVER_NOT_EXPORTED/);
+ assert.match(watch,/ContextCompat\.registerReceiver\(\s*this,\s*commandReceiver,\s*IntentFilter\(INTERNAL_COMMAND_BROADCAST\),\s*"\$packageName\.permission\.WORKOUT_INTERNAL",\s*null,\s*(?:androidx\.core\.content\.)?ContextCompat\.RECEIVER_NOT_EXPORTED\s*\)/);
  assert.match(watch,/"\$packageName\.permission\.WORKOUT_INTERNAL"/);
  assert.match(watch,/"\$\{context\.packageName\}\.permission\.WORKOUT_INTERNAL"/);
 });
@@ -74,4 +74,12 @@ test('late resume and stop receipts cannot alter a newer local command or sessio
  assert.match(phone,/generation == stopGeneration && !active/);
  assert.match(phone,/WEAR_STOP_UNCONFIRMED/);
  assert.match(runtime,/if \(registration == null\) runCatching \{ messageClient\.removeListener\(this\) \}/);
+});
+
+test('Wear debug and release prohibit cleartext and backups explicitly',()=>{
+ for(const variant of ['main','debug']){
+  const manifest=read('native/android-host/wear-app/src/'+variant+'/AndroidManifest.xml');
+  const app=manifest.match(/<application\b[^>]*>/u)?.[0];
+  assert.ok(app);assert.match(app,/android:allowBackup="false"/u);assert.match(app,/android:usesCleartextTraffic="false"/u);
+ }
 });

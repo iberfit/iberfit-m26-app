@@ -34,7 +34,9 @@ internal class Connected360NativeBindingQaChannel(context: Context, private val 
     private var registered = false
     private data class CaptureArm(val activity: Activity, val fence: AtomicBoolean,
         val lifecycle: Connected360NativeCaptureAuthority, val workoutId: String,
-        var attempt: Connected360NativeCaptureAuthority.Attempt? = null)
+        var attempt: Connected360NativeCaptureAuthority.Attempt? = null,
+        val startApproval: WearNativeStartApproval? = null,
+        val wearControl: WearServiceControlAdmission? = null)
     private var captureArm: CaptureArm? = null
     private var captureLifecycle: Connected360NativeCaptureAuthority? = null
     private var captureFence: AtomicBoolean? = null
@@ -80,6 +82,7 @@ internal class Connected360NativeBindingQaChannel(context: Context, private val 
                                     require(captureOnly && m.length() == 3)
                                     val arm = requireNotNull(captureArm)
                                     check(arm.attempt == null)
+                                    arm.startApproval?.let { check(it.matches(SystemClock.elapsedRealtime(),Connected360WearQaPreference(appContext).load(),v.historyLease())) }
                                     val attempt = v.prepareCapture(arm.lifecycle, arm.workoutId, System::currentTimeMillis, SystemClock::elapsedRealtime)
                                     arm.attempt = attempt
                                     result.put("challenge",attempt.challenge).put("workoutId",arm.workoutId)
@@ -87,10 +90,14 @@ internal class Connected360NativeBindingQaChannel(context: Context, private val 
                                 "capture-accept" -> {
                                     require(captureOnly && m.length() == 5 && m.opt("message") is String && m.opt("signature") is String)
                                     val arm = requireNotNull(captureArm)
+                                    arm.startApproval?.let { check(it.matches(SystemClock.elapsedRealtime(),Connected360WearQaPreference(appContext).load(),v.historyLease())) }
                                     val handoff = arm.lifecycle.acceptForService(requireNotNull(arm.attempt),m.getString("message"),m.getString("signature"))
                                     captureArm = null // the gesture cannot be reused
                                     try {
-                                        check(Connected360AuthenticatedAthleticService.launch(arm.activity,handoff,Connected360AthleticQaCore.Sport.WALKING))
+                                        check(Connected360AuthenticatedAthleticService.launch(arm.activity,handoff,
+                                            arm.startApproval?.sport?.let { Connected360AthleticQaCore.Sport.valueOf(it.name) }
+                                                ?: Connected360AthleticQaCore.Sport.WALKING,
+                                            wearPeer=arm.startApproval?.peer,wearControl=arm.wearControl))
                                     } finally { handoff.abandonBeforeClaim() }
                                     captureAdmission = handoff
                                     result.put("submitted",true) // queued, not evidence of a running service
@@ -118,15 +125,22 @@ internal class Connected360NativeBindingQaChannel(context: Context, private val 
     // Native user gesture only. No JS action can arm a capture. The signed
     // foreground receipt lineage is also the worker-side deadline; never infer a
     // background account lifetime from WebView visibility or a cached token.
-    fun armCapture(activity: Activity): Boolean {
+    fun armCapture(activity: Activity): Boolean = armCaptureInternal(activity,null,null)
+    // Native Activity only, AFTER explicit confirmation of the displayed offer.
+    // No message listener is allowed to call this entry point.
+    internal fun armWearCapture(activity: Activity,approval: WearNativeStartApproval,control: WearServiceControlAdmission): Boolean =
+        armCaptureInternal(activity,approval,control)
+    private fun armCaptureInternal(activity: Activity,approval: WearNativeStartApproval?,control: WearServiceControlAdmission?): Boolean {
         val binding = verifier ?: return false
         if (!captureOnly || !registered || !allowed() || captureArm != null || Connected360AuthenticatedAthleticService.busy) return false
         if (activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ||
             (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) return false
         retire()
+        if (approval != null && (control == null || !approval.claim(SystemClock.elapsedRealtime(),Connected360WearQaPreference(appContext).load()))) return false
         val fence = AtomicBoolean(true)
         val lifecycle = Connected360NativeCaptureAuthority { lease -> fence.get() && binding.isContinuous(lease) }
-        val arm = CaptureArm(activity,fence,lifecycle,UUID.randomUUID().toString())
+        val arm = CaptureArm(activity,fence,lifecycle,approval?.workoutId ?: UUID.randomUUID().toString(),
+            startApproval=approval,wearControl=control)
         captureArm = arm; captureLifecycle = lifecycle; captureFence = fence
         return try {
             check(main.postDelayed({ if (captureArm === arm) retire() },30_000L))

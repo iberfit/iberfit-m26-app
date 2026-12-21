@@ -1,5 +1,6 @@
 import {FREE_ACTIVITY_SYNC_PURPOSE,createFreeActivityHistorySync} from './free-activity-history-sync.js';
 import {FREE_ACTIVITY_COACH_PURPOSE,freeActivityCoachHistoryRequest,verifyFreeActivityCoachHistory} from './free-activity-coach-history.js';
+import {createOwnerHistorySource} from './free-activity-owner-history-cloud.js';
 // Exact QA project only. Production cannot be activated via runtime flags.
 const REF='gjztkdwfmunnzhtvxrsu',ORIGIN=`https://${REF}.supabase.co`;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -35,7 +36,17 @@ export function createFreeActivitySupabase({runtime,enabled,getScope,getToken,en
 }
 // Authenticated owner adapter used by the real free-activity route. Explicit
 // consent only; refresh on demand and unlock, no polling, no local grant cache.
-export function createFreeActivityOwnerRemote({runtime,identity,getIdentity,getScope,getToken,repository,enabled,onGrant=()=>{},fetchImpl,nativeHistory=null}={}){
+// JWT claims here correlate a returned page to the existing in-memory session.
+// They do not grant authorization: only the server verifies JWT + DB session.
+function correlatedSession(token,actorId){
+ try{
+  if(typeof token!=='string'||token.length>8192||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u.test(token))return null;
+  const part=token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+  const payload=JSON.parse(globalThis.atob(part.padEnd(Math.ceil(part.length/4)*4,'=')));
+  return payload?.sub===actorId&&UUID.test(payload.session_id||'')?payload.session_id:null;
+ }catch{return null;}
+}
+export function createFreeActivityOwnerRemote({runtime,identity,getIdentity,getScope,getToken,repository,enabled,onGrant=()=>{},fetchImpl,nativeHistory=null,ownerHistoryEnabled=false,readToken,canReadHistory}={}){
  // Bind the adapter to the original authenticated lease, not just matching IDs.
  // A fresh login for the same person must create a new adapter and read consent.
  const actor=Object.freeze({...identity});
@@ -44,17 +55,36 @@ export function createFreeActivityOwnerRemote({runtime,identity,getIdentity,getS
  if(nativeHistory!==null&&typeof nativeHistory?.acquirePage!=='function')fail('SCOPE');
  if(actor.role!=='client'||!valid(initial)||initial.role!=='client'||initial.actorId!==actor.ownerId||initial.clientId!==actor.clientId||typeof getIdentity!=='function'||typeof onGrant!=='function')fail('SCOPE');
  const expected=Object.freeze({...initial});
- let retired=false,grant=null,epoch=0,busy=false;const listeners=new Set();
+ let retired=false,grant=null,epoch=0,busy=false,ownerRead=null;const listeners=new Set();
+ const brokerKey=runtime?.publishableKey;
+ const cloudEnabled=ownerHistoryEnabled===true&&freeActivityRpcQaAvailable(runtime,enabled)&&typeof brokerKey==='string'&&brokerKey.startsWith('sb_publishable_')&&typeof readToken==='function'&&typeof canReadHistory==='function';
+ function cancelOwnerHistory(){const request=ownerRead;ownerRead=null;request?.source?.retire();}
  const current=()=>{if(retired)return false;try{const a=getIdentity();return same(expected,readScope())&&a?.role==='client'&&a.ownerId===actor.ownerId&&a.clientId===actor.clientId;}catch{return false;}};
  // Every RPC (including token refresh) remains fenced to this exact lease.
  const rpc=createFreeActivitySupabase({runtime,enabled,getScope:()=>current()?expected:null,getToken,fetchImpl});
  const check=n=>{if(!current()||n!==epoch)fail('STALE');};
- function publish(v){grant=v;try{onGrant(v);}catch{}for(const f of [...listeners]){if(retired||grant!==v)break;try{f();}catch{}}}
+ function publish(v){cancelOwnerHistory();grant=v;try{onGrant(v);}catch{}for(const f of [...listeners]){if(retired||grant!==v)break;try{f();}catch{}}}
  async function update(allowed){if(!current()||(allowed!==undefined&&(!grant||typeof allowed!=='boolean')))fail('SCOPE');if(busy)fail('BUSY');busy=true;const revision=grant?.revision,wasAllowed=grant?.allowed===true,n=++epoch;
   const retireNative=()=>{try{nativeHistory?.invalidate?.();}catch{}};
   if(allowed===false)retireNative();
   try{publish(null);check(n);const v=allowed===undefined?await rpc.grant():await rpc.setGrant({expectedRevision:revision,allowed});check(n);if(wasAllowed&&(!v.allowed||v.revision!==revision))retireNative();publish(v);check(n);return v;}
   catch(e){retireNative();if(current()&&n===epoch)publish(null);throw e;}finally{busy=false;}}
  const getAuthorization=()=>current()?grant:null;
- return Object.freeze({nativeHistoryEnabled:nativeHistory!==null,captureBusy:()=>nativeHistory?.captureBusy?.()===true,getAuthorization,subscribeAuthorization(f){if(retired||typeof f!=='function')fail('SCOPE');listeners.add(f);return()=>listeners.delete(f);},createSync:()=>{if(!current())fail('SCOPE');return createFreeActivityHistorySync({identity:actor,getIdentity:()=>current()?actor:null,getAuthorization,projectRef:runtime.projectRef,repository,transport:rpc,nativeHistory});},refresh:()=>update(),change:async allowed=>{if(typeof allowed!=='boolean')fail('SCOPE');return update(allowed);},destroy(){if(retired)return;retired=true;epoch++;grant=null;listeners.clear();try{nativeHistory?.destroy?.();}finally{rpc.destroy();}}});
+ async function readOwnerHistory(options={}){
+  const g=getAuthorization();
+  const visible=()=>{try{return canReadHistory()===true;}catch{return false;}};
+  if(!cloudEnabled||ownerRead||!visible()||g?.allowed!==true)fail('SCOPE');
+  const request={source:null};ownerRead=request;
+  const live=()=>ownerRead===request&&current()&&getAuthorization()===g&&visible();
+  const check=()=>{if(!live())fail('STALE');};
+  try{
+   const token=await getToken();check();
+   const session=correlatedSession(token,actor.ownerId);if(!session||readToken()!==token)fail('AUTH');
+   const getSession=()=>live()&&readToken()===token?{role:'client',project:runtime.projectRef,account:actor.ownerId,client:actor.clientId,session,token}:null;
+   const getConsent=()=>live()?{account:actor.ownerId,client:actor.clientId,allowed:true,revision:g.revision}:null;
+   request.source=createOwnerHistorySource({enabled:true,origin:'https://'+runtime.host,apiKey:brokerKey,getSession,getConsent,fetchImpl});
+   const page=await request.source.page(options);check();if(readToken()!==token)fail('STALE');return page;
+  }finally{request.source?.retire();if(ownerRead===request)ownerRead=null;}
+ }
+ return Object.freeze({ownerHistoryEnabled:cloudEnabled,readOwnerHistory,cancelOwnerHistory,nativeHistoryEnabled:nativeHistory!==null,captureBusy:()=>nativeHistory?.captureBusy?.()===true,getAuthorization,subscribeAuthorization(f){if(retired||typeof f!=='function')fail('SCOPE');listeners.add(f);return()=>listeners.delete(f);},createSync:()=>{if(!current())fail('SCOPE');return createFreeActivityHistorySync({identity:actor,getIdentity:()=>current()?actor:null,getAuthorization,projectRef:runtime.projectRef,repository,transport:rpc,nativeHistory});},refresh:()=>update(),change:async allowed=>{if(typeof allowed!=='boolean')fail('SCOPE');return update(allowed);},destroy(){if(retired)return;retired=true;epoch++;cancelOwnerHistory();grant=null;listeners.clear();try{nativeHistory?.destroy?.();}finally{rpc.destroy();}}});
 }

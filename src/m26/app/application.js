@@ -2282,6 +2282,7 @@ export async function createM26Application({root=document.querySelector('#app'),
               getScope,subscribeScope:store.subscribeInvalidation,getToken:currentToken,
               captureEnabled:runtimeConfig?.connectedLive360NativeCaptureQaCertified===true,canCapture:options.canCapture});
             try{return createFreeActivityOwnerRemote({...options,runtime,enabled:true,getScope,nativeHistory,
+              ownerHistoryEnabled:runtimeConfig?.connectedLive360WearOwnerHistoryQaCertified===true,readToken:currentToken,
               getToken:async()=>{await refreshSessionIfNeeded();return currentToken();}});}
             catch(error){nativeHistory?.destroy();throw error;}
           }:null});

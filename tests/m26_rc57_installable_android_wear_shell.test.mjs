@@ -66,6 +66,9 @@ test("RC57 Wear conserva Health Services y permiso de FC", () => {
     manifest,
     /android\.hardware\.type\.watch/
   );
+  // Enrollment and authenticated authorization still require the paired phone.
+  assert.match(manifest, /<meta-data\s+android:name="com\.google\.android\.wearable\.standalone"\s+android:value="false"\s*\/>/);
+
 });
 
 test("RC57 enruta fuentes Kotlin externas por AndroidSourceSet.kotlin", () => {

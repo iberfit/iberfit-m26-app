@@ -3,6 +3,7 @@ package cl.iberfit.m26.phone
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
+import cl.iberfit.m26.wear.experience.WearPhoneCommandGate as Gate
 
 /** Shared process lane for capture and recovery. No cross-process ownership. */
 internal object Connected360OfflineCaptureDisk {
@@ -69,13 +70,34 @@ internal class Connected360OfflineCaptureAuthorization(
         internal val namespace = Connected360OfflineCaptureDisk.namespace(scope, workoutId)
         private var retired = false
         private var last = from
+        private var exclusive: WearPhoneReservationBinding? = null
+        private var captureStarted = false
+        /** Native authenticated host attaches the independently signed reservation
+         * after legacy handoff, before launching any physical service. */
+        @Synchronized fun bindExclusive(value:WearPhoneReservationBinding,sport:Gate.Sport):Boolean {
+            if(retired||exclusive!=null||captureStarted||!active()||!value.matches(scope,workoutId,sport))return false
+            exclusive=value;return true
+        }
+        @Synchronized fun readyExclusive(sport:Gate.Sport):Boolean =
+            !captureStarted&&active()&&exclusive?.matches(scope,workoutId,sport)==true
+        @Synchronized fun beginExclusive(sport:Gate.Sport):Boolean {
+            if(!readyExclusive(sport))return false
+            val admission=checkNotNull(exclusive)
+            if(!admission.consume(scope,workoutId,sport)){retire();return false}
+            captureStarted=true
+            if(!captureActive()){retire();return false}
+            return true
+        }
+        @Synchronized fun captureActive():Boolean = captureStarted&&active()
         @Synchronized fun active(): Boolean {
             val n=elapsedMs()
             if (retired || n < last || n < from || n >= until || !runCatching(localSessionCurrent).getOrDefault(false)) retired=true
             else last=n
+            if(!retired&&captureStarted&&exclusive?.active()!=true)retired=true
+            if(retired)exclusive?.retire()
             return !retired
         }
-        @Synchronized fun retire() { retired=true }
+        @Synchronized fun retire() { retired=true;exclusive?.retire() }
     }
 }
 
@@ -92,27 +114,24 @@ internal class Connected360OfflineCaptureSpool(
     private val storage=storageForNamespace(grant.namespace)
     private val cipher=Connected360FreeActivityNativeCipher(grant.scope.projectRef,grant.scope.ownerId,
         grant.scope.clientId,keys,grant.workoutId) { grant.active() }
+    private val nativeStorage=WearNativeSpoolStorage(cl.iberfit.m26.wear.experience.WearPhoneCommandGate.Scope(grant.scope.ownerId,grant.scope.clientId,grant.scope.projectRef),grant.workoutId,cipher,storage) { grant.active() }
     private var last: Connected360AthleticQaCore.Record?=null
     private var committed: ByteArray?=null
     private var failed=false
     init { synchronized(Connected360OfflineCaptureDisk.lane) { check(grant.active() && storage.read()==null) } }
     internal fun usesGrant(value:Connected360OfflineCaptureAuthorization.Grant)=grant===value
-    fun checkpoint(record: Connected360AthleticQaCore.Record) = synchronized(Connected360OfflineCaptureDisk.lane) {
-        check(!failed && grant.active() && record.id==grant.workoutId)
+    fun checkpoint(record: Connected360AthleticQaCore.Record, evidence: WearNativeSpoolStorage.Evidence? = null) = synchronized(Connected360OfflineCaptureDisk.lane) {
+        check(!failed && grant.captureActive() && record.id==grant.workoutId)
         try {
             val disk=storage.read()
             check(if(committed==null) disk==null else disk?.contentEquals(committed!!)==true)
-            if(record==last) { check(grant.active()); return@synchronized }
+            if(record==last) { check(evidence==null && grant.active()); return@synchronized }
             check(last?.state != Connected360AthleticQaCore.State.FINISHED)
             val next=Connected360AthleticQaCodec.Journal(current=last).checkpoint(record)
             // Durable discovery must precede the first spool write. Failure
             // retires capture; a marker alone never claims a finished record.
             if (committed==null) { registerPending?.invoke(); check(grant.active()) }
-            val plain=Connected360AthleticQaCodec.encode(next)
-            val sealed=try { cipher.seal(plain,committed==null) } finally { plain.fill(0) }
-            val envelope=sealed.iv+sealed.ciphertext
-            check(grant.active());storage.replace(envelope)
-            check(storage.read()?.contentEquals(envelope)==true && grant.active())
+            val envelope=nativeStorage.checkpoint(committed,next,evidence)
             committed=envelope;last=record
         } catch(e:Exception) { failed=true;grant.retire();throw e }
     }

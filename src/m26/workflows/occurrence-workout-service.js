@@ -10,6 +10,13 @@ import {
   recordSet,skipExecutionSet,advanceExecution,finishExecution,currentStep,executionResultForStep,skippedSetForStep,
 } from './session-execution.js';
 
+import {createWearGuidedStage} from './wear-guided-stage.js';
+import {createGuidedBridge} from './guided-bridge.js';
+import {createGuidedReceiptReader} from './guided-receipt.js';
+import {createGuidedHost} from './wear-guided-host.js';
+import {sameScope,scopeOf,uid as guidedUid} from './guided-journal.js';
+import {exerciseMeasurementProfile} from '../exercises/measurement-profiles.js';
+
 import {hasPreparationObservations} from './strength-preparation.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -70,6 +77,8 @@ export function checkpointRevisionAdvanced(local,remote,completed=false){
 
 export function createOccurrenceWorkoutService({
   enabled=false,coordinator,readPrivateOccurrence,checkpoint,
+  wearGuided=null, // Native host only; absent by default.
+  checkOrdinaryFence=null,
   createId=()=>globalThis.crypto?.randomUUID?.(),
 }={}){
   if(!coordinator||!['send','hasUncertain','retryUncertain'].every(
@@ -185,6 +194,20 @@ export function createOccurrenceWorkoutService({
         // A staged local result cannot be acknowledged by today's dated reader.
         // Preserve the encrypted checkpoint rather than discard unprojected evidence.
         if(hasPreparationObservations(local?.execution))fail('CHECKPOINT_PREPARATION_NOT_CERTIFIED');
+        const marker=local?.wearGuidedStage;
+        if(marker){
+          if(!wearGuided)fail('GUIDED_HOST_REQUIRED');
+          const a=wearGuided.authority(),expected=scopeOf(wearGuided.journal.scope),binding=guidedUid(a?.bindingId);
+          if(!sameScope(a,expected)||expected.clientId!==local.clientId||expected.occurrenceId!==local.occurrenceId||
+            expected.sessionId!==local.sessionId||expected.executionId!==local.execution?.id)fail('GUIDED_AUTHORITY_CHANGED');
+          const e=await wearGuided.journal.inspect(marker.operationId);
+          const currentAuthority=wearGuided.authority();
+          if(!sameScope(currentAuthority,expected)||currentAuthority.bindingId!==binding)fail('GUIDED_AUTHORITY_CHANGED');
+          if(!e||!markerMatches(marker,e.intent))fail('GUIDED_MARKER_UNVERIFIED');
+          // A remote revision change must not discard pending guided evidence.
+          if((remote.occurrenceRevision!==local.occurrenceRevision||remote.executionRevision!==local.executionRevision)&&e.state!=='APPLIED')
+            fail('GUIDED_RECEIPT_REQUIRED');
+        }
         const completed=remote.phase==='completed';
         if(!local||!['active','completed'].includes(remote.phase)||
           local.phase!=='active'||
@@ -236,19 +259,65 @@ export function createOccurrenceWorkoutService({
       throw e;
     }finally{busy=false;}
   }
-  async function dispatch(action){
+  // All guided writes share this exact U49 mutation lane. A guided marker
+  // cannot be saved as a fresh phone-generated UUID, even without a host.
+  const markerMatches=(m,i)=>!!m&&!!i&&m.operationId===i.operationId&&
+    m.intentHash===i.intentHash&&m.action===i.action&&
+    m.occurrenceRevision===i.occurrenceRevision&&m.executionRevision===i.executionRevision&&
+    sameCheckpointJson(m.coordinate,i.coordinate);
+  async function guardOrdinaryWrite(){
+    if(scope&&checkOrdinaryFence)await checkOrdinaryFence(scope);
+    if(current?.wearGuidedStage)fail('GUIDED_RECOVERY_REQUIRED');
+    if(wearGuided&&await wearGuided.journal.pending())fail('GUIDED_RECOVERY_REQUIRED');
+    // Detect a checkpoint written by another service instance, including
+    // the old unmounted phone UI. Never dispatch over a guided checkpoint.
+    if(scope){
+      const saved=await checkpoint.readCheckpoint(scope);
+      if(saved?.snapshot?.wearGuidedStage)fail('GUIDED_RECOVERY_REQUIRED');
+      if((saved?.etag??null)!==checkpointEtag)fail('CHECKPOINT_CONCURRENT_CHANGE');
+    }
+  }
+  async function verifyGuidedProgress(intent){
+    if(!wearGuided||!current||!dirty||!markerMatches(current.wearGuidedStage,intent))fail('GUIDED_INTENT_MISSING');
+    const a=wearGuided.authority(),j=wearGuided.journal;
+    const expected=scopeOf(j.scope),binding=guidedUid(a?.bindingId);
+    const matches=v=>sameScope(v,expected)&&v.bindingId===binding;
+    const recheck=()=>{if(!matches(wearGuided.authority()))fail('GUIDED_AUTHORITY_CHANGED');};
+    if(!a||!matches(a)||expected.clientId!==current.clientId||expected.occurrenceId!==current.occurrenceId||
+      expected.sessionId!==current.sessionId||expected.executionId!==current.execution.id||
+      current.occurrenceRevision!==intent.occurrenceRevision||current.executionRevision!==intent.executionRevision)
+      fail('GUIDED_AUTHORITY_CHANGED');
+    const e=await j.inspect(intent.operationId);
+    if(e?.state!=='COMMITTING'||!sameCheckpointJson(e.intent,intent))fail('GUIDED_COMMIT_NOT_RESERVED');
+    const saved=await checkpoint.readCheckpoint(scope);
+    if(!saved||saved.etag!==checkpointEtag||!markerMatches(saved.snapshot?.wearGuidedStage,intent)||
+      !sameCheckpointJson(saved.snapshot,current))fail('GUIDED_CHECKPOINT_CHANGED');
+    recheck();return recheck;
+  }
+  async function dispatch(action,guidedIntent=null){
     requireEnabled();
     if(busy)fail('BUSY');
     if(pending)fail('RECOVERY_REQUIRED');
     if(stale||!current)fail('PRIVATE_REFRESH_REQUIRED');
     if(current.phase==='completed'||current.phase==='cancelled')
       fail('TERMINAL_READ_ONLY');
-    const command=buildOccurrenceWorkoutCommand(current,{
-      action,operationId:uid(createId()),
-    });
-    busy=true;pending=true;error=null;
+    busy=true;
+    let command,recheck=null;
     try{
-      const response=await coordinator.send(command);
+      if(guidedIntent!==null){
+        if(action!=='progress')fail('GUIDED_ACTION_INVALID');
+        recheck=await verifyGuidedProgress(guidedIntent);
+      }else await guardOrdinaryWrite();
+      command=buildOccurrenceWorkoutCommand(current,{
+        action,operationId:guidedIntent===null?uid(createId()):uid(guidedIntent.operationId),
+      });
+      recheck?.();
+    }catch(e){busy=false;throw e;}
+    pending=true;error=null;
+    try{
+      recheck?.();
+      const response=await (guidedIntent!==null&&wearGuided?.sendProgress?wearGuided.sendProgress(command):coordinator.send(command));
+      recheck?.();
       if(response.kind!=='ack'){
         // Even a definitive rejection can have an UNREMOVED encrypted
         // journal if durable cleanup failed after receiving the response.
@@ -260,12 +329,19 @@ export function createOccurrenceWorkoutService({
         error='U49_RECOVERY_CLEANUP_REQUIRED';
         return settledView(); // Never assume the durable pending journal was cleared.
       }
+      if(guidedIntent!==null){
+        // Even a valid ACK is not the independent durable receipt.
+        // Keep the ORIGINAL encrypted draft/command inputs until U60
+        // readback and journal seal, including after process restart.
+        pending=false;return settledView();
+      }
       applyOccurrenceWorkoutAck(current,command,response);
       if(dirty){
         // A confirmed server write may clear only its exact local ciphertext.
         // If cleanup fails, remain locked rather than silently losing evidence.
         await checkpoint.clearCheckpoint(scope,checkpointEtag);
         checkpointEtag=null;dirty=false;
+        if(guidedIntent!==null)delete current.wearGuidedStage;
       }
       pending=false;
       return settledView();
@@ -287,6 +363,7 @@ export function createOccurrenceWorkoutService({
     const target={...scope};
     busy=true;
     try{
+      if(current?.wearGuidedStage||(wearGuided&&await wearGuided.journal.pending())||(await checkpoint.readCheckpoint(target))?.snapshot?.wearGuidedStage)fail('GUIDED_INSPECT_ONLY');
       if(!pending&&!(await coordinator.hasUncertain(target)))
         fail('NO_RECOVERY_REQUIRED');
       const receipt=await coordinator.retryUncertain(target);
@@ -309,14 +386,15 @@ export function createOccurrenceWorkoutService({
     // ACK recovered after reload or an interrupted network round trip.
     return open(target);
   }
-  async function mutate(fn){
+  async function mutate(fn,beforeWrite=null){
     requireEditable();
     busy=true;
     try{
+      if(!beforeWrite)await guardOrdinaryWrite();
       // Domain validation is performed on an isolated copy. A typo or an
       // incomplete form cannot invalidate the last durable workout.
       const next=structuredClone(current);
-      try{fn(next.execution,next.session);}
+      try{fn(next.execution,next.session,next);beforeWrite?.();}
       catch(e){
         error=String(e?.message||'U49_WORKOUT_INPUT_INVALID');
         throw e;
@@ -346,7 +424,70 @@ export function createOccurrenceWorkoutService({
     skipExecutionSet(execution,session,{reason}));
   const advance=()=>mutate(execution=>advanceExecution(execution));
   const finish=feedback=>mutate(execution=>finishExecution(execution,feedback));
+  // This does not enable U49 or expose a WebView endpoint. The owning host
+  // must supply independent signed authority and a monotonic clock. Existing
+  // callers see no new capability unless they explicitly compose the lane.
+  const guidedLane=wearGuided===null?null:createWearGuidedStage({
+    read:()=>({draft:current,busy,pending,stale,dirty}),
+    authority:()=>{requireEnabled();return wearGuided.authority();},
+    elapsedMs:wearGuided.elapsedMs,createId,mutate,
+    domain:{currentStep,executionResultForStep,skippedSetForStep,recordSet,advanceExecution,skipExecutionSet,
+      profile:step=>exerciseMeasurementProfile({id:step.exerciseId,name_es:step.exercise?.name_es||step.exercise?.name,
+        measurementProfile:step.prescription?.measurementProfile||step.exercise?.measurementProfile})},
+  });
+  // Never expose the raw local stage. The trusted native composition must
+  // supply an independently enrolled durable journal and canonical receipt API.
+  const guided=guidedLane===null?null:createGuidedBridge({
+    lane:guidedLane,journal:wearGuided.journal,
+    authority:()=>{requireEnabled();return wearGuided.authority();},
+    elapsedMs:wearGuided.elapsedMs,checkpoint,canonical:{
+      saveOnce:({scope:requested,intent})=>{
+        if(!sameScope(requested,wearGuided.journal.scope))fail('GUIDED_SCOPE');
+        return dispatch('progress',intent);
+      },
+      readVerifiedReceipt:createGuidedReceiptReader({checkpoint,coordinator,journal:wearGuided.journal,authority:()=>{requireEnabled();return wearGuided.authority();}}),
+    },
+  });
+  // Phone-only recovery of a proven APPLIED operation. The independent
+  // U40 read-only receipt reader cleans the original exact pending command.
+  async function recoverGuided(operationId){
+    requireEnabled();
+    if(!wearGuided||busy||!scope)fail('GUIDED_RECOVERY_CONTEXT');
+    const j=wearGuided.journal,expected=scopeOf(j.scope),a=wearGuided.authority(),binding=guidedUid(a?.bindingId);
+    const check=()=>{const v=wearGuided.authority();if(!sameScope(v,expected)||v.bindingId!==binding||
+      scope?.clientId!==expected.clientId||scope?.occurrenceId!==expected.occurrenceId)fail('GUIDED_AUTHORITY_CHANGED');};
+    check();busy=true;
+    const target={...scope};
+    try{
+      const e=await j.inspect(operationId);check();
+      if(e?.state!=='APPLIED')fail('GUIDED_RECEIPT_REQUIRED');
+      const saved=await checkpoint.readCheckpoint(target);check();
+      if(saved&&(!markerMatches(saved.snapshot?.wearGuidedStage,e.intent)||
+        saved.snapshot.sessionId!==expected.sessionId||saved.snapshot.execution?.id!==expected.executionId))
+        fail('GUIDED_CHECKPOINT_CHANGED');
+      if(await coordinator.hasUncertain(target)){
+        check();
+        if(!saved||typeof coordinator.settleGuided!=='function')fail('GUIDED_CANONICAL_RECOVERY_REQUIRED');
+        const command=buildOccurrenceWorkoutCommand(saved.snapshot,{action:'progress',operationId});
+        await coordinator.settleGuided(command,e.proof.receiptHash);check();
+        if(await coordinator.hasUncertain(target))fail('GUIDED_CANONICAL_RECOVERY_REQUIRED');
+      }
+      check();pending=false;stale=true;current=null;error=null;
+    }finally{busy=false;}
+    // open performs original authenticated private read and exact results
+    // comparison before clearing the encrypted U51 checkpoint.
+    const result=await open(target);check();return result;
+  }
+  const guidedHost=guided===null?null:createGuidedHost({
+    bridge:guided,journal:wearGuided.journal,
+    authority:()=>{requireEnabled();return wearGuided.authority();},elapsedMs:wearGuided.elapsedMs,
+  });
   return Object.freeze({
+    ...(guidedHost?{guidedWear:Object.freeze({
+      receive:guidedHost.receive,revoke:guidedHost.revoke,
+      // Private native PHONE host only. Never forward COMMIT from Wear.
+      commit:guided.commit,inspect:guided.inspect,recover:recoverGuided,
+    })}:{}),
     open,view,start:()=>dispatch('start'),
     pause:async()=>{
       if(!current||current.execution?.status!=='active')fail('PAUSE_NOT_ACTIVE');

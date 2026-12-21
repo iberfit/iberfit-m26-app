@@ -5,7 +5,8 @@
 // Deliberately opt-in, not auto-mounted to the current session UI.
 const DATABASE='iberfit-occurrence-private-v1';
 const OBJECT_STORE='ciphertext';
-const KEY=/^m26:occurrence:v1:[a-f0-9]{64}$/u;
+// Exact domain-separated ciphertext namespaces only; no arbitrary keys.
+const KEY=/^m26:(?:occurrence:v1|wear-guided:v1|wear-guided:fence:v1):[a-f0-9]{64}$/u;
 const MAX_CIPHERTEXT_BYTES=1048576;
 const fail=(reason)=>new Error('U45_'+reason);
 const validateKey=(key)=>{

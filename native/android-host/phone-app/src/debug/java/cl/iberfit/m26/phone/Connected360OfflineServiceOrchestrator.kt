@@ -1,5 +1,7 @@
 package cl.iberfit.m26.phone
 
+import cl.iberfit.m26.wear.experience.WearPhoneCommandGate as Gate
+
 /** Process-local reservation shared by offline workers. A failed sensor stop
  * poisons the lane until process restart; no optimistic release. The Android
  * host must additionally arbitrate against the existing GPS/BLE QA services. */
@@ -77,6 +79,7 @@ internal class Connected360OfflineServiceOrchestrator(
         epoch = next
     }
     @Synchronized fun status(): State { verify(); return state }
+    internal fun ownsWorkout(scope:Gate.Scope,id:String):Boolean = controller.ownsWorkout(scope,id)
     @Synchronized fun start(sport: Connected360AthleticQaCore.Sport): Boolean {
         if (state != State.READY || !lane.claim(token)) return false
         claimed = true
@@ -86,6 +89,10 @@ internal class Connected360OfflineServiceOrchestrator(
             state = State.RUNNING
             activateSensors(); true
         }
+    }
+    @Synchronized fun liveMetrics():Connected360OfflineWorkoutController.Live? {
+        if(!verify())return null
+        return operation { controller.liveMetrics() }
     }
     @Synchronized fun tick(): Boolean {
         if (!verify()) return false
@@ -110,25 +117,45 @@ internal class Connected360OfflineServiceOrchestrator(
         if (!verify() || state != State.RUNNING || epoch !== from) return false
         return operation { controller.gap(); lastCheckpoint = elapsedMs(); true }
     }
-    @Synchronized fun pause(): Boolean {
+    private data class WearTransition(val entry:Gate.Entry,val journal:Gate.Journal,val current:()->Boolean) {
+        fun evidence(stopped:Boolean):WearNativeSpoolStorage.Evidence {
+            check(current() && journal.find(entry.command.scope,entry.command.operationId)==entry)
+            return WearNativeSpoolStorage.Evidence(entry,journal,stopped,current)
+        }
+    }
+    @Synchronized fun applyWear(entry:Gate.Entry,journal:Gate.Journal,current:()->Boolean):Boolean {
+        val c=entry.command
+        if(entry.receipt!=null || !current() || journal.find(c.scope,c.operationId)!=entry)return false
+        val transition=WearTransition(entry,journal,current)
+        return when(c.action){
+            Gate.Action.PAUSE->pauseInternal(transition)
+            Gate.Action.RESUME->resumeInternal(transition)
+            Gate.Action.FINISH->finishInternal(transition)?.let{it.id==c.execution&&it.sport.name==c.sport.name&&it.state==Connected360AthleticQaCore.State.FINISHED}==true
+            Gate.Action.START->false // original signed foreground admission remains mandatory
+        }
+    }
+    @Synchronized fun pause(): Boolean = pauseInternal(null)
+    private fun pauseInternal(transition:WearTransition?): Boolean {
         if (!verify() || state != State.RUNNING) return false
         return operation {
             check(stopSensors()) { "CL360_SERVICE_STOP_UNCERTAIN" }
-            controller.pause(); state = State.PAUSED; lastCheckpoint = elapsedMs(); true
+            controller.pause(transition?.evidence(true)); state = State.PAUSED; lastCheckpoint = elapsedMs(); true
         }
     }
-    @Synchronized fun resume(): Boolean {
+    @Synchronized fun resume(): Boolean = resumeInternal(null)
+    private fun resumeInternal(transition:WearTransition?): Boolean {
         if (!verify() || state != State.PAUSED) return false
         return operation {
-            controller.resume(); state = State.RUNNING; lastCheckpoint = elapsedMs()
+            controller.resume(transition?.evidence(false)); state = State.RUNNING; lastCheckpoint = elapsedMs()
             activateSensors(); true
         }
     }
-    @Synchronized fun finish(): Connected360AthleticQaCore.Record? {
+    @Synchronized fun finish(): Connected360AthleticQaCore.Record? = finishInternal(null)
+    private fun finishInternal(transition:WearTransition?): Connected360AthleticQaCore.Record? {
         if (!verify()) return null
         return operation {
             check(stopSensors()) { "CL360_SERVICE_STOP_UNCERTAIN" }
-            val result = controller.finish()
+            val result = controller.finish(transition?.evidence(true))
             state = State.FINISHED; release(true); result
         }
     }

@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
-import previousRetainedHistory from './m43-qa-retained-history-v11.json' with {type:'json'};
-import retainedHistory from './m43-qa-retained-history-v12.json' with {type:'json'};
+import previousRetainedHistory from './m43-qa-retained-history-v12.json' with {type:'json'};
+import retainedHistory from './m43-qa-retained-history-v13.json' with {type:'json'};
 /**
  * M43 QA-only acceptance controls. Never relax Coach/Client server authorization.
  * Observe the existing synthetic fixture, do not mutate or delete prior history.
@@ -8,10 +8,10 @@ import retainedHistory from './m43-qa-retained-history-v12.json' with {type:'jso
 export const M43_SYNTHETIC_SESSION_LIMIT=150;
 const MARKER='IBERFIT QA M43';
 const RETAINED_HISTORY_DIGESTS=new Set(retainedHistory.sha256EntityScopeRevisionAndTitle);
-if(retainedHistory.schema!=='iberfit.qa.m43.retained-historical-v12'||retainedHistory.parentLedger!=='m43-qa-retained-history-v11.json'||retainedHistory.parentBlobSha!=='687dc7e449d838c7b8fce80bddad3a04a76f15b0'||retainedHistory.frozenBeforeUtc!=='2026-12-13T02:52:49Z'||retainedHistory.qaOnly!==true||retainedHistory.sourceProject!=='gjztkdwfmunnzhtvxrsu'
+if(retainedHistory.schema!=='iberfit.qa.m43.retained-historical-v13'||retainedHistory.parentLedger!=='m43-qa-retained-history-v12.json'||retainedHistory.parentBlobSha!=='13527ac00abec618f717607b15d89521d4b970fe'||retainedHistory.frozenBeforeUtc!=='2026-12-21T00:36:00Z'||retainedHistory.qaOnly!==true||retainedHistory.sourceProject!=='gjztkdwfmunnzhtvxrsu'
   ||retainedHistory.mode!=='logical_retention_only_no_database_mutation'
-  ||RETAINED_HISTORY_DIGESTS.size!==1171 || retainedHistory.newlyVerifiedCompleteSessions!==38
-  ||previousRetainedHistory.sha256EntityScopeRevisionAndTitle.length!==1133
+  ||RETAINED_HISTORY_DIGESTS.size!==1204 || retainedHistory.newlyVerifiedCompleteSessions!==33
+  ||previousRetainedHistory.sha256EntityScopeRevisionAndTitle.length!==1171
   ||previousRetainedHistory.sha256EntityScopeRevisionAndTitle.some(d=>!RETAINED_HISTORY_DIGESTS.has(d))
   ||RETAINED_HISTORY_DIGESTS.size!==retainedHistory.sha256EntityScopeRevisionAndTitle.length
   ||[...RETAINED_HISTORY_DIGESTS].some(d=>!/^[a-f0-9]{64}$/u.test(d)))
@@ -206,7 +206,7 @@ export function selectM43QaFixtureForU47Isolation(primary,secondary,{runId}={}){
     ['en_curso','pausada'].includes(String(e.status||''))))return original;
   const budget=assessM43SyntheticFixtureBudget(secondary);
   if(budget.exhausted||!Number.isSafeInteger(budget.count)||
-     budget.count>budget.limit-2||
+     budget.count>budget.limit-3||
      !secondary?.data?.clients?.some(c=>String(c?.id)===b&&
        c.trainingServiceStatus==='active'))return original;
   return Object.freeze({label:'B',reason:'EXACT_U47_LOCK_ISOLATION'});
