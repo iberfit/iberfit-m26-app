@@ -1,5 +1,6 @@
 package cl.iberfit.m26.phone
 
+import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -78,6 +79,7 @@ class Connected360AthleticQaActivity:Activity(){
         }
     }
     private fun requestStart(recovery:Boolean){
+        if (!IBERFITLegacySportAdmission.allows(this)) { status.text="Inicia la actividad desde el reloj vinculado.";return }
         if(loading||failure||journal==null||Connected360AthleticQaService.busy)return
         val permissions=mutableListOf<String>()
         if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){permissions.add(Manifest.permission.ACCESS_FINE_LOCATION);permissions.add(Manifest.permission.ACCESS_COARSE_LOCATION)}

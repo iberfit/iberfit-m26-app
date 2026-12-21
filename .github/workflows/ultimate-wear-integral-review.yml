@@ -21,7 +21,9 @@ jobs:
         with: {node-version: '22'}
       - name: Run isolated authority, identity, history and guided contract tests
         run: |
-          node --test qa/ultimate-wear/final-release/broker/tests/*.test.mjs \
+          node --test qa/ultimate-wear/stage-capture-broker-qa.test.mjs \
+            qa/ultimate-wear/stage-capture-sql-qa.test.mjs \
+            qa/ultimate-wear/final-release/broker/tests/*.test.mjs \
             qa/ultimate-wear/final-release/autonomy/tests/*.test.mjs \
             qa/ultimate-wear/final-release/backend/edge-candidate/scope-issuer.test.mjs \
             qa/ultimate-wear/ultimate-bilateral-recovery/tests/recovery.test.mjs
@@ -37,6 +39,13 @@ jobs:
         run: |
           deno check --node-modules-dir=auto --no-lock qa/ultimate-wear/final-release/broker/edge-candidate/index.ts
           deno check --node-modules-dir=auto --no-lock qa/ultimate-wear/final-release/backend/edge-candidate/index.ts
+      - name: Typecheck exact self-contained QA deployment layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(node qa/ultimate-wear/stage-capture-broker-qa.mjs --project-ref gjztkdwfmunnzhtvxrsu)"
+          trap 'rm -rf "$stage"' EXIT
+          deno check --node-modules-dir=auto --no-lock "$stage/supabase/functions/iberfit-capture-broker-v1/index.ts"
       - name: Run synthetic disabled-runtime smoke in Deno
         run: deno test --node-modules-dir=auto --no-lock --no-check qa/ultimate-wear/final-release/broker/edge-candidate/runtime-smoke_test.ts
   isolated-postgresql:
@@ -45,9 +54,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [capture, guided]
+        lane: [capture, guided, capture-lifecycle]
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
       - name: Execute real SQL and ACL fixtures on fresh PostgreSQL 17
         run: bash qa/ultimate-wear/run-disposable-pg17-ci.sh "${{ matrix.lane }}"

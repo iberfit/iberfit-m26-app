@@ -1,5 +1,6 @@
 package cl.iberfit.m26.phone
 
+import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -453,6 +454,7 @@ class PhoneMainActivity : Activity() {
 
     private fun sendCommand(action: String) {
         if (wearDestroyed || wearStopPending) return
+        if (!IBERFITLegacySportAdmission.allowsCommand(this,action)) { status.text="Inicia la actividad desde tu reloj vinculado.";return }
         if (action == "start") {
             if (executionId != null) { status.text = "Ya hay una prueba en curso. Finalízala primero."; return }
             if (wearPreference.load() == null) { chooseWearPeer(); return }
@@ -608,6 +610,7 @@ class PhoneMainActivity : Activity() {
     private fun testDevice(
         device: IBERFITBleDiscoveredDevice
     ) {
+        if (!IBERFITLegacySportAdmission.allows(this)) { deviceStatus.text="Vincula el dispositivo desde IBERFIT.";return }
         discovery.stopScan()
 
         activeBleTestProvider

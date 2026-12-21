@@ -1,5 +1,6 @@
 package cl.iberfit.m26.phone
 
+import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import android.Manifest
 import android.app.*
 import android.content.Intent
@@ -44,6 +45,7 @@ class Connected360AuthenticatedAthleticService : Service() {
             main()
             val grant = handoff.claim() ?: return false
             fun rejected(): Boolean { handoff.stopped(true); return false }
+            if (!IBERFITLegacySportAdmission.allows(activity)) return rejected()
             try {
                 if (busy || activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus() || !grant.active() ||
                     Connected360AthleticQaService.busy || Connected360AthleticQaService.shutdownUncertain ||
@@ -122,6 +124,10 @@ class Connected360AuthenticatedAthleticService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val ticket = intent?.getStringExtra("ticket")
+        if(intent?.action in setOf(START,RESUME)&&!IBERFITLegacySportAdmission.allows(this)){
+            if(admission==null){pending?.takeIf{it.ticket==ticket}?.let{pending=null;it.stopped(true)};stopSelf(startId)}
+            return START_NOT_STICKY
+        }
         if (intent?.action == START && admission == null) {
             val a = pending
             if (a == null || a.ticket != ticket || !a.grant.active()) { if (a != null && a.ticket == ticket) { pending = null; a.stopped(true) }; stopSelf(startId); return START_NOT_STICKY }

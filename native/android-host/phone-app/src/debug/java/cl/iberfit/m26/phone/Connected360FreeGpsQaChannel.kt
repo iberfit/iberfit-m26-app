@@ -1,5 +1,6 @@
 package cl.iberfit.m26.phone
 
+import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -83,7 +84,7 @@ internal class Connected360FreeGpsQaChannel(
                         "start" -> {
                             val sport = m.optString("sport")
                             if (m.length() != 4 || sport !in setOf("running","walking","cycling")) return
-                            if (!armed || !permitted()) { ack(replyProxy,id,"denied"); return }
+                            if (!IBERFITLegacySportAdmission.allows(context) || !armed || !permitted()) { ack(replyProxy,id,"denied"); return }
                             if (segment != null || Connected360AuthenticatedAthleticService.busy || Connected360AthleticQaService.busy || Connected360AthleticQaService.shutdownUncertain || Connected360GpsQaService.shutdownUncertain || !leases.reserve(id,Connected360GpsQaService.active)) { ack(replyProxy,id,"unavailable"); return }
                             segment = id; reply = replyProxy; began = SystemClock.elapsedRealtime(); acknowledged = false; lastElapsed = -1
                             try {

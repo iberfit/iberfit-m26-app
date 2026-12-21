@@ -142,6 +142,7 @@ class IBERFITAndroidNativeTelemetryRuntime(
         action: String,
         payload: JSONObject
     ) {
+        if (!IBERFITLegacySportAdmission.allowsCommand(appContext,action)) return
         val commandExecutionId =
             payload.optString(
                 "executionId"

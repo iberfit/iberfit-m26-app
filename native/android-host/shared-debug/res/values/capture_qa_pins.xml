@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Public, independently provisioned QA-only signers. Never packaged in release. -->
+    <string name="cl360_capture_grant_spki" translatable="false">MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJPH8EYUwReqP2aziyIbU8njtahc1PIhqAj+koxJQaGTBTUvfpuuLWNkcgS1wJyiJAgYD1Ih/6hCbflSp9b6eGA==</string>
+    <string name="cl360_capture_grant_pin_sha256" translatable="false">93a1827ee70d874c6443ca6a540821da2d95a8ea0da64bf25827f7c6ce0d9cd5</string>
+    <string name="cl360_capture_receipt_spki" translatable="false">MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEV2EoJb7oe9z4snOi3uiLrMbqFNvQBaZtTZTyqAj3NbgnVOG6mIUYNBwwrgiaM6OPZaZ87szZTqrQH/3LTRFTQA==</string>
+    <string name="cl360_capture_receipt_pin_sha256" translatable="false">8d5f1c92e2991e92e7278a34f1cdb84e2e6fcfb8e84e9711d985c867f96f626a</string>
+</resources>

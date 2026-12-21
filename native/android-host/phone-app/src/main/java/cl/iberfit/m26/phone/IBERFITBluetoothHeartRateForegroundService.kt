@@ -1,5 +1,6 @@
 package cl.iberfit.m26.phone
 
+import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -366,6 +367,7 @@ class IBERFITBluetoothHeartRateForegroundService :
     private fun prepareSession(
         executionId: String
     ): Boolean {
+        if (!IBERFITLegacySportAdmission.allows(this)) return false
         diagnostics.record(
             "FGS_PREPARE_SESSION"
         )

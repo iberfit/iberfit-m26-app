@@ -87,7 +87,10 @@ const freeClientCompletedHistoryDemand=pilotValue==='true';
 // activation, native history, capture or production configuration.
 const sportsPilotValue=process.env.M26_CL360_HOSTED_HISTORY_PILOT??'false';
 if(!['true','false'].includes(sportsPilotValue))throw new Error('RC74_4_CL360_HOSTED_HISTORY_PILOT_INVALID');
-const connectedLive360HostedPilot=sportsPilotValue==='true';
+const wearExclusiveValue=process.env.M26_CL360_WEAR_EXCLUSIVE_QA_PILOT??'false';
+if(!['true','false'].includes(wearExclusiveValue))throw new Error('RC74_4_WEAR_EXCLUSIVE_QA_PILOT_INVALID');
+const connectedLive360WearExclusiveQaPilot=wearExclusiveValue==='true';
+const connectedLive360HostedPilot=sportsPilotValue==='true'||connectedLive360WearExclusiveQaPilot;
 const validationOnly=String(process.env.M26_RUNTIME_VALIDATION_ONLY||'').toLowerCase()==='true';
 const config={
   enabled:true,
@@ -99,7 +102,9 @@ const config={
   freeClientCompletedHistoryDemand,
   connectedLive360HostedPilot,
   connectedLive360HistoryQaCertified:connectedLive360HostedPilot,
-  connectedLive360NativeHistoryQaCertified:false,
+  connectedLive360WearExclusiveQaPilot,
+  connectedLive360NativeHistoryQaCertified:connectedLive360WearExclusiveQaPilot,
+  connectedLive360WearOwnerHistoryQaCertified:connectedLive360WearExclusiveQaPilot,
   connectedLive360NativeCaptureQaCertified:false,
   timeoutMs:12000,
   rpc:{

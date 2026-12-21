@@ -100,6 +100,7 @@ class IBERFITWearDataLayerRuntime(
         if (action !in setOf("start", "pause", "resume", "stop") || executionId.isNullOrBlank()) {
             completion(false); return
         }
+        if (!IBERFITLegacySportAdmission.allowsCommand(context,action)) { completion(false); return }
         if (action == "start") {
             val preferred = requiredPeer?.invoke()
             val pending = route.begin(executionId) ?: run { completion(false); return }

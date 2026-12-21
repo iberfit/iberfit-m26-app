@@ -1,0 +1,19 @@
+{
+  "schema": "iberfit.capture.qa-public-pins.v1",
+  "projectRef": "gjztkdwfmunnzhtvxrsu",
+  "activated": false,
+  "loginScoped": true,
+  "grant": {
+    "spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJPH8EYUwReqP2aziyIbU8njtahc1PIhqAj+koxJQaGTBTUvfpuuLWNkcgS1wJyiJAgYD1Ih/6hCbflSp9b6eGA==",
+    "sha256": "93a1827ee70d874c6443ca6a540821da2d95a8ea0da64bf25827f7c6ce0d9cd5"
+  },
+  "receipt": {
+    "spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEV2EoJb7oe9z4snOi3uiLrMbqFNvQBaZtTZTyqAj3NbgnVOG6mIUYNBwwrgiaM6OPZaZ87szZTqrQH/3LTRFTQA==",
+    "sha256": "8d5f1c92e2991e92e7278a34f1cdb84e2e6fcfb8e84e9711d985c867f96f626a"
+  },
+  "evidence": {
+    "runId": 50715317693,
+    "sourceSha": "1387a8a57a87cd80a07a45f61eed70188e27d0be",
+    "activationPerformed": false
+  }
+}

@@ -1,0 +1,29 @@
+name: IBERFIT Capture QA Disabled Runtime Smoke
+on:
+  push:
+    branches: [review/ultimate-wear-qa-package-20261220]
+    paths: ['.github/workflows/ultimate-wear-capture-qa-provision-once.yml']
+permissions:
+  contents: read
+concurrency:
+  group: iberfit-capture-qa-credential-provision
+  cancel-in-progress: false
+jobs:
+  smoke-disabled-qa:
+    if: github.repository == 'iberfit/iberfit-m26-app' && github.actor == 'iberfit' && github.run_attempt == 1
+    environment: m26-canary-readonly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Verify private-key-free public pin artifacts
+        run: node --test tests/m26_connected_live360_native_capture_signers.test.mjs
+      - name: Certify authenticated disabled broker response, no sporting writes
+        env:
+          M26_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_XiGDwcrOUiJytgZaQCpzlA_GkPlXS8F'
+          M26_QA_CLIENT_A_EMAIL: ${{ secrets.M26_QA_CLIENT_A_EMAIL }}
+          M26_QA_CLIENT_A_PASSWORD: ${{ secrets.M26_QA_CLIENT_A_PASSWORD }}
+        run: node qa/ultimate-wear/smoke-capture-qa-disabled.mjs

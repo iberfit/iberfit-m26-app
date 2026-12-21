@@ -12,7 +12,7 @@ const pin=Buffer.from(await webcrypto.subtle.digest('SHA-256',spki)).toString('h
 const keyConfig={privatePkcs8:Buffer.from(pkcs8).toString('base64'),publicSpki:Buffer.from(spki).toString('base64'),publicSha256:pin,cryptoImpl:webcrypto};
 const signingKey=await loadNativeBindingKey(keyConfig);
 const receipt={schema:'iberfit.native-binding-authority.v1',projectRef:ref,ownerId:owner,clientId,sessionId,challenge};
-const accept=async (target,o)=>{assert.equal(target,`${url}/rest/v1/rpc/iberfit_free_activity_v1`);assert.equal(o.headers.authorization,`Bearer ${token}`);assert.equal(o.headers.apikey,key);assert.deepEqual(JSON.parse(o.body),{p_operation:'native-binding-authority',p_request:body});return Response.json(receipt);};
+const accept=async (target,o)=>{assert.equal(target,`${url}/rest/v1/rpc/iberfit_native_binding_authority_v1`);assert.equal(o.headers.authorization,`Bearer ${token}`);assert.equal(o.headers.apikey,key);assert.deepEqual(JSON.parse(o.body),{p_request:body});return Response.json(receipt);};
 const handler=(extra={})=>createNativeBindingHandler({enabled:true,supabaseUrl:url,publishableKey:key,signingKey,cryptoImpl:webcrypto,clock:()=>1700000000000,fetchImpl:accept,...extra});
 const req=(extra={})=>new Request(endpoint,{method:'POST',headers:{origin,authorization:`Bearer ${token}`,apikey:key,'content-type':'application/json'},body:JSON.stringify(body),...extra});
 const validHeaders={origin,authorization:`Bearer ${token}`,apikey:key,'content-type':'application/json'};
@@ -90,3 +90,5 @@ test('owner history adapter refuses unconfigured reader and retires in-flight pa
  const config={runtime,enabled:true,bridge,getScope:()=>scope,subscribeScope:f=>{observe=f;return()=>{};},issueProof:async()=>(await handler()(req())).json()};
  const disabled=createFreeActivityNativeBinding(config);await assert.rejects(disabled.acquirePage({}));disabled.destroy();const b=createFreeActivityNativeBinding({...config,historyEnabled:true});const pending=b.acquirePage({});await ready;scope={...s,lease:{}};observe();release({text:'{}',isCurrent:()=>true});await assert.rejects(pending);b.destroy();
 });
+
+test('canonical identity RPC never falls back to the former broad gateway after denial',async()=>{let calls=0;const h=handler({fetchImpl:async(target,o)=>{calls++;assert.equal(target,`${url}/rest/v1/rpc/iberfit_native_binding_authority_v1`);assert.deepEqual(JSON.parse(o.body),{p_request:body});return new Response('{}',{status:403});}});assert.equal((await h(req())).status,403);assert.equal(calls,1);});

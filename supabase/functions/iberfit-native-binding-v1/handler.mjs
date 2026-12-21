@@ -78,12 +78,14 @@ export function createNativeBindingHandler({enabled=false,offlineEnabled=false,o
 // Real entrypoint configuration is shared with the executable Node tests.
 // No default client, no secret logging, no production target. Invalid offline
 // configuration leaves normal identity proof available, never capture.
-export async function createConfiguredNativeBindingHandler({getEnv,cryptoImpl=globalThis.crypto,fetchImpl=globalThis.fetch,clock=()=>Date.now()}={}){
+// The deployed exclusive QA entrypoint does not opt into legacy offline issuance.
+// An explicitly isolated test harness can still exercise the retired contract.
+export async function createConfiguredNativeBindingHandler({getEnv,legacyOfflineCaptureAllowed=false,cryptoImpl=globalThis.crypto,fetchImpl=globalThis.fetch,clock=()=>Date.now()}={}){
  const disabled=createNativeBindingHandler();
  try{
   if(typeof getEnv!=='function'||getEnv('IBERFIT_CL360_BINDING_ENABLED')!=='true'||getEnv('SUPABASE_URL')!==QA_URL)return disabled;
   const signingKey=await loadNativeBindingKey({privatePkcs8:getEnv('IBERFIT_CL360_BINDING_PKCS8'),publicSpki:getEnv('IBERFIT_CL360_BINDING_SPKI'),publicSha256:getEnv('IBERFIT_CL360_BINDING_PIN_SHA256'),cryptoImpl});
   const offlineClientId=getEnv('IBERFIT_CL360_OFFLINE_QA_CLIENT_ID');
-  return createNativeBindingHandler({enabled:true,supabaseUrl:QA_URL,publishableKey:getEnv('IBERFIT_CL360_BINDING_PUBLISHABLE_KEY'),signingKey,cryptoImpl,fetchImpl,clock,offlineEnabled:getEnv('IBERFIT_CL360_OFFLINE_CAPTURE_ENABLED')==='true'&&validQaClient(offlineClientId),offlineClientId});
+  return createNativeBindingHandler({enabled:true,supabaseUrl:QA_URL,publishableKey:getEnv('IBERFIT_CL360_BINDING_PUBLISHABLE_KEY'),signingKey,cryptoImpl,fetchImpl,clock,offlineEnabled:legacyOfflineCaptureAllowed===true&&getEnv('IBERFIT_CL360_OFFLINE_CAPTURE_ENABLED')==='true'&&validQaClient(offlineClientId),offlineClientId});
  }catch{return disabled;}
 }

@@ -1,3 +1,4 @@
+import {createWearAccountProofHost} from './wear-account-proof-host.js';
 import {createNativeProofBridge} from './free-activity-native-proof-bridge.js';
 import {createNativeProofTransport} from './free-activity-native-proof-transport.js';
 import {createFreeActivityNativeBinding} from './free-activity-native-binding.js';
@@ -10,7 +11,7 @@ const CHANNEL='IBERFIT_CONNECTED360_NATIVE_BINDING_QA';
 // Absence of a native bridge never disables the existing web history.
 export function createFreeActivityNativeHistoryHost({enabled=false,captureEnabled=false,canCapture=()=>false,runtime,scope=globalThis,getScope,subscribeScope,getToken,fetchImpl=scope.fetch,cryptoImpl=scope.crypto}={}){
  if(enabled!==true||runtime?.enabled!==true||runtime?.qaOnly!==true||runtime?.canary!==true||runtime?.host!=='m26-canary.iberfit.cl'||runtime?.projectRef!=='gjztkdwfmunnzhtvxrsu')return null;
- let bridge,binding,capture,used=false,disposed=false;
+ let bridge,binding,capture,wearProof,used=false,disposed=false;
  try{
   const port=scope[CHANNEL],doc=scope.document;
   if(typeof port?.postMessage!=='function'||port.onmessage!=null||typeof doc?.addEventListener!=='function'||typeof doc?.removeEventListener!=='function'||typeof scope.addEventListener!=='function'||typeof scope.removeEventListener!=='function'||typeof getScope!=='function'||typeof subscribeScope!=='function'||typeof getToken!=='function')return null;
@@ -28,6 +29,7 @@ export function createFreeActivityNativeHistoryHost({enabled=false,captureEnable
   };
   bridge=createNativeProofBridge({enabled:true,runtime,port,historyEnabled:true,isVisible:visible,subscribeVisibility,cryptoImpl,monotonic:()=>scope.performance.now()});
   binding=createFreeActivityNativeBinding({runtime,enabled:true,bridge,issueProof,getScope:currentScope,subscribeScope,historyEnabled:true});
+  wearProof=createWearAccountProofHost({scope,doc,currentScope,subscribeScope,issueProof,bind:()=>binding.bind(),apiKey:runtime.publishableKey,getToken,fetchImpl});
   if(captureEnabled===true){
    // An independent channel prevents history renewals from revoking a capture.
    // The Android arm is mandatory; a synthetic DOM event is not authority.
@@ -36,10 +38,10 @@ export function createFreeActivityNativeHistoryHost({enabled=false,captureEnable
   return Object.freeze({
    captureBusy:()=>capture?.busy()===true,
    async acquirePage(request,options){if(disposed||!visible())throw Error('M26_NATIVE_HISTORY_UNAVAILABLE');used=true;return binding.acquirePage(request,options);},
-   invalidate(){if(!disposed){capture?.invalidate();if(used){used=false;binding.invalidate();}}},
-   destroy(){if(disposed)return;disposed=true;try{capture?.destroy();binding.destroy();}finally{bridge.destroy();}}
+   invalidate(){if(!disposed){capture?.invalidate();wearProof?.invalidate();if(used){used=false;binding.invalidate();}}},
+   destroy(){if(disposed)return;disposed=true;try{capture?.destroy();wearProof?.destroy();binding.destroy();}finally{bridge.destroy();}}
   });
- }catch{try{capture?.destroy();binding?.destroy();}finally{bridge?.destroy();}return null;}
+ }catch{try{capture?.destroy();wearProof?.destroy();binding?.destroy();}finally{bridge?.destroy();}return null;}
 }
 
 // Explicit native gesture only, foreground QA. No background claim. The

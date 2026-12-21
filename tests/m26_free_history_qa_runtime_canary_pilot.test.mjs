@@ -61,3 +61,17 @@ test('deployment uses QA generator and only synthetic client A can mount history
   assert.match(application,/qa\.rc74\.client-a@iberfit\.cl/u);
   assert.match(application,/store\.getSessionActorSnapshot\(\)\.identity\?\.role==='client'/u);
 });
+
+test('exclusive Wear QA can enable new native history independently without reopening old capture',()=>{
+  for(const flag of ['false','true']){
+    const {run,runtime}=generate('true',{M26_CL360_WEAR_EXCLUSIVE_QA_PILOT:flag,M26_CL360_HOSTED_HISTORY_PILOT:'false'});
+    assert.equal(run.status,0,run.stderr);
+    const cfg=JSON.parse(runtime.slice(runtime.indexOf('{'),runtime.lastIndexOf('}')+1));
+    assert.equal(cfg.connectedLive360WearExclusiveQaPilot,flag==='true');
+    assert.equal(cfg.connectedLive360HistoryQaCertified,flag==='true');
+    assert.equal(cfg.connectedLive360NativeHistoryQaCertified,flag==='true');
+    assert.equal(cfg.connectedLive360WearOwnerHistoryQaCertified,flag==='true');
+    assert.equal(cfg.connectedLive360NativeCaptureQaCertified,false);
+  }
+  assert.notEqual(generate('true',{M26_CL360_WEAR_EXCLUSIVE_QA_PILOT:'yes'}).run.status,0);
+});

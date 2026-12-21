@@ -1,5 +1,6 @@
 package cl.iberfit.m26.phone
 
+import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import android.Manifest
 import android.app.*
 import android.content.Intent
@@ -60,6 +61,7 @@ class Connected360GpsQaService : Service(), LocationListener {
             else if (run == null) stopSelf(startId)
             return START_NOT_STICKY
         }
+        if (!IBERFITLegacySportAdmission.allows(this)) { if(run==null)stopSelf(startId); return START_NOT_STICKY }
         if (intent?.action != START || run != null || shutdownUncertain || Connected360AuthenticatedAthleticService.busy || Connected360AthleticQaService.busy || Connected360AthleticQaService.shutdownUncertain) {
             if (run == null) stopSelf(startId)
             return START_NOT_STICKY

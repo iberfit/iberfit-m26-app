@@ -53,6 +53,7 @@ class IBERFITPreferredBleHeartRateRuntime(
     fun start(
         executionId: String
     ): Boolean {
+        if (!IBERFITLegacySportAdmission.allows(appContext)) return false
         if (executionId.isBlank()) {
             return false
         }

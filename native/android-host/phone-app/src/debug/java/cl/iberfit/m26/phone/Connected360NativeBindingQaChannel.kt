@@ -1,5 +1,6 @@
 package cl.iberfit.m26.phone
 
+import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import android.content.Context
 import android.app.Activity
 import android.Manifest
@@ -43,6 +44,12 @@ internal class Connected360NativeBindingQaChannel(context: Context, private val 
     private var captureAdmission: Connected360NativeCaptureAuthority.ServiceAdmission? = null
     private fun allowed() = !destroyed && runCatching(trustedVisible).getOrDefault(false)
     private val authority = verifier?.let { Connected360ForegroundAccountAuthority(it, ::allowed) }
+    private val wearProofHost = if (captureOnly) null else verifier?.let { verified ->
+        authority?.let { foreground ->
+            runCatching { WearAccountProofHost(context,view,verified,foreground::historyLease,::allowed) }.getOrNull()
+        }
+    }
+    fun armWearLink(): Boolean = wearProofHost?.arm() == true
     init {
         val v = authority
         if (v != null) {
@@ -131,6 +138,7 @@ internal class Connected360NativeBindingQaChannel(context: Context, private val 
     internal fun armWearCapture(activity: Activity,approval: WearNativeStartApproval,control: WearServiceControlAdmission): Boolean =
         armCaptureInternal(activity,approval,control)
     private fun armCaptureInternal(activity: Activity,approval: WearNativeStartApproval?,control: WearServiceControlAdmission?): Boolean {
+        if (!IBERFITLegacySportAdmission.allows(activity)) return false
         val binding = verifier ?: return false
         if (!captureOnly || !registered || !allowed() || captureArm != null || Connected360AuthenticatedAthleticService.busy) return false
         if (activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ||
@@ -183,10 +191,11 @@ internal class Connected360NativeBindingQaChannel(context: Context, private val 
         } catch (_: Exception) { historyBusy = false; retire(); denied() }
     }
     fun retire() {
+        wearProofHost?.retire()
         historyArmed = false
         captureFence?.set(false); captureFence = null
         captureArm = null; captureAdmission = null; captureLifecycle?.retire(); captureLifecycle = null
         authority?.retire()
     }
-    fun destroy() { retire(); destroyed = true; worker.shutdownNow(); if (registered) { WebViewCompat.removeWebMessageListener(view, channel); registered = false } }
+    fun destroy() { retire(); wearProofHost?.destroy(); destroyed = true; worker.shutdownNow(); if (registered) { WebViewCompat.removeWebMessageListener(view, channel); registered = false } }
 }

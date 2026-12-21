@@ -62,14 +62,46 @@ BEGIN
  SET CONSTRAINTS ALL IMMEDIATE;
  IF iberfit_capture_authority.lock_finished(p,id,d,n,g,wh,terminal) IS DISTINCT FROM expected THEN RAISE EXCEPTION 'TEST_RETRY'; END IF;
  SET CONSTRAINTS ALL DEFERRED;
- -- A legacy activity already present cannot be adopted by a new reservation.
+ -- Legacy writes cannot poison a reserved activity, even using the original gateway.
  s2:=s||jsonb_build_object('activity',id2,'nonce',n2);
  g2:=iberfit_capture_authority.reserve(p,a,c,sess,d,'WATCH',id2,'RUNNING',n2,60000);
  summary:=summary||jsonb_build_object('activityId',id2);
  hx:=encode(sha256(convert_to('["IBERFIT|free-activity-owner-summary|v1","'||p||'","'||a||'",'||private.cl360_canonical_v1(summary,c,id2)||']','UTF8')),'hex');
  item:=jsonb_build_object('activityId',id2,'summary',summary,'digest',hx);
+ BEGIN
+  PERFORM private.cl360_gateway_v1('commit',jsonb_build_object('clientId',c,'consentRevision',2,'items',jsonb_build_array(item)));
+  SET CONSTRAINTS ALL IMMEDIATE;
+  RAISE EXCEPTION 'TEST_LEGACY_BYPASS';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM<>'CAPTURE_HISTORY_RESERVED' THEN RAISE; END IF;
+ END;
+ SET CONSTRAINTS ALL DEFERRED;
+ IF iberfit_capture_authority.canonical_read(s2) IS NOT NULL THEN RAISE EXCEPTION 'TEST_LEGACY_POISON'; END IF;
+ -- Original history without a reservation remains writable (including while
+ -- another activity is reserved). It cannot later be adopted as native proof.
+ s2:=s||jsonb_build_object('activity','66666666-6666-4666-8666-666666666666','nonce',repeat('d',64));
+ summary:=summary||jsonb_build_object('activityId',s2->>'activity');
+ hx:=encode(sha256(convert_to('["IBERFIT|free-activity-owner-summary|v1","'||p||'","'||a||'",'||private.cl360_canonical_v1(summary,c,(s2->>'activity')::uuid)||']','UTF8')),'hex');
+ item:=jsonb_build_object('activityId',s2->>'activity','summary',summary,'digest',hx);
+ IF to_regprocedure('iberfit_capture_authority.assert_exclusive_outdoor_history()') IS NOT NULL THEN
+  BEGIN
+   PERFORM private.cl360_gateway_v1('commit',jsonb_build_object('clientId',c,'consentRevision',2,'items',jsonb_build_array(item)));
+   SET CONSTRAINTS ALL IMMEDIATE;
+   RAISE EXCEPTION 'TEST_UNRESERVED_LEGACY_BYPASS';
+  EXCEPTION WHEN insufficient_privilege THEN
+   IF SQLERRM<>'CAPTURE_EXCLUSIVE_HISTORY_REQUIRED' THEN RAISE; END IF;
+  END;
+ ELSE
  PERFORM private.cl360_gateway_v1('commit',jsonb_build_object('clientId',c,'consentRevision',2,'items',jsonb_build_array(item)));
- IF iberfit_capture_authority.canonical_read(s2)->>'wire' IS NOT NULL THEN RAISE EXCEPTION 'TEST_LEGACY_ADOPTED'; END IF;
+ SET CONSTRAINTS ALL IMMEDIATE;
+ BEGIN
+  PERFORM iberfit_capture_authority.reserve(p,a,c,sess,d,'WATCH',(s2->>'activity')::uuid,'RUNNING',repeat('d',64),60000);
+  RAISE EXCEPTION 'TEST_LEGACY_ADOPTED';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM<>'CAPTURE_HISTORY_ALREADY_EXISTS' THEN RAISE; END IF;
+ END;
+ END IF;
+ SET CONSTRAINTS ALL DEFERRED;
  IF pg_catalog.has_function_privilege('authenticated','iberfit_capture_authority.canonical_write(jsonb,jsonb,text,jsonb)','EXECUTE')
  OR pg_catalog.has_function_privilege('anon','iberfit_capture_authority.canonical_context(jsonb)','EXECUTE')
  OR pg_catalog.has_function_privilege('service_role','iberfit_capture_authority.canonical_read(jsonb)','EXECUTE')

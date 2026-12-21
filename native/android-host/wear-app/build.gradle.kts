@@ -36,13 +36,23 @@ android {
         }
     }
 
+    buildFeatures { resValues = true }
+
     // The phone DEBUG host already uses this suffix. Both peers must have
     // identical application IDs and signing certificates for Wear Data Layer.
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".qa"
+            // Only an explicitly compiled QA candidate excludes legacy capture.
+            resValue("bool", "cl360_exclusive_capture_qa", (System.getenv("IBERFIT_ULTIMATE_WEAR_EXCLUSIVE_QA") == "true").toString())
+            // Public pin only. Missing/invalid values leave DEBUG proof ingress absent.
+            val spki = System.getenv("IBERFIT_CL360_BINDING_SPKI").orEmpty()
+            val pin = System.getenv("IBERFIT_CL360_BINDING_PIN_SHA256").orEmpty()
+            resValue("string", "cl360_binding_public_spki", spki.takeIf { it.matches(Regex("[A-Za-z0-9+/=]{1,512}")) } ?: "disabled")
+            resValue("string", "cl360_binding_pin_sha256", pin.takeIf { it.matches(Regex("[a-f0-9]{64}")) } ?: "disabled")
         }
         getByName("release") {
+            resValue("bool", "cl360_exclusive_capture_qa", "false")
             isDebuggable = false
             isMinifyEnabled = true
             if (signingReady) signingConfig = signingConfigs.getByName("iberfitProduction")
@@ -50,6 +60,10 @@ android {
     }
 
     sourceSets {
+        getByName("debug") {
+            kotlin.directories.addAll(listOf("../shared-debug/java"))
+            res.srcDir("../shared-debug/res")
+        }
         getByName("main") {
             kotlin.directories.addAll(
                 listOf(

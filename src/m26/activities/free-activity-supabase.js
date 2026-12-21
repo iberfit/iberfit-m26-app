@@ -3,6 +3,8 @@ import {FREE_ACTIVITY_COACH_PURPOSE,freeActivityCoachHistoryRequest,verifyFreeAc
 import {createOwnerHistorySource} from './free-activity-owner-history-cloud.js';
 // Exact QA project only. Production cannot be activated via runtime flags.
 const REF='gjztkdwfmunnzhtvxrsu',ORIGIN=`https://${REF}.supabase.co`;
+// Only the canonical QA enrollment fixture uses the restricted read/consent surface.
+const EXCLUSIVE_QA_CLIENT='57f56a87-d04e-47d5-b1cc-8d4939d7c804';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const fail=code=>{throw Error(`M26_FREE_RPC_${code}`);};
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
@@ -21,7 +23,9 @@ export function createFreeActivitySupabase({runtime,enabled,getScope,getToken,en
   const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{stop();reject(Error('M26_FREE_RPC_TIMEOUT'));},timeoutMs);});
   const cancellation=new Promise((_,reject)=>{const abort=()=>reject(Error('M26_FREE_RPC_STALE'));if(ctrl.signal.aborted)abort();else ctrl.signal.addEventListener('abort',abort,{once:true});});
   try{return await Promise.race([deadline,cancellation,(async()=>{check();const token=await getToken();check();if(typeof token!=='string'||!token||token===key)fail('AUTH');if(expected.role==='coach'){if(typeof ensureCoachAssurance!=='function')fail('ASSURANCE');await ensureCoachAssurance(token,expected.actorId);check();}
-   const response=await fetchImpl(`${ORIGIN}/rest/v1/rpc/iberfit_free_activity_v1`,{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{apikey:key,authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify({p_operation:op,p_request:request}),signal:ctrl.signal});check();
+   const endpoint=expected.clientId===EXCLUSIVE_QA_CLIENT?'iberfit_wear_consent_read_v1':'iberfit_free_activity_v1';
+   if(endpoint==='iberfit_wear_consent_read_v1'&&op==='commit')fail('DENIED');
+   const response=await fetchImpl(`${ORIGIN}/rest/v1/rpc/${endpoint}`,{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers:{apikey:key,authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify({p_operation:op,p_request:request}),signal:ctrl.signal});check();
    if(!response.ok)fail(response.status===401||response.status===403?'DENIED':response.status===404?'UNAVAILABLE':response.status===409?'CONFLICT':'HTTP');
    const result=await response.json();check();return result;})()]);}finally{clearTimeout(timer);signal?.removeEventListener('abort',stop);controllers.delete(ctrl);}
  }

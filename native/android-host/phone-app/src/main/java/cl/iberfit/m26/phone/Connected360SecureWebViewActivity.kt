@@ -1,5 +1,6 @@
 package cl.iberfit.m26.phone
 
+import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.net.http.SslError
@@ -183,8 +184,20 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
             return
         }
 
+        val exclusiveQa=!IBERFITLegacySportAdmission.allows(this)
+        if(exclusiveQa&&!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)){
+            status.text="Actualiza Android WebView para vincular el reloj de forma segura."
+            status.visibility=View.VISIBLE
+            return
+        }
         val view = WebView(this)
         browser = view
+        if(exclusiveQa){
+            view.settings.setGeolocationEnabled(false)
+            WebViewCompat.addDocumentStartJavaScript(view,
+                "if(window===window.top)Object.defineProperty(window,'__IBERFIT_EXCLUSIVE_SPORT_QA__',{value:true,writable:false,configurable:false});",
+                setOf(Connected360OriginGate.QA_ORIGIN))
+        }
         view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -721,6 +734,13 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                 setOnClickListener {
                     status.text = if (nativeCaptureQa?.finishCapture(this@Connected360SecureWebViewActivity) == true) "Finalización solicitada; comprueba el historial."
                         else "No hay una captura QA que pueda finalizarse."
+                }
+            })
+            root.addView(Button(this).apply {
+                text = "Autorizar identidad del reloj (QA)"
+                setOnClickListener {
+                    status.text = if (nativeBindingQa?.armWearLink() == true) "Comprobando la identidad para el reloj seleccionado."
+                        else "Selecciona el reloj y abre tu cuenta de cliente antes de autorizarlo."
                 }
             })
             root.addView(Button(this).apply {

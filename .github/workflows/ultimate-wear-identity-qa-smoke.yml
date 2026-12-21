@@ -1,0 +1,34 @@
+name: IBERFIT Wear QA Real Identity Scope
+on:
+  workflow_dispatch:
+  push:
+    branches: [review/ultimate-wear-qa-package-20261220]
+    paths: ['.github/workflows/ultimate-wear-identity-qa-smoke.yml', 'qa/ultimate-wear/smoke-identity-qa.mjs']
+permissions:
+  contents: read
+concurrency:
+  group: iberfit-capture-qa-credential-provision
+  cancel-in-progress: false
+jobs:
+  smoke-identity-qa:
+    if: github.repository == 'iberfit/iberfit-m26-app' && github.actor == 'iberfit' && github.ref == 'refs/heads/review/ultimate-wear-qa-package-20261220' && github.run_attempt == 1
+    environment: m26-canary-readonly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Verify independent offline and identity signer contracts
+        run: node --test tests/m26_connected_live360_offline_issuer.test.mjs
+      - name: Require authenticated signature and legacy 403 denial, no sporting writes
+        env:
+          M26_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_XiGDwcrOUiJytgZaQCpzlA_GkPlXS8F'
+          M26_QA_CLIENT_A_EMAIL: ${{ secrets.M26_QA_CLIENT_A_EMAIL }}
+          M26_QA_CLIENT_A_PASSWORD: ${{ secrets.M26_QA_CLIENT_A_PASSWORD }}
+          M26_QA_CLIENT_B_EMAIL: ${{ secrets.M26_QA_CLIENT_B_EMAIL }}
+          M26_QA_CLIENT_B_PASSWORD: ${{ secrets.M26_QA_CLIENT_B_PASSWORD }}
+          IBERFIT_CL360_BINDING_SPKI: ${{ vars.IBERFIT_CL360_BINDING_SPKI }}
+          IBERFIT_CL360_BINDING_PIN_SHA256: ${{ vars.IBERFIT_CL360_BINDING_PIN_SHA256 }}
+        run: node qa/ultimate-wear/smoke-identity-qa.mjs

@@ -12,6 +12,8 @@ on:
       - "tests/m26_rc59_2_historical_device_acquisition.test.mjs"
       - "native/android-host/phone-app/**"
       - "native/android-host/wear-app/**"
+      - "native/android-host/shared-debug/**"
+      - "qa/ultimate-wear/capture-qa-public-pins.json"
       - "native/android/wear/**"
       - "native/android/ble/**"
       - "native/android/runtime/**"
@@ -48,6 +50,8 @@ on:
       - "native/android/health-connect/**"
       - "native/android-host/phone-app/**"
       - "native/android-host/wear-app/**"
+      - "native/android-host/shared-debug/**"
+      - "qa/ultimate-wear/capture-qa-public-pins.json"
       - "native/android/wear/**"
       - "native/android/ble/**"
       - "native/android/runtime/**"
@@ -150,8 +154,9 @@ jobs:
       - name: Compile existing native phone host with Health Connect permission screen
         shell: bash
         env:
-          # Optional public QA pin. PR builds and other refs always remain closed.
-          IBERFIT_CL360_BINDING_PIN_ENABLED: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/canary/rc74-4' && vars.IBERFIT_CL360_BINDING_PIN_ENABLED == 'true' }}
+          # Public QA pin for the exact same-repository Wear review package and normal Canary build; other PRs stay closed.
+          IBERFIT_ULTIMATE_WEAR_EXCLUSIVE_QA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/ultimate-wear-qa-package-20261220' }}
+          IBERFIT_CL360_BINDING_PIN_ENABLED: ${{ (github.repository == 'iberfit/iberfit-m26-app' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/ultimate-wear-qa-package-20261220') || (github.event_name != 'pull_request' && github.ref == 'refs/heads/canary/rc74-4' && vars.IBERFIT_CL360_BINDING_PIN_ENABLED == 'true') }}
           IBERFIT_CL360_BINDING_SPKI: ${{ vars.IBERFIT_CL360_BINDING_SPKI }}
           IBERFIT_CL360_BINDING_PIN_SHA256: ${{ vars.IBERFIT_CL360_BINDING_PIN_SHA256 }}
         run: |
@@ -242,6 +247,40 @@ jobs:
           grep -Fq "package: name='cl.iberfit.m26'" /tmp/iberfit-connected360-normal-badging.txt
           ! grep -Fq "package: name='cl.iberfit.m26.qa'" /tmp/iberfit-connected360-normal-badging.txt
           grep -Fq "application-label:'IBERFIT'" /tmp/iberfit-connected360-normal-badging.txt
+
+      - name: Verify immutable legacy admission in both built APKs
+        shell: bash
+        env:
+          EXPECT_EXCLUSIVE_QA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/ultimate-wear-qa-package-20261220' }}
+        run: |
+          set -euo pipefail
+          AAPT2="${ANDROID_HOME}/build-tools/36.0.0/aapt2"
+          test -x "$AAPT2"
+          for module in phone-app wear-app; do
+            for variant in debug release; do
+              if [[ "$variant" == debug ]]; then
+                apk="native/android-host/$module/build/outputs/apk/debug/$module-debug.apk"
+                expected="$EXPECT_EXCLUSIVE_QA"
+              else
+                apk="native/android-host/$module/build/outputs/apk/release/$module-release-unsigned.apk"
+                expected=false
+              fi
+              test -s "$apk"
+              "$AAPT2" dump resources "$apk" > "/tmp/$module-$variant-resources.txt"
+              python3 - "$module" "$variant" "$expected" <<'PY'
+          import pathlib,re,sys
+          module,variant,expected=sys.argv[1:]
+          content=pathlib.Path(f"/tmp/{module}-{variant}-resources.txt").read_text()
+          matches=re.findall(r"(?m)^\s*resource\s+[^\n]*\bbool/cl360_exclusive_capture_qa[^\n]*\n\s*\([^\n]*\)\s*([^\n]+)",content)
+          assert len(matches)==1,(module,variant,"missing or ambiguous compiled admission")
+          raw=matches[0].strip().lower()
+          actual=raw.endswith("true") or raw.endswith("0xffffffff")
+          assert raw.endswith(("true","false","0xffffffff","0x00000000","0x0")),(module,variant,raw)
+          assert actual==(expected=="true"),(module,variant,actual,expected)
+          print(f"{module}:{variant} exclusive_qa={actual}")
+          PY
+            done
+          done
 
       - name: Verify paired QA phone and Wear OS APK identity and signer
         shell: bash
