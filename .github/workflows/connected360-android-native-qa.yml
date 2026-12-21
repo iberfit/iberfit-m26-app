@@ -154,9 +154,9 @@ jobs:
       - name: Compile existing native phone host with Health Connect permission screen
         shell: bash
         env:
-          # Optional public QA pin. PR builds and other refs always remain closed.
+          # Public QA pin for the exact same-repository Wear review package and normal Canary build; other PRs stay closed.
           IBERFIT_ULTIMATE_WEAR_EXCLUSIVE_QA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/ultimate-wear-qa-package-20261220' }}
-          IBERFIT_CL360_BINDING_PIN_ENABLED: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/canary/rc74-4' && vars.IBERFIT_CL360_BINDING_PIN_ENABLED == 'true' }}
+          IBERFIT_CL360_BINDING_PIN_ENABLED: ${{ (github.repository == 'iberfit/iberfit-m26-app' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/ultimate-wear-qa-package-20261220') || (github.event_name != 'pull_request' && github.ref == 'refs/heads/canary/rc74-4' && vars.IBERFIT_CL360_BINDING_PIN_ENABLED == 'true') }}
           IBERFIT_CL360_BINDING_SPKI: ${{ vars.IBERFIT_CL360_BINDING_SPKI }}
           IBERFIT_CL360_BINDING_PIN_SHA256: ${{ vars.IBERFIT_CL360_BINDING_PIN_SHA256 }}
         run: |

@@ -28,8 +28,7 @@ try{
  const wrong=await rpc(path,{p_request:{...request,clientId:randomUUID()}},a.token);check([401,403,404].includes(wrong.status),'WRONG_SCOPE_HTTP_'+wrong.status);
  console.log('WEAR_IDENTITY_QA_CANONICAL_REAL_SESSION_AND_ISOLATION_PASS');
  const signed=await edge(request,a.token);
- if(signed.status===503){console.log('WEAR_IDENTITY_QA_EDGE_MASTER_UNAVAILABLE_503');}
- else{
+ {
   check(signed.status===200,'EDGE_HTTP_'+signed.status);
   const spki=Buffer.from(process.env.IBERFIT_CL360_BINDING_SPKI||'','base64'),pin=process.env.IBERFIT_CL360_BINDING_PIN_SHA256;
   check(/^[a-f0-9]{64}$/.test(pin||'')&&createHash('sha256').update(spki).digest('hex')===pin,'VERIFY_PIN');
@@ -38,7 +37,8 @@ try{
   console.log('WEAR_IDENTITY_QA_EDGE_SIGNED_REAL_SESSION_PASS');
  }
  const old=await edge({operation:'offline-capture',clientId:CLIENT,challenge:randomBytes(32).toString('hex'),workoutId:randomUUID()},a.token);
- check([403,503].includes(old.status),'LEGACY_HTTP_'+old.status);
+ check(old.status===403,'LEGACY_HTTP_'+old.status);
+ const denial=await old.json();check(denial?.code==='CL360_BINDING_DENIED','LEGACY_DENIAL_BODY');
  console.log('WEAR_IDENTITY_QA_LEGACY_DENIED_'+old.status);
 }catch(e){console.error(/^WEAR_IDENTITY_QA_[A-Z0-9_]+$/.test(e?.message)?e.message:'WEAR_IDENTITY_QA_UNEXPECTED');process.exitCode=1;}
 finally{

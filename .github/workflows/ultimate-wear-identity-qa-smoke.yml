@@ -2,7 +2,7 @@ name: IBERFIT Wear QA Real Identity Scope
 on:
   push:
     branches: [review/ultimate-wear-qa-package-20261220]
-    paths: ['.github/workflows/ultimate-wear-identity-qa-smoke.yml']
+    paths: ['.github/workflows/ultimate-wear-identity-qa-smoke.yml', 'qa/ultimate-wear/smoke-identity-qa.mjs']
 permissions:
   contents: read
 concurrency:
@@ -21,7 +21,7 @@ jobs:
         with: {node-version: '22'}
       - name: Verify independent offline and identity signer contracts
         run: node --test tests/m26_connected_live360_offline_issuer.test.mjs
-      - name: Verify authenticated real identity scope and signer, no sporting writes
+      - name: Require authenticated signature and legacy 403 denial, no sporting writes
         env:
           M26_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_XiGDwcrOUiJytgZaQCpzlA_GkPlXS8F'
           M26_QA_CLIENT_A_EMAIL: ${{ secrets.M26_QA_CLIENT_A_EMAIL }}
