@@ -37,6 +37,7 @@ function dedicatedUrl(raw){
  // trusted TLS, fail closed rather than silently using a different pooler.
  return raw;
 }
+/** @param {{getEnv?:(name:string)=>string|undefined,makePool?:(options:any)=>any,fetchImpl?:typeof fetch,clock?:()=>number,onConfiguration?:(code:string)=>void}} [options] */
 export function configureCaptureBroker({getEnv,makePool,fetchImpl,clock,onConfiguration=(_code)=>{}}={}){
  const report=code=>{try{onConfiguration(code)}catch{}};
  const disabled=code=>{report(code);return createCaptureBroker()};
