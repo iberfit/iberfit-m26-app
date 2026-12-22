@@ -1,9 +1,12 @@
+import {nativeProofEnvironment} from './native-proof-environment.js';
 // Explicit QA proof ingress and optional read-only history. Never auto-discover a port.
-const SCHEMA='iberfit.native-binding.bridge.qa.v1';
 const fail=()=>Error('M26_NATIVE_PROOF_BRIDGE_UNAVAILABLE');
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
 export function createNativeProofBridge({enabled=false,runtime,port,timeoutMs=3000,cryptoImpl=globalThis.crypto,historyEnabled=false,captureEnabled=false,isVisible,subscribeVisibility,monotonic=()=>globalThis.performance.now()}={}){
- if(enabled!==true||runtime?.enabled!==true||runtime?.canary!==true||runtime?.qaOnly!==true||runtime?.host!=='m26-canary.iberfit.cl'||runtime?.projectRef!=='gjztkdwfmunnzhtvxrsu'||typeof port?.postMessage!=='function'||typeof cryptoImpl?.getRandomValues!=='function'||!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>10000)throw fail();
+ const environment=nativeProofEnvironment(runtime);
+ if(enabled!==true||!environment||typeof port?.postMessage!=='function'||typeof cryptoImpl?.getRandomValues!=='function'||!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>10000)throw fail();
+ const {schema:SCHEMA,production}=environment;
+ if(production&&captureEnabled)throw fail();
  if(typeof historyEnabled!=='boolean'||typeof captureEnabled!=='boolean'||historyEnabled&&captureEnabled||(historyEnabled||captureEnabled)&&(typeof isVisible!=='function'||typeof subscribeVisibility!=='function'||typeof monotonic!=='function'))throw fail();
  let pending=null,closed=false,phase='idle',bound=false,generation=0;
  const visible=()=>{try{return isVisible()===true;}catch{return false;}};

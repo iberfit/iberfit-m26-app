@@ -67,6 +67,14 @@ UPDATE private.cl360_release_v1 SET enabled=true;
 UPDATE iberfit_capture_authority.activation SET enabled=true,legacy_fenced=true;
 DO $check$
 BEGIN
+ -- Real authenticated identity derives owner, client and live session without canary allowlist.
+ PERFORM set_config('cl360.actor','00000000-0000-4000-8000-000000000001',true);
+ PERFORM set_config('cl360.jwt','{"session_id":"00000000-0000-4000-8000-000000000021"}',true);
+ IF public.iberfit_native_binding_authority_v1(jsonb_build_object('clientId','00000000-0000-4000-8000-000000000010','challenge',repeat('a',64)))->>'projectRef' IS DISTINCT FROM 'pjhmrhejsoofmouedavw' THEN RAISE EXCEPTION 'PRODUCTION_IDENTITY_INVALID'; END IF;
+ BEGIN
+  PERFORM public.iberfit_native_binding_authority_v1(jsonb_build_object('clientId','00000000-0000-4000-8000-000000000011','challenge',repeat('a',64)));
+  RAISE EXCEPTION 'PRODUCTION_CROSS_CLIENT_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  IF NOT iberfit_capture_authority.legacy_exclusive('{"project":"pjhmrhejsoofmouedavw"}') THEN RAISE EXCEPTION 'PRODUCTION_DERIVED_FENCE_FALSE'; END IF;
  BEGIN
   INSERT INTO private.cl360_history_v1(owner_id,client_id,activity_id,digest,sport,ended_at,active_ms,distance_m,gps_partial,summary)

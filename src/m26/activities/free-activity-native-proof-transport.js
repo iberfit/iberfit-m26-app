@@ -1,5 +1,4 @@
-const REF='gjztkdwfmunnzhtvxrsu';
-const URL=`https://${REF}.supabase.co/functions/v1/iberfit-native-binding-v1`;
+import {nativeProofEnvironment} from './native-proof-environment.js';
 const HEX=/^[a-f0-9]{64}$/u;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const JWT=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u;
@@ -9,7 +8,10 @@ const validId=v=>typeof v==='string'&&UUID.test(v);
 // This is a user-scoped transport, never an automatic native bridge discovery.
 // Token stays in HTTPS to the exact QA endpoint and is never given to Android.
 export function createNativeProofTransport({runtime,enabled=false,publishableKey,getSession,fetchImpl=globalThis.fetch,captureEnabled=false}={}){
- if(enabled!==true||runtime?.enabled!==true||runtime?.canary!==true||runtime?.qaOnly!==true||runtime?.host!=='m26-canary.iberfit.cl'||runtime?.projectRef!==REF||typeof publishableKey!=='string'||!publishableKey.startsWith('sb_publishable_')||typeof getSession!=='function'||typeof fetchImpl!=='function')fail();
+ const environment=nativeProofEnvironment(runtime);
+ if(enabled!==true||!environment||typeof publishableKey!=='string'||!publishableKey.startsWith('sb_publishable_')||typeof getSession!=='function'||typeof fetchImpl!=='function')fail();
+ const {projectRef:REF,production}=environment,URL=`https://${REF}.supabase.co/functions/v1/iberfit-native-binding-v1`;
+ if(production&&captureEnabled)fail();
  return async function issueProof(request,{signal}={}){
   const offline=captureEnabled===true&&exact(request,['operation','clientId','challenge','workoutId'])&&request.operation==='offline-capture';
   if(signal?.aborted||(!offline&&!exact(request,['clientId','challenge'])))fail();

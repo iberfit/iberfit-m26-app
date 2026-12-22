@@ -1,6 +1,6 @@
 // Server-side candidate, not deployed. The caller must authorize the current
 // access token through the canonical SQL gateway; no identity from request body.
-const REF='gjztkdwfmunnzhtvxrsu';
+import {bindingDeployment,QA_PROJECT_REF} from './scope-rpc.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const LAB=new Set(['00000000-0000-4000-8000-000000000026','00000000-0000-4000-8000-000000000027']);
 const HEX=/^[0-9a-f]{64}$/u;
@@ -9,12 +9,13 @@ const exact=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).len
 const fail=()=>{throw Error('CL360_NATIVE_BINDING_DENIED');};
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
 const ONLINE_TTL=60000, OFFLINE_TTL=6*60*60*1000;
-export function createNativeBindingIssuer({authorize,signingKey,clock=()=>Date.now(),cryptoImpl=globalThis.crypto,enabled=false,offlineEnabled=false}={}){
+export function createNativeBindingIssuer({authorize,signingKey,clock=()=>Date.now(),cryptoImpl=globalThis.crypto,enabled=false,offlineEnabled=false,projectRef=QA_PROJECT_REF}={}){
+ const {projectRef:REF,production}=bindingDeployment(projectRef);
  if(enabled!==true||typeof authorize!=='function'||!signingKey||signingKey.type!=='private'||signingKey.algorithm?.name!=='ECDSA'||signingKey.algorithm?.namedCurve!=='P-256'||!signingKey.usages.includes('sign'))fail();
  return async function issue({token,request,signal}={}){
   if(signal?.aborted||typeof token!=='string'||token.length<1||token.length>8192)fail();
   const offline=exact(request,['operation','challenge','clientId','workoutId'])&&request.operation==='offline-capture';
-  if(offline?offlineEnabled!==true:!exact(request,['challenge','clientId']))fail();
+  if(offline?(production||offlineEnabled!==true):!exact(request,['challenge','clientId']))fail();
   // Snapshot before the first await. Neither the caller nor the authority
   // callback can change which challenge/client/workout is signed afterwards.
   const {challenge,clientId,workoutId}=request;

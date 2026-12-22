@@ -92,3 +92,31 @@ test('owner history adapter refuses unconfigured reader and retires in-flight pa
 });
 
 test('canonical identity RPC never falls back to the former broad gateway after denial',async()=>{let calls=0;const h=handler({fetchImpl:async(target,o)=>{calls++;assert.equal(target,`${url}/rest/v1/rpc/iberfit_native_binding_authority_v1`);assert.deepEqual(JSON.parse(o.body),{p_request:body});return new Response('{}',{status:403});}});assert.equal((await h(req())).status,403);assert.equal(calls,1);});
+
+test('explicit production identity uses production RPC, signed proof and dedicated secrets; legacy capture retired',async()=>{
+ const {createConfiguredNativeBindingHandler}=await import('../supabase/functions/iberfit-native-binding-v1/handler.mjs');
+ const prodRef='pjhmrhejsoofmouedavw',prodUrl='https://'+prodRef+'.supabase.co',prodOrigin='https://app.iberfit.cl';
+ const prodRuntime={enabled:true,production:true,canary:false,qaOnly:false,host:'app.iberfit.cl',projectRef:prodRef};
+ const config={SUPABASE_URL:prodUrl,IBERFIT_CL360_BINDING_ENABLED:'true',IBERFIT_CL360_BINDING_PKCS8:keyConfig.privatePkcs8,IBERFIT_CL360_BINDING_SPKI:keyConfig.publicSpki,IBERFIT_CL360_BINDING_PIN_SHA256:pin,IBERFIT_CL360_BINDING_PUBLISHABLE_KEY:key};
+ let rpcCalls=0;
+ const opts={getEnv:k=>config[k],projectRef:prodRef,cryptoImpl:webcrypto,legacyOfflineCaptureAllowed:true,clock:()=>1700000000000,
+  fetchImpl:async(target,o)=>{rpcCalls++;assert.equal(target,prodUrl+'/rest/v1/rpc/iberfit_native_binding_authority_v1');assert.equal(o.headers.authorization,'Bearer '+token);return Response.json({...receipt,projectRef:prodRef})}};
+ const prodReq=(payload=body,o=prodOrigin)=>new Request(prodUrl+'/functions/v1/iberfit-native-binding-v1',{method:'POST',headers:{...validHeaders,origin:o},body:JSON.stringify(payload)});
+ assert.equal((await (await createConfiguredNativeBindingHandler(opts))(prodReq())).status,503);
+ assert.equal(rpcCalls,0);
+ Object.assign(config,{IBERFIT_CL360_PROD_BINDING_ENABLED:'true',IBERFIT_CL360_PROD_BINDING_PKCS8:keyConfig.privatePkcs8,IBERFIT_CL360_PROD_BINDING_SPKI:keyConfig.publicSpki,IBERFIT_CL360_PROD_BINDING_PIN_SHA256:pin,IBERFIT_CL360_PROD_BINDING_PUBLISHABLE_KEY:key,IBERFIT_CL360_OFFLINE_CAPTURE_ENABLED:'true',IBERFIT_CL360_OFFLINE_QA_CLIENT_ID:clientId});
+ const h=await createConfiguredNativeBindingHandler(opts);
+ assert.equal((await h(prodReq(body,origin))).status,403);
+ assert.equal((await h(prodReq({...body,operation:'offline-capture',workoutId:owner}))).status,403);
+ assert.equal(rpcCalls,0);
+ const scope={role:'client',actorId:owner,clientId,lease:{}},session={...scope,accessToken:token};
+ const issueProof=createNativeProofTransport({runtime:prodRuntime,enabled:true,publishableKey:key,getSession:()=>session,fetchImpl:(target,o)=>{
+  assert.equal(target,prodUrl+'/functions/v1/iberfit-native-binding-v1');return h(new Request(target,{...o,headers:{...o.headers,origin:prodOrigin}}));
+ }});
+ let signed;const b=createFreeActivityNativeBinding({runtime:prodRuntime,enabled:true,getScope:()=>scope,subscribeScope:()=>()=>{},issueProof,
+  bridge:{challenge:()=>challenge,accept:p=>{signed=p;return {bound:true}},retire(){}}});
+ assert.equal(await b.bind(),true);assert.equal(signed.message.split('|')[1],prodRef);
+ assert.equal(await webcrypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},keys.publicKey,Buffer.from(signed.signature,'hex'),Buffer.from(signed.message)),true);
+ assert.throws(()=>createNativeProofTransport({runtime:prodRuntime,enabled:true,publishableKey:key,getSession:()=>session,captureEnabled:true}));
+ b.destroy();assert.equal(rpcCalls,1);
+});

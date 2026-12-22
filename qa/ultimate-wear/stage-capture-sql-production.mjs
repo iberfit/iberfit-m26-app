@@ -69,7 +69,16 @@ export function buildProductionCaptureSql({root=HERE,projectRef}={}){
   return "('iberfit_capture_authority."+name+"()','"+digest(body[2])+"',"+definer+")";
  }).join(',\n');
  fence=replaceExact(replaceExact(fence,'__GATEWAY_HASH__',gatewayHash),'__BODY_HASHES__',fingerprints);
- const fenceSql=[history,exclusive,consent,fence].join('\n\n');
+ // Reuse the narrow identity-only wrapper, never expose the original broad
+ // gateway or the legacy offline signer. Guided occurrence remains separate.
+ const identitySource=get('final-release/backend/identity-scope-review.sql');
+ const identityStart='CREATE FUNCTION public.iberfit_native_binding_authority_v1(p_request jsonb)';
+ const identityEnd='-- One transaction, same authenticated bearer';
+ if(identitySource.split(identityStart).length!==2||identitySource.split(identityEnd).length!==2||identitySource.indexOf(identityStart)>=identitySource.indexOf(identityEnd))throw Error('CAPTURE_PRODUCTION_IDENTITY_DRIFT');
+ const identity=project(identitySource.slice(identitySource.indexOf(identityStart),identitySource.indexOf(identityEnd)))+
+  'REVOKE ALL ON FUNCTION public.iberfit_native_binding_authority_v1(jsonb) FROM PUBLIC,anon,authenticated,service_role;\n'+
+  'GRANT EXECUTE ON FUNCTION public.iberfit_native_binding_authority_v1(jsonb) TO authenticated;';
+ const fenceSql=[history,exclusive,consent,fence,identity].join('\n\n');
 
  const lock=`
 -- This is a closed foundation, not authorization to activate. A future reviewed
@@ -81,6 +90,9 @@ BEGIN
  IF NOT iberfit_capture_authority.production_server_fence_ready()
  OR EXISTS(SELECT 1 FROM private.cl360_release_v1 WHERE enabled OR project_ref<>'${PRODUCTION_REF}')
  OR (SELECT count(*) FROM private.cl360_release_v1)<>1
+ OR NOT pg_catalog.has_function_privilege('authenticated','public.iberfit_native_binding_authority_v1(jsonb)','EXECUTE')
+ OR pg_catalog.has_function_privilege('anon','public.iberfit_native_binding_authority_v1(jsonb)','EXECUTE')
+ OR pg_catalog.has_function_privilege('service_role','public.iberfit_native_binding_authority_v1(jsonb)','EXECUTE')
  OR EXISTS(SELECT 1 FROM private.cl360_history_v1)
  OR EXISTS(SELECT 1 FROM private.cl360_grant_v1)
  OR EXISTS(SELECT 1 FROM pg_catalog.pg_class c CROSS JOIN (VALUES ('anon'),('authenticated'),('service_role'),('iberfit_capture_worker')) a(role_name)
@@ -106,7 +118,7 @@ DROP TRIGGER capture_outdoor_exclusive_at_commit ON private.cl360_history_v1;
 DROP TRIGGER capture_history_admission_at_commit ON private.cl360_history_v1;
 DROP TRIGGER capture_history_admission_lock ON private.cl360_history_v1;
 DROP TRIGGER capture_reservation_history_guard ON iberfit_capture_authority.reservations;
-DROP FUNCTION public.iberfit_wear_consent_read_v1(text,jsonb) RESTRICT;
+DROP FUNCTION public.iberfit_wear_consent_read_v1(text,jsonb),public.iberfit_native_binding_authority_v1(jsonb) RESTRICT;
 DROP FUNCTION iberfit_capture_authority.assert_active_production_fence(),iberfit_capture_authority.assert_exclusive_outdoor_history(),iberfit_capture_authority.assert_history_admission(),iberfit_capture_authority.lock_history_admission(),iberfit_capture_authority.guard_reservation_history() RESTRICT;
 -- legacy_exclusive is removed by the original rollback unit below.
 DROP TRIGGER canonical_completion_at_commit`);
