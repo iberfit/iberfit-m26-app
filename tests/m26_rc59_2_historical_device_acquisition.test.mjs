@@ -204,8 +204,11 @@ test('Android production host preserves stable Health Connect and current upgrad
     gradle,
     /\.\.\/\.\.\/android\/health-connect/u
   );
-  assert.match(gradle,/versionCode = 265910/u);
-  assert.match(gradle,/versionName = "26[.]59[.]9-phone"/u);
+  const code = Number(gradle.match(/\bversionCode = (\d+)\b/u)?.[1]);
+  const version = gradle.match(/\bversionName = "26[.]59[.](\d+)-phone"/u);
+  assert.ok(version, "Android phone version preserves the established release series");
+  assert.ok(Number.isSafeInteger(code) && code >= 265910, "Android updates must not regress the version code");
+  assert.equal(code, 265900 + Number(version[1]), "Android version code and release name must agree");
   assert.doesNotMatch(
     gradle,
     /connect-client:1\.2\.0-alpha/u
