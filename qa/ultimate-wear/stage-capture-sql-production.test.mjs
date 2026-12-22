@@ -38,3 +38,11 @@ test('stage manifest binds exact bytes, no activation or connection performed',(
   assert.equal(manifest.activationPerformed,false);
  }finally{rmSync(dir,{recursive:true,force:true})}
 });
+
+test('production fence derives readiness from reviewed trigger bodies and ACLs; no open command',()=>{
+ const a=buildProductionCaptureSql({projectRef:PRODUCTION_REF});
+ for(const target of ['capture_history_admission_lock','capture_history_admission_at_commit','capture_outdoor_exclusive_at_commit','capture_reservation_history_guard','capture_active_server_fence_at_reserve','production_server_fence_ready','CAPTURE_SERVER_FENCE_IDENTITY','CAPTURE_EXCLUSIVE_HISTORY_REQUIRED'])assert.ok(a.install.includes(target),target);
+ assert.ok(!a.install.includes('__BODY_HASHES__'));assert.ok(!a.install.includes('__GATEWAY_HASH__'));
+ assert.ok(a.rollback.includes('DROP TRIGGER capture_active_server_fence_at_reserve'));
+ assert.ok(!a.install.includes('UPDATE iberfit_capture_authority.activation SET enabled=true'));
+});

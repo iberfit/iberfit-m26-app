@@ -45,6 +45,48 @@ BEGIN
  END;
 END $assert$;
 SQL
+# Prove the fence is derived from actual trigger/ACL state and fails closed.
+# All simulated opening and test writes occur inside a transaction rolled back
+# on the synthetic cluster; the staged artifact itself cannot open.
+"${pg[@]}" <<'SQL'
+BEGIN;
+DO $check$
+BEGIN
+ IF NOT iberfit_capture_authority.production_server_fence_ready() THEN RAISE EXCEPTION 'PRODUCTION_FENCE_NOT_READY'; END IF;
+ ALTER TABLE private.cl360_history_v1 DISABLE TRIGGER capture_outdoor_exclusive_at_commit;
+ IF iberfit_capture_authority.production_server_fence_ready() THEN RAISE EXCEPTION 'PRODUCTION_TRIGGER_DRIFT_UNDETECTED'; END IF;
+ ALTER TABLE private.cl360_history_v1 ENABLE TRIGGER capture_outdoor_exclusive_at_commit;
+ IF NOT iberfit_capture_authority.production_server_fence_ready() THEN RAISE EXCEPTION 'PRODUCTION_TRIGGER_RESTORE_FAILED'; END IF;
+ GRANT EXECUTE ON FUNCTION public.iberfit_free_activity_v1(text,jsonb) TO authenticated;
+ IF iberfit_capture_authority.production_server_fence_ready() THEN RAISE EXCEPTION 'PRODUCTION_ACL_DRIFT_UNDETECTED'; END IF;
+ REVOKE EXECUTE ON FUNCTION public.iberfit_free_activity_v1(text,jsonb) FROM authenticated;
+END $check$;
+ALTER TABLE private.cl360_release_v1 DROP CONSTRAINT cl360_production_closed;
+ALTER TABLE iberfit_capture_authority.activation DROP CONSTRAINT capture_production_closed;
+UPDATE private.cl360_release_v1 SET enabled=true;
+UPDATE iberfit_capture_authority.activation SET enabled=true,legacy_fenced=true;
+DO $check$
+BEGIN
+ IF NOT iberfit_capture_authority.legacy_exclusive('{"project":"pjhmrhejsoofmouedavw"}') THEN RAISE EXCEPTION 'PRODUCTION_DERIVED_FENCE_FALSE'; END IF;
+ BEGIN
+  INSERT INTO private.cl360_history_v1(owner_id,client_id,activity_id,digest,sport,ended_at,active_ms,distance_m,gps_partial,summary)
+  VALUES('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000099',repeat('a',64),'walking',1000,1000,10,false,'{}');
+  SET CONSTRAINTS ALL IMMEDIATE;
+  RAISE EXCEPTION 'PRODUCTION_LEGACY_HISTORY_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM<>'CAPTURE_EXCLUSIVE_HISTORY_REQUIRED' THEN RAISE; END IF;
+ END;
+ BEGIN
+  INSERT INTO iberfit_capture_authority.reservations(project,account_id,client_id,session_id,device,capture_side,activity_id,sport,nonce,issued_ms,expires_ms)
+  VALUES('pjhmrhejsoofmouedavw','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000021',repeat('a',64),'WATCH','00000000-0000-4000-8000-000000000099','WALKING',repeat('b',64),1000,2000);
+  RAISE EXCEPTION 'PRODUCTION_UNREGISTERED_RESERVE_ALLOWED';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM<>'CAPTURE_SERVER_FENCE_IDENTITY' THEN RAISE; END IF;
+ END;
+END $check$;
+ROLLBACK;
+SQL
+echo 'CAPTURE_PRODUCTION_DERIVED_HISTORY_FENCE_AND_DRIFT_PASS'
 # Supabase postgres owns automatic ADMIN-only membership; disposable superuser can model it.
 "${pg[@]}" -c 'GRANT iberfit_capture_worker TO postgres WITH ADMIN TRUE, SET FALSE, INHERIT FALSE'
 "${pg[@]}" -f "$stage/rollback-preuse.sql"

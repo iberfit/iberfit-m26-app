@@ -49,6 +49,28 @@ export function buildProductionCaptureSql({root=HERE,projectRef}={}){
  });
  const before=project(get('capture-sql/install-guard.sql'));
  const after=get('capture-sql/install-check.sql');
+ // Install the exact history admission fence in the same closed transaction.
+ const history=replaceExact(project(unwrapSqlUnit(get('final-release/autonomy/server/history-admission-fence-qa.sql'))),HASH,gatewayHash);
+ let exclusive=project(unwrapSqlUnit(get('final-release/autonomy/server/exclusive-outdoor-history-fence-qa.sql')));
+ exclusive=replaceExact(exclusive,' AND c.qa_client_id=NEW.client_id',' AND EXISTS(SELECT 1 FROM iberfit_capture_authority.activation a WHERE a.singleton AND a.enabled AND a.legacy_fenced)');
+ const consent=replaceExact(project(unwrapSqlUnit(get('final-release/backend/consent-read-scope-qa.sql'))),HASH,gatewayHash);
+ let fence=unwrapSqlUnit(get('final-release/autonomy/server/production-server-fence.sql'));
+ const canonical=units.find(x=>x.startsWith('-- final-release/autonomy/server/capture-canonical-review.sql'));
+ const checked=[
+  [history,'lock_history_admission',true],[history,'assert_history_admission',true],[history,'guard_reservation_history',true],
+  [exclusive,'assert_exclusive_outdoor_history',true],[canonical,'assert_canonical_completion',false],
+  [fence,'assert_active_production_fence',true]
+ ];
+ const fingerprints=checked.map(([source,name,definer])=>{
+  const start=source.indexOf('CREATE FUNCTION iberfit_capture_authority.'+name+'()');
+  if(start<0)throw Error('CAPTURE_PRODUCTION_FENCE_DRIFT');
+  const body=source.slice(start).match(/AS (\$[a-z]*\$)([\s\S]*?)\1;/);
+  if(!body)throw Error('CAPTURE_PRODUCTION_FENCE_DRIFT');
+  return "('iberfit_capture_authority."+name+"()','"+digest(body[2])+"',"+definer+")";
+ }).join(',\n');
+ fence=replaceExact(replaceExact(fence,'__GATEWAY_HASH__',gatewayHash),'__BODY_HASHES__',fingerprints);
+ const fenceSql=[history,exclusive,consent,fence].join('\n\n');
+
  const lock=`
 -- This is a closed foundation, not authorization to activate. A future reviewed
 -- migration must prove the production legacy fence and explicitly replace this check.
@@ -56,7 +78,8 @@ ALTER TABLE iberfit_capture_authority.activation
  ADD CONSTRAINT capture_production_closed CHECK(NOT enabled AND NOT legacy_fenced AND NOT ever_opened);
 DO $verify$
 BEGIN
- IF EXISTS(SELECT 1 FROM private.cl360_release_v1 WHERE enabled OR project_ref<>'${PRODUCTION_REF}')
+ IF NOT iberfit_capture_authority.production_server_fence_ready()
+ OR EXISTS(SELECT 1 FROM private.cl360_release_v1 WHERE enabled OR project_ref<>'${PRODUCTION_REF}')
  OR (SELECT count(*) FROM private.cl360_release_v1)<>1
  OR EXISTS(SELECT 1 FROM private.cl360_history_v1)
  OR EXISTS(SELECT 1 FROM private.cl360_grant_v1)
@@ -69,7 +92,7 @@ BEGIN
  THEN RAISE EXCEPTION 'CAPTURE_PRODUCTION_FOUNDATION_ISOLATION'; END IF;
 END $verify$;
 `;
- const install='BEGIN;\n'+before+'\n'+foundation+'\n'+units.join('\n\n')+'\n'+after+'\n'+lock+'\nCOMMIT;\n';
+ const install='BEGIN;\n'+before+'\n'+foundation+'\n'+units.join('\n\n')+'\n'+after+'\n'+fenceSql+'\n'+lock+'\nCOMMIT;\n';
  let rollback=project(get('capture-sql/rollback-preuse.sql'));
  rollback=replaceExact(rollback,'DROP TRIGGER canonical_completion_at_commit',`LOCK TABLE private.cl360_release_v1,private.cl360_grant_v1,private.cl360_history_v1 IN ACCESS EXCLUSIVE MODE;
 DO $foundation$
@@ -78,7 +101,16 @@ BEGIN
  OR EXISTS(SELECT 1 FROM private.cl360_history_v1) OR EXISTS(SELECT 1 FROM private.cl360_grant_v1)
  THEN RAISE EXCEPTION 'CAPTURE_PRODUCTION_FOUNDATION_USED_FORWARD_ONLY'; END IF;
 END $foundation$;
+DROP TRIGGER capture_active_server_fence_at_reserve ON iberfit_capture_authority.reservations;
+DROP TRIGGER capture_outdoor_exclusive_at_commit ON private.cl360_history_v1;
+DROP TRIGGER capture_history_admission_at_commit ON private.cl360_history_v1;
+DROP TRIGGER capture_history_admission_lock ON private.cl360_history_v1;
+DROP TRIGGER capture_reservation_history_guard ON iberfit_capture_authority.reservations;
+DROP FUNCTION public.iberfit_wear_consent_read_v1(text,jsonb) RESTRICT;
+DROP FUNCTION iberfit_capture_authority.assert_active_production_fence(),iberfit_capture_authority.assert_exclusive_outdoor_history(),iberfit_capture_authority.assert_history_admission(),iberfit_capture_authority.lock_history_admission(),iberfit_capture_authority.guard_reservation_history() RESTRICT;
+-- legacy_exclusive is removed by the original rollback unit below.
 DROP TRIGGER canonical_completion_at_commit`);
+ rollback=replaceExact(rollback,'iberfit_capture_authority.legacy_exclusive(jsonb),','iberfit_capture_authority.legacy_exclusive(jsonb),\n iberfit_capture_authority.production_server_fence_ready(),');
  rollback=replaceExact(rollback,'DROP ROLE iberfit_capture_worker;','DROP ROLE iberfit_capture_worker;\nDROP FUNCTION public.iberfit_free_activity_v1(text,jsonb) RESTRICT;\nDROP FUNCTION private.cl360_gateway_v1(text,jsonb),private.cl360_canonical_v1(jsonb,uuid,uuid),private.cl360_num_v1(jsonb,numeric,numeric,integer),private.cl360_exact_v1(jsonb,text[]) RESTRICT;\nDROP TABLE private.cl360_release_v1,private.cl360_grant_v1,private.cl360_history_v1 RESTRICT;');
  if(install.includes(QA_REF)||install.includes('qa_client_id')||install.includes('m26_canary_clients_v26')||install.includes("'QA'"))throw Error('CAPTURE_PRODUCTION_QA_SCOPE_LEAK');
  return {install,rollback,manifest:{schema:'iberfit.capture.production-sql-stage.v1',projectRef,activationPerformed:false,installSha256:digest(install),rollbackSha256:digest(rollback),gatewayHash,sources:Object.fromEntries(sources)}};
