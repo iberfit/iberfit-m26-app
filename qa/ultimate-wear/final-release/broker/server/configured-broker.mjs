@@ -3,6 +3,7 @@ import {Buffer} from 'node:buffer';
 // binding keys and elevated Supabase connection. Never fall back to either.
 import {createPrivateKey,createPublicKey,createHash,sign,verify,randomBytes} from 'node:crypto';
 import {createCaptureBroker} from './composition.mjs';
+import {isP256Spki} from '../../../ultimate-bilateral-recovery/server/bilateral.mjs';
 const REF='gjztkdwfmunnzhtvxrsu';
 const deny=()=>{throw Error('CAPTURE_BROKER_CONFIG')};
 const check=c=>{if(!c)deny()};
@@ -10,19 +11,23 @@ function binary(value,max){
  check(typeof value==='string'&&value.length<=Math.ceil(max*4/3)&&/^[A-Za-z0-9_-]+$/.test(value));
  const b=Buffer.from(value,'base64url');check(b.length>0&&b.length<=max&&b.toString('base64url')===value);return b;
 }
-function signer(getEnv,prefix,domains){
- const raw=binary(getEnv(prefix+'_PKCS8'),512);
+function signer(getEnv,prefix,domains,report){
+ let raw,stage='ENCODING';
  try{
+   raw=binary(getEnv(prefix+'_PKCS8'),512);
+   stage='IMPORT';
    const key=createPrivateKey({key:raw,format:'der',type:'pkcs8'});
-   check(key.asymmetricKeyType==='ec'&&key.asymmetricKeyDetails?.namedCurve==='prime256v1');
+   stage='PUBLIC_EXPORT';
    const publicKey=createPublicKey(key),spki=publicKey.export({format:'der',type:'spki'}),pin=createHash('sha256').update(spki).digest('hex');
-   check(pin===getEnv(prefix+'_PIN_SHA256'));
+   stage='PUBLIC_PIN';
+   check(isP256Spki(spki)&&pin===getEnv(prefix+'_PIN_SHA256'));
+   stage='SIGNATURE_SELFTEST';
    const test=randomBytes(32);check(verify('sha256',test,publicKey,sign('sha256',test,key)));
    return {spki,pin,async sign(message){
      check(typeof message==='string'&&message.length<=768&&/^[!-~]+$/.test(message)&&domains.some(d=>message.startsWith(d+'|')));
      return Object.freeze({message,signature:sign('sha256',Buffer.from(message,'ascii'),key).toString('base64url')});
    }};
- }finally{raw.fill(0)}
+ }catch(e){report(stage);throw e}finally{raw?.fill(0)}
 }
 function dedicatedUrl(raw){
  check(typeof raw==='string'&&raw.length<=4096);const u=new URL(raw);
@@ -32,7 +37,7 @@ function dedicatedUrl(raw){
  // trusted TLS, fail closed rather than silently using a different pooler.
  return raw;
 }
-export function configureCaptureBroker({getEnv,makePool,fetchImpl,clock,onConfiguration=()=>{}}={}){
+export function configureCaptureBroker({getEnv,makePool,fetchImpl,clock,onConfiguration=(_code)=>{}}={}){
  const report=code=>{try{onConfiguration(code)}catch{}};
  const disabled=code=>{report(code);return createCaptureBroker()};
  let pool,stage='PROJECT';
@@ -47,9 +52,9 @@ export function configureCaptureBroker({getEnv,makePool,fetchImpl,clock,onConfig
   stage='PUBLISHABLE_KEY';
   const apiKey=getEnv('IBERFIT_CAPTURE_BROKER_PUBLISHABLE_KEY');check(typeof apiKey==='string'&&/^sb_publishable_[A-Za-z0-9_-]{10,}$/.test(apiKey));
   stage='GRANT_SIGNER';
-  const grant=signer(getEnv,'IBERFIT_CAPTURE_GRANT',['IBERFIT_EXCLUSIVE_CAPTURE_V1']);
+  const grant=signer(getEnv,'IBERFIT_CAPTURE_GRANT',['IBERFIT_EXCLUSIVE_CAPTURE_V1'],s=>report('GRANT_SIGNER_'+s));
   stage='RECEIPT_SIGNER';
-  const receipt=signer(getEnv,'IBERFIT_CAPTURE_RECEIPT',['IBERFIT_CAPTURE_DEVICE_REGISTERED_V1','IBERFIT_CANONICAL_IMPORT_V1','IBERFIT_CAPTURE_CANCEL_V1','IBERFIT_CAPTURE_RECOVERY_V1']);
+  const receipt=signer(getEnv,'IBERFIT_CAPTURE_RECEIPT',['IBERFIT_CAPTURE_DEVICE_REGISTERED_V1','IBERFIT_CANONICAL_IMPORT_V1','IBERFIT_CAPTURE_CANCEL_V1','IBERFIT_CAPTURE_RECOVERY_V1'],s=>report('RECEIPT_SIGNER_'+s));
   stage='SIGNER_INDEPENDENCE';
   check(grant.pin!==receipt.pin);
   stage='DATABASE_URL';

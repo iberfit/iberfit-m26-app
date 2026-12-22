@@ -56,5 +56,13 @@ test('startup reports only fixed configuration labels; callback cannot affect av
  f.env.IBERFIT_CAPTURE_RECEIPT_PIN_SHA256='0'.repeat(64);
  const denied=configureCaptureBroker({getEnv:k=>f.env[k],makePool:f.makePool,onConfiguration:s=>labels.push(s)});
  assert.equal((await denied(options())).status,503);
- assert.deepEqual(labels,['ENROLLMENT_READY','RECEIPT_SIGNER']);
+ assert.deepEqual(labels,['ENROLLMENT_READY','RECEIPT_SIGNER_PUBLIC_PIN','RECEIPT_SIGNER']);
+});
+
+test('wrong named curve rejected even with a matching SHA256 public pin',async()=>{
+ const f=config(),{privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'secp384r1'});
+ f.env.IBERFIT_CAPTURE_GRANT_PKCS8=privateKey.export({format:'der',type:'pkcs8'}).toString('base64url');
+ f.env.IBERFIT_CAPTURE_GRANT_PIN_SHA256=createHash('sha256').update(publicKey.export({format:'der',type:'spki'})).digest('hex');
+ const labels=[];const handler=configureCaptureBroker({getEnv:k=>f.env[k],makePool:f.makePool,onConfiguration:x=>labels.push(x)});
+ assert.equal((await handler(options())).status,503);assert.equal(f.calls,0);assert.deepEqual(labels,['GRANT_SIGNER_PUBLIC_PIN','GRANT_SIGNER']);
 });

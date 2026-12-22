@@ -2,6 +2,7 @@ import {Buffer} from 'node:buffer';
 // Server-side enrollment and rebind. No client-chosen account or session
 // becomes authority: every transaction binds the verified Supabase bearer.
 import {createHash,createPublicKey,randomBytes,verify} from 'node:crypto';
+import {isP256Spki} from '../../../ultimate-bilateral-recovery/server/bilateral.mjs';
 const REF='gjztkdwfmunnzhtvxrsu';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const hex=/^[0-9a-f]{64}$/;
@@ -9,9 +10,9 @@ const check=(v)=>{if(!v)throw Error('CAPTURE_REGISTRY_DENIED')};
 const exact=(o,ks)=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===ks.length&&ks.every(k=>Object.hasOwn(o,k));
 function binary(s,min,max){check(typeof s==='string'&&s.length<=Math.ceil(max*4/3)&&/^[A-Za-z0-9_-]+$/.test(s));const b=Buffer.from(s,'base64url');check(b.length>=min&&b.length<=max&&b.toString('base64url')===s);return b}
 function key(spki,pin){
- const raw=binary(spki,1,512);check(hex.test(pin)&&createHash('sha256').update(raw).digest('hex')===pin);
+ const raw=binary(spki,1,512);check(isP256Spki(raw)&&hex.test(pin)&&createHash('sha256').update(raw).digest('hex')===pin);
  const k=createPublicKey({key:raw,format:'der',type:'spki'});
- check(k.asymmetricKeyType==='ec'&&k.asymmetricKeyDetails?.namedCurve==='prime256v1'&&k.export({format:'der',type:'spki'}).equals(raw));
+ check(k.export({format:'der',type:'spki'}).equals(raw));
  return k;
 }
 const scopeFields=['project','account','client','session','device','side'];
