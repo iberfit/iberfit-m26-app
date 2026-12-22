@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve,dirname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 export const QA_REF='gjztkdwfmunnzhtvxrsu';
+export const PRODUCTION_REF='pjhmrhejsoofmouedavw';
 export const SLUG='iberfit-capture-broker-v1';
 const ROOT=fileURLToPath(new URL('../../',import.meta.url));
 const SOURCE='qa/ultimate-wear/';
@@ -39,6 +40,15 @@ function read(root,relative){
 }
 export function stageCaptureBroker({root=ROOT,projectRef}={}){
  if(projectRef!==QA_REF)throw Error('CAPTURE_STAGE_QA_ONLY');
+ return stageReviewedBroker(root,QA_REF);
+}
+// Offline production candidate only: typed, pinned entrypoint; no deploy or activation.
+export function stageProductionCaptureBroker({root=ROOT,projectRef}={}){
+ if(projectRef!==PRODUCTION_REF)throw Error('CAPTURE_STAGE_PRODUCTION_ONLY');
+ return stageReviewedBroker(root,PRODUCTION_REF);
+}
+function stageReviewedBroker(root,projectRef){
+ const production=projectRef===PRODUCTION_REF;
  const entry=read(root,ENTRY).toString('utf8');
  if(entry.split(OLD_IMPORT).length!==2||entry.includes(NEW_IMPORT))throw Error('CAPTURE_STAGE_ENTRY_DRIFT');
  const modules=MODULES.map(name=>[name,read(root,name)]);
@@ -50,12 +60,18 @@ export function stageCaptureBroker({root=ROOT,projectRef}={}){
    writeFileSync(dest,bytes,{flag:'wx',mode:0o600});
    files.push({path:relative,source,sha256:hash(bytes)});
   };
-  put('index.ts',entry.replace(OLD_IMPORT,NEW_IMPORT),SOURCE+ENTRY);
+  let stagedEntry=entry.replace(OLD_IMPORT,NEW_IMPORT);
+  if(production){
+   const anchor='const handle=configureCaptureBroker({';
+   if(stagedEntry.split(anchor).length!==2)throw Error('CAPTURE_STAGE_ENTRY_DRIFT');
+   stagedEntry=stagedEntry.replace(anchor,anchor+'\n  projectRef:'+JSON.stringify(PRODUCTION_REF)+',').replace('CAPTURE_QA_CONFIGURATION_','CAPTURE_PRODUCTION_CONFIGURATION_');
+  }
+  put('index.ts',stagedEntry,SOURCE+ENTRY);
   for(const [name,bytes] of modules)put('review/'+name,bytes,SOURCE+name);
-  const config='project_id = "'+QA_REF+'"\n\n[functions.'+SLUG+']\nverify_jwt = true\n';
+  const config='project_id = "'+projectRef+'"\n\n[functions.'+SLUG+']\nverify_jwt = true\n';
   writeFileSync(join(dir,'supabase','config.toml'),config,{flag:'wx',mode:0o600});
-  writeFileSync(join(dir,'CAPTURE_QA_STAGE.json'),JSON.stringify({
-   schema:'iberfit.capture.qa-stage.v1',projectRef:QA_REF,slug:SLUG,
+  writeFileSync(join(dir,production?'CAPTURE_PRODUCTION_STAGE.json':'CAPTURE_QA_STAGE.json'),JSON.stringify({
+   schema:production?'iberfit.capture.production-stage.v1':'iberfit.capture.qa-stage.v1',projectRef,slug:SLUG,
    jwtRequired:true,enabled:false,deployed:false,configSha256:hash(config),files
   },null,2)+'\n',{flag:'wx',mode:0o600});
   return dir;

@@ -3,7 +3,7 @@ import {Buffer} from 'node:buffer';
 // becomes authority: every transaction binds the verified Supabase bearer.
 import {createHash,createPublicKey,randomBytes,verify} from 'node:crypto';
 import {isP256Spki} from '../../../ultimate-bilateral-recovery/server/bilateral.mjs';
-const REF='gjztkdwfmunnzhtvxrsu';
+import {captureEnvironment,QA_PROJECT_REF} from '../../autonomy/server/verified-context.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const hex=/^[0-9a-f]{64}$/;
 const check=(v)=>{if(!v)throw Error('CAPTURE_REGISTRY_DENIED')};
@@ -16,16 +16,18 @@ function key(spki,pin){
  return k;
 }
 const scopeFields=['project','account','client','session','device','side'];
-const validScope=r=>exact(r,scopeFields)&&r.project===REF&&[r.account,r.client,r.session].every(x=>typeof x==='string'&&uuid.test(x))&&typeof r.device==='string'&&hex.test(r.device)&&['WATCH','PHONE'].includes(r.side);
-export function enrollmentMessage(r,nonce,expires){
- check(validScope(r)&&typeof nonce==='string'&&hex.test(nonce)&&Number.isSafeInteger(expires)&&expires>0);
+const validScope=(r,REF)=>exact(r,scopeFields)&&r.project===REF&&[r.account,r.client,r.session].every(x=>typeof x==='string'&&uuid.test(x))&&typeof r.device==='string'&&hex.test(r.device)&&['WATCH','PHONE'].includes(r.side);
+export function enrollmentMessage(r,nonce,expires,projectRef=QA_PROJECT_REF){
+ captureEnvironment(projectRef);
+ check(validScope(r,projectRef)&&typeof nonce==='string'&&hex.test(nonce)&&Number.isSafeInteger(expires)&&expires>0);
  return ['IBERFIT_CAPTURE_DEVICE_ENROLL_V1',...scopeFields.map(k=>r[k]),nonce,expires].join('|');
 }
 const one=q=>{check(Array.isArray(q?.rows)&&q.rows.length===1);return q.rows[0]};
-export function registeredMessage(r,nonce,expires){
- return enrollmentMessage(r,nonce,expires).replace('IBERFIT_CAPTURE_DEVICE_ENROLL_V1|','IBERFIT_CAPTURE_DEVICE_REGISTERED_V1|');
+export function registeredMessage(r,nonce,expires,projectRef=QA_PROJECT_REF){
+ return enrollmentMessage(r,nonce,expires,projectRef).replace('IBERFIT_CAPTURE_DEVICE_ENROLL_V1|','IBERFIT_CAPTURE_DEVICE_REGISTERED_V1|');
 }
-export function createRegistry({pool,bindVerifiedContext,receiptSpki,receiptPin,issuerPin,signReceipt,entropy=()=>randomBytes(32).toString('hex')}={}){
+export function createRegistry({pool,bindVerifiedContext,receiptSpki,receiptPin,issuerPin,signReceipt,entropy=()=>randomBytes(32).toString('hex'),projectRef=QA_PROJECT_REF}={}){
+ captureEnvironment(projectRef);
  check(typeof pool?.connect==='function'&&typeof bindVerifiedContext==='function'&&typeof signReceipt==='function'&&Buffer.isBuffer(receiptSpki));
  const receiptKey=key(receiptSpki.toString('base64url'),receiptPin);
  async function transaction(context,call){
@@ -34,18 +36,18 @@ export function createRegistry({pool,bindVerifiedContext,receiptSpki,receiptPin,
    catch(e){discard=true;try{await db.query('ROLLBACK')}catch{}throw e}finally{db.release(discard)}
  }
  async function challenge(input,context){
-   check(exact(input,['scope','spki'])&&validScope(input.scope));const r=Object.freeze({...input.scope}),spki=input.spki;
+   check(exact(input,['scope','spki'])&&validScope(input.scope,projectRef));const r=Object.freeze({...input.scope}),spki=input.spki;
    check(r.device!==receiptPin&&r.device!==issuerPin);key(spki,r.device);const nonce=entropy();check(typeof nonce==='string'&&hex.test(nonce));
    return transaction(context,async db=>{
      const {challenge:c}=one(await db.query('SELECT iberfit_capture_broker.enrollment_challenge($1::jsonb,$2,$3) AS challenge',[JSON.stringify(r),spki,nonce]));
      check(exact(c,['nonce','expires'])&&c.nonce===nonce&&Number.isSafeInteger(c.expires)&&c.expires>0);
-     return Object.freeze({message:enrollmentMessage(r,c.nonce,c.expires),nonce:c.nonce,expires:c.expires});
+     return Object.freeze({message:enrollmentMessage(r,c.nonce,c.expires,projectRef),nonce:c.nonce,expires:c.expires});
    });
  }
  async function enroll(input,context){
-   check(exact(input,['scope','spki','nonce','expires','proof'])&&validScope(input.scope)&&exact(input.proof,['message','signature']));
+   check(exact(input,['scope','spki','nonce','expires','proof'])&&validScope(input.scope,projectRef)&&exact(input.proof,['message','signature']));
    const r=Object.freeze({...input.scope}),{spki,nonce,expires}=input,proof=Object.freeze({...input.proof});
-   check(r.device!==receiptPin&&r.device!==issuerPin);const expected=enrollmentMessage(r,nonce,expires),pub=key(spki,r.device);
+   check(r.device!==receiptPin&&r.device!==issuerPin);const expected=enrollmentMessage(r,nonce,expires,projectRef),pub=key(spki,r.device);
    check(proof.message===expected&&verify('sha256',Buffer.from(expected,'ascii'),pub,binary(proof.signature,8,72)));
    await transaction(context,async db=>{
      const {enrolled:v}=one(await db.query('SELECT iberfit_capture_broker.enrollment_finish($1::jsonb,$2,$3,$4) AS enrolled',[JSON.stringify(r),spki,nonce,expires]));
@@ -54,7 +56,7 @@ export function createRegistry({pool,bindVerifiedContext,receiptSpki,receiptPin,
    });
    // Sign the exact result only after a successful COMMIT. An ambiguous commit
    // has no reply; an exact challenge retry is allowed while it is current.
-   const expectedReceipt=registeredMessage(r,nonce,expires),receipt=await signReceipt(expectedReceipt);
+   const expectedReceipt=registeredMessage(r,nonce,expires,projectRef),receipt=await signReceipt(expectedReceipt);
    check(exact(receipt,['message','signature'])&&receipt.message===expectedReceipt&&verify('sha256',Buffer.from(expectedReceipt,'ascii'),receiptKey,binary(receipt.signature,8,72)));
    return Object.freeze(receipt);
  }

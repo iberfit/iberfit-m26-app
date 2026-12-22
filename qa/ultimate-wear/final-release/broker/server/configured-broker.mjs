@@ -4,7 +4,7 @@ import {Buffer} from 'node:buffer';
 import {createPrivateKey,createPublicKey,createHash,sign,verify,randomBytes} from 'node:crypto';
 import {createCaptureBroker} from './composition.mjs';
 import {isP256Spki} from '../../../ultimate-bilateral-recovery/server/bilateral.mjs';
-const REF='gjztkdwfmunnzhtvxrsu';
+import {captureEnvironment,QA_PROJECT_REF} from '../../autonomy/server/verified-context.mjs';
 const deny=()=>{throw Error('CAPTURE_BROKER_CONFIG')};
 const check=c=>{if(!c)deny()};
 function binary(value,max){
@@ -29,7 +29,7 @@ function signer(getEnv,prefix,domains,report){
    }};
  }catch(e){report(stage);throw e}finally{raw?.fill(0)}
 }
-function dedicatedUrl(raw){
+function dedicatedUrl(raw,REF){
  check(typeof raw==='string'&&raw.length<=4096);const u=new URL(raw);
  check(u.protocol==='postgresql:'&&u.hostname==='db.'+REF+'.supabase.co'&&u.port==='5432'&&
    u.username==='iberfit_capture_login'&&u.password.length>=32&&u.pathname==='/postgres'&&!u.search&&!u.hash);
@@ -37,10 +37,11 @@ function dedicatedUrl(raw){
  // trusted TLS, fail closed rather than silently using a different pooler.
  return raw;
 }
-/** @param {{getEnv?:(name:string)=>string|undefined,makePool?:(options:any)=>any,fetchImpl?:typeof fetch,clock?:()=>number,onConfiguration?:(code:string)=>void}} [options] */
-export function configureCaptureBroker({getEnv,makePool,fetchImpl,clock,onConfiguration=(_code)=>{}}={}){
+/** @param {{getEnv?:(name:string)=>string|undefined,makePool?:(options:any)=>any,fetchImpl?:typeof fetch,clock?:()=>number,onConfiguration?:(code:string)=>void,projectRef?:string}} [options] */
+export function configureCaptureBroker({getEnv,makePool,fetchImpl,clock,onConfiguration=(_code)=>{},projectRef=QA_PROJECT_REF}={}){
+ const {projectRef:REF}=captureEnvironment(projectRef);
  const report=code=>{try{onConfiguration(code)}catch{}};
- const disabled=code=>{report(code);return createCaptureBroker()};
+ const disabled=code=>{report(code);return createCaptureBroker({projectRef:REF})};
  let pool,stage='PROJECT';
  try{
   if(typeof getEnv!=='function'||getEnv('SUPABASE_URL')!=='https://'+REF+'.supabase.co')return disabled('PROJECT');
@@ -59,11 +60,11 @@ export function configureCaptureBroker({getEnv,makePool,fetchImpl,clock,onConfig
   stage='SIGNER_INDEPENDENCE';
   check(grant.pin!==receipt.pin);
   stage='DATABASE_URL';
-  const connectionString=dedicatedUrl(getEnv('IBERFIT_CAPTURE_BROKER_DATABASE_URL'));
+  const connectionString=dedicatedUrl(getEnv('IBERFIT_CAPTURE_BROKER_DATABASE_URL'),REF);
   stage='POOL_CREATION';
   pool=makePool({connectionString,ssl:{rejectUnauthorized:true},max:2,connectionTimeoutMillis:4000,idleTimeoutMillis:10000,allowExitOnIdle:true});
   stage='COMPOSITION';
-  const handler=createCaptureBroker({enabled,enrollmentOnly,apiKey,pool,issuerSpki:grant.spki,issuerPin:grant.pin,receiptSpki:receipt.spki,receiptPin:receipt.pin,signGrant:grant.sign,signReceipt:receipt.sign,fetchImpl,clock});
+  const handler=createCaptureBroker({projectRef:REF,enabled,enrollmentOnly,apiKey,pool,issuerSpki:grant.spki,issuerPin:grant.pin,receiptSpki:receipt.spki,receiptPin:receipt.pin,signGrant:grant.sign,signReceipt:receipt.sign,fetchImpl,clock});
   report(enrollmentOnly?'ENROLLMENT_READY':'CAPTURE_READY');return handler;
  }catch{try{Promise.resolve(pool?.end?.()).catch(()=>{})}catch{}return disabled(stage)}
 }
