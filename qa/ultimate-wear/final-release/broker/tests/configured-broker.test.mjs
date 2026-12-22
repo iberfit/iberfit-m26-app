@@ -46,3 +46,15 @@ test('enrollment-only QA constructs dedicated pool but conflicting switches fail
  assert.equal((await configureCaptureBroker({getEnv:k=>f.env[k],makePool:f.makePool})(options())).status,503);
  assert.equal(f.calls,1);
 });
+
+test('startup reports only fixed configuration labels; callback cannot affect availability',async()=>{
+ const f=config(),labels=[];
+ f.env.IBERFIT_CAPTURE_BROKER_ENABLED='false';f.env.IBERFIT_CAPTURE_BROKER_ENROLLMENT_ONLY='true';
+ const handler=configureCaptureBroker({getEnv:k=>f.env[k],makePool:f.makePool,onConfiguration:s=>{labels.push(s);throw Error('LOG_FAILURE')}});
+ assert.equal((await handler(options())).status,204);
+ assert.deepEqual(labels,['ENROLLMENT_READY']);
+ f.env.IBERFIT_CAPTURE_RECEIPT_PIN_SHA256='0'.repeat(64);
+ const denied=configureCaptureBroker({getEnv:k=>f.env[k],makePool:f.makePool,onConfiguration:s=>labels.push(s)});
+ assert.equal((await denied(options())).status,503);
+ assert.deepEqual(labels,['ENROLLMENT_READY','RECEIPT_SIGNER']);
+});

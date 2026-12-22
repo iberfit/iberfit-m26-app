@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [review/ultimate-wear-production-preparation-20261221]
-    paths: ['.github/workflows/ultimate-wear-enrollment-preparation-qa.yml', 'qa/ultimate-wear/smoke-enrollment-preparation-qa.mjs']
+    paths: ['.github/workflows/ultimate-wear-enrollment-preparation-qa.yml', 'qa/ultimate-wear/smoke-enrollment-preparation-qa.mjs', 'qa/ultimate-wear/final-release/broker/**']
 permissions:
   contents: read
 concurrency:
