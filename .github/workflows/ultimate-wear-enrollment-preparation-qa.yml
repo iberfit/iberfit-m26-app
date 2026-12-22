@@ -1,0 +1,30 @@
+name: IBERFIT Wear QA Enrollment Preparation
+on:
+  workflow_dispatch:
+  push:
+    branches: [review/ultimate-wear-production-preparation-20261221]
+    paths: ['.github/workflows/ultimate-wear-enrollment-preparation-qa.yml', 'qa/ultimate-wear/smoke-enrollment-preparation-qa.mjs']
+permissions:
+  contents: read
+concurrency:
+  group: iberfit-capture-qa-credential-provision
+  cancel-in-progress: false
+jobs:
+  smoke-enrollment-qa:
+    if: github.repository == 'iberfit/iberfit-m26-app' && github.actor == 'iberfit' && github.ref == 'refs/heads/review/ultimate-wear-production-preparation-20261221' && github.run_attempt == 1
+    environment: m26-canary-readonly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Real signed QA enrollment, revocation and closed sporting routes
+        env:
+          M26_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_XiGDwcrOUiJytgZaQCpzlA_GkPlXS8F'
+          M26_QA_CLIENT_A_EMAIL: ${{ secrets.M26_QA_CLIENT_A_EMAIL }}
+          M26_QA_CLIENT_A_PASSWORD: ${{ secrets.M26_QA_CLIENT_A_PASSWORD }}
+          M26_QA_CLIENT_B_EMAIL: ${{ secrets.M26_QA_CLIENT_B_EMAIL }}
+          M26_QA_CLIENT_B_PASSWORD: ${{ secrets.M26_QA_CLIENT_B_PASSWORD }}
+        run: node qa/ultimate-wear/smoke-enrollment-preparation-qa.mjs
