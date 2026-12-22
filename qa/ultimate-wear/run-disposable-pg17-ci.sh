@@ -8,6 +8,7 @@ case "$1" in
     capture) script=final-release/broker/run-pg17.sh ;;
     guided) script=final-release/run-pg17.sh ;;
     capture-lifecycle) script=run-capture-sql-lifecycle-pg17.sh ;;
+    capture-production) script=run-capture-sql-production-pg17.sh ;;
     *) exit 65 ;;
 esac
 unset PGSERVICE PGSERVICEFILE PGOPTIONS PGHOSTADDR
