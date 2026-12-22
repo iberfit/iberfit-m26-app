@@ -38,3 +38,17 @@ const bind="SELECT pg_catalog.set_config('request.jwt.claims',$1,true),pg_catalo
 function rawPool(safe=true){const calls=[],releases=[];return {calls,releases,pool:{async connect(){return {async query(sql,args=[]){calls.push({sql,args});return sql.includes(' AS safe')?{rows:[{safe}]}:sql.includes('capture_call')?{rows:[{result:{authority:{project:scope.project}}}]}:{}},release(v){releases.push(v)}}}}}}
 test('narrow SQL mapping and transaction-local role',async()=>{const f=rawPool(),c=await createNarrowPool(f.pool).connect();await c.query('BEGIN');await c.query(bind,['{}',scope.account]);const q=await c.query('SELECT iberfit_capture_authority.canonical_context($1::jsonb) AS authority',[JSON.stringify(request)]);assert.equal(q.rows[0].authority.project,scope.project);assert.equal(f.calls.at(-1).sql,'SELECT iberfit_capture_broker.capture_call($1,$2::jsonb) AS result');assert.deepEqual(JSON.parse(f.calls.at(-1).args[1]),[request]);await assert.rejects(c.query('SELECT * FROM auth.users'));await c.query('COMMIT');c.release();assert.deepEqual(f.releases,[false])});
 test('reject unbound operation, broad login, never release failed transaction for reuse',async()=>{const f=rawPool(false),c=await createNarrowPool(f.pool).connect();await assert.rejects(c.query('BEGIN'));await c.query('ROLLBACK');c.release();assert.deepEqual(f.releases,[true]);const g=rawPool(),d=await createNarrowPool(g.pool).connect();await d.query('BEGIN');await assert.rejects(d.query('SELECT iberfit_capture_authority.canonical_context($1::jsonb) AS authority',[JSON.stringify(request)]));await d.query('ROLLBACK');d.release();assert.deepEqual(g.releases,[true])});
+
+test('enrollment-only route cannot dispatch a sporting operation or owner-history',async()=>{
+ const f=fixture({enabled:false,enrollmentOnly:true});
+ const payloads={reserve,complete:{grant:envelope,record:'abc',terminal:envelope},'cancel-unstarted':{request,signed:envelope},'recover-bound':{grant:envelope,journal:'abc',kind:'NO_CHECKPOINT',terminal:envelope},'owner-history':{}};
+ for(const [operation,payload] of Object.entries(payloads))assert.equal((await f.handle(req({operation,payload}))).status,403);
+ assert.equal(f.calls.length,0);
+ assert.equal((await f.handle(req({operation:'enroll-challenge',payload:{scope,spki:'AQID'}}))).status,200);
+ assert.equal(f.calls.length,1);
+ assert.equal((await f.handle(req({operation:'enroll-finish',payload:{scope,spki:'AQID',nonce:request.nonce,expires:1800000000000,proof:envelope}}))).status,200);
+ assert.equal(f.calls.length,2);
+ const conflict=fixture({enabled:true,enrollmentOnly:true});
+ assert.equal((await conflict.handle(req({operation:'enroll-challenge',payload:{scope,spki:'AQID'}}))).status,503);
+ assert.equal(conflict.calls.length,0);
+});

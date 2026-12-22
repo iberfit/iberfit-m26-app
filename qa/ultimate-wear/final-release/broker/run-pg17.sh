@@ -7,3 +7,7 @@ bash ../autonomy/run-pg17.sh
 unset PGSERVICE PGSERVICEFILE PGOPTIONS
 pg=(psql -X -w -v ON_ERROR_STOP=1)
 "${pg[@]}" -f server/registry-role-review.sql -f tests/registry-pg.sql -f server/owner-history-review.sql -f tests/owner-history-pg.sql
+
+# Existing hosted-install sequence: strict fence first, then pre-use enrollment upgrade.
+"${pg[@]}" -f ../autonomy/server/exclusive-outdoor-history-fence-qa.sql -f server/enrollment-preparation-qa.sql -f tests/enrollment-preparation-pg.sql -f tests/registry-pg.sql -f server/enrollment-preparation-qa-rollback.sql -f tests/registry-pg.sql
+echo 'CAPTURE_ENROLLMENT_PREPARATION_PG17_PASS'

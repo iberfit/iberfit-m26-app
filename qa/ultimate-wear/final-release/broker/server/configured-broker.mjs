@@ -36,7 +36,11 @@ export function configureCaptureBroker({getEnv,makePool,fetchImpl,clock}={}){
  const disabled=()=>createCaptureBroker();
  let pool;
  try{
-  if(typeof getEnv!=='function'||getEnv('IBERFIT_CAPTURE_BROKER_ENABLED')!=='true'||getEnv('SUPABASE_URL')!=='https://'+REF+'.supabase.co')return disabled();
+  if(typeof getEnv!=='function'||getEnv('SUPABASE_URL')!=='https://'+REF+'.supabase.co')return disabled();
+  const enabled=getEnv('IBERFIT_CAPTURE_BROKER_ENABLED')==='true';
+  const enrollmentOnly=getEnv('IBERFIT_CAPTURE_BROKER_ENROLLMENT_ONLY')==='true';
+  // Exactly one explicit mode; conflicting switches never open routes.
+  if(enabled===enrollmentOnly)return disabled();
   check(typeof makePool==='function');
   const apiKey=getEnv('IBERFIT_CAPTURE_BROKER_PUBLISHABLE_KEY');check(typeof apiKey==='string'&&/^sb_publishable_[A-Za-z0-9_-]{10,}$/.test(apiKey));
   const grant=signer(getEnv,'IBERFIT_CAPTURE_GRANT',['IBERFIT_EXCLUSIVE_CAPTURE_V1']);
@@ -44,6 +48,6 @@ export function configureCaptureBroker({getEnv,makePool,fetchImpl,clock}={}){
   check(grant.pin!==receipt.pin);
   const connectionString=dedicatedUrl(getEnv('IBERFIT_CAPTURE_BROKER_DATABASE_URL'));
   pool=makePool({connectionString,ssl:{rejectUnauthorized:true},max:2,connectionTimeoutMillis:4000,idleTimeoutMillis:10000,allowExitOnIdle:true});
-  return createCaptureBroker({enabled:true,apiKey,pool,issuerSpki:grant.spki,issuerPin:grant.pin,receiptSpki:receipt.spki,receiptPin:receipt.pin,signGrant:grant.sign,signReceipt:receipt.sign,fetchImpl,clock});
+  return createCaptureBroker({enabled,enrollmentOnly,apiKey,pool,issuerSpki:grant.spki,issuerPin:grant.pin,receiptSpki:receipt.spki,receiptPin:receipt.pin,signGrant:grant.sign,signReceipt:receipt.sign,fetchImpl,clock});
  }catch{try{Promise.resolve(pool?.end?.()).catch(()=>{})}catch{}return disabled()}
 }

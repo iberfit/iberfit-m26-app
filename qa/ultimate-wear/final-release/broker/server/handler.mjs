@@ -38,12 +38,16 @@ async function read(req,signal){
   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(parts)));
  }finally{signal.removeEventListener('abort',abort);abort()}
 }
-export function createBrokerHandler({enabled=false,apiKey,authority,registry,ownerHistory,timeoutMs=12000,maxInFlight=4}={}){
- const ready=enabled===true&&typeof apiKey==='string'&&apiKey.length>0&&apiKey.length<=8192&&
-  ['reserve','complete','cancelUnstarted','recoverBound'].every(k=>typeof authority?.[k]==='function')&&
+export function createBrokerHandler({enabled=false,enrollmentOnly=false,apiKey,authority,registry,ownerHistory,timeoutMs=12000,maxInFlight=4}={}){
+ const full=enabled===true&&enrollmentOnly===false, enrollment=enrollmentOnly===true&&enabled===false;
+ const ready=(full||enrollment)&&typeof apiKey==='string'&&apiKey.length>0&&apiKey.length<=8192&&
+  (!full||['reserve','complete','cancelUnstarted','recoverBound'].every(k=>typeof authority?.[k]==='function'))&&
   ['challenge','enroll','revoke'].every(k=>typeof registry?.[k]==='function');
  if(!Number.isInteger(timeoutMs)||timeoutMs<100||timeoutMs>15000||!Number.isInteger(maxInFlight)||maxInFlight<1||maxInFlight>8)throw Error('CAPTURE_CONFIG');
- const routes=ready?Object.freeze({reserve:authority.reserve,complete:authority.complete,'cancel-unstarted':authority.cancelUnstarted,'recover-bound':authority.recoverBound,'enroll-challenge':registry.challenge,'enroll-finish':registry.enroll,'revoke-device':registry.revoke,...(typeof ownerHistory==='function'?{'owner-history':ownerHistory}:{})}):null;
+ const routes=ready?Object.freeze({
+  'enroll-challenge':registry.challenge,'enroll-finish':registry.enroll,'revoke-device':registry.revoke,
+  ...(full?{reserve:authority.reserve,complete:authority.complete,'cancel-unstarted':authority.cancelUnstarted,'recover-bound':authority.recoverBound,...(typeof ownerHistory==='function'?{'owner-history':ownerHistory}:{})}:{})
+ }):null;
  let active=0;
  return async req=>{
   const origin=req.headers.get('origin'),reply=(status,obj)=>response(status,obj,origin);

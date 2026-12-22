@@ -34,3 +34,15 @@ for(const name of ['disabled','production','postgres-login','wrong-host','ssl-ov
   assert.equal(f.calls,0);assert.equal((await handler(options())).status,503);
  });
 }
+
+test('enrollment-only QA constructs dedicated pool but conflicting switches fail closed',async()=>{
+ const f=config();f.env.IBERFIT_CAPTURE_BROKER_ENABLED='false';f.env.IBERFIT_CAPTURE_BROKER_ENROLLMENT_ONLY='true';
+ assert.equal((await configureCaptureBroker({getEnv:k=>f.env[k],makePool:f.makePool})(options())).status,204);
+ assert.equal(f.calls,1);
+ f.env.IBERFIT_CAPTURE_BROKER_ENABLED='true';
+ assert.equal((await configureCaptureBroker({getEnv:k=>f.env[k],makePool:f.makePool})(options())).status,503);
+ assert.equal(f.calls,1);
+ f.env.IBERFIT_CAPTURE_BROKER_ENABLED='false';f.env.SUPABASE_URL='https://pjhmrhejsoofmouedavw.supabase.co';
+ assert.equal((await configureCaptureBroker({getEnv:k=>f.env[k],makePool:f.makePool})(options())).status,503);
+ assert.equal(f.calls,1);
+});
