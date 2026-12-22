@@ -38,9 +38,12 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
     private val lease: () -> Connected360NativeAccountBinding.Lease,
     private val visible: () -> Boolean) : MessageClient.OnMessageReceivedListener {
     companion object {
-        private const val CHANNEL = "IBERFIT_WEAR_ACCOUNT_PROOF_QA"
+        private const val QA_CHANNEL = "IBERFIT_WEAR_ACCOUNT_PROOF_QA"
         private const val SCHEMA = "iberfit.wear.account-proof.host.v1"
     }
+    private val production=IBERFITLegacySportAdmission.productionEnabled(context)
+    private val CHANNEL=if(production) "IBERFIT_WEAR_ACCOUNT_PROOF" else QA_CHANNEL
+    private val expectedProject=if(production) WearAccountProofWire.PRODUCTION_PROJECT else WearAccountProofWire.PROJECT
     private val app = context.applicationContext
     private val activity=context as? Activity
     private var approvalDialog:AlertDialog?=null
@@ -50,7 +53,7 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
     private val worker = ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,SynchronousQueue<Runnable>(),
         { r -> Thread(r,"IBERFIT-Wear-Account-Proof") },ThreadPoolExecutor.AbortPolicy())
     private val pin = WearAccountProofWire.Verifier.pinned(context.getString(R.string.cl360_binding_public_spki),
-        context.getString(R.string.cl360_binding_pin_sha256))
+        context.getString(R.string.cl360_binding_pin_sha256),expectedProject)
     private val capturePins=WearCaptureSignerPins.load(context.getString(R.string.cl360_capture_grant_spki),
         context.getString(R.string.cl360_capture_grant_pin_sha256),context.getString(R.string.cl360_capture_receipt_spki),
         context.getString(R.string.cl360_capture_receipt_pin_sha256))
@@ -76,13 +79,13 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
     @Volatile private var radioReady=false
     private var registered=false
     init {
-        WebViewCompat.addWebMessageListener(view,CHANNEL,setOf(Connected360OriginGate.QA_ORIGIN),
+        WebViewCompat.addWebMessageListener(view,CHANNEL,setOf(Connected360OriginGate.origin(production)),
             object:WebViewCompat.WebMessageListener {
                 override fun onPostMessage(target:WebView,message:WebMessageCompat,sourceOrigin:Uri,
                     isMainFrame:Boolean,replyProxy:JavaScriptReplyProxy) {
                     if(destroyed||!visible()){retire();return}
                     if(target!==view||!Connected360OriginGate.trusted(sourceOrigin.scheme,sourceOrigin.host,
-                        sourceOrigin.port,sourceOrigin.userInfo,isMainFrame,false))return
+                        sourceOrigin.port,sourceOrigin.userInfo,isMainFrame,production))return
                     val raw=message.data?:return
                     if(raw.length>8192)return
                     val m=runCatching{JSONObject(raw)}.getOrNull()?:return
@@ -112,12 +115,13 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
         runCatching{radio.addListener(this).addOnSuccessListener{if(destroyed)radio.removeListener(this)else radioReady=true}
             .addOnFailureListener{radioReady=false}}
     }
+    fun hasOwnApprovalDialog():Boolean=approvalDialog?.isShowing==true
     fun arm():Boolean {
         if(destroyed||!radioReady||pin==null||!visible())return false
         val peer=selected.load()?:return false
         retire()
         armedPeer=peer;armedUntil=SystemClock.elapsedRealtime()+20_000L
-        return runCatching{view.evaluateJavascript("window.dispatchEvent(new Event('m26:wear-proof-qa-gesture'))",null);true}
+        return runCatching{view.evaluateJavascript("window.dispatchEvent(new Event('"+(if(production) "m26:wear-proof-gesture" else "m26:wear-proof-qa-gesture")+"'))",null);true}
             .getOrElse{retire();false}
     }
     private fun ready(proxy:JavaScriptReplyProxy){

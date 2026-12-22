@@ -104,7 +104,21 @@ jobs:
           echo "::add-mask::$SIGNING_KEY_CREDENTIAL"
       - name: Test release and build signed production APK / bundle
         if: ${{ steps.android_release_gate.outputs.sign_required == 'true' }}
+        env:
+          IBERFIT_ULTIMATE_WEAR_EXCLUSIVE_PRODUCTION: ${{ vars.IBERFIT_ULTIMATE_WEAR_EXCLUSIVE_PRODUCTION }}
+          IBERFIT_CL360_PROD_BINDING_SPKI: ${{ vars.IBERFIT_CL360_PROD_BINDING_SPKI }}
+          IBERFIT_CL360_PROD_BINDING_PIN_SHA256: ${{ vars.IBERFIT_CL360_PROD_BINDING_PIN_SHA256 }}
+          IBERFIT_CAPTURE_PROD_GRANT_SPKI: ${{ vars.IBERFIT_CAPTURE_PROD_GRANT_SPKI }}
+          IBERFIT_CAPTURE_PROD_GRANT_PIN_SHA256: ${{ vars.IBERFIT_CAPTURE_PROD_GRANT_PIN_SHA256 }}
+          IBERFIT_CAPTURE_PROD_RECEIPT_SPKI: ${{ vars.IBERFIT_CAPTURE_PROD_RECEIPT_SPKI }}
+          IBERFIT_CAPTURE_PROD_RECEIPT_PIN_SHA256: ${{ vars.IBERFIT_CAPTURE_PROD_RECEIPT_PIN_SHA256 }}
+          IBERFIT_CL360_BINDING_PIN_SHA256: ${{ vars.IBERFIT_CL360_BINDING_PIN_SHA256 }}
+          IBERFIT_WEAR_CERTIFIED_SOURCE_SHA: ${{ vars.IBERFIT_WEAR_CERTIFIED_SOURCE_SHA }}
         run: |
+          set -euo pipefail
+          if [[ "$IBERFIT_ULTIMATE_WEAR_EXCLUSIVE_PRODUCTION" == true ]]; then
+            test "$IBERFIT_WEAR_CERTIFIED_SOURCE_SHA" = "$(node -p "require('./.iberfit/production-release.json').sourceSha")"
+          fi
           gradle --no-daemon -p native/android-host :phone-app:testDebugUnitTest :phone-app:assembleRelease :phone-app:bundleRelease :wear-app:testDebugUnitTest :wear-app:assembleRelease :wear-app:bundleRelease
       - name: Verify signed identity, certificate and no QA package
         if: ${{ steps.android_release_gate.outputs.sign_required == 'true' }}

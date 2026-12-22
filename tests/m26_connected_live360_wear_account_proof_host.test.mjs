@@ -92,3 +92,12 @@ test('production account host cannot discover QA port or accept QA gesture; expl
  await scope[prodChannel].onmessage({data:JSON.stringify({...request,payload:{...request.payload,scope:{...identity,project:production}}})});
  assert.equal(sent.at(-1).action,'broker-result');assert.ok(!JSON.stringify(sent).includes('test-token'));h.destroy();
 });
+
+test('foreground watch traffic renews the phone lease before expiry without extra polling',async()=>{
+ const scope=new EventTarget(),doc=new EventTarget(),sent=[];doc.visibilityState='visible';scope[CHANNEL]={onmessage:null,postMessage:raw=>sent.push(JSON.parse(raw))};
+ const owner={clientId:msg.clientId};let now=100,binds=0,issues=0;
+ const h=createWearAccountProofHost({scope,doc,currentScope:()=>owner,subscribeScope:()=>()=>{},bind:async()=>{binds++},issueProof:async()=>{issues++;return {message:'signed',signature:'signed'}},monotonic:()=>now});
+ scope.dispatchEvent(new Event('m26:wear-proof-qa-gesture'));await Promise.resolve();await Promise.resolve();assert.equal(binds,1);
+ await scope[CHANNEL].onmessage({data:JSON.stringify(msg)});assert.equal(binds,1);
+ now+=30000;await scope[CHANNEL].onmessage({data:JSON.stringify(msg)});assert.equal(binds,2);assert.equal(issues,2);assert.equal(sent.at(-1).action,'result');h.destroy();
+});

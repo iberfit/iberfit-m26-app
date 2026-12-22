@@ -45,6 +45,12 @@ if(datedTrainingMode!=='closed'){
     throw new Error('FINAL_PROD_U60_EXPLICIT_RELEASE_PROOF_REQUIRED');
 }
 
+// WebView UX admission only. The real production broker and native pins
+// independently enforce identity, device registration and sporting authority.
+const wearEnabled=process.env.M26_WEAR_PRODUCTION_IDENTITY_ENABLED==='true';
+if(wearEnabled&&(releaseLane!=='standard'||process.env.M26_WEAR_CERTIFIED_SOURCE_SHA!==sourceSha))
+  throw new Error('FINAL_PROD_WEAR_EXACT_SOURCE_PROOF_REQUIRED');
+
 const url=new URL(String(process.env.M26_SUPABASE_URL||''));
 if(url.origin!==M26_PRODUCTION_SUPABASE_ORIGIN||url.pathname!=='/'||url.search||url.hash||url.username||url.password){
   throw new Error('FINAL_PROD_RUNTIME_ORIGIN_MISMATCH');
@@ -114,6 +120,7 @@ const config={
   production:true,
   analytics:posthogEnabled?{enabled:true,provider:'posthog',publicKey:posthogToken,host:posthogHost}:{enabled:false},
   enabled:true,
+  ...(wearEnabled?{connectedLive360WearProductionIdentity:true}:{}),
   // UX gate only: SQL authenticated grants/JWT/RLS remain authoritative.
   datedTrainingProductionReleased:datedTrainingMode!=='closed',
   datedTrainingProductionStartsEnabled:datedTrainingMode==='active',

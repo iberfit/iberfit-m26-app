@@ -348,3 +348,33 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+
+      - name: Compile enabled production capture variant with disposable public pins (no remote authority)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export IBERFIT_ULTIMATE_WEAR_EXCLUSIVE_PRODUCTION=true
+          node --input-type=module <<'NODE' > "$RUNNER_TEMP/iberfit-disposable-pins.sh"
+          import {generateKeyPairSync,createHash} from 'node:crypto';
+          for (const prefix of ['IBERFIT_CL360_PROD_BINDING','IBERFIT_CAPTURE_PROD_GRANT','IBERFIT_CAPTURE_PROD_RECEIPT','IBERFIT_CL360_BINDING']) {
+            const {publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+            const der=publicKey.export({type:'spki',format:'der'});
+            console.log('export '+prefix+'_SPKI='+der.toString('base64'));
+            console.log('export '+prefix+'_PIN_SHA256='+createHash('sha256').update(der).digest('hex'));
+          }
+          NODE
+          source "$RUNNER_TEMP/iberfit-disposable-pins.sh"
+          gradle --no-daemon --max-workers=2 -p native/android-host :phone-app:assembleRelease :wear-app:assembleRelease
+          for module in phone-app wear-app; do
+            apk="native/android-host/$module/build/outputs/apk/release/$module-release-unsigned.apk"
+            test -s "$apk"
+            "${ANDROID_HOME}/build-tools/36.0.0/aapt2" dump resources "$apk" > "/tmp/$module-prod-capture.txt"
+            python3 - "$module" <<'PY'
+          import pathlib,re,sys
+          content=pathlib.Path(f"/tmp/{sys.argv[1]}-prod-capture.txt").read_text()
+          matches=re.findall(r"(?m)^\s*resource\s+[^\n]*\bbool/cl360_exclusive_capture_production[^\n]*\n\s*\([^\n]*\)\s*([^\n]+)",content)
+          assert len(matches)==1 and matches[0].strip().lower().endswith(("true","0xffffffff")),(sys.argv[1],matches)
+          print(f"{sys.argv[1]} production capture build gate verified")
+          PY
+          done
+          rm -f "$RUNNER_TEMP/iberfit-disposable-pins.sh"

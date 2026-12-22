@@ -114,7 +114,9 @@ internal class WearCaptureEnrollmentMount private constructor(private val accoun
             val independent=independentOwnerCurrent
             val still={runCatching{local()&&independent()}.getOrDefault(false)}
             val identity=WearAutonomousServiceOwner.Identity(key.scope,r.session,key.pin,issuer,key.verifier,receipt,key::signSport)
-            val e=WearAutonomousMount.Enrollment(identity,still,{still()&&relay.available()},relay,null)
+            val expectedProject=if(cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission.productionEnabled(app)) WearAccountProofWire.PRODUCTION_PROJECT else WearAccountProofWire.PROJECT
+            if(key.scope.project!=expectedProject)return false
+            val e=WearAutonomousMount.Enrollment(identity,still,{still()&&relay.available()},relay,null,expectedProject)
             if(!WearAutonomousMount.installFromVerifiedNativeOwner(e))return false
             relay.attach(transport);mounted=Mounted(key.scope,r.session,key.pin,e,relay,still)
             WearAutonomousMount.transportChanged()

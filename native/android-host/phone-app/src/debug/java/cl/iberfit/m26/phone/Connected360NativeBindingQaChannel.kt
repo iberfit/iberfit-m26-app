@@ -21,12 +21,13 @@ import org.json.JSONObject
 
 /** QA proof ingress. Capture is a separate foreground-only channel, with native gesture and signed receipt. */
 internal class Connected360NativeBindingQaChannel(context: Context, private val view: WebView, private val captureOnly: Boolean = false, private val trustedVisible: () -> Boolean) {
-    private val channel = if (captureOnly) "IBERFIT_CONNECTED360_NATIVE_CAPTURE_QA" else "IBERFIT_CONNECTED360_NATIVE_BINDING_QA"
-    private val schema = "iberfit.native-binding.bridge.qa.v1"
+    private val production = IBERFITLegacySportAdmission.productionEnabled(context)
+    private val channel = if (production) "IBERFIT_CONNECTED360_NATIVE_BINDING" else if (captureOnly) "IBERFIT_CONNECTED360_NATIVE_CAPTURE_QA" else "IBERFIT_CONNECTED360_NATIVE_BINDING_QA"
+    private val schema = if (production) "iberfit.native-binding.bridge.production.v1" else "iberfit.native-binding.bridge.qa.v1"
     private var destroyed = false
-    private val verifier = Connected360NativeAccountBinding.pinnedKey(
+    private val verifier = if (production && captureOnly) null else Connected360NativeAccountBinding.pinnedKey(
         context.getString(R.string.cl360_binding_public_spki), context.getString(R.string.cl360_binding_pin_sha256)
-    )?.let { key -> runCatching { Connected360NativeAccountBinding(key, System::currentTimeMillis, SystemClock::elapsedRealtime) }.getOrNull() }
+    )?.let { key -> runCatching { Connected360NativeAccountBinding(key, System::currentTimeMillis, SystemClock::elapsedRealtime, projectRef = if (production) "pjhmrhejsoofmouedavw" else "gjztkdwfmunnzhtvxrsu") }.getOrNull() }
     private val appContext = context.applicationContext
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -50,16 +51,17 @@ internal class Connected360NativeBindingQaChannel(context: Context, private val 
         }
     }
     fun armWearLink(): Boolean = wearProofHost?.arm() == true
+    fun hasOwnApprovalDialog(): Boolean = wearProofHost?.hasOwnApprovalDialog() == true
     init {
         val v = authority
         if (v != null) {
-            WebViewCompat.addWebMessageListener(view, channel, setOf(Connected360OriginGate.QA_ORIGIN),
+            WebViewCompat.addWebMessageListener(view, channel, setOf(Connected360OriginGate.origin(production)),
                 object : WebViewCompat.WebMessageListener {
                     override fun onPostMessage(target: WebView, message: WebMessageCompat, sourceOrigin: Uri,
                         isMainFrame: Boolean, replyProxy: JavaScriptReplyProxy) {
                         if (!allowed()) { retire(); return }
                         if (target !== view || !Connected360OriginGate.trusted(sourceOrigin.scheme,
-                            sourceOrigin.host, sourceOrigin.port, sourceOrigin.userInfo, isMainFrame, false)) return
+                            sourceOrigin.host, sourceOrigin.port, sourceOrigin.userInfo, isMainFrame, production)) return
                         val raw = message.data ?: return
                         if (raw.length > 1024) return
                         val m = runCatching { JSONObject(raw) }.getOrNull() ?: return
@@ -138,7 +140,7 @@ internal class Connected360NativeBindingQaChannel(context: Context, private val 
     internal fun armWearCapture(activity: Activity,approval: WearNativeStartApproval,control: WearServiceControlAdmission): Boolean =
         armCaptureInternal(activity,approval,control)
     private fun armCaptureInternal(activity: Activity,approval: WearNativeStartApproval?,control: WearServiceControlAdmission?): Boolean {
-        if (!IBERFITLegacySportAdmission.allows(activity)) return false
+        if (production || !IBERFITLegacySportAdmission.allows(activity)) return false
         val binding = verifier ?: return false
         if (!captureOnly || !registered || !allowed() || captureArm != null || Connected360AuthenticatedAthleticService.busy) return false
         if (activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ||
@@ -157,7 +159,7 @@ internal class Connected360NativeBindingQaChannel(context: Context, private val 
         } catch (_: Exception) { retire(); false }
     }
     fun finishCapture(activity: Activity): Boolean {
-        if (!captureOnly || !allowed()) return false
+        if (production || !captureOnly || !allowed()) return false
         val admission = captureAdmission ?: return false
         return Connected360AuthenticatedAthleticService.requestFinish(activity,admission)
     }

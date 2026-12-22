@@ -20,6 +20,8 @@ import com.google.android.gms.wearable.Wearable
  * proof and link contracts. Persists only the exact peer/account consent
  * digest, never a receipt, token, channel or sporting authority. */
 internal class WearAccountLinkHost(private val activity:Activity, private val selected:()->String?) {
+    private val production=cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission.productionEnabled(activity)
+    private val expectedProject=if(production) WearAccountProofWire.PRODUCTION_PROJECT else WearAccountProofWire.PROJECT
     private val app=activity.applicationContext
     private val main=Handler(Looper.getMainLooper())
     private val worker=Executors.newSingleThreadExecutor()
@@ -27,7 +29,7 @@ internal class WearAccountLinkHost(private val activity:Activity, private val se
     private val radio=Wearable.getMessageClient(activity.applicationContext)
     private val consentStore=IBERFITWearQaDurableSelection(activity,"iberfit_wear_account_consent_qa_v1")
     private val pin=WearAccountProofWire.Verifier.pinned(activity.getString(R.string.cl360_binding_public_spki),
-        activity.getString(R.string.cl360_binding_pin_sha256))
+        activity.getString(R.string.cl360_binding_pin_sha256),expectedProject)
     private val status=TextView(activity)
     private val button=Button(activity).apply{text="Vincular cuenta";setOnClickListener{val a=active;if(a?.linked==true)prepareDevice(a)else begin()}}
     @Volatile private var visible=false
@@ -132,7 +134,7 @@ internal class WearAccountLinkHost(private val activity:Activity, private val se
             val authorized={current(a)&&a.proof.current()==account&&a.link.binding()?.channel==binding.channel}
             // A durable first-use marker is written BEFORE generating a key.
             // Uncertain creation or missing previously marked key fails closed.
-            val key=WearCaptureDeviceKey.open(scope,WearExclusiveCapture.Side.WATCH,authorized){
+            val key=WearCaptureDeviceKey.open(scope,WearExclusiveCapture.Side.WATCH,authorized,expectedProject){
                 runCatching{marker.createNewFile()}.getOrDefault(false)
             }
             if(key==null||!authorized()){fail(a,"No se pudo preparar el reloj de forma segura.");return@submit}

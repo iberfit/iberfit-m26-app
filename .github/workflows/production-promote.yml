@@ -297,6 +297,8 @@ jobs:
 
       - name: Generate deterministic production runtime
         env:
+          M26_WEAR_PRODUCTION_IDENTITY_ENABLED: ${{ vars.IBERFIT_ULTIMATE_WEAR_EXCLUSIVE_PRODUCTION }}
+          M26_WEAR_CERTIFIED_SOURCE_SHA: ${{ vars.IBERFIT_WEAR_CERTIFIED_SOURCE_SHA }}
           M26_POSTHOG_PUBLIC_KEY: ${{ vars.IBERFIT_POSTHOG_PROJECT_KEY }}
           M26_POSTHOG_HOST: ${{ vars.IBERFIT_POSTHOG_API_HOST }}
         shell: bash

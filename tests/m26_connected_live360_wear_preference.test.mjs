@@ -7,12 +7,12 @@ const phone=read('native/android-host/phone-app/src/main/java/cl/iberfit/m26/pho
 const store=read('native/android-host/phone-app/src/main/java/cl/iberfit/m26/phone/Connected360WearQaPreference.kt');
 const durable=read('native/android/runtime/IBERFITWearQaDurableSelection.kt');
 const app=read('native/android-host/phone-app/src/main/AndroidManifest.xml');
-test('persistent selection is private, explicit and isolated to DEBUG harness',()=>{
+test('persistent selection is private, explicit and isolated to debug or the compiled production gate',()=>{
  assert.match(phone,/FLAG_DEBUGGABLE\) == 0[\s\S]*?finish\(\)\s*return[\s\S]*?wearPreference = Connected360WearQaPreference\(this\)/);
  assert.match(phone,/requiredPeer = \{ wearPreference\.load\(\) \}/);
  assert.match(durable,/Context\.MODE_PRIVATE/);
  assert.match(app,/android:allowBackup="false"/);
- assert.match(store,/IBERFITWearQaDurableSelection\(app, "iberfit_wear_qa_selection_v2"\)/);
+ assert.match(store,/IBERFITLegacySportAdmission\.productionEnabled\(app\)/);assert.match(store,/IBERFITWearQaDurableSelection\(app, "iberfit_wear_qa_selection_v2"\)/);
  assert.match(store,/enabled\(\) && \(Connected360WearQaCapture.gate.available\(\) \|\| Connected360WearQaCapture.gate.isUncertain\(\)\) && selection.clear\(\)/);
  assert.match(durable,/editor.commit\(\)/);
  assert.doesNotMatch(store,/heartRate|executionId|token|userId/);
