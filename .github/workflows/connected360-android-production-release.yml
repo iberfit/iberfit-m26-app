@@ -105,7 +105,7 @@ jobs:
       - name: Test release and build signed production APK / bundle
         if: ${{ steps.android_release_gate.outputs.sign_required == 'true' }}
         run: |
-          gradle --no-daemon -p native/android-host :phone-app:testDebugUnitTest :phone-app:assembleRelease :phone-app:bundleRelease
+          gradle --no-daemon -p native/android-host :phone-app:testDebugUnitTest :phone-app:assembleRelease :phone-app:bundleRelease :wear-app:testDebugUnitTest :wear-app:assembleRelease :wear-app:bundleRelease
       - name: Verify signed identity, certificate and no QA package
         if: ${{ steps.android_release_gate.outputs.sign_required == 'true' }}
         shell: bash
@@ -113,7 +113,9 @@ jobs:
           set -euo pipefail
           APK=native/android-host/phone-app/build/outputs/apk/release/phone-app-release.apk
           AAB=native/android-host/phone-app/build/outputs/bundle/release/phone-app-release.aab
-          test -s "$APK" && test -s "$AAB"
+          WATCH_APK=native/android-host/wear-app/build/outputs/apk/release/wear-app-release.apk
+          WATCH_AAB=native/android-host/wear-app/build/outputs/bundle/release/wear-app-release.aab
+          test -s "$APK" && test -s "$AAB" && test -s "$WATCH_APK" && test -s "$WATCH_AAB"
           "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/iberfit-apk-cert.txt"
           expected="$(node -p "require('./public/.well-known/assetlinks.json')[0].target.sha256_cert_fingerprints[0].replaceAll(':','').toLowerCase()")"
           observed="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/iberfit-apk-cert.txt")"
@@ -130,7 +132,29 @@ jobs:
             grep -F "package: name='cl.iberfit.m26'"
           ! "${ANDROID_HOME}/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F 'cl.iberfit.m26.qa'
           ! grep -R -Eiq 'service_role|SUPABASE_SERVICE_KEY|addJavascriptInterface' native/android-host/phone-app/src/main/java
-          sha256sum "$APK" "$AAB" > CONNECTED360_ANDROID_PRODUCTION_SHA256.txt
+          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$WATCH_APK" | tee "$RUNNER_TEMP/iberfit-wear-cert.txt"
+          for cert in "$RUNNER_TEMP/iberfit-apk-cert.txt" "$RUNNER_TEMP/iberfit-wear-cert.txt"; do
+            test "$(grep -cE '^Signer #[0-9]+ certificate SHA-256 digest:' "$cert")" = 1
+            test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$cert")" = "$expected"
+          done
+          jarsigner -verify -strict -keystore "$IBERFIT_ANDROID_RELEASE_KEYSTORE_PATH" \
+            -storepass "$IBERFIT_ANDROID_RELEASE_STORE_PASSWORD" "$WATCH_AAB"
+          "${ANDROID_HOME}/build-tools/36.0.0/aapt" dump badging "$WATCH_APK" > "$RUNNER_TEMP/iberfit-wear-badging.txt"
+          grep -Fq "package: name='cl.iberfit.m26'" "$RUNNER_TEMP/iberfit-wear-badging.txt"
+          grep -Fq 'android.hardware.type.watch' "$RUNNER_TEMP/iberfit-wear-badging.txt"
+          ! grep -Fq 'cl.iberfit.m26.qa' "$RUNNER_TEMP/iberfit-wear-badging.txt"
+          sha256sum "$APK" "$AAB" "$WATCH_APK" "$WATCH_AAB" > CONNECTED360_ANDROID_PRODUCTION_SHA256.txt
+          export APK AAB WATCH_APK WATCH_AAB
+          export IBERFIT_PAIR_CERT="$expected"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          import path from 'node:path';
+          const manifest=JSON.parse(fs.readFileSync('.iberfit/production-release.json','utf8'));
+          const artifact=file=>({name:path.basename(file),sha256:crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')});
+          const evidence={schema:'iberfit.connected360.production-apk-pair.v1',sourceSha:manifest.sourceSha,releaseSha:process.env.GITHUB_SHA,applicationId:'cl.iberfit.m26',signerSha256:process.env.IBERFIT_PAIR_CERT,phone:{apk:artifact(process.env.APK),bundle:artifact(process.env.AAB)},watch:{apk:artifact(process.env.WATCH_APK),bundle:artifact(process.env.WATCH_AAB)}};
+          fs.writeFileSync('CONNECTED360_ANDROID_PRODUCTION_PAIR.json',JSON.stringify(evidence,null,2)+'\n');
+          NODE
       - name: Upload signed artifacts
         if: ${{ steps.android_release_gate.outputs.sign_required == 'true' }}
         uses: actions/upload-artifact@v4
@@ -139,6 +163,9 @@ jobs:
           path: |
             native/android-host/phone-app/build/outputs/apk/release/phone-app-release.apk
             native/android-host/phone-app/build/outputs/bundle/release/phone-app-release.aab
+            native/android-host/wear-app/build/outputs/apk/release/wear-app-release.apk
+            native/android-host/wear-app/build/outputs/bundle/release/wear-app-release.aab
+            CONNECTED360_ANDROID_PRODUCTION_PAIR.json
             CONNECTED360_ANDROID_PRODUCTION_SHA256.txt
           retention-days: 14
           if-no-files-found: error

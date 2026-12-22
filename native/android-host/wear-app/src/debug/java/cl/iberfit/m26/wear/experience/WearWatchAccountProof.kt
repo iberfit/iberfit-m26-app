@@ -40,7 +40,7 @@ class WearWatchAccountProof(private val verifier:WearAccountProofWire.Verifier,p
     @Synchronized fun receive(source:String,path:String,raw:ByteArray):Offer?{
         val n=clean()?:return null;val p=pending?:return null
         if(source!=p.peer||path!=WearAccountProofWire.REPLY_PATH||!p.issued)return null
-        val e=WearAccountProofWire.decodeReply(raw)?:return null
+        val e=WearAccountProofWire.decodeReply(raw,verifier.project)?:return null
         val w=runCatching(wall).getOrNull()?:return null
         val c=verifier.verify(e,p.nonce,w)?:return null
         val after=clean()?:return null

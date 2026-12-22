@@ -26,9 +26,9 @@ internal class WearPhoneAccountProofRelay(private val verifier:Connected360Nativ
         return result.takeUnless{retired.get()}
     }
     private fun now():Long?=runCatching{val n=elapsed();require(n>=0&&n>=last&&n<=Long.MAX_VALUE-60_000L);last=n;n}.getOrNull()
-    class Reply internal constructor(val peer:String,private val envelope:WearAccountProofWire.Envelope,private val live:()->Boolean){
+    class Reply internal constructor(val peer:String,private val envelope:WearAccountProofWire.Envelope,private val project:String,private val live:()->Boolean){
         private val used=AtomicBoolean(false)
-        fun payload():ByteArray?=if(used.compareAndSet(false,true)&&runCatching(live).getOrDefault(false))WearAccountProofWire.encodeReply(envelope)else null
+        fun payload():ByteArray?=if(used.compareAndSet(false,true)&&runCatching(live).getOrDefault(false))WearAccountProofWire.encodeReply(envelope,project)else null
     }
     fun receive(source:String,path:String,raw:ByteArray):Reply?{
         if(path!=WearAccountProofWire.REQUEST_PATH||!WearSportWire.peer(source)||!busy.compareAndSet(false,true))return null
@@ -42,11 +42,11 @@ internal class WearPhoneAccountProofRelay(private val verifier:Connected360Nativ
             seen[nonce]=n
             val e=runCatching{issue(before.clientId,nonce)}.getOrNull()?:return null
             val c=pin.verify(e,nonce,runCatching(wall).getOrNull()?:return null)?:return null
-            val a=WearAccountProofWire.Account(before.ownerId,before.clientId,before.sessionId)
-            if(c.account!=a||before.projectRef!=WearAccountProofWire.PROJECT)return null
+            val a=WearAccountProofWire.Account(before.ownerId,before.clientId,before.sessionId,before.projectRef)
+            if(c.account!=a||before.projectRef!=pin.project)return null
             val end=now()?:run{retire();return null}
             if(end-n>=15_000L||live(source)==null)return null
-            return Reply(source,e){live(source)!=null&&pin.verify(e,nonce,wall())?.account==a&&elapsed().let{it>=end&&it-n<15_000L}}
+            return Reply(source,e,before.projectRef){live(source)!=null&&pin.verify(e,nonce,wall())?.account==a&&elapsed().let{it>=end&&it-n<15_000L}}
         }finally{busy.set(false)}
     }
 }

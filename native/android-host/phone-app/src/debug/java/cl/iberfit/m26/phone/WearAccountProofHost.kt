@@ -134,7 +134,7 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
         val link=WearPhoneLink(SystemClock::elapsedRealtime,proof::current,selected::load,
             {instance?.let(::current)==true},{instance?.issued==true})
         val bound=Live(peer,receipt,proxy,relay,proof,link,
-            WearAccountProofWire.Account(receipt.ownerId,receipt.clientId,receipt.sessionId))
+            WearAccountProofWire.Account(receipt.ownerId,receipt.clientId,receipt.sessionId,receipt.projectRef))
         instance=bound;live=bound
         bound.broker=WearCapturePhoneRelay(app,{brokerBinding(bound)},{current(bound)}){peer,channel,op,json,guard->
             brokerExchange(bound,peer,channel,op,json,guard)
@@ -178,7 +178,7 @@ internal class WearAccountProofHost(context: Context, private val view: WebView,
             else->payload.optJSONObject("grant")?.optString("message")?.split('|')?.takeIf{it.size==13&&it[0]=="IBERFIT_EXCLUSIVE_CAPTURE_V1"}
                 ?.let{f->JSONObject().apply{keys.forEachIndexed{i,k->put(k,f[i+1])}}}
         }?:return null
-        if(scope.optString("project")!=WearAccountProofWire.PROJECT||scope.optString("account")!=b.account.owner||
+        if(scope.optString("project")!=b.account.project||scope.optString("account")!=b.account.owner||
             scope.optString("client")!=b.account.client||scope.optString("session")!=b.account.session||
             scope.optString("side")!="WATCH"||scope.optString("device")!=candidate.pin||candidate.channel!=channel||peer!=b.peer)return null
         val p=BrokerPending(UUID.randomUUID().toString());brokerPending=p

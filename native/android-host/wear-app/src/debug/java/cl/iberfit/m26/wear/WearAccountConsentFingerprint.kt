@@ -8,7 +8,7 @@ import java.security.MessageDigest
 internal object WearAccountConsentFingerprint {
     fun of(peer:String,a:WearAccountProofWire.Account):String {
         require(peer.isNotBlank()&&peer.length<=200&&peer.none(Char::isISOControl))
-        val seed="IBERFIT|wear-consent|v1|${WearAccountProofWire.PROJECT}|${peer.length}:$peer|${a.owner}|${a.client}"
+        val seed="IBERFIT|wear-consent|v1|${a.project}|${peer.length}:$peer|${a.owner}|${a.client}"
         return MessageDigest.getInstance("SHA-256").digest(seed.toByteArray(Charsets.UTF_8))
             .joinToString(""){"%02x".format(it.toInt() and 255)}
     }

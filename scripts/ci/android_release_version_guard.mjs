@@ -1,12 +1,13 @@
 import {readFileSync,appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
-export function parseAndroidReleaseVersion(source){
+export function parseAndroidReleaseVersion(source,device='phone'){
+  if(!['phone','wear'].includes(device))throw new Error('IBERFIT_ANDROID_RELEASE_VERSION_INVALID');
   const code=source.match(/^\s*versionCode\s*=\s*(\d+)\s*$/mu);
   const name=source.match(/^\s*versionName\s*=\s*"([^"]+)"\s*$/mu);
   if(!code||!name||!Number.isSafeInteger(Number(code[1]))||
      Number(code[1])<1||Number(code[1])>2100000000||
-     !/^\d+\.\d+\.\d+-phone$/u.test(name[1]))
+     !((device==='phone'?/^\d+\.\d+\.\d+-phone$/u:/^\d+\.\d+\.\d+-wear$/u).test(name[1])))
     throw new Error('IBERFIT_ANDROID_RELEASE_VERSION_INVALID');
   return Object.freeze({code:Number(code[1]),name:name[1]});
 }
@@ -59,6 +60,7 @@ async function main(){
   const manifest=JSON.parse(readFileSync('.iberfit/production-release.json','utf8'));
   const current=parseAndroidReleaseVersion(readFileSync(
     'native/android-host/phone-app/build.gradle.kts','utf8'));
+  const currentWear=parseAndroidReleaseVersion(readFileSync('native/android-host/wear-app/build.gradle.kts','utf8'),'wear');
   const repository=process.env.GITHUB_REPOSITORY;
   const token=process.env.GITHUB_TOKEN;
   if(!/^[\w.-]+\/[\w.-]+$/u.test(repository||'')||!token||
@@ -93,6 +95,7 @@ async function main(){
     const previousManifest=JSON.parse(await content('.iberfit/production-release.json'));
     const previousVersion=parseAndroidReleaseVersion(
       await content('native/android-host/phone-app/build.gradle.kts'));
+    const previousWear=parseAndroidReleaseVersion(await content('native/android-host/wear-app/build.gradle.kts'),'wear');
     if(!/^[a-f0-9]{40}$/u.test(previousManifest.sourceSha||''))
       throw new Error('IBERFIT_ANDROID_PREVIOUS_SOURCE_INVALID');
     const sameSource=previousManifest.sourceSha===manifest.sourceSha;
@@ -102,6 +105,7 @@ async function main(){
     ]);
     const signRequired=shouldSignAndroidRelease({sameSource,previousNative,currentNative});
     assertAndroidReleaseUpgrade(current,previousVersion,sameSource||!signRequired);
+    assertAndroidReleaseUpgrade(currentWear,previousWear,sameSource||!signRequired);
     if(!signRequired){
       if(process.env.GITHUB_OUTPUT)
         appendFileSync(process.env.GITHUB_OUTPUT,'sign_required=false\n');
@@ -116,7 +120,7 @@ async function main(){
   if(process.env.GITHUB_OUTPUT)
     appendFileSync(process.env.GITHUB_OUTPUT,'sign_required=true\n');
   console.log('IBERFIT_ANDROID_VERSION_VERIFIED',current.code,current.name,
-    'source',manifest.sourceSha);
+    'wear',currentWear.code,currentWear.name,'source',manifest.sourceSha);
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   main().catch(e=>{console.error(e.message);process.exitCode=1;});

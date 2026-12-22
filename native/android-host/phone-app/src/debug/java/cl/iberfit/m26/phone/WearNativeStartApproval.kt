@@ -26,6 +26,6 @@ internal class WearNativeStartApproval internal constructor(
     /** The original challenge and capture acceptance must independently match
      * a fresh signed lease. No token transfer and no background service bypass. */
     @Synchronized fun matches(now:Long,selected:String?,receipt:Connected360NativeAccountBinding.Lease):Boolean =
-        (used.get()&&!revoked.get()&&inTime(now)&&selected==peer&&receipt.projectRef==WearAccountProofWire.PROJECT&&
+        (used.get()&&!revoked.get()&&inTime(now)&&selected==peer&&receipt.projectRef==account.project&&
             receipt.ownerId==account.owner&&receipt.clientId==account.client&&receipt.sessionId==account.session).also{if(!it)revoked.set(true)}
 }
