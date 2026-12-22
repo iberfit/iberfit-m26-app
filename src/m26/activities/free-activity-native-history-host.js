@@ -1,3 +1,4 @@
+import {nativeProofEnvironment} from './native-proof-environment.js';
 import {createWearAccountProofHost} from './wear-account-proof-host.js';
 import {createNativeProofBridge} from './free-activity-native-proof-bridge.js';
 import {createNativeProofTransport} from './free-activity-native-proof-transport.js';
@@ -5,12 +6,13 @@ import {createFreeActivityNativeBinding} from './free-activity-native-binding.js
 
 const CAPTURE_CHANNEL='IBERFIT_CONNECTED360_NATIVE_CAPTURE_QA';
 const GESTURE='m26:native-capture-qa-gesture';
-const CHANNEL='IBERFIT_CONNECTED360_NATIVE_BINDING_QA';
-// Only the explicit synthetic QA host may compose this adapter. Construction
+// Only explicitly certified deployment metadata and a native port compose this adapter. Construction
 // is local and lazy (after unlock); signing happens only on a consented read.
 // Absence of a native bridge never disables the existing web history.
 export function createFreeActivityNativeHistoryHost({enabled=false,captureEnabled=false,canCapture=()=>false,runtime,scope=globalThis,getScope,subscribeScope,getToken,fetchImpl=scope.fetch,cryptoImpl=scope.crypto}={}){
- if(enabled!==true||runtime?.enabled!==true||runtime?.qaOnly!==true||runtime?.canary!==true||runtime?.host!=='m26-canary.iberfit.cl'||runtime?.projectRef!=='gjztkdwfmunnzhtvxrsu')return null;
+ const environment=nativeProofEnvironment(runtime);
+ if(enabled!==true||!environment)return null;
+ const {production,projectRef}=environment,CHANNEL=production?'IBERFIT_CONNECTED360_NATIVE_BINDING':'IBERFIT_CONNECTED360_NATIVE_BINDING_QA';
  let bridge,binding,capture,wearProof,used=false,disposed=false;
  try{
   const port=scope[CHANNEL],doc=scope.document;
@@ -29,8 +31,8 @@ export function createFreeActivityNativeHistoryHost({enabled=false,captureEnable
   };
   bridge=createNativeProofBridge({enabled:true,runtime,port,historyEnabled:true,isVisible:visible,subscribeVisibility,cryptoImpl,monotonic:()=>scope.performance.now()});
   binding=createFreeActivityNativeBinding({runtime,enabled:true,bridge,issueProof,getScope:currentScope,subscribeScope,historyEnabled:true});
-  wearProof=createWearAccountProofHost({scope,doc,currentScope,subscribeScope,issueProof,bind:()=>binding.bind(),apiKey:runtime.publishableKey,getToken,fetchImpl});
-  if(captureEnabled===true){
+  wearProof=createWearAccountProofHost({scope,doc,currentScope,subscribeScope,issueProof,bind:()=>binding.bind(),apiKey:runtime.publishableKey,getToken,fetchImpl,projectRef});
+  if(!production&&captureEnabled===true){
    // An independent channel prevents history renewals from revoking a capture.
    // The Android arm is mandatory; a synthetic DOM event is not authority.
    capture=createCaptureHost({runtime,scope,doc,currentScope,subscribeScope,getToken,fetchImpl,cryptoImpl,canCapture});

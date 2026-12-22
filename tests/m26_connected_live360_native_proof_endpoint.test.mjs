@@ -96,7 +96,7 @@ test('canonical identity RPC never falls back to the former broad gateway after 
 test('explicit production identity uses production RPC, signed proof and dedicated secrets; legacy capture retired',async()=>{
  const {createConfiguredNativeBindingHandler}=await import('../supabase/functions/iberfit-native-binding-v1/handler.mjs');
  const prodRef='pjhmrhejsoofmouedavw',prodUrl='https://'+prodRef+'.supabase.co',prodOrigin='https://app.iberfit.cl';
- const prodRuntime={enabled:true,production:true,canary:false,qaOnly:false,host:'app.iberfit.cl',projectRef:prodRef};
+ const prodRuntime={enabled:true,wearProductionIdentityEnabled:true,environment:'PRODUCTION',canary:false,qaOnly:false,host:'app.iberfit.cl',projectRef:prodRef,url:prodUrl};
  const config={SUPABASE_URL:prodUrl,IBERFIT_CL360_BINDING_ENABLED:'true',IBERFIT_CL360_BINDING_PKCS8:keyConfig.privatePkcs8,IBERFIT_CL360_BINDING_SPKI:keyConfig.publicSpki,IBERFIT_CL360_BINDING_PIN_SHA256:pin,IBERFIT_CL360_BINDING_PUBLISHABLE_KEY:key};
  let rpcCalls=0;
  const opts={getEnv:k=>config[k],projectRef:prodRef,cryptoImpl:webcrypto,legacyOfflineCaptureAllowed:true,clock:()=>1700000000000,
