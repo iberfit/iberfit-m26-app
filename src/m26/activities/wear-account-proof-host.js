@@ -1,11 +1,14 @@
-import {createPhoneCaptureTransport} from './wear-capture-broker-client.js';
-// Foreground QA account-proof issuer. Native selects the peer and verifies the
+import {createPhoneCaptureTransport,wearCaptureEnvironment,WEAR_CAPTURE_QA_REF} from './wear-capture-broker-client.js';
+// Foreground origin-bound account-proof issuer. Native selects the peer and verifies the
 // signature, scope and deadline. This host never sends a bearer or starts capture.
-const CHANNEL='IBERFIT_WEAR_ACCOUNT_PROOF_QA';
 const SCHEMA='iberfit.wear.account-proof.host.v1';
-const GESTURE='m26:wear-proof-qa-gesture';
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===k.length&&k.every(x=>Object.hasOwn(o,x));
-export function createWearAccountProofHost({scope,doc,currentScope,subscribeScope,issueProof,bind,apiKey,getToken,fetchImpl}){
+export function createWearAccountProofHost({scope,doc,currentScope,subscribeScope,issueProof,bind,apiKey,getToken,fetchImpl,projectRef=WEAR_CAPTURE_QA_REF}){
+ let environment;try{environment=wearCaptureEnvironment(projectRef)}catch{return null}
+ const {channel:CHANNEL,gesture:GESTURE,origin,production}=environment;
+ // Production cannot be discovered from a peer or from a QA port. The trusted
+ // application mount must choose the project and the origin must match.
+ if(production&&scope?.location?.origin!==origin)return null;
  const port=scope[CHANNEL];
  if(typeof port?.postMessage!=='function'||port.onmessage!=null)return null;
  let closed=false,armed=false,run=null,version=0,unsubscribe=()=>{};
@@ -31,8 +34,8 @@ export function createWearAccountProofHost({scope,doc,currentScope,subscribeScop
    let transport;
    const live=()=>armed&&visible()&&v===version&&currentScope()===owner;
    try{
-    transport=createPhoneCaptureTransport({enabled:true,apiKey,origin:scope.location?.origin,
-      getSession:()=>live()?{role:'client',project:'gjztkdwfmunnzhtvxrsu',account:owner.actorId,client:owner.clientId,session:authority.session,token:getToken()}:null,
+    transport=createPhoneCaptureTransport({enabled:true,apiKey,origin:scope.location?.origin,projectRef,
+      getSession:()=>live()?{role:'client',project:projectRef,account:owner.actorId,client:owner.clientId,session:authority.session,token:getToken()}:null,
       getPeerAuthority:()=>live()?authority:null,fetchImpl});
     const ctrl={abort:()=>transport.retire()};run=ctrl;
     const result=await transport.exchange(a.peer,a.channel,m.operation,m.payload);

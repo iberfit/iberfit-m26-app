@@ -73,3 +73,22 @@ test('sport relay accepts exact registered scope, rejects wrong device and unreg
  await f.request({...reserve,authority:{...authority,registered:true,device:'c'.repeat(64)}});assert.equal(calls,0);
  await f.request({...reserve,authority:{...authority,registered:true}});assert.equal(calls,1);assert.equal(f.sent.at(-1).action,'broker-result');f.host.destroy();
 });
+
+test('production account host cannot discover QA port or accept QA gesture; explicit project and native gesture required',async()=>{
+ const production='pjhmrhejsoofmouedavw',prodChannel='IBERFIT_WEAR_ACCOUNT_PROOF',scope=new EventTarget(),doc=new EventTarget(),sent=[];
+ scope.location={origin:'https://app.iberfit.cl'};doc.visibilityState='visible';
+ scope[CHANNEL]={onmessage:null,postMessage(){throw Error('QA_PORT_USED')}};
+ scope[prodChannel]={onmessage:null,postMessage:raw=>sent.push(JSON.parse(raw))};
+ const owner={actorId:account,clientId:client},opts={scope,doc,projectRef:production,currentScope:()=>owner,subscribeScope:()=>()=>{},
+  issueProof:async()=>({message:'signed',signature:'signed'}),bind:async()=>{},apiKey:'sb_publishable_productiontest',getToken:()=> 'test-token',
+  fetchImpl:async url=>{assert.equal(url,'https://'+production+'.supabase.co/functions/v1/iberfit-capture-broker-v1');const nonce='b'.repeat(64),expires=1797840000000;
+  return Response.json({message:['IBERFIT_CAPTURE_DEVICE_ENROLL_V1',production,account,client,session,authority.device,'WATCH',nonce,expires].join('|'),nonce,expires})}};
+ assert.equal(createWearAccountProofHost({...opts,scope:{...scope,location:{origin:'https://m26-canary.iberfit.cl'}}}),null);
+ const h=createWearAccountProofHost(opts);assert.ok(h);assert.equal(scope[CHANNEL].onmessage,null);
+ scope.dispatchEvent(new Event('m26:wear-proof-qa-gesture'));await Promise.resolve();assert.equal(sent.length,0);
+ scope.dispatchEvent(new Event('m26:wear-proof-gesture'));await Promise.resolve();await Promise.resolve();
+ assert.equal(sent.at(-1).action,'ready');
+ await scope[prodChannel].onmessage({data:JSON.stringify(request)});assert.equal(sent.at(-1).action,'broker-error');
+ await scope[prodChannel].onmessage({data:JSON.stringify({...request,payload:{...request.payload,scope:{...identity,project:production}}})});
+ assert.equal(sent.at(-1).action,'broker-result');assert.ok(!JSON.stringify(sent).includes('test-token'));h.destroy();
+});

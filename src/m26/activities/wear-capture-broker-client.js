@@ -1,15 +1,23 @@
 // Existing authenticated phone WebView owns the bearer. Native radio relay
-// never sees it. Use only the fixed QA endpoint; no URL from peer, no retries
+// never sees it. Use only a fixed deployment endpoint; no URL from peer, no retries
 // that change the sporting nonce, no second sign-in or token store.
-const REF='gjztkdwfmunnzhtvxrsu',ORIGIN='https://m26-canary.iberfit.cl';
-const URL='https://'+REF+'.supabase.co/functions/v1/iberfit-capture-broker-v1';
+export const WEAR_CAPTURE_QA_REF='gjztkdwfmunnzhtvxrsu';
+export const WEAR_CAPTURE_PRODUCTION_REF='pjhmrhejsoofmouedavw';
+export function wearCaptureEnvironment(projectRef=WEAR_CAPTURE_QA_REF){
+ if(projectRef!==WEAR_CAPTURE_QA_REF&&projectRef!==WEAR_CAPTURE_PRODUCTION_REF)deny();
+ const production=projectRef===WEAR_CAPTURE_PRODUCTION_REF;
+ return Object.freeze({projectRef,production,origin:production?'https://app.iberfit.cl':'https://m26-canary.iberfit.cl',
+  url:'https://'+projectRef+'.supabase.co/functions/v1/iberfit-capture-broker-v1',
+  channel:production?'IBERFIT_WEAR_ACCOUNT_PROOF':'IBERFIT_WEAR_ACCOUNT_PROOF_QA',
+  gesture:production?'m26:wear-proof-gesture':'m26:wear-proof-qa-gesture'});
+}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const hex=/^[a-f0-9]{64}$/u;
 const exact=(x,k)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===k.length&&k.every(i=>Object.hasOwn(x,i));
 const deny=()=>{throw Error('CAPTURE_PHONE_TRANSPORT_DENIED')};
 const identityFields=['project','account','client','session','device','side'];
 const reqFields=[...identityFields,'activity','sport','nonce'];
-const validScope=r=>r?.project===REF&&[r.account,r.client,r.session].every(x=>typeof x==='string'&&uuid.test(x))&&typeof r.device==='string'&&hex.test(r.device)&&['WATCH','PHONE'].includes(r.side);
+const validScope=(r,REF)=>r?.project===REF&&[r.account,r.client,r.session].every(x=>typeof x==='string'&&uuid.test(x))&&typeof r.device==='string'&&hex.test(r.device)&&['WATCH','PHONE'].includes(r.side);
 function scope(operation,payload){
  if(['reserve','cancel-unstarted'].includes(operation)){
    if(!exact(payload.request,reqFields))deny();return payload.request;
@@ -25,8 +33,9 @@ function scope(operation,payload){
  deny();
 }
 const equal=(a,b,ks)=>ks.every(k=>a?.[k]===b?.[k]);
-export function createPhoneCaptureTransport({enabled=false,apiKey,origin,getSession,getPeerAuthority,fetchImpl=globalThis.fetch,timeoutMs=14000}={}){
- if(enabled!==true||origin!==ORIGIN||typeof apiKey!=='string'||apiKey.length>8192||!apiKey||typeof getSession!=='function'||typeof getPeerAuthority!=='function'||typeof fetchImpl!=='function'||!Number.isInteger(timeoutMs)||timeoutMs<100||timeoutMs>15000)deny();
+export function createPhoneCaptureTransport({enabled=false,apiKey,origin,getSession,getPeerAuthority,fetchImpl=globalThis.fetch,timeoutMs=14000,projectRef=WEAR_CAPTURE_QA_REF}={}){
+ const {projectRef:REF,origin:ORIGIN,url:URL,production}=wearCaptureEnvironment(projectRef);
+ if(enabled!==true||origin!==ORIGIN||production&&!/^sb_publishable_[A-Za-z0-9_-]{10,}$/.test(apiKey||'')||typeof apiKey!=='string'||apiKey.length>8192||!apiKey||typeof getSession!=='function'||typeof getPeerAuthority!=='function'||typeof fetchImpl!=='function'||!Number.isInteger(timeoutMs)||timeoutMs<100||timeoutMs>15000)deny();
  let retired=false,busy=false,generation=0,cancel=null;
  const retire=()=>{retired=true;generation++;cancel?.()};
  function active(peer,channel,op,r){
@@ -41,7 +50,7 @@ export function createPhoneCaptureTransport({enabled=false,apiKey,origin,getSess
  async function exchange(peer,channel,operation,payload){
    if(busy||retired||typeof peer!=='string'||peer.length>128||!uuid.test(channel||'')||typeof operation!=='string'||!payload||typeof payload!=='object')deny();
    const snapshot=JSON.stringify(payload);if(new TextEncoder().encode(snapshot).length>7500)deny();const p=JSON.parse(snapshot);
-   const r=scope(operation,p);if(!validScope(r))deny();const before=active(peer,channel,operation,r);
+   const r=scope(operation,p);if(!validScope(r,REF))deny();const before=active(peer,channel,operation,r);
    const still=()=>{const n=active(peer,channel,operation,r);if(!equal(n,before,['session','peer','channel','device','account','client','generation']))deny()};
    busy=true;
    const ctrl=new AbortController();cancel=()=>ctrl.abort();let timer;

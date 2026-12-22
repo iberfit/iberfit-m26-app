@@ -58,7 +58,7 @@ export function buildProductionCaptureSql({root=HERE,projectRef}={}){
  const canonical=units.find(x=>x.startsWith('-- final-release/autonomy/server/capture-canonical-review.sql'));
  const checked=[
   [history,'lock_history_admission',true],[history,'assert_history_admission',true],[history,'guard_reservation_history',true],
-  [exclusive,'assert_exclusive_outdoor_history',true],[canonical,'assert_canonical_completion',false],
+  [exclusive,'assert_exclusive_outdoor_history',true],[canonical,'assert_canonical_completion',true],
   [fence,'assert_active_production_fence',true]
  ];
  const fingerprints=checked.map(([source,name,definer])=>{

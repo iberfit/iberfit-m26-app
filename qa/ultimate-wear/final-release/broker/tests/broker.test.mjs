@@ -52,3 +52,17 @@ test('enrollment-only route cannot dispatch a sporting operation or owner-histor
  assert.equal((await conflict.handle(req({operation:'enroll-challenge',payload:{scope,spki:'AQID'}}))).status,503);
  assert.equal(conflict.calls.length,0);
 });
+
+test('production phone uses explicit project and exact HTTPS origin; rejects mixing before fetch',async()=>{
+ const projectRef='pjhmrhejsoofmouedavw',origin='https://app.iberfit.cl',prodScope={...scope,project:projectRef};
+ const session={...prodScope,role:'client',token},authority={...prodScope,peer:'watch1',channel:request.activity};
+ const urls=[],options={enabled:true,projectRef,origin,apiKey:'sb_publishable_productiontest',getSession:()=>session,getPeerAuthority:()=>authority,
+  fetchImpl:async(url,init)=>{urls.push(url);assert.equal(init.headers.authorization,'Bearer '+token);return Response.json(envelope)}};
+ assert.throws(()=>createPhoneCaptureTransport({...options,origin:ORIGIN}));
+ assert.throws(()=>createPhoneCaptureTransport({...options,projectRef:scope.project}));
+ assert.throws(()=>createPhoneCaptureTransport({...options,apiKey:'QA-label'}));
+ const h=createPhoneCaptureTransport(options);
+ await assert.rejects(h.exchange('watch1',request.activity,'reserve',reserve));assert.equal(urls.length,0);
+ assert.deepEqual(await h.exchange('watch1',request.activity,'reserve',{...reserve,request:{...request,project:projectRef}}),envelope);
+ assert.deepEqual(urls,['https://'+projectRef+'.supabase.co/functions/v1/iberfit-capture-broker-v1']);
+});
