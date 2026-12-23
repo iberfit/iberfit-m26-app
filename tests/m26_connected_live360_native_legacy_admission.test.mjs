@@ -6,14 +6,14 @@ const phone='native/android-host/phone-app/src/';
 const wear='native/android-host/wear-app/src/';
 const rt='native/android/runtime/';
 const policy=read(rt+'IBERFITLegacySportAdmission.kt');
-test('exclusive policy is immutable, exact QA package, missing resource fails closed; release unchanged',()=>{
+test('exclusive policy is immutable, exact QA package, missing resource fails closed; production requires the separate compiled flag',()=>{
  assert.match(policy,/private const val QA="cl.iberfit.m26.qa"/);
- assert.match(policy,/!debug\|\|applicationId!=QA\|\|exclusive==false/);
+ assert.match(policy,/!debug\|\|applicationId!=QA\|\|exclusive==false/);assert.match(policy,/if\(!debug\|\|app.packageName!=QA\)return !productionEnabled\(app\)/);
  assert.match(policy,/action !in setOf\("start","resume"\)\|\|allows\(context\)/);
  for(const module of ['phone-app','wear-app']){
   const gradle=read('native/android-host/'+module+'/build.gradle.kts');
   assert.match(gradle,/getByName\("debug"\)[\s\S]*?IBERFIT_ULTIMATE_WEAR_EXCLUSIVE_QA/);
-  assert.match(gradle,/getByName\("release"\) \{\s*resValue\("bool", "cl360_exclusive_capture_qa", "false"\)/);
+  assert.match(gradle,/getByName\("release"\) \{\s*resValue\("bool", "cl360_exclusive_capture_qa", "false"\)/);assert.match(gradle,/resValue\("bool", "cl360_exclusive_capture_production", exclusiveProduction.toString\(\)\)/);
  }
 });
 test('legacy phone admission and sensor entrypoints reject before acquisition',()=>{
@@ -46,7 +46,7 @@ test('exclusive WebView prevents legacy outdoor capture but preserves finish and
  const native=read(phone+'main/java/cl/iberfit/m26/phone/Connected360SecureWebViewActivity.kt');
  const panel=read('src/m26/activities/free-activity-panel.js');
  assert.match(native,/setGeolocationEnabled\(false\)/);
- assert.match(native,/addDocumentStartJavaScript[\s\S]*?__IBERFIT_EXCLUSIVE_SPORT_QA__/);
+ assert.match(native,/addDocumentStartJavaScript[\s\S]*?__IBERFIT_EXCLUSIVE_SPORT_QA__[\s\S]*?Connected360OriginGate.origin\(production\)/);
  assert.match(panel,/scope\.__IBERFIT_EXCLUSIVE_SPORT_QA__===true\|\|exclusiveSportMode===true\)\&\&GPS\.has/);
  assert.match(panel,/\['start','resume'\]\.includes\(action\)&&exclusiveSport\(\)/);
  assert.match(panel,/action==='finish'&&\['active','paused'\]/);

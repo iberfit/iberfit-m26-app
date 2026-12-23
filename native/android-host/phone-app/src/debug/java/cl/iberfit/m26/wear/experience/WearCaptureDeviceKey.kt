@@ -56,8 +56,8 @@ internal class WearCaptureDeviceKey private constructor(
         /** first may be true only from the native verified-owner first
          * enrollment gesture with no existing bundle/key marker. No fallback
          * after missing key, process death or invalid identity. */
-        @Synchronized fun open(scope:WearPhoneCommandGate.Scope,side:WearExclusiveCapture.Side,current:()->Boolean,first:()->Boolean):WearCaptureDeviceKey?=runCatching{
-            check(current()&&scope.project=="gjztkdwfmunnzhtvxrsu")
+        @Synchronized fun open(scope:WearPhoneCommandGate.Scope,side:WearExclusiveCapture.Side,current:()->Boolean,expectedProject:String=WearAccountProofWire.PROJECT,first:()->Boolean):WearCaptureDeviceKey?=runCatching{
+            check(current()&&WearAccountProofWire.supported(expectedProject)&&scope.project==expectedProject)
             val alias="iberfit.capture.sign.v1."+WearExclusiveCapture.sha(listOf(scope.project,scope.account,scope.client,side.name).joinToString("|").toByteArray(Charsets.US_ASCII))
             val ks=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
             if(!ks.containsAlias(alias)){

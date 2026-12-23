@@ -1,5 +1,10 @@
-// Private Edge helper. No service role. QA only, no fallback to broad gateway.
-const REF='gjztkdwfmunnzhtvxrsu';
+// Private Edge helper. No service role, no fallback to broad gateway.
+export const QA_PROJECT_REF='gjztkdwfmunnzhtvxrsu',PRODUCTION_PROJECT_REF='pjhmrhejsoofmouedavw';
+export function bindingDeployment(projectRef=QA_PROJECT_REF){
+ if(projectRef!==QA_PROJECT_REF&&projectRef!==PRODUCTION_PROJECT_REF)deny();
+ const production=projectRef===PRODUCTION_PROJECT_REF;
+ return Object.freeze({projectRef,production,url:'https://'+projectRef+'.supabase.co',origin:production?'https://app.iberfit.cl':'https://m26-canary.iberfit.cl'});
+}
 const RPC=Object.freeze({native:'iberfit_native_binding_authority_v1',guided:'iberfit_wear_guided_authority_v1'});
 const deny=()=>{throw Error('CL360_AUTHORITY_SCOPE_DENIED');};
 const isPlain=x=>x&&typeof x==='object'&&!Array.isArray(x);
@@ -9,7 +14,8 @@ const challenge=v=>typeof v==='string'&&/^[a-f0-9]{64}$/u.test(v);
 const guidedFields=['accountId','clientId','authSession','occurrenceId','sessionId','executionId','challenge'];
 const valid=(r,kind)=>kind==='native'?exact(r,['clientId','challenge'])&&uuid(r.clientId)&&challenge(r.challenge):
  exact(r,guidedFields)&&guidedFields.slice(0,-1).every(k=>uuid(r[k]))&&challenge(r.challenge);
-export function createScopeAuthorityRpc({kind,publishableKey,fetchImpl=globalThis.fetch}={}){
+export function createScopeAuthorityRpc({kind,publishableKey,fetchImpl=globalThis.fetch,projectRef=QA_PROJECT_REF}={}){
+ const {projectRef:REF}=bindingDeployment(projectRef);
  if(!Object.hasOwn(RPC,kind)||typeof publishableKey!=='string'||!publishableKey.startsWith('sb_publishable_')||typeof fetchImpl!=='function')deny();
  return async ({token,request,signal}={})=>{
   if(signal?.aborted||typeof token!=='string'||token.length<1||token.length>8192||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u.test(token)||!valid(request,kind))deny();

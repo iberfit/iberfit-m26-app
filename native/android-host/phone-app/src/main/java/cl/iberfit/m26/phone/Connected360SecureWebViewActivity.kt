@@ -2,6 +2,9 @@ package cl.iberfit.m26.phone
 
 import cl.iberfit.nativebridge.runtime.IBERFITLegacySportAdmission
 import android.content.pm.ApplicationInfo
+import android.app.AlertDialog
+import com.google.android.gms.wearable.Wearable
+import cl.iberfit.nativebridge.runtime.IBERFITWearPreferredPeer
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
@@ -196,7 +199,7 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
             view.settings.setGeolocationEnabled(false)
             WebViewCompat.addDocumentStartJavaScript(view,
                 "if(window===window.top)Object.defineProperty(window,'__IBERFIT_EXCLUSIVE_SPORT_QA__',{value:true,writable:false,configurable:false});",
-                setOf(Connected360OriginGate.QA_ORIGIN))
+                setOf(Connected360OriginGate.origin(production)))
         }
         view.settings.apply {
             javaScriptEnabled = true
@@ -717,7 +720,7 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
         }
         if (!production) {
             nativeBindingQa = Connected360NativeBindingQaChannel(this, view) {
-                !isFinishing && !isDestroyed && browser === view && hasWindowFocus() && trustedTopPage(view)
+                !isFinishing && !isDestroyed && browser === view && (hasWindowFocus() || nativeBindingQa?.hasOwnApprovalDialog() == true) && trustedTopPage(view)
             }
             nativeCaptureQa = Connected360NativeBindingQaChannel(this, view, captureOnly = true) {
                 !isFinishing && !isDestroyed && browser === view && hasWindowFocus() && trustedTopPage(view)
@@ -751,10 +754,66 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
                 }
             })
         }
+        if (production && IBERFITLegacySportAdmission.productionEnabled(this)) {
+            nativeBindingQa = Connected360NativeBindingQaChannel(this, view) {
+                !isFinishing && !isDestroyed && browser === view &&
+                    (hasWindowFocus() || nativeBindingQa?.hasOwnApprovalDialog() == true) && trustedTopPage(view)
+            }
+            root.addView(Button(this).apply {
+                text = "Vincular reloj"
+                setOnClickListener { selectProductionWatch(view) }
+            })
+        }
         root.addView(view, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         view.loadUrl(Connected360OriginGate.origin(production) + "/m26/")
+    }
+
+    private var wearSelectionRevision = 0L
+    private var wearSelectionDialog: AlertDialog? = null
+    private fun selectProductionWatch(view: WebView) {
+        if (!IBERFITLegacySportAdmission.productionEnabled(this) || nativeBindingQa == null || !trustedTopPage(view)) return
+        val revision = ++wearSelectionRevision
+        wearSelectionDialog?.dismiss()
+        val preference = Connected360WearQaPreference(this)
+        fun current() = !isFinishing && !isDestroyed && browser === view && revision == wearSelectionRevision && trustedTopPage(view)
+        fun notice(text: String) { if (current()) Toast.makeText(this, text, Toast.LENGTH_SHORT).show() }
+        fun arm() {
+            // Native confirmation only. Wait for the selection dialog to relinquish focus.
+            view.postDelayed({
+                if (current() && hasWindowFocus()) {
+                    if (nativeBindingQa?.armWearLink() == true) {
+                        nativeBindingQa?.armHistory()
+                        notice("Abre IBERFIT en tu reloj para confirmar la vinculación.")
+                    } else notice("Abre tu cuenta de cliente y comprueba la conexión del reloj.")
+                }
+            }, 350)
+        }
+        runCatching {
+            Wearable.getNodeClient(this).connectedNodes.addOnSuccessListener { nodes ->
+                if (!current()) return@addOnSuccessListener
+                val offered = IBERFITWearPreferredPeer.selectable(nodes.map { it.id })
+                if (offered.isEmpty()) { notice("No hay relojes disponibles. Abre IBERFIT en el reloj."); return@addOnSuccessListener }
+                val remembered = preference.load()
+                if (remembered != null) {
+                    if (remembered in offered) arm() else notice("Tu reloj vinculado no está conectado. Comprueba la conexión.")
+                    return@addOnSuccessListener
+                }
+                val labels = offered.map { id -> nodes.first { it.id == id }.displayName.take(80).replace(Regex("[\\p{Cntrl}]"), " ").ifBlank { "Reloj" } }.toTypedArray()
+                wearSelectionDialog = AlertDialog.Builder(this).setTitle("Elige tu reloj")
+                    .setItems(labels) { _, index ->
+                        if (!current()) return@setItems
+                        Wearable.getNodeClient(this).connectedNodes.addOnSuccessListener { fresh ->
+                            if (!current()) return@addOnSuccessListener
+                            val selected = IBERFITWearPreferredPeer.confirm(offered[index], offered, fresh.map { it.id })
+                            if (selected != null && preference.save(selected)) arm()
+                            else notice("No se pudo guardar el reloj. Comprueba la conexión.")
+                        }.addOnFailureListener { notice("No se pudo comprobar el reloj.") }
+                    }.setNegativeButton("Ahora no", null).create()
+                wearSelectionDialog?.show()
+            }.addOnFailureListener { notice("No se pudo buscar el reloj.") }
+        }.onFailure { notice("No se pudo buscar el reloj.") }
     }
 
     private fun replyError(proxy: JavaScriptReplyProxy, id: String, code: String) {
@@ -798,12 +857,16 @@ class Connected360SecureWebViewActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) { nativeBindingQa?.retire(); nativeCaptureQa?.retire() }
+        if (!hasFocus) {
+            if (nativeBindingQa?.hasOwnApprovalDialog() != true) nativeBindingQa?.retire()
+            nativeCaptureQa?.retire()
+        }
     }
 
     override fun onPause() {
         freeBleQa?.retire()
         freeGpsQa?.retire(); nativeBindingQa?.retire(); nativeCaptureQa?.retire()
+        wearSelectionRevision++; wearSelectionDialog?.dismiss(); wearSelectionDialog=null
         super.onPause()
     }
 

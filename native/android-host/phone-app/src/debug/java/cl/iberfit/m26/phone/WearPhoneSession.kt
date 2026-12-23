@@ -20,7 +20,7 @@ internal class WearPhoneSession(private val peer:String,private val verifier:Con
     private val canOfferStart:()->Boolean={false},
     readSummary:(Gate.Entry,()->Boolean)->WearFinalSummary.Totals?={_,_->null}){
     private val seed=receipt
-    private val account=WearAccountProofWire.Account(receipt.ownerId,receipt.clientId,receipt.sessionId)
+    private val account=WearAccountProofWire.Account(receipt.ownerId,receipt.clientId,receipt.sessionId,receipt.projectRef)
     @Volatile private var closed=false
     private var journal:Gate.RecoveryJournal?=null
     private fun live():Boolean {

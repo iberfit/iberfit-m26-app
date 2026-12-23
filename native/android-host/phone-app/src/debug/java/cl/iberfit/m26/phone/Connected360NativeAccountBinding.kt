@@ -19,9 +19,11 @@ internal class Connected360NativeAccountBinding(
     private val wallMs: () -> Long,
     private val elapsedMs: () -> Long,
     private val random: SecureRandom = SecureRandom(),
+    private val projectRef: String = PROJECT,
 ) {
     companion object {
         private const val PROJECT = "gjztkdwfmunnzhtvxrsu"
+        private const val PRODUCTION_PROJECT = "pjhmrhejsoofmouedavw"
         private const val TTL = 60_000L
         private const val CHALLENGE_TTL = 90_000L
         private val uuid = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
@@ -48,6 +50,7 @@ internal class Connected360NativeAccountBinding(
         }
     }
     init {
+        require(projectRef == PROJECT || projectRef == PRODUCTION_PROJECT)
         val key=trustedKey as? ECPublicKey ?: error("CL360_BINDING_KEY")
         val p=AlgorithmParameters.getInstance("EC").apply { init(ECGenParameterSpec("secp256r1")) }.getParameterSpec(ECParameterSpec::class.java)
         require(key.params.curve==p.curve&&key.params.generator==p.generator&&key.params.order==p.order&&key.params.cofactor==p.cofactor)
@@ -85,7 +88,7 @@ internal class Connected360NativeAccountBinding(
         require(w in 0..8_640_000_000_000_000L&&message.length in 1..512&&hex128.matches(signature))
         val fields=message.split('|');require(fields.size==8)
         val (version,project,owner,client,session)=fields; val nonce=fields[5]
-        require(version=="IBERFIT_NATIVE_BINDING_V1"&&project==PROJECT&&listOf(owner,client,session).all { uuid.matches(it)&&it !in lab }&&hex64.matches(nonce)&&nonce==challenge.nonce)
+        require(version=="IBERFIT_NATIVE_BINDING_V1"&&project==projectRef&&listOf(owner,client,session).all { uuid.matches(it)&&it !in lab }&&hex64.matches(nonce)&&nonce==challenge.nonce)
         val issued=fields[6].toLong();val expires=fields[7].toLong()
         require(issued in 0..8_640_000_000_000_000L-TTL&&expires==issued+TTL&&fields[6]==issued.toString()&&fields[7]==expires.toString())
         // No future-dated ticket; monotonic deadline prevents wall-clock rollback extending access.
@@ -109,7 +112,7 @@ internal class Connected360NativeAccountBinding(
     }
     /** Separate domain: never issues or extends a normal account receipt. */
     @Synchronized internal fun verifyOfflineCaptureSignature(value:Lease,message:String,signature:String):Boolean {
-        if (!isCurrent(value) || !message.startsWith("IBERFIT_OFFLINE_CAPTURE_V1|") ||
+        if (projectRef != PROJECT || !isCurrent(value) || !message.startsWith("IBERFIT_OFFLINE_CAPTURE_V1|") ||
             message.length !in 1..512 || !hex128.matches(signature)) return false
         val verified=runCatching { Signature.getInstance("SHA256withECDSA").run {
             initVerify(trustedKey);update(message.toByteArray(Charsets.UTF_8));verify(der(unhex(signature)))

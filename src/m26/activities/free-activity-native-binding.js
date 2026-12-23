@@ -1,6 +1,6 @@
+import {nativeProofEnvironment} from './native-proof-environment.js';
 // Account handoff candidate. No bridge is auto-discovered, no JWT is passed to
 // native, and no server call occurs until a certified host invokes bind().
-const REF='gjztkdwfmunnzhtvxrsu';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const HEX=/^[0-9a-f]{64}$/u;
 const exact=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===k.length&&k.every(i=>Object.hasOwn(x,i));
@@ -9,7 +9,9 @@ const scopeOk=s=>s?.role==='client'&&validId(s.actorId)&&validId(s.clientId)&&s.
 const same=(a,b)=>scopeOk(b)&&a.actorId===b.actorId&&a.clientId===b.clientId&&a.lease===b.lease;
 const fail=()=>{throw Error('M26_NATIVE_BINDING_DENIED');};
 export function createFreeActivityNativeBinding({runtime,enabled,bridge,issueProof,getScope,subscribeScope,timeoutMs=10000,historyEnabled=false}={}){
- if(enabled!==true||runtime?.enabled!==true||runtime?.canary!==true||runtime?.qaOnly!==true||runtime?.host!=='m26-canary.iberfit.cl'||runtime?.projectRef!==REF||!bridge||!['challenge','accept','retire'].every(k=>typeof bridge[k]==='function')||typeof issueProof!=='function'||typeof getScope!=='function'||typeof subscribeScope!=='function'||!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>30000)fail();
+ const environment=nativeProofEnvironment(runtime);
+ if(enabled!==true||!environment||!bridge||!['challenge','accept','retire'].every(k=>typeof bridge[k]==='function')||typeof issueProof!=='function'||typeof getScope!=='function'||typeof subscribeScope!=='function'||!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>30000)fail();
+ const {projectRef:REF}=environment;
  if(typeof historyEnabled!=='boolean'||historyEnabled&&typeof bridge.acquirePage!=='function')fail();
  let closed=false,active=null,bound=null,reading=null,lastPage=null;
  const invalidate=()=>{const old=active;active=null;bound=null;reading=null;lastPage=null;old?.abort();try{bridge.retire();}catch{}};

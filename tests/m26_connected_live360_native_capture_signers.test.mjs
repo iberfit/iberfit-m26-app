@@ -23,7 +23,9 @@ test('shared public pins are debug-only, and enrollment uses the compiled indepe
  for(const name of ['phone-app','wear-app']){
   const gradle=read('native/android-host/'+name+'/build.gradle.kts');
   assert.match(gradle,/getByName\("debug"\)\s*\{\s*kotlin\.directories\.addAll\(listOf\("\.\.\/shared-debug\/java"\)\)\s*res\.srcDir\("\.\.\/shared-debug\/res"\)/);
-  assert.equal(gradle.match(/shared-debug/g).length,2);
+  assert.equal(gradle.match(/shared-debug\/res/g).length,1);
+  assert.match(gradle,/getByName\("release"\)[\s\S]*?kotlin\.directories\.addAll\(listOf\("src\/debug\/java", "\.\.\/shared-debug\/java"\)\)/);
+  assert.match(gradle,/PRODUCTION_CAPTURE_PUBLIC_PINS_NOT_INDEPENDENT/);
  }
  const watch=read('native/android-host/wear-app/src/debug/java/cl/iberfit/m26/wear/WearCaptureEnrollmentMount.kt');
  assert.match(watch,/class WearCaptureEnrollmentMount private constructor/);

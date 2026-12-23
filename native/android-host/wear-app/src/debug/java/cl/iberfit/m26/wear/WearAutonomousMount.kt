@@ -30,7 +30,8 @@ internal class WearAutonomousMount(private val service:IBERFITWearWorkoutService
         val current:()->Boolean,
         val online:()->Boolean,
         val transport:WearAutonomousServiceOwner.Transport,
-        val firstEnrollment:(()->Boolean)?=null
+        val firstEnrollment:(()->Boolean)?=null,
+        val expectedProject:String=WearAccountProofWire.PROJECT
     )
     private var owner:WearAutonomousServiceOwner?=null
     private var attached:Any?=null
@@ -187,7 +188,6 @@ internal class WearAutonomousMount(private val service:IBERFITWearWorkoutService
         private const val ACTION="cl.iberfit.m26.wear.AUTONOMOUS_START_INTERNAL"
         private const val EXTRA="cl.iberfit.m26.wear.AUTONOMOUS_GESTURE"
         private const val PERMISSION_REQUEST=5771
-        private const val QA="gjztkdwfmunnzhtvxrsu"
         private val gate=WearCaptureMountGate()
         private var visible:Visible?=null
         private var pending:Pending?=null
@@ -195,7 +195,7 @@ internal class WearAutonomousMount(private val service:IBERFITWearWorkoutService
         @Volatile private var enrollment:Enrollment?=null
         private fun now()=SystemClock.elapsedRealtime()
         private fun main()=check(Looper.myLooper()==Looper.getMainLooper()){"WEAR_MOUNT_MAIN"}
-        private fun valid(e:Enrollment)=e.identity.scope.project==QA&&e.identity.device.matches(Regex("[a-f0-9]{64}"))&&runCatching(e.current).getOrDefault(false)
+        private fun valid(e:Enrollment)=WearAccountProofWire.supported(e.expectedProject)&&e.identity.scope.project==e.expectedProject&&e.identity.device.matches(Regex("[a-f0-9]{64}"))&&runCatching(e.current).getOrDefault(false)
         /** Only the native account owner may supply verified canonical device
          * authority. No caller from WebView/Intent/Data Layer. Must be valid
          * for offline capture independently of phone-link heartbeat, and must

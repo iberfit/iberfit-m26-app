@@ -275,6 +275,11 @@ export function resolveM26Runtime(raw, locationLike = globalThis.location) {
     timeoutMs: Math.max(1_000, Math.min(Number(raw?.timeoutMs || DEFAULT_TIMEOUT_MS), 30_000)),
     qaOnly,
     canary,
+    // Native identity requires a separate production release opt-in, exact
+    // production deployment and the actual origin-bound Android port.
+    wearProductionIdentityEnabled:enabled&&raw?.connectedLive360WearProductionIdentity===true
+      &&qaOnly===false&&canary===false&&host==='app.iberfit.cl'
+      &&raw?.projectRef===M26_PRODUCTION_PROJECT_REF&&raw?.url===M26_PRODUCTION_SUPABASE_ORIGIN,
     // M1: this is an explicit, deployment-owned UX switch, NOT authorization.
     // PROD remains closed by default; SQL JWT/owner/RLS/ACL still decide access.
     // Canary and localhost may never turn on the production release switch.

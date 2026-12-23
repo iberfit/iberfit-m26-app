@@ -20,3 +20,13 @@ for(const [name,opts] of Object.entries({'bad issuer':{claims:{iss:'https://othe
 }
 test('invalid public key and service role rejected',()=>{assert.throws(()=>createVerifiedContext({apiKey:'sb_secret_test'}));assert.throws(()=>createVerifiedContext({apiKey:jwt({role:'service_role',ref})}));assert.throws(()=>createVerifiedContext({apiKey:jwt({role:'anon',ref:'wrong'})}));});
 test('oversized response denied',async()=>{const f=setup({user:{id:subject,role:'authenticated',pad:'x'.repeat(70000)}});await assert.rejects(f.bind(f.db,f.context));assert.equal(f.calls.length,0)});
+
+test('production Auth verifies only production JWT and rejects QA before network or SQL',async()=>{
+ const projectRef='pjhmrhejsoofmouedavw',issuer='https://'+projectRef+'.supabase.co/auth/v1';
+ const calls=[],db={async query(sql,args){calls.push({sql,args})}};let fetches=0;
+ const bind=createVerifiedContext({projectRef,apiKey:'sb_publishable_test',clock:()=>now*1000,fetchImpl:async u=>{
+  fetches++;assert.equal(u,issuer+'/user');return new Response(JSON.stringify({id:subject,role:'authenticated',is_anonymous:false}));
+ }});
+ await assert.rejects(bind(db,{token:jwt(claims)}));assert.equal(fetches,0);assert.equal(calls.length,0);
+ await bind(db,{token:jwt({...claims,iss:issuer})});assert.equal(fetches,1);assert.equal(JSON.parse(calls[0].args[0]).iss,issuer);
+});

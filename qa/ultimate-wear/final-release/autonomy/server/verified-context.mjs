@@ -3,20 +3,26 @@ import {Buffer} from 'node:buffer';
 // the actual Auth server; JWT fields are never accepted just by decoding.
 // No service key, no client-supplied role/session override, no token logged or
 // given to the watch. Requires a dedicated trusted backend connection.
-const REF='gjztkdwfmunnzhtvxrsu', ISS='https://'+REF+'.supabase.co/auth/v1';
+export const QA_PROJECT_REF='gjztkdwfmunnzhtvxrsu';
+export const PRODUCTION_PROJECT_REF='pjhmrhejsoofmouedavw';
+export function captureEnvironment(projectRef=QA_PROJECT_REF){
+ if(projectRef!==QA_PROJECT_REF&&projectRef!==PRODUCTION_PROJECT_REF)deny();
+ return Object.freeze({projectRef,origin:projectRef===QA_PROJECT_REF?'https://m26-canary.iberfit.cl':'https://app.iberfit.cl',authIssuer:'https://'+projectRef+'.supabase.co/auth/v1'});
+}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const deny=()=>{throw Error('CAPTURE_AUTH_DENIED')};
 function claims(token){
  if(typeof token!=='string'||token.length>8192||!/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$/.test(token))deny();
  try{const payload=token.split('.')[1];const raw=Buffer.from(payload,'base64url');if(raw.toString('base64url')!==payload)deny();return JSON.parse(raw.toString('utf8'))}catch{deny()}
 }
-function publicKey(key){
+function publicKey(key,projectRef){
  if(typeof key!=='string'||key.length>8192)deny();
  if(/^sb_publishable_[A-Za-z0-9_-]+$/.test(key))return;
- const c=claims(key);if(c?.role!=='anon'||c?.ref!==REF)deny();
+ const c=claims(key);if(c?.role!=='anon'||c?.ref!==projectRef)deny();
 }
-export function createVerifiedContext({apiKey,fetchImpl=globalThis.fetch,clock=()=>Date.now(),timeoutMs=5000}={}){
- publicKey(apiKey);
+export function createVerifiedContext({apiKey,fetchImpl=globalThis.fetch,clock=()=>Date.now(),timeoutMs=5000,projectRef=QA_PROJECT_REF}={}){
+ const {authIssuer:ISS}=captureEnvironment(projectRef);
+ publicKey(apiKey,projectRef);
  if(typeof fetchImpl!=='function'||!Number.isInteger(timeoutMs)||timeoutMs<100||timeoutMs>10000)deny();
  return async (db,context)=>{
    if(!context||typeof context!=='object'||typeof context.token!=='string')deny();

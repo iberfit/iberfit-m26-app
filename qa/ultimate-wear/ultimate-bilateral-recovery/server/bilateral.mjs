@@ -29,10 +29,17 @@ export function parseGrant(message){
   check(e>i&&e-i<=MAX);
   return Object.freeze({project,account,client,session,device,side,activity,sport,nonce,fence,issued:i,expires:e});
 }
+// Canonical DER id-ecPublicKey + named-curve prime256v1 + uncompressed point.
+// Node and Deno both validate the point through createPublicKey; no dependence
+// on optional runtime KeyObject.asymmetricKeyDetails metadata.
+const P256_SPKI_PREFIX=Buffer.from('3059301306072a8648ce3d020106082a8648ce3d03010703420004','hex');
+export function isP256Spki(spki){
+ return Buffer.isBuffer(spki)&&spki.length===91&&spki.subarray(0,P256_SPKI_PREFIX.length).equals(P256_SPKI_PREFIX);
+}
 function pinned(spki,pin){
-  check(Buffer.isBuffer(spki)&&spki.length<=512&&hex.test(pin)&&createHash('sha256').update(spki).digest('hex')===pin,'CAPTURE_KEY');
+  check(isP256Spki(spki)&&hex.test(pin)&&createHash('sha256').update(spki).digest('hex')===pin,'CAPTURE_KEY');
   const k=createPublicKey({key:spki,format:'der',type:'spki'});
-  check(k.asymmetricKeyType==='ec'&&k.asymmetricKeyDetails?.namedCurve==='prime256v1','CAPTURE_KEY');
+  check(k.export({format:'der',type:'spki'}).equals(spki),'CAPTURE_KEY');
   return k;
 }
 function signed(key,value,expected){

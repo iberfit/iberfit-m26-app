@@ -4,7 +4,7 @@ import {Buffer} from 'node:buffer';
 import {isDeepStrictEqual} from 'node:util';
 import {digest,decodeRecord,completionImporter,reservationIssuer,recoveryImporter} from '../../../ultimate-bilateral-recovery/server/bilateral.mjs';
 import {projectNativeActivityPage} from '../originals/native-history-original.mjs';
-const REF='gjztkdwfmunnzhtvxrsu';
+import {captureEnvironment,QA_PROJECT_REF} from './verified-context.mjs';
 const require=(x,code='CAPTURE_CANONICAL_DENIED')=>{if(!x)throw Error(code)};
 const one=q=>{require(Array.isArray(q?.rows)&&q.rows.length===1,'CAPTURE_DB_RESULT');return q.rows[0]};
 const keys=['project','account','client','session','device','side','activity','sport','nonce'];
@@ -29,10 +29,11 @@ const proofFor=(c,wire)=> {
 // bindVerifiedContext must validate bearer cryptographically, issuer/audience,
 // expiry and session; values returned by a request/peer are not trusted.
 // DB rechecks actual owner, session, consent, registered key, QA + legacy gate.
-export function canonicalAdapters({bindVerifiedContext}={}) {
+export function canonicalAdapters({bindVerifiedContext,projectRef=QA_PROJECT_REF}={}) {
+ captureEnvironment(projectRef);
  require(typeof bindVerifiedContext==='function','CAPTURE_AUTH_PROVIDER_MISSING');
  const authorize=async(db,authContext,c)=>{
-   require(c.project===REF,'CAPTURE_QA_ONLY');
+   require(c.project===projectRef,'CAPTURE_PROJECT_MISMATCH');
    await bindVerifiedContext(db,authContext);
    const {authority:a}=one(await db.query('SELECT iberfit_capture_authority.canonical_context($1::jsonb) AS authority',[JSON.stringify(scope(c))]));
    require(a&&['project','account','client','session','device','side'].every(k=>a[k]===c[k])&&a.pin===c.device&&typeof a.spki==='string'&&/^[0-9a-f]{2,1024}$/.test(a.spki)&&a.spki.length%2===0&&Number.isSafeInteger(a.now)&&a.now>0,'CAPTURE_AUTH');
@@ -69,9 +70,9 @@ export function canonicalAdapters({bindVerifiedContext}={}) {
  });
  return Object.freeze({authorize,authorizeReserve:authorize,authorizeRecovery:authorize,canonical});
 }
-export function createCaptureAuthority({enabled=false,bindVerifiedContext,...config}={}){
+export function createCaptureAuthority({enabled=false,bindVerifiedContext,projectRef=QA_PROJECT_REF,...config}={}){
  require(enabled===true,'CAPTURE_DISABLED');
- const adapters=canonicalAdapters({bindVerifiedContext});
+ const adapters=canonicalAdapters({bindVerifiedContext,projectRef});
  return Object.freeze({
    reserve:reservationIssuer({...config,...adapters}),
    complete:completionImporter({...config,...adapters}),

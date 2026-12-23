@@ -9,7 +9,7 @@ const prior={code:265908,name:'26.59.8-phone'};
 test('Android production version must increase over the previous signed release',()=>{
   const current=parseAndroidReleaseVersion(readFileSync(
     new URL('../native/android-host/phone-app/build.gradle.kts',import.meta.url),'utf8'));
-  assert.deepEqual(current,{code:265909,name:'26.59.9-phone'});
+  assert.deepEqual(current,{code:265910,name:'26.59.10-phone'});
   assertAndroidReleaseUpgrade(current,prior,false);
   assert.throws(()=>assertAndroidReleaseUpgrade(prior,prior,false),
     /IBERFIT_ANDROID_VERSION_CODE_NOT_MONOTONIC/u);
@@ -117,4 +117,16 @@ test('Android passkeys use official app-scoped WebAuthn and only the signed PROD
  const prod=readFileSync(new URL('../.github/workflows/production-promote.yml',import.meta.url),'utf8');
  assert.match(prod,/Install exact production Android credential association/u);
  assert.match(prod,/Verify live Android credential association/u);
+});
+
+test('Wear OS release versions and both signed artifact identities are verified',()=>{
+ const wear=parseAndroidReleaseVersion(readFileSync(new URL('../native/android-host/wear-app/build.gradle.kts',import.meta.url),'utf8'),'wear');
+ assert.deepEqual(wear,{code:265704,name:'26.57.4-wear'});
+ assertAndroidReleaseUpgrade(wear,{code:265703,name:'26.57.2-wear'},false);
+ assert.throws(()=>parseAndroidReleaseVersion('versionCode = 1\nversionName = "1.0.0-phone"','wear'));
+ const yaml=readFileSync(new URL('../.github/workflows/connected360-android-production-release.yml',import.meta.url),'utf8');
+ assert.match(yaml,/:wear-app:assembleRelease :wear-app:bundleRelease/);
+ assert.match(yaml,/apksigner.*verify.*"\$WATCH_APK"/);
+ assert.match(yaml,/CONNECTED360_ANDROID_PRODUCTION_PAIR.json/);
+ assert.match(yaml,/sha256sum "\$APK" "\$AAB" "\$WATCH_APK" "\$WATCH_AAB"/);
 });

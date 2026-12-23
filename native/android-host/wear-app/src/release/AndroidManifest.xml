@@ -1,0 +1,14 @@
+<!-- Merges with the original main manifest for the signed production variant, no new service,
+     exported component, receiver, background-location permission or boot path. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <application android:allowBackup="false" android:usesCleartextTraffic="false">
+        <service android:name=".IBERFITWearWorkoutService"
+                 android:foregroundServiceType="health|location"
+                 tools:replace="android:foregroundServiceType" />
+    </application>
+</manifest>

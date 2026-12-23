@@ -8,8 +8,8 @@ const durable=read('native/android/runtime/IBERFITWearQaDurableSelection.kt');
 const activity=read(base+'WearMainActivity.kt');
 const service=read(base+'IBERFITWearWorkoutService.kt');
 const listener=read(base+'IBERFITWearCommandListenerService.kt');
-test('watch consent is private and DEBUG-only, without account or health data',()=>{
- assert.match(consent,/FLAG_DEBUGGABLE/); assert.match(durable,/Context\.MODE_PRIVATE/);
+test('watch consent is private and restricted to debug or the compiled production gate, without account or health data',()=>{
+ assert.match(consent,/FLAG_DEBUGGABLE/);assert.match(consent,/IBERFITLegacySportAdmission\.productionEnabled\(app\)/); assert.match(durable,/Context\.MODE_PRIVATE/);
  assert.match(consent,/!enabled\(\) \|\| IBERFITWearPreferredPeer\.authorized\(load\(\), source\)/);
  assert.match(consent,/enabled\(\) && IBERFITWearPeerSession\.validId\(node\)/);
  assert.match(consent,/IBERFITWearQaDurableSelection\(app, "iberfit_wear_qa_phone_consent_v2"\)/);

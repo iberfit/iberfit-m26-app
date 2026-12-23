@@ -18,6 +18,7 @@ class WearSportDataLayerPort(context:Context,private val side:Side,private val w
     enum class Side { PHONE, WATCH }
     enum class Lane { SPORT, LINK, HISTORY, ACCOUNT_PROOF, METRICS, START_INTENT, SUMMARY }
     private val client=Wearable.getMessageClient(context.applicationContext)
+    private val expectedProject=if(context.packageName=="cl.iberfit.m26")WearAccountProofWire.PRODUCTION_PROJECT else WearAccountProofWire.PROJECT
     private val slots=Semaphore(16)
     private val lock=Any()
     private var state=State.NEW
@@ -59,7 +60,7 @@ class WearSportDataLayerPort(context:Context,private val side:Side,private val w
         }
             Lane.LINK->WearBoundLinkWire.direction(raw)==(side==Side.WATCH)
             Lane.HISTORY->if(side==Side.PHONE)WearHistoricalWire.decodeReply(raw)!=null else WearHistoricalWire.decodeQuery(raw)!=null
-            Lane.ACCOUNT_PROOF->if(side==Side.PHONE)WearAccountProofWire.decodeReply(raw)!=null else WearAccountProofWire.decodeRequest(raw)!=null
+            Lane.ACCOUNT_PROOF->if(side==Side.PHONE)WearAccountProofWire.decodeReply(raw,expectedProject)!=null else WearAccountProofWire.decodeRequest(raw)!=null
             Lane.METRICS->if(side==Side.PHONE)WearMetricsWire.decodeReply(raw)!=null else WearMetricsWire.decodeQuery(raw)!=null
             Lane.START_INTENT->if(side==Side.PHONE)WearStartIntent.decodeReply(raw)!=null else WearStartIntent.decodeRequest(raw)!=null
             Lane.SUMMARY->if(side==Side.PHONE)WearFinalSummary.decodeReply(raw)!=null else WearFinalSummary.decodeQuery(raw)!=null

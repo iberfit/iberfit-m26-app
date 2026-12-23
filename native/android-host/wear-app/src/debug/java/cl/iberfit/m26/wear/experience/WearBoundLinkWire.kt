@@ -12,7 +12,7 @@ object WearBoundLinkWire {
     const val MAX_BYTES=WearLinkWire.MAX_BYTES+69
     private fun tag(raw:ByteArray,a:WearAccountProofWire.Account):ByteArray {
         val md=MessageDigest.getInstance("SHA-256")
-        md.update("IBERFIT|link-context|v2|${WearAccountProofWire.PROJECT}|${a.owner}|${a.client}|${a.session}|".toByteArray(Charsets.US_ASCII))
+        md.update("IBERFIT|link-context|v2|${a.project}|${a.owner}|${a.client}|${a.session}|".toByteArray(Charsets.US_ASCII))
         return md.digest(raw)
     }
     fun wrap(raw:ByteArray,a:WearAccountProofWire.Account):ByteArray?=runCatching {
