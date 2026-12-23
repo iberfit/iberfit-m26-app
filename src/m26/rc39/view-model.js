@@ -308,7 +308,11 @@ export function augmentRc39ViewModel(vm,shellVm,state,now=new Date(),{clientScop
   const needsPreparation=sessionProjections.filter((item)=>!item.session?.blocks?.length).length;
   const confirmationOpen=operationalAppointments.filter((item)=>item.confirmation.state==='open').length;
   const changeRequests=operationalAppointments.filter((item)=>item.confirmation.state==='change_requested').length;
-  const coachLaunchJourney=role==='coach'?deriveCoachSelfLaunchJourney({state,identity:shellVm.identity||state.identity,now}):null;
+  // The onboarding panel exists on Hoy only; preserve it there without
+  // revalidating every historical execution while opening other routes.
+  const coachLaunchJourney=role==='coach'&&shellVm.activeArea==='hoy'
+    ?(shellVm.coachLaunchJourney??deriveCoachSelfLaunchJourney({state,identity:shellVm.identity||state.identity,now}))
+    :null;
   const retentionVm=enrichClientsRetention(vm,role,state,now,clientScopeIndex);
   const decisionVm=enrichExpedienteDecision(retentionVm,role,now);
   const enrichedVm=enrichExpedienteRetention(decisionVm,role,state,routeClientId,now);
@@ -320,7 +324,7 @@ export function augmentRc39ShellViewModel(vm,state){
   const authorizedRoles=normalizeAuthorizedRoles(state?.identity||vm.identity);
   const identity=Object.freeze({...vm.identity,email:state?.identity?.email||null,authorizedRoles});
   const snapshotNow=state?.hydration?.serverTime||new Date();
-  const coachLaunchJourney=identity.role==='coach'
+  const coachLaunchJourney=identity.role==='coach'&&vm.activeArea==='hoy'
     ?deriveCoachSelfLaunchJourney({state,identity,now:snapshotNow})
     :null;
   return Object.freeze({...vm,identity,coachLaunchJourney,canSwitchApplication:canSwitchApplication({...identity,authorizedRoles}),needsRoleChoice:requiresRoleChoice({...state?.identity,...identity,authorizedRoles})});
