@@ -188,3 +188,8 @@ test('Wear continuation requires exact reviewed Coach performance blobs, not an 
  assert.throws(()=>verifyWearReviewedContinuation([...paths,'supabase/functions/unknown/index.ts'],read),/WEAR_DORMANT_SOURCE_DRIFT/u);
  assert.throws(()=>verifyWearReviewedContinuation([...paths,'src/m26/app/application.js'],read),/WEAR_DORMANT_SOURCE_DRIFT/u);
 });
+
+ test('Wear dormant pins are complete Git object IDs and match the reviewed scope RPC',()=>{
+ for(const pin of Object.values(WEAR_DORMANT_BLOBS))assert.match(pin,/^[a-f0-9]{40}$/u);
+ assert.equal(WEAR_DORMANT_BLOBS['supabase/functions/iberfit-native-binding-v1/scope-rpc.mjs'],'274cc6b864d519be90499932c033982c643cc04e');
+ });

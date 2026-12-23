@@ -98,7 +98,7 @@ export const WEAR_DORMANT_BLOBS=Object.freeze({
  'supabase/functions/iberfit-native-binding-v1/handler.mjs':'9dd8b61b30df116ff33bf64a67f8a55e24b92432',
  'supabase/functions/iberfit-native-binding-v1/index.ts':'eaef9f6ee53a8211b03536ca4c8fe5e7a24e0415',
  'supabase/functions/iberfit-native-binding-v1/issuer.mjs':'3845310cf9eea1ac88fadfa4f5afa951bd7d0154',
- 'supabase/functions/iberfit-native-binding-v1/scope-rpc.mjs':'274cc6b864d519be90499932c643cc04e',
+ 'supabase/functions/iberfit-native-binding-v1/scope-rpc.mjs':'274cc6b864d519be90499932c033982c643cc04e',
 });
 export function verifyWearDormantDelta(paths,pins,blobAtSource){
  if(!Array.isArray(paths)||new Set(paths).size!==paths.length||typeof blobAtSource!=='function')fail('WEAR_DORMANT_SCOPE');
