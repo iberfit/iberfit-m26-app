@@ -102,15 +102,18 @@ function appointmentMatchesScope(
   return true;
 }
 
+// Internal read-only selection. Defensive clones remain mandatory for exported rows.
+function rowsForClient(state, collectionKey, clientId) {
+  return clientId ? list(state, collectionKey).filter(record => clientIdOf(record) === clientId) : [];
+}
+
 export function recordsForClient(
   state,
   collectionKey,
   clientId = state?.selectedClientId
 ) {
   if (!clientId) return [];
-  return list(state, collectionKey)
-    .filter((record) => clientIdOf(record) === clientId)
-    .map(clone);
+  return rowsForClient(state, collectionKey, clientId).map(clone);
 }
 
 export function latestForClient(
@@ -314,8 +317,10 @@ export function clientHealthSummary(state, clientId = state?.selectedClientId, n
   const iri = latestIriForClient(state, clientId);
   const report = latestReportForClient(state, clientId);
   const cycle = activeCycleForClient(state, clientId);
-  const sessions = recordsForClient(state, 'sessions', clientId);
-  const executions = recordsForClient(state, 'sessionExecutions', clientId);
+  // Counts and readiness only inspect these records; never clone their payloads.
+  // Returned profile/cycle/appointment records remain independent defensive copies.
+  const sessions = rowsForClient(state, 'sessions', clientId);
+  const executions = rowsForClient(state, 'sessionExecutions', clientId);
   const appointments = upcomingAppointments(state, {
     clientId,
     now,
@@ -337,7 +342,7 @@ export function clientHealthSummary(state, clientId = state?.selectedClientId, n
     },
     nextAppointment: appointments[0] || null,
     autonomousSessionReady: executableAutonomousSessionAvailable(
-      sessions, recordsForClient(state, 'appointments', clientId), now
+      sessions, rowsForClient(state, 'appointments', clientId), now
     ),
   };
 }

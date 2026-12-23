@@ -79,6 +79,19 @@ export function verifyCl360DormantSource({sourceSha,expectedPreviousLiveSha,path
 // Wear production preparation: exact inert source only; no Edge deployment.
 export const WEAR_DORMANT_PREVIOUS='2f5152855bd4ffc98173535ebb24b09308d175cc';
 export const WEAR_DORMANT_REVIEWED='40c4ca25efc894f78d09fb5fdeb5ba2fc2ffc843';
+// Exact reviewed frontend performance patch; backend pins and live predecessor remain unchanged.
+export const WEAR_COACH_PERFORMANCE_BLOBS=Object.freeze({
+  "src/m26/modules/domain-selectors.js": "fe42863f5dc23a01d6ee0f56ef5950c34abc03ae",
+  "src/m26/rc39/view-model.js": "93889ec30ef60f5373952cf7291aa4fd6bf10d9f",
+  "tests/coach_route_history_cost.test.mjs": "f7b15ac94df176967fcdd6b80ed2dcb2aaecda67"
+});
+export function verifyWearReviewedContinuation(paths,blobAtSource){
+ if(!Array.isArray(paths)||new Set(paths).size!==paths.length||typeof blobAtSource!=='function')fail('WEAR_DORMANT_SOURCE_DRIFT');
+ const required=Object.keys(WEAR_COACH_PERFORMANCE_BLOBS);
+ if(paths.some(p=>!CL360_DORMANT_OPERATIONAL.has(p)&&!Object.hasOwn(WEAR_COACH_PERFORMANCE_BLOBS,p)))fail('WEAR_DORMANT_SOURCE_DRIFT');
+ if(required.some(p=>!paths.includes(p)||blobAtSource(p)!==WEAR_COACH_PERFORMANCE_BLOBS[p]))fail('WEAR_COACH_PERFORMANCE_BLOB_DRIFT');
+ return true;
+}
 export const WEAR_DORMANT_BLOBS=Object.freeze({
  ...CL360_DORMANT_BLOBS,
  'supabase/functions/iberfit-native-binding-v1/authorized-rpc.mjs':'6881881d58330005e512e93722126e58a92e6619',
@@ -112,7 +125,7 @@ export function verifyUltimateScope(m,ctx){
   if(m.wear360DormantSource===true){
    git(['merge-base','--is-ancestor',WEAR_DORMANT_REVIEWED,sourceSha]);
    const operational=diff(WEAR_DORMANT_REVIEWED,sourceSha);
-   if(operational.some(p=>!CL360_DORMANT_OPERATIONAL.has(p)))fail('WEAR_DORMANT_SOURCE_DRIFT');
+   verifyWearReviewedContinuation(operational,p=>git(['rev-parse',sourceSha+':'+p]).toString().trim());
    dormantPaths=verifyWearDormantDelta(paths,WEAR_DORMANT_BLOBS,p=>git(['rev-parse',sourceSha+':'+p]).toString().trim());
   }else if(m.cl360QaDormantSource===true){
    git(['merge-base','--is-ancestor',CL360_DORMANT_REVIEWED,sourceSha]);

@@ -175,3 +175,16 @@ test('Wear continuation pins every dormant blob and rejects unrelated backend ch
  assert.throws(()=>verifyWearDormantDelta([...paths,'supabase/functions/other/index.ts'],WEAR_DORMANT_BLOBS,read),/CONTINUATION_BACKEND_DRIFT/u);
  assert.throws(()=>verifyUltimateScope({wear360DormantSource:true},{expectedPreviousLiveSha:WEAR_DORMANT_PREVIOUS}),/WEAR_DORMANT_MARKER/u);
 });
+
+import {verifyWearReviewedContinuation,WEAR_COACH_PERFORMANCE_BLOBS} from '../scripts/release/verify_ultimate360_report_scope.mjs';
+test('Wear continuation requires exact reviewed Coach performance blobs, not an arbitrary source delta',()=>{
+ const paths=Object.keys(WEAR_COACH_PERFORMANCE_BLOBS);
+ const read=p=>WEAR_COACH_PERFORMANCE_BLOBS[p];
+ assert.equal(verifyWearReviewedContinuation([...paths,'scripts/release/verify_ultimate360_report_scope.mjs','tests/signature_report_release.test.mjs'],read),true);
+ for(const p of paths){
+  assert.throws(()=>verifyWearReviewedContinuation(paths.filter(x=>x!==p),read),/WEAR_COACH_PERFORMANCE_BLOB_DRIFT/u);
+  assert.throws(()=>verifyWearReviewedContinuation(paths,x=>x===p?'0'.repeat(40):read(x)),/WEAR_COACH_PERFORMANCE_BLOB_DRIFT/u);
+ }
+ assert.throws(()=>verifyWearReviewedContinuation([...paths,'supabase/functions/unknown/index.ts'],read),/WEAR_DORMANT_SOURCE_DRIFT/u);
+ assert.throws(()=>verifyWearReviewedContinuation([...paths,'src/m26/app/application.js'],read),/WEAR_DORMANT_SOURCE_DRIFT/u);
+});
