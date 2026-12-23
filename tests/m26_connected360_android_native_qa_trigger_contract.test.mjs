@@ -87,9 +87,33 @@ test('trusted Canary pin build is explicit, PR stays closed and evidence is not 
   assert.doesNotMatch(releaseBuild,/System\.getenv\("IBERFIT_CL360_BINDING_(?:SPKI|PIN_SHA256)"\)/);
   assert.match(gradle,/if \(exclusiveProduction\) spki to pin else "disabled" to "disabled"/);
   assert.match(gradle,/productionPins\.none \{ it\.second in qaPins \}/);
+  const REQUIRED_JAVA_IN_MAIN = {
+    'phone-app': [
+      'cl/iberfit/m26/phone/WearGuidedAuthority.java',
+      'cl/iberfit/m26/phone/WearGuidedPhoneRouter.java',
+      'cl/iberfit/m26/phone/WearPhoneRecoveryLedger.java',
+      'cl/iberfit/m26/phone/WearPhoneReservationStore.java',
+      'cl/iberfit/m26/wear/experience/WearCaptureRelayLane.java',
+      'cl/iberfit/m26/wear/experience/WearGuidedEnvelope.java'
+    ],
+    'wear-app': [
+      'cl/iberfit/m26/wear/WearCaptureMountGate.java',
+      'cl/iberfit/m26/wear/experience/WearCaptureRelayLane.java',
+      'cl/iberfit/m26/wear/experience/WearGuidedEnvelope.java',
+      'cl/iberfit/m26/wear/experience/WearGuidedWatchLane.java',
+      'cl/iberfit/m26/wear/experience/WearGuidedWatchLedger.java',
+      'cl/iberfit/m26/wear/experience/WearNativeIdleEvidence.java',
+      'cl/iberfit/m26/wear/experience/WearServiceEpoch.java'
+    ]
+  };
   for(const module of ['phone-app','wear-app']){
     const source=readFileSync(new URL('../native/android-host/'+module+'/build.gradle.kts',import.meta.url),'utf8');
     const releaseSources=source.slice(source.indexOf('sourceSets'));
-    assert.match(releaseSources,/java\.srcDirs\("src\/debug\/java", "\.\.\/shared-debug\/java"\)/);
+    assert.doesNotMatch(releaseSources,/java\.srcDirs/);
+    for(const rel of REQUIRED_JAVA_IN_MAIN[module]){
+      let ok=false;
+      try{readFileSync(new URL('../native/android-host/'+module+'/src/main/java/'+rel,import.meta.url));ok=true;}catch(e){}
+      assert.ok(ok,'Production Java source missing from src/main/java: '+module+'/'+rel);
+    }
   }
 });
