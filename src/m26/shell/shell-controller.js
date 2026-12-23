@@ -18,7 +18,7 @@ import {createRouteViewModel} from '../modules/route-view-model.js';
 import {workContinuationIntentMatches} from '../experience/journey-continuity.js';
 import {coachPriorityTaskKey} from '../experience/coach-cockpit.js';
 import {runRouteViewTransition} from '../experience/route-view-transitions.js';
-import {schedulePriorityNavigation} from './navigation.js';
+import {schedulePriorityNavigation,markMobileMoreCanonicalCommit} from './navigation.js';
 import {adminClientContextArea} from '../admin/navigation.js';
 import {closeCoachCommandPalette} from '../rc39/shell-enhancer.js';
 
@@ -792,6 +792,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
       control===areaButton&&
       ['touch','pen'].includes(pointerType)
     ){
+      markMobileMoreCanonicalCommit(event,root.ownerDocument);
       releasePointerInteraction({deferRender:false});
       areaButton.click?.();
       return;

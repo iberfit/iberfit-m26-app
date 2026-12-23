@@ -206,14 +206,14 @@ async function diagnoseSlowCoachRouteCpu(page){
 async function navigateViaActualControl(page,role,area){
   const shell=page.locator('.m26-shell[data-m26-role="'+role+'"]');
   if(await activeArea(page)===area)return true;
-  const options=shell.locator('[data-m26-area="'+area+'"]:visible:not([disabled])');
+  const options=shell.locator('.m26-sidebar [data-m26-area="'+area+'"]:visible:not([disabled]), .m26-mobile-nav [data-m26-area="'+area+'"]:visible:not([disabled])');
   if(!await options.count()){
     const more=shell.locator('details.m26-mobile-more:visible').first();
     if(await more.count()){
       if((await more.getAttribute('open'))===null)await more.locator(':scope > summary').click();
     }
   }
-  const choice=shell.locator('[data-m26-area="'+area+'"]:visible:not([disabled])').first();
+  const choice=shell.locator('.m26-sidebar [data-m26-area="'+area+'"]:visible:not([disabled]), .m26-mobile-nav [data-m26-area="'+area+'"]:visible:not([disabled])').first();
   if(!await choice.count()){
     await closeMore(page);
     return false; // Feature-gated or not exposed: remains explicitly unverified.
