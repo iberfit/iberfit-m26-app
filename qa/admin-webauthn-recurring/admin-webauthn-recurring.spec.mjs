@@ -280,6 +280,7 @@ async function verifyMobileMoreNavigation(page){
   await expect(activeMore.locator('[data-m26-area="biblioteca"][aria-current="page"]'),'Closed Más must retain Biblioteca as the canonical active item').toHaveCount(1);
   await expect(activeMore.locator(':scope > summary')).toHaveAttribute('aria-expanded','false');
   await expect(page.locator('#m26-main')).not.toHaveAttribute('inert','');
+  await expect(page.locator('dialog.m26-exercise-media-viewer-dialog[open]'),'A Más tap must not click through into Biblioteca media').toHaveCount(0);
   return 'biblioteca';
 }
 async function verifyViewport(page,label){

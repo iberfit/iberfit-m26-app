@@ -111,6 +111,7 @@ export function createMobileMoreTouchRetargetBridge({
   let touchGesture=null;
   let expiryTimer=null;
   let installed=false;
+  let committedPointer=null;
 
   function clearExpiry(){
     if(expiryTimer===null)return;
@@ -150,6 +151,7 @@ export function createMobileMoreTouchRetargetBridge({
   }
 
   function onPointerDown(event){
+    committedPointer=null;
     pointerGesture=null;
     if(event?.isPrimary===false)return;
     if(!MOBILE_MORE_POINTER_TYPES.has(normalizeMobileMorePointerType(event)))return;
@@ -175,6 +177,7 @@ export function createMobileMoreTouchRetargetBridge({
   }
 
   function onTouchStart(event){
+    committedPointer=null;
     touchGesture=null;
     const changed=mobileMoreTouchList(event?.changedTouches);
     const active=mobileMoreTouchList(event?.touches);
@@ -203,7 +206,35 @@ export function createMobileMoreTouchRetargetBridge({
     if(!changed.length||changed.some((item)=>item?.identifier===current.touchId))touchGesture=null;
   }
 
+  // The shell may commit a physical release before the browser dispatches
+  // its compatibility click. Keep that receipt independent of the short
+  // retarget timer: a heavy route render can delay the native click.
+  function markCanonicalCommit(event){
+    if(event?.isTrusted!==true||event.isPrimary===false||
+       !MOBILE_MORE_POINTER_TYPES.has(normalizeMobileMorePointerType(event)))return false;
+    committedPointer={pointerId:event.pointerId,pointerType:normalizeMobileMorePointerType(event)};
+    clearGestures();
+    return true;
+  }
+
   function onClick(event){
+    if(committedPointer&&event?.isTrusted===true&&Number(event.detail)>0){
+      const type=normalizeMobileMorePointerType(event);
+      // MouseEvent-only browsers omit pointer metadata. A new physical
+      // pointerdown/touchstart clears the receipt; keyboard clicks (detail 0)
+      // and synthetic controller clicks keep their normal behavior.
+      const compatible=!type||type===committedPointer.pointerType||
+        (type==='mouse'&&event.sourceCapabilities?.firesTouchEvents===true);
+      const sameId=event.pointerId==null||event.pointerId<=0||
+        !type||type==='mouse'||event.pointerId===committedPointer.pointerId;
+      if(compatible&&sameId){
+        committedPointer=null;
+        clearGestures();
+        event.preventDefault?.();
+        event.stopImmediatePropagation?.();
+        return;
+      }
+    }
     const current=touchGesture?.armed?touchGesture:pointerGesture?.armed?pointerGesture:null;
     if(!current)return;
 
@@ -256,6 +287,7 @@ export function createMobileMoreTouchRetargetBridge({
   function destroy(){
     if(!installed)return false;
     installed=false;
+    committedPointer=null;
     clearGestures();
     documentLike.removeEventListener('pointerdown',onPointerDown,true);
     documentLike.removeEventListener('pointerup',onPointerUp,true);
@@ -267,7 +299,7 @@ export function createMobileMoreTouchRetargetBridge({
     return true;
   }
 
-  return Object.freeze({install,destroy});
+  return Object.freeze({install,destroy,markCanonicalCommit});
 }
 
 export function installMobileMoreTouchRetargetBridge({globalLike=globalThis,documentLike=globalLike?.document}={}){
@@ -278,6 +310,12 @@ export function installMobileMoreTouchRetargetBridge({globalLike=globalThis,docu
   bridge.install();
   try{globalLike[MOBILE_MORE_BRIDGE_KEY]=bridge;}catch{}
   return bridge;
+}
+
+export function markMobileMoreCanonicalCommit(event,documentLike=globalThis.document){
+  const globalLike=documentLike?.defaultView||globalThis;
+  const bridge=installMobileMoreTouchRetargetBridge({globalLike,documentLike});
+  return bridge?.markCanonicalCommit?.(event)===true;
 }
 
 installMobileMoreTouchRetargetBridge();

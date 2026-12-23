@@ -307,3 +307,46 @@ test('canonical shell module graph loads navigation before the controller can ha
   assert.match(navigation,/addEventListener\('touchstart'/u,'touch-only browsers must arm the Admin retarget bridge');
   assert.match(navigation,/addEventListener\('touchend'/u,'touch-only browsers must commit the physical gesture before click compatibility events');
 });
+
+
+test('canonical mobile Más release consumes delayed compatibility click on newly rendered content',()=>{
+  const {button}=createFixture();
+  const documentLike=createDocument();
+  const {bridge,expire}=createBridge(documentLike);
+  documentLike.hit=button;
+  const release={...pointerEvent({target:button}),isTrusted:true};
+  documentLike.emit('pointerdown',release);
+  documentLike.emit('pointerup',release);
+  assert.equal(bridge.markCanonicalCommit(release),true);
+  const synthetic=clickEvent(button,{trusted:false});
+  documentLike.emit('click',synthetic);
+  assert.equal(synthetic.calls.stopped,0);
+  expire();
+  const image={closest(){return null;}};
+  const keyboard={...clickEvent(image),detail:0};
+  documentLike.emit('click',keyboard);
+  assert.equal(keyboard.calls.stopped,0);
+  const residual={...clickEvent(image),detail:1,pointerType:'touch',pointerId:1};
+  documentLike.emit('click',residual);
+  assert.equal(residual.calls.prevented,1);
+  assert.equal(residual.calls.stopped,1);
+  assert.equal(button.clicks,0);
+  const next={...clickEvent(image),detail:1,pointerType:'touch',pointerId:1};
+  documentLike.emit('pointerdown',pointerEvent({target:image}));
+  documentLike.emit('click',next);
+  assert.equal(next.calls.stopped,0);
+  bridge.destroy();
+});
+
+test('a new physical pointer clears an unconsumed canonical receipt',()=>{
+  const {button}=createFixture();
+  const documentLike=createDocument();
+  const {bridge}=createBridge(documentLike);
+  const release={...pointerEvent({target:button}),isTrusted:true};
+  assert.equal(bridge.markCanonicalCommit(release),true);
+  documentLike.emit('pointerdown',pointerEvent({pointerType:'mouse'}));
+  const click={...clickEvent(button),detail:1,pointerType:'mouse'};
+  documentLike.emit('click',click);
+  assert.equal(click.calls.stopped,0);
+  bridge.destroy();
+});
