@@ -80,5 +80,16 @@ test('trusted Canary pin build is explicit, PR stays closed and evidence is not 
   assert.ok(yaml.includes('CONNECTED360_QA_PIN_CONFIG.json'));
   assert.ok(yaml.includes('remoteHealthSync:false'));
   const release=gradle.slice(gradle.indexOf('getByName("release")'));
-  assert.doesNotMatch(release,/cl360_binding_public_spki|cl360_binding_pin_sha256/);
+  const releaseBuild=release.slice(0,release.indexOf('sourceSets'));
+  assert.match(releaseBuild,/cl360_exclusive_capture_qa", "false"/);
+  assert.match(releaseBuild,/productionPins\[index\]\.first/);
+  assert.match(releaseBuild,/productionPins\[index\]\.second/);
+  assert.doesNotMatch(releaseBuild,/System\.getenv\("IBERFIT_CL360_BINDING_(?:SPKI|PIN_SHA256)"\)/);
+  assert.match(gradle,/if \(exclusiveProduction\) spki to pin else "disabled" to "disabled"/);
+  assert.match(gradle,/productionPins\.none \{ it\.second in qaPins \}/);
+  for(const module of ['phone-app','wear-app']){
+    const source=readFileSync(new URL('../native/android-host/'+module+'/build.gradle.kts',import.meta.url),'utf8');
+    const releaseSources=source.slice(source.indexOf('sourceSets'));
+    assert.match(releaseSources,/java\.srcDirs\("src\/debug\/java", "\.\.\/shared-debug\/java"\)/);
+  }
 });

@@ -109,6 +109,7 @@ android {
         getByName("release") {
             // Same native engine and protocol sources; never import QA resources or manifest.
             kotlin.directories.addAll(listOf("src/debug/java", "../shared-debug/java"))
+            java.srcDirs("src/debug/java", "../shared-debug/java")
         }
         getByName("main") {
             kotlin.directories.addAll(
