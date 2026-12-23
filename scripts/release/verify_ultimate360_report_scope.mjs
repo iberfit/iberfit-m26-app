@@ -75,7 +75,27 @@ export function verifyCl360DormantSource({sourceSha,expectedPreviousLiveSha,path
  verifyUltimateContinuationProtectedDelta(paths.filter(p=>!Object.hasOwn(CL360_DORMANT_BLOBS,p)));
  return Object.freeze(allowed);
 }
+
+// Wear production preparation: exact inert source only; no Edge deployment.
+export const WEAR_DORMANT_PREVIOUS='2f5152855bd4ffc98173535ebb24b09308d175cc';
+export const WEAR_DORMANT_REVIEWED='40c4ca25efc894f78d09fb5fdeb5ba2fc2ffc843';
+export const WEAR_DORMANT_BLOBS=Object.freeze({
+ ...CL360_DORMANT_BLOBS,
+ 'supabase/functions/iberfit-native-binding-v1/authorized-rpc.mjs':'6881881d58330005e512e93722126e58a92e6619',
+ 'supabase/functions/iberfit-native-binding-v1/handler.mjs':'9dd8b61b30df116ff33bf64a67f8a55e24b92432',
+ 'supabase/functions/iberfit-native-binding-v1/index.ts':'eaef9f6ee53a8211b03536ca4c8fe5e7a24e0415',
+ 'supabase/functions/iberfit-native-binding-v1/issuer.mjs':'3845310cf9eea1ac88fadfa4f5afa951bd7d0154',
+ 'supabase/functions/iberfit-native-binding-v1/scope-rpc.mjs':'274cc6b864d519be90499932c643cc04e',
+});
+export function verifyWearDormantDelta(paths,pins,blobAtSource){
+ if(!Array.isArray(paths)||new Set(paths).size!==paths.length||typeof blobAtSource!=='function')fail('WEAR_DORMANT_SCOPE');
+ const allowed=Object.keys(pins);
+ if(allowed.some(p=>!paths.includes(p)||blobAtSource(p)!==pins[p]))fail('WEAR_DORMANT_BLOB_DRIFT');
+ verifyUltimateContinuationProtectedDelta(paths.filter(p=>!Object.hasOwn(pins,p)));
+ return Object.freeze(allowed);
+}
 export function verifyUltimateScope(m,ctx){
+ if(m?.wear360DormantSource!==undefined&&(m.wear360DormantSource!==true||m.ultimate360ReportContinuation!==true||m.cl360QaDormantSource!==undefined||ctx?.expectedPreviousLiveSha!==WEAR_DORMANT_PREVIOUS))fail('WEAR_DORMANT_MARKER');
  if(m?.cl360QaDormantSource!==undefined&&(m.cl360QaDormantSource!==true||m.ultimate360ReportContinuation!==true||
   ctx?.expectedPreviousLiveSha!==CL360_DORMANT_PREVIOUS))fail('CL360_DORMANT_MARKER');
  if(validateUltimateContinuation(m,ctx)){
@@ -84,10 +104,17 @@ export function verifyUltimateScope(m,ctx){
   git(['merge-base','--is-ancestor',ULTIMATE_REHEARSAL_SHA,ULTIMATE_LIVE_BASE]);
   git(['merge-base','--is-ancestor',ULTIMATE_LIVE_BASE,expectedPreviousLiveSha]);
   git(['merge-base','--is-ancestor',expectedPreviousLiveSha,sourceSha]);
-  verifyUltimateContinuationProtectedDelta(diff(ULTIMATE_LIVE_BASE,expectedPreviousLiveSha));
+  if(m.wear360DormantSource===true){
+   verifyWearDormantDelta(diff(ULTIMATE_LIVE_BASE,expectedPreviousLiveSha),CL360_DORMANT_BLOBS,p=>git(['rev-parse',expectedPreviousLiveSha+':'+p]).toString().trim());
+  }else verifyUltimateContinuationProtectedDelta(diff(ULTIMATE_LIVE_BASE,expectedPreviousLiveSha));
   const paths=diff(ULTIMATE_LIVE_BASE,sourceSha);
   let dormantPaths=Object.freeze([]);
-  if(m.cl360QaDormantSource===true){
+  if(m.wear360DormantSource===true){
+   git(['merge-base','--is-ancestor',WEAR_DORMANT_REVIEWED,sourceSha]);
+   const operational=diff(WEAR_DORMANT_REVIEWED,sourceSha);
+   if(operational.some(p=>!CL360_DORMANT_OPERATIONAL.has(p)))fail('WEAR_DORMANT_SOURCE_DRIFT');
+   dormantPaths=verifyWearDormantDelta(paths,WEAR_DORMANT_BLOBS,p=>git(['rev-parse',sourceSha+':'+p]).toString().trim());
+  }else if(m.cl360QaDormantSource===true){
    git(['merge-base','--is-ancestor',CL360_DORMANT_REVIEWED,sourceSha]);
    dormantPaths=verifyCl360DormantSource({sourceSha,expectedPreviousLiveSha,paths,
     operational:diff(CL360_DORMANT_REVIEWED,sourceSha),

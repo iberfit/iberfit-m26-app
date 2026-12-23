@@ -166,3 +166,12 @@ test('CPI74 dormant scope marker is explicit, never an independent activation la
   assert.throws(()=>verifyUltimateScope(m,ctx),/CL360_DORMANT_MARKER/u);
  assert.throws(()=>verifyUltimateScope({cl360QaDormantSource:true,ultimate360ReportContinuation:true},{...ctx,expectedPreviousLiveSha:ULTIMATE_LIVE_BASE}),/CL360_DORMANT_MARKER/u);
 });
+
+import {verifyWearDormantDelta,WEAR_DORMANT_BLOBS,WEAR_DORMANT_PREVIOUS} from '../scripts/release/verify_ultimate360_report_scope.mjs';
+test('Wear continuation pins every dormant blob and rejects unrelated backend changes',()=>{
+ const paths=Object.keys(WEAR_DORMANT_BLOBS),read=p=>WEAR_DORMANT_BLOBS[p];
+ assert.deepEqual(verifyWearDormantDelta(paths,WEAR_DORMANT_BLOBS,read),paths);
+ for(const p of paths){assert.throws(()=>verifyWearDormantDelta(paths.filter(x=>x!==p),WEAR_DORMANT_BLOBS,read),/WEAR_DORMANT_BLOB_DRIFT/u);assert.throws(()=>verifyWearDormantDelta(paths,WEAR_DORMANT_BLOBS,x=>x===p?'0'.repeat(40):read(x)),/WEAR_DORMANT_BLOB_DRIFT/u);}
+ assert.throws(()=>verifyWearDormantDelta([...paths,'supabase/functions/other/index.ts'],WEAR_DORMANT_BLOBS,read),/CONTINUATION_BACKEND_DRIFT/u);
+ assert.throws(()=>verifyUltimateScope({wear360DormantSource:true},{expectedPreviousLiveSha:WEAR_DORMANT_PREVIOUS}),/WEAR_DORMANT_MARKER/u);
+});
