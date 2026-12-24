@@ -17,7 +17,7 @@ function personDirectoryMatchesFilter({personStatus='',serviceKind='',trainingSe
   const lifecycle=String(personStatus||'').toLowerCase();
   const kind=String(serviceKind||'').toLowerCase();
   const service=String(trainingServiceStatus||'').toLowerCase();
-  return option==='all'||lifecycle===option||
+  return option==='all'||(option==='operational'&&lifecycle!=='inactive')||lifecycle===option||
     (option==='training'&&kind==='training')||
     (option==='no-training'&&service!=='active');
 }
@@ -560,9 +560,10 @@ export function createAdminController({root,store,service,render=()=>{},getSessi
       const selected=String(root.querySelector?.('[data-admin-person-filter]')?.value||'all');
       const query=String(root.querySelector?.('[data-admin-person-search]')?.value||'').trim().toLocaleLowerCase();
       const visible=[];
+      const buttons=new Map(Array.from(root.querySelectorAll?.('[data-admin-person-select]')||[],node=>[node.getAttribute('data-admin-person-select'),node]));
       for(const row of root.querySelectorAll?.('[data-admin-person-status]')||[]){
         const id=row.getAttribute('data-admin-client-id');
-        const button=Array.from(root.querySelectorAll?.('[data-admin-person-select]')||[]).find(node=>node.getAttribute('data-admin-person-select')===id);
+        const button=buttons.get(id);
         const matches=personDirectoryMatchesFilter({personStatus:row.getAttribute('data-admin-person-status'),serviceKind:row.getAttribute('data-service-kind'),trainingServiceStatus:row.getAttribute('data-training-service-status')},selected)&&(!query||String(button?.textContent||'').toLocaleLowerCase().includes(query));
         if(button)button.hidden=!matches;
         if(matches)visible.push(id);
