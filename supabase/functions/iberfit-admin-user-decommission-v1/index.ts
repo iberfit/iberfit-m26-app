@@ -1,6 +1,6 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.112.4';
 
-const FUNCTION_VERSION='admin-user-decommission-v1.2';
+const FUNCTION_VERSION='admin-user-decommission-v1.1';
 const ALLOWED_ORIGINS=new Set([
   'https://m26-canary.iberfit.cl',
   'https://app.iberfit.cl',
@@ -109,7 +109,6 @@ Deno.serve(async(req:Request)=>{
       kind:String(receipt.kind||'ack'),
       version:FUNCTION_VERSION,
       authIdentitySoftDeleted:true,
-      authSoftDeleteRequired:false,
     },origin);
   }catch(error){
     const errorCode=codeOf(error);
