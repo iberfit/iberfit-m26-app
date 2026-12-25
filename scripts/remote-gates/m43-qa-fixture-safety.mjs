@@ -17,6 +17,21 @@ if(retainedHistory.schema!=='iberfit.qa.m43.retained-historical-v13'||retainedHi
   ||[...RETAINED_HISTORY_DIGESTS].some(d=>!/^[a-f0-9]{64}$/u.test(d)))
   throw Error('M43_RETENTION_CHECKPOINT_INVALID');
 
+// V14 supplemental frozen evidence, QA-only. Verified writer/browser/aggregate jobs:
+// 51803846902: 160153114203 / 160155302127 / 160159555625
+// 51808403085: 160168092379 / 160172862824 / 160174562667
+// Exact terminal fingerprints observed in QA on 2026-12-25; no row mutations.
+const verifiedV14=[
+  "24ae57572008643e08590632db08afb1246aa4d52a74769594e3b4e33e5a857c",
+  "3e5b00e75e6386a5db26e58ccfe770961708e96e73d99878a8de91776e32d4e1",
+  "fc5f4d32d01445cf692bca0b3a84b09ded491dfe8d9790888ccbeb367719393d",
+  "4b8337f1d43b70013a6ffe229ea7cd4b4af4fd747942a00e8573a12901d18714",
+  "cd199be92fb9f5a9375e151f48f07c0eb073c5fd9209e6850cbabffdc1da68f7",
+  "e5c6fa7675c3959853295af02e6ba382b553d70b4f3c0f1a0822bc051834d6b2"
+];
+if(new Set(verifiedV14).size!==6||verifiedV14.some(d=>! /^[a-f0-9]{64}$/u.test(d)||RETAINED_HISTORY_DIGESTS.has(d)))throw Error('M43_V14_RETENTION_INVALID');
+for(const digest of verifiedV14)RETAINED_HISTORY_DIGESTS.add(digest);
+
 /**
  * A literal fingerprint of an old, completed QA run is not a deletion.
  * Status, server revision, client scope, ID and exact run marker must STILL
