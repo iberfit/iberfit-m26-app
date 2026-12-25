@@ -23,3 +23,13 @@ test('account lifecycle uses scoped canonical service transition and protects sh
   assert.match(sql,/update public\.iberfit_admin_mutation_receipts set result=v_result/);
   assert.doesNotMatch(sql,/delete\s+from\s+/i);
 });
+
+test('Admin defaults to non-archived records while preserving explicit archive access',()=>{
+  const render=fs.readFileSync(new URL('../src/m26/admin/route-render.js',import.meta.url),'utf8');
+  const controller=fs.readFileSync(new URL('../src/m26/admin/controller.js',import.meta.url),'utf8');
+  assert.match(render,/firstVisible=vm\.clients\.find\(c=>!archived\(c\)\)/);
+  assert.match(render,/value="operational" selected/);
+  assert.match(render,/value="inactive"/);
+  assert.match(controller,/option==='operational'&&lifecycle!=='inactive'/);
+  assert.match(controller,/const button=buttons\.get\(id\)/);
+});
