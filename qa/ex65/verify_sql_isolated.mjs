@@ -94,5 +94,16 @@ try{
  sql(readFileSync(new URL('../../supabase/migrations/20261225150000_reconcile_confirmed_account_decommission_v1.sql',import.meta.url),'utf8'),'iberfit_account_fixture');
  sql("DO $$ BEGIN\nIF public.iberfit_reconcile_confirmed_account_decommission_v1()<>1 THEN RAISE EXCEPTION 'QA_RECONCILE_COUNT'; END IF;\nIF public.iberfit_reconcile_confirmed_account_decommission_v1()<>0 THEN RAISE EXCEPTION 'QA_RECONCILE_REPLAY'; END IF;\nIF (SELECT count(*) FROM public.iberfit_client_lifecycle_events WHERE status='inactive' AND client_id='40000000-0000-4000-8000-000000000001')<>1 THEN RAISE EXCEPTION 'QA_RECONCILE_LIFECYCLE'; END IF;\nIF (SELECT count(*) FROM public.iberfit_training_service_events_v1 WHERE status='ended')<>1 OR (SELECT count(*) FROM public.clients)<>2 THEN RAISE EXCEPTION 'QA_RECONCILE_INTEGRITY'; END IF;\nIF has_function_privilege('authenticated','public.iberfit_reconcile_confirmed_account_decommission_v1()','EXECUTE') OR has_function_privilege('service_role','public.iberfit_reconcile_confirmed_account_decommission_v1()','EXECUTE') THEN RAISE EXCEPTION 'QA_RECONCILE_ACL'; END IF;\nEND $$;",'iberfit_account_fixture');
  console.log('ACCOUNT_HISTORICAL_RECONCILIATION_SYNTHETIC_POSTGRES_PASS');
+ // Separate rollback fixture: no business operations after installation.
+ sql('CREATE DATABASE iberfit_account_rollback;','postgres');
+ sql("CREATE FUNCTION public.iberfit_admin_decommission_user_v1(c jsonb,ctx jsonb) RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$ SELECT c $$; REVOKE ALL ON FUNCTION public.iberfit_admin_decommission_user_v1(jsonb,jsonb) FROM public,anon,authenticated; GRANT EXECUTE ON FUNCTION public.iberfit_admin_decommission_user_v1(jsonb,jsonb) TO service_role;",'iberfit_account_rollback');
+ const fingerprint="SELECT md5(pg_get_functiondef(oid)||proacl::text) FROM pg_proc WHERE oid='public.iberfit_admin_decommission_user_v1(jsonb,jsonb)'::regprocedure;";
+ const original=sql(fingerprint,'iberfit_account_rollback');
+ sql(readFileSync(new URL('../../supabase/migrations/20261224040000_account_decommission_service_lifecycle_v1.sql',import.meta.url),'utf8'),'iberfit_account_rollback');
+ sql(readFileSync(new URL('../../supabase/migrations/20261225150000_reconcile_confirmed_account_decommission_v1.sql',import.meta.url),'utf8'),'iberfit_account_rollback');
+ sql(readFileSync(new URL('../sql/account_lifecycle_activation_rollback.sql',import.meta.url),'utf8'),'iberfit_account_rollback');
+ if(sql(fingerprint,'iberfit_account_rollback')!==original)throw Error('ACCOUNT_ROLLBACK_FINGERPRINT_MISMATCH');
+ if(sql("SELECT (to_regprocedure('public.iberfit_admin_decommission_user_v1_pre_lifecycle(jsonb,jsonb)') IS NULL AND to_regprocedure('public.iberfit_reconcile_confirmed_account_decommission_v1()') IS NULL)::text;",'iberfit_account_rollback')!=='true')throw Error('ACCOUNT_ROLLBACK_RESIDUAL_FUNCTION');
+ console.log('ACCOUNT_PREUSE_ROLLBACK_SYNTHETIC_POSTGRES_PASS');
  console.log('EX65_POSTGRES_SYNTHETIC_WRAPPERS_PASS; full deployed chain, RLS, auth and production activation remain uncertified.');
 }finally{if(started)run(['rm','-f',name]);}
