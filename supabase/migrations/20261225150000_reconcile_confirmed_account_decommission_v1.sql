@@ -1,8 +1,10 @@
 -- Repair only confirmed historical account decommissions with an orphaned active service.
 -- Preserve all client records, historical events and shared access.
 begin;
-do $repair$
-declare r record;
+-- Explicit maintenance routine; deployment does not execute it.
+create function public.iberfit_reconcile_confirmed_account_decommission_v1()
+returns integer language plpgsql security invoker set search_path='' as $repair$
+declare r record; v_count integer:=0;
 begin
  for r in
  select distinct on (s.organization_id,s.person_id) s.organization_id,s.person_id,m.actor_user_id,m.operation_id
@@ -31,7 +33,10 @@ begin
    values(r.organization_id,r.person_id,'ended','Reconciliación de baja de cuenta previamente confirmada',r.actor_user_id);
    insert into public.iberfit_client_lifecycle_events(organization_id,client_id,status,reason,changed_by)
    values(r.organization_id,r.person_id::text,'inactive','Reconciliación de baja de cuenta previamente confirmada',r.actor_user_id);
+   v_count:=v_count+1;
  end loop;
+ return v_count;
 end
 $repair$;
+revoke all on function public.iberfit_reconcile_confirmed_account_decommission_v1() from public,anon,authenticated,service_role;
 commit;
