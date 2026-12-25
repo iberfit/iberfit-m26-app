@@ -32,6 +32,21 @@ const verifiedV14=[
 if(new Set(verifiedV14).size!==6||verifiedV14.some(d=>! /^[a-f0-9]{64}$/u.test(d)||RETAINED_HISTORY_DIGESTS.has(d)))throw Error('M43_V14_RETENTION_INVALID');
 for(const digest of verifiedV14)RETAINED_HISTORY_DIGESTS.add(digest);
 
+// V15 supplemental frozen evidence, QA-only. Verified writer/browser/aggregate jobs:
+// 51825893368: 160223364062 / 160227694309 / 160229843088
+// 51828106372: 160230407208 / 160236442303 / 160243505014
+// Exact terminal fingerprints observed in QA on 2026-12-25; no row mutations.
+const verifiedV15=[
+  "34d3b06b344ea2b9f2054fcae44e8037bc0327c98dc200f1d7fd1f3e5f78911d",
+  "74b4923349878b6e3326022b44d75f18433e289dbcca46c991b1f734c08085c0",
+  "fff16fc97c271e01565b0cdacd389d250ff09062a5f8bd70427d1d089fb6915f",
+  "3a91d9cb86e62e6d8e408a5b23f46299734231d31d73a636a7b03def21cfcaca",
+  "e29e6cea88ea3dce237f2bf87dbc3d9cb45b037216c08b14e54642f9a45d05af",
+  "f2031909b7f5c7df9099e4d559dc0b9a0ed29bb024aa0ff27d3dd696e693a36a"
+];
+if(new Set(verifiedV15).size!==6||verifiedV15.some(d=>! /^[a-f0-9]{64}$/u.test(d)||RETAINED_HISTORY_DIGESTS.has(d)))throw Error('M43_V15_RETENTION_INVALID');
+for(const digest of verifiedV15)RETAINED_HISTORY_DIGESTS.add(digest);
+
 /**
  * A literal fingerprint of an old, completed QA run is not a deletion.
  * Status, server revision, client scope, ID and exact run marker must STILL
