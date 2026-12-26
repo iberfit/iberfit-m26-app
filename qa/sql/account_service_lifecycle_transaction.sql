@@ -38,7 +38,7 @@ begin
   command:=jsonb_build_object('operationId',operation,'type','ADMIN_CLIENTE_CREAR','payload',jsonb_build_object(
     'name','QA Account lifecycle transaction','email',operation||'@example.invalid',
     'initialLifecycleStatus','iri_only','initialAssessmentMode','iri','accessMode','internal',
-    'coachUserId',coach,'modality','Presencial','objective','Evaluación independiente'));
+    'coachUserId',coach,'modality','Presencial','frequency','IRI puntual','objective','Evaluación independiente'));
   result:=public.iberfit_admin_execute_v14(command);
   client:=result->>'clientId';
   if client is null then raise exception 'QA_CREATE_FAILED'; end if;

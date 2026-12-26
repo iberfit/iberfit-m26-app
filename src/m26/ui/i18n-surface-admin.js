@@ -1,4 +1,6 @@
 export const ADMIN_SURFACE_ROWS=Object.freeze([
+ ["El servicio cambió desde que abriste esta ficha. Actualízala y confirma el estado antes de guardar.","The service changed since you opened this record. Refresh it and confirm its status before saving.","Le service a changé depuis l’ouverture de cette fiche. Actualisez-la et confirmez son état avant d’enregistrer.","O serviço mudou desde que abriu esta ficha. Atualize-a e confirme o estado antes de guardar."],
+ ["Guardar cambio de servicio","Save service change","Enregistrer le changement de service","Guardar alteração do serviço"],
  ["Configurar disponibilidad","Configure availability","Configurer la disponibilité","Configurar disponibilidade"],
  ["Añadir horario semanal","Add weekly hours","Ajouter un horaire hebdomadaire","Adicionar horário semanal"],
  ["Desde (HH:MM)","From (HH:MM)","De (HH:MM)","Desde (HH:MM)"],
