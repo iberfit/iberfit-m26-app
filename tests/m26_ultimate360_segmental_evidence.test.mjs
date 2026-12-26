@@ -25,7 +25,7 @@ test('browser reports use the same optional structured evidence, flag inconsiste
  const coach=buildIriReportHtml({draft:d,variant:'coach'});assert.match(coach,/data-iri-segmental-report/);assert.doesNotMatch(buildIriReportHtml({draft:{...d,bodyComposition:{...b,skipped:true}},variant:'client'}),/data-iri-segmental-report/);
 });
 test('both Edge and browser normalization are byte-identical; both official PDF audiences use the segmental page',()=>{
- for(const file of ['iri-report-measurements.js','iri-first-session.js'])assert.equal(readFileSync('src/m26/workflows/'+file,'utf8'),readFileSync('supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/'+file,'utf8'));
+ for(const file of ['iri-report-measurements.js','iri-first-session.js','iri-protocol-catalog.js','iri-evidence-engine.js'])assert.equal(readFileSync('src/m26/workflows/'+file,'utf8'),readFileSync('supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/'+file,'utf8'));
  const edge=readFileSync('supabase/functions/iberfit-iri-report-emission-v1/index.ts','utf8');assert.equal((edge.match(/pdfSegmentalPage\(page,fonts,/gu)||[]).length,2);assert.match(edge,/page.drawSvgPath\(path/);
  const form=readFileSync('src/m26/modules/route-render.js','utf8'),controller=readFileSync('src/m26/app/workflow-controller.js','utf8');assert.match(form,/data-iri-segmental/);assert.match(controller,/SEGMENTAL_REGIONS.flatMap/);
  assert.equal(new Set(SEGMENTAL_REGIONS.flatMap(([k])=>SEGMENTAL_FIELDS.map(f=>segmentalFieldName(k,f)))).size,20);
