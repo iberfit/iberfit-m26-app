@@ -5214,6 +5214,33 @@ m26-echart[data-density="compact"]{
   display:flex;flex-wrap:wrap;gap:.55rem;
 }
 .m26-iri-workspace [data-iri-setup-content] [data-iri-setup-preset]{min-height:44px;touch-action:manipulation}
+/* Field evaluation preparation: one disclosure, no new workflow or overlay. */
+.m26-iri-workspace .m26-iri-field-plan{
+  margin-block:.65rem .25rem;
+  padding-block:.25rem .65rem;
+  border-block-start:1px solid var(--iberfit-signature-rule,var(--iberfit-color-border));
+  max-inline-size:72rem;min-width:0;
+}
+.m26-iri-workspace .m26-iri-field-plan>summary{
+  min-height:44px;display:list-item;align-content:center;
+  font:650 .95rem/1.5 var(--iberfit-font-family-ui,inherit);
+  color:var(--iberfit-color-text-primary,var(--m26-cream-100));
+  cursor:pointer;touch-action:manipulation;
+}
+.m26-iri-workspace .m26-iri-field-plan>summary::marker,
+.m26-iri-workspace .m26-iri-field-plan li::marker{
+  color:var(--iberfit-color-accent-strong,var(--m26-gold-300));
+}
+.m26-iri-workspace .m26-iri-field-plan>summary:focus-visible{
+  outline:2px solid var(--iberfit-color-accent,var(--m26-gold-300));outline-offset:3px;
+}
+.m26-iri-workspace .m26-iri-field-plan>p{max-inline-size:65ch;line-height:1.55;margin-block:.4rem .75rem}
+.m26-iri-workspace .m26-iri-field-plan>ol{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));
+  gap:.45rem 1.5rem;padding-inline-start:1.6rem;margin-block:.45rem .8rem;
+}
+.m26-iri-workspace .m26-iri-field-plan li{padding-inline-start:.25rem;line-height:1.5;overflow-wrap:anywhere}
+
 @media(forced-colors:active){
   .m26-iri-workspace .m26-iri-setup-toggle{border:1px solid ButtonText}
 }

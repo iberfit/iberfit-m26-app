@@ -32,6 +32,79 @@ const verifiedV14=[
 if(new Set(verifiedV14).size!==6||verifiedV14.some(d=>! /^[a-f0-9]{64}$/u.test(d)||RETAINED_HISTORY_DIGESTS.has(d)))throw Error('M43_V14_RETENTION_INVALID');
 for(const digest of verifiedV14)RETAINED_HISTORY_DIGESTS.add(digest);
 
+// V15 supplemental frozen evidence, QA-only. Verified writer/browser/aggregate jobs:
+// 51825893368: 160223364062 / 160227694309 / 160229843088
+// 51828106372: 160230407208 / 160236442303 / 160243505014
+// Exact terminal fingerprints observed in QA on 2026-12-25; no row mutations.
+const verifiedV15=[
+  "34d3b06b344ea2b9f2054fcae44e8037bc0327c98dc200f1d7fd1f3e5f78911d",
+  "74b4923349878b6e3326022b44d75f18433e289dbcca46c991b1f734c08085c0",
+  "fff16fc97c271e01565b0cdacd389d250ff09062a5f8bd70427d1d089fb6915f",
+  "3a91d9cb86e62e6d8e408a5b23f46299734231d31d73a636a7b03def21cfcaca",
+  "e29e6cea88ea3dce237f2bf87dbc3d9cb45b037216c08b14e54642f9a45d05af",
+  "f2031909b7f5c7df9099e4d559dc0b9a0ed29bb024aa0ff27d3dd696e693a36a"
+];
+if(new Set(verifiedV15).size!==6||verifiedV15.some(d=>! /^[a-f0-9]{64}$/u.test(d)||RETAINED_HISTORY_DIGESTS.has(d)))throw Error('M43_V15_RETENTION_INVALID');
+for(const digest of verifiedV15)RETAINED_HISTORY_DIGESTS.add(digest);
+
+// V16 supplemental frozen evidence, QA-only. Verified writer/browser/aggregate jobs:
+// 51862396744: 160340263531 / 160342893295 / 160344817794
+// 51866756426: 160354315169 / 160357740403 / 160359054311
+// Exact terminal fingerprints observed in QA on 2026-12-25; no row mutations.
+const verifiedV16=[
+  "794c81725973dfe5ab02cd4c58f0b8e1d90da907d6d802693a89125d64abd429",
+  "e0c0ea3d2faa321ed4f994296649c12a3ddc7a2e51cbbbe711e892343a9bbcd6",
+  "f16e3633254fcc62e28f6a94eedfd9293c8ce4086c3cbb47a0c5e1ede220fcbc",
+  "8d09883c310a219ddc129d27763604907927c3257c68e433eebd7092a0560a3f",
+  "cb8664d60b38605f8fcc2f7ec3f89230d8e39206f308fd9767e31e077b260451",
+  "f537d12910a3c9ca59b81faeb9e4cfccbb8e257733fb97a23d8136c7bb6ca898"
+];
+if(new Set(verifiedV16).size!==6||verifiedV16.some(d=>! /^[a-f0-9]{64}$/u.test(d)||RETAINED_HISTORY_DIGESTS.has(d)))throw Error('M43_V16_RETENTION_INVALID');
+for(const digest of verifiedV16)RETAINED_HISTORY_DIGESTS.add(digest);
+
+// V17 supplemental frozen evidence, QA-only. Verified writer/browser/aggregate jobs:
+// 51247377467: 158298241033 / 158304486446 / 158314148137
+// 51244591538: 158289199850 / 158289717415 / 158295854703
+// 51240094093: 158274281139 / 158278526232 / 158281537745
+// 51218119735: 158201264441 / 158202520616 / 158207954868
+// 51184354277: 158087940677 / 158091569238 / 158095427987
+// 51144318649: 157949391051 / 157952971337 / 157957510203
+// 51139315363: 157931958204 / 157938383957 / 157941166434
+// 50704542889: 156460986735 / 156465017512 / 156472548258
+// 50702532428: 156455020305 / 156456519765 / 156458537499
+// Exact terminal fingerprints observed in QA on 2026-12-25; no row mutations.
+const verifiedV17=[
+  "5a51d68b494d5b751004c46c526436c99cf1e962208f0117a8b89eec4ccdbb80",
+  "641126928d80d963b4d0abc4830d30d5956a983878ceca5f30c26bac2dcf2ee4",
+  "f4189673bfa6c1beacfb72f62183e0453421e9022e1aa7ea81fc9a3f4c0f5bd6",
+  "bb1314f4a7a56ef90bd71586c21b78c41dbcdd1b6857756afa7018c583da7aad",
+  "c25000e536f5baecbac3b12ecf35e5ba00307bc690531e5fff575d17e4263950",
+  "f9c9958de040a523f4c79e6e2010fbed249339f8753a5e6448b82480e8f10a5d",
+  "154ffec72010685d9c45588d7a50a2bd44e78edc9fb12dbd1ee4dc4591396b42",
+  "6c76d1340ca4b265e1436e9e584a5e5874d3bd068c449919c304e182cb050eb8",
+  "f2f77a42e9bfd99fb1d6caada5702a0cf491b235c636b5612464a81d8dde84a3",
+  "09dad47a10f59bb7b99f582c96b03caced94ae5c5f528bd1f939e95bc3c2ae13",
+  "331264f663716093cc6d553ec29a4042e981b6edbfe05780f6f3982ceb69669b",
+  "88966ac8acbb6401b7d3bca75d2fdc9687a04f5215a3b14a70cc12efbeaa2034",
+  "04cc8efda223eadca2f2dbe4a03c45bc76d757332b08c7cb1c8b3a3a71233461",
+  "61a1fe5817bf618c4e5da54f58f40992982c709dfa8085aacd12fb50536517a1",
+  "ea722a037054c1379a0b690a2f3ed38d5600b23430a8b05fbd5da7c89f3c2833",
+  "2f84c2732846df82f99d399e227b1c3d81af8ed824fb5e3e06cb2fac54f153e0",
+  "3e955bf4e98ae979e6e473d11c203980860b06029de5d570f2bcdd50b5d6242f",
+  "920857f9ef538ee726da8b9e4dfb074ae2eb9baf0fc16cc731211dbc21527cdc",
+  "1d4f94863c8f6da43e9ff4061391bb49e40ccd8f2373f8b8e853fefdba5f51a3",
+  "60b5dad96a6e779d8d351665664d07058299e294cbe0ba5c00b604bbf68febfc",
+  "7fdd194401bd7ef3bce7160f2f33a20f7364ed425b066314982568b38202a812",
+  "4f405cb8d99e057f28ac17543ee0d037d30ba40f1b4299fc31f563b39e09af21",
+  "7b030e277508c2d246aa34c8e2699706d95d7a160e252c9c37c9952b77e2e4d3",
+  "f13d88a698618d0402cfa7597229f87e67084417c7cf1703e98c8d06a12599c1",
+  "5e27f1324c4ff092e1a25793fee56b4238b6119828e30ad4af325d48731cf168",
+  "b7967c2dd4dc07586a303a67638793d83843748700bf1cdef793f60c753cddbc",
+  "cf4fddd8a6d5af31bc5fe66799ef62fd6e4e96c6fa7b891aca8fae77f511ff6e"
+];
+if(new Set(verifiedV17).size!==27||verifiedV17.some(d=>! /^[a-f0-9]{64}$/u.test(d)||RETAINED_HISTORY_DIGESTS.has(d)))throw Error('M43_V17_RETENTION_INVALID');
+for(const digest of verifiedV17)RETAINED_HISTORY_DIGESTS.add(digest);
+
 /**
  * A literal fingerprint of an old, completed QA run is not a deletion.
  * Status, server revision, client scope, ID and exact run marker must STILL

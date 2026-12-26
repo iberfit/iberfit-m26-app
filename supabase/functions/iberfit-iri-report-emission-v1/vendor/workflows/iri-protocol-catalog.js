@@ -1,3 +1,4 @@
+import {measuredNumber} from './iri-report-measurements.js';
 export const IRI_PROTOCOL_CATALOG_VERSION='iri-protocols-2026.10-v3';
 
 const freezeList=(items=[])=>Object.freeze(items.map((item)=>String(item)));
@@ -325,8 +326,8 @@ function firstDefined(...values){return values.find((value)=>value!==undefined&&
 function recordKey(record){return `${record?.testId||''}:${record?.side||'not-applicable'}`;}
 function recordMap(records=[]){return new Map((Array.isArray(records)?records:[]).map((record)=>[recordKey(record),record]));}
 function explicitBool(raw,key){return Object.prototype.hasOwnProperty.call(raw||{},key)?bool(raw[key]):null;}
-function number(value){const parsed=Number(value);return Number.isFinite(parsed)?parsed:null;}
-function resultExists(value){if(Array.isArray(value))return value.some(resultExists);if(value&&typeof value==='object')return Object.values(value).some(resultExists);return value!==null&&value!==undefined&&value!==''&&value!==false;}
+const observed=(value,min=-Infinity)=>measuredNumber(value,min)!==null;
+function resultExists(value){if(Array.isArray(value))return value.some(resultExists);if(value&&typeof value==='object')return Object.values(value).some(resultExists);return typeof value==='string'?value.trim()!=='':observed(value);}
 function protocolApplies(protocolId,parts){
   if(protocolId==='body-composition')return !parts.bodyComposition?.skipped;
   if(['weight-bearing-lunge','back-saver','modified-thomas','hip-rotation-observation','assisted-squat'].includes(protocolId)&&parts.mobility?.skipped)return false;
@@ -347,18 +348,18 @@ function protocolApplies(protocolId,parts){
   return true;
 }
 function inferredProtocolValidity(protocolId,result,parts){
-  if(protocolId==='body-composition')return !parts.bodyComposition?.skipped&&[result.weightKg,result.bodyFatPercent,result.leanMassKg,result.muscleMassKg,result.waistCm].some((value)=>value!==null);
-  if(protocolId==='weight-bearing-lunge'||protocolId==='back-saver')return Array.isArray(result.trials)&&result.trials.length>0;
+  if(protocolId==='body-composition')return !parts.bodyComposition?.skipped&&[result.weightKg,result.bodyFatPercent,result.leanMassKg,result.muscleMassKg,result.waistCm].some((value)=>observed(value,0));
+  if(protocolId==='weight-bearing-lunge'||protocolId==='back-saver')return Array.isArray(result.trials)&&result.trials.some(value=>observed(value));
   if(protocolId==='modified-thomas')return Boolean(result.observation);
   if(protocolId==='hip-rotation-observation')return Boolean(result.result);
   if(protocolId==='assisted-squat')return Boolean(result.depth);
-  if(protocolId==='chair-stand-30s'||protocolId==='push-test'||protocolId==='trx-row'||protocolId==='bodyweight-squat-60s')return result.valid===true&&result.repetitions!=null;
-  if(protocolId==='core-plank')return result.frontPlankSeconds!==null;
-  if(protocolId==='posterior-chain-endurance')return result.equipmentCompatible===true&&result.seconds!==null&&String(result.protocol||'')!=='not-performed';
-  if(protocolId==='one-minute-sit-to-stand')return result.valid===true&&result.repetitions!==null&&result.durationSeconds===60;
-  if(protocolId==='ymca-three-minute-step')return result.valid===true&&result.stepHeightCm!==null&&Math.abs(result.stepHeightCm-30.5)<=0.05&&result.cadenceBpm===96&&result.durationSeconds===180&&result.finalHr!==null&&result.oneMinuteHr!==null;
-  if(protocolId==='treadmill-three-minute-field')return result.valid===true&&result.durationSeconds===180&&result.speedKmh!==null&&result.inclinePercent!==null&&result.finalHr!==null&&result.oneMinuteHr!==null&&Boolean(result.recoveryMode);
-  if(protocolId==='legacy-iberfit-three-minute-step-adapted')return result.valid===true&&result.stepHeightCm!==null&&result.cadenceBpm!==null&&result.durationSeconds===180&&result.finalHr!==null&&result.oneMinuteHr!==null;
+  if(protocolId==='chair-stand-30s'||protocolId==='push-test'||protocolId==='trx-row'||protocolId==='bodyweight-squat-60s')return result.valid===true&&observed(result.repetitions,0);
+  if(protocolId==='core-plank')return observed(result.frontPlankSeconds,0);
+  if(protocolId==='posterior-chain-endurance')return result.equipmentCompatible===true&&observed(result.seconds,0)&&String(result.protocol||'')!=='not-performed';
+  if(protocolId==='one-minute-sit-to-stand')return result.valid===true&&observed(result.repetitions,0)&&result.durationSeconds===60;
+  if(protocolId==='ymca-three-minute-step')return result.valid===true&&observed(result.stepHeightCm,1)&&Math.abs(result.stepHeightCm-30.5)<=0.05&&result.cadenceBpm===96&&result.durationSeconds===180&&observed(result.finalHr,1)&&observed(result.oneMinuteHr,1);
+  if(protocolId==='treadmill-three-minute-field')return result.valid===true&&result.durationSeconds===180&&observed(result.speedKmh,0)&&observed(result.inclinePercent)&&observed(result.finalHr,1)&&observed(result.oneMinuteHr,1)&&Boolean(result.recoveryMode);
+  if(protocolId==='legacy-iberfit-three-minute-step-adapted')return result.valid===true&&observed(result.stepHeightCm,1)&&observed(result.cadenceBpm,1)&&result.durationSeconds===180&&observed(result.finalHr,1)&&observed(result.oneMinuteHr,1);
   return resultExists(result);
 }
 
@@ -388,9 +389,9 @@ function generatedConfiguration(protocolId,raw,parts){
   if(protocolId==='modified-thomas')return [raw.thomasProtocolVariant||'table-edge-standard',raw.thomasPelvicControl&&`control pélvico: ${raw.thomasPelvicControl}`].filter(Boolean).join(' · ');
   if(protocolId==='hip-rotation-observation')return 'Posición bilateral reproducible · pelvis y tronco controlados';
   if(protocolId==='assisted-squat')return [raw.squatAssistanceResponse&&`asistencia: ${raw.squatAssistanceResponse}`,raw.squatHeels&&`talones: ${raw.squatHeels}`].filter(Boolean).join(' · ')||'Base y asistencia documentadas';
-  if(protocolId==='chair-stand-30s')return [strength.chairStand?.chairHeightCm!==null?`silla ${strength.chairStand.chairHeightCm} cm`:'',raw.chairStandProtocolVariant||''].filter(Boolean).join(' · ');
-  if(protocolId==='push-test')return [strength.push?.variant,strength.push?.durationSeconds!=null?`${strength.push.durationSeconds} s`:'',strength.push?.supportHeightCm!==null?`apoyo ${strength.push.supportHeightCm} cm`:''].filter(Boolean).join(' · ');
-  if(protocolId==='trx-row')return [strength.trxRow?.bodyAngleDeg!=null?`ángulo ${strength.trxRow.bodyAngleDeg}°`:'',strength.trxRow?.durationSeconds!=null?`${strength.trxRow.durationSeconds} s`:'',strength.trxRow?.handleHeightCm!==null?`asas ${strength.trxRow.handleHeightCm} cm`:'',strength.trxRow?.heelDistanceCm!==null?`talones ${strength.trxRow.heelDistanceCm} cm`:'',strength.trxRow?.position].filter(Boolean).join(' · ');
+  if(protocolId==='chair-stand-30s')return [strength.chairStand?.chairHeightCm!=null?`silla ${strength.chairStand.chairHeightCm} cm`:'',raw.chairStandProtocolVariant||''].filter(Boolean).join(' · ');
+  if(protocolId==='push-test')return [strength.push?.variant,strength.push?.durationSeconds!=null?`${strength.push.durationSeconds} s`:'',strength.push?.supportHeightCm!=null?`apoyo ${strength.push.supportHeightCm} cm`:''].filter(Boolean).join(' · ');
+  if(protocolId==='trx-row')return [strength.trxRow?.bodyAngleDeg!=null?`ángulo ${strength.trxRow.bodyAngleDeg}°`:'',strength.trxRow?.durationSeconds!=null?`${strength.trxRow.durationSeconds} s`:'',strength.trxRow?.handleHeightCm!=null?`asas ${strength.trxRow.handleHeightCm} cm`:'',strength.trxRow?.heelDistanceCm!=null?`talones ${strength.trxRow.heelDistanceCm} cm`:'',strength.trxRow?.position].filter(Boolean).join(' · ');
   if(protocolId==='core-plank')return [raw.coreProtocolVariant||'',strength.core?.quality&&`calidad: ${strength.core.quality}`].filter(Boolean).join(' · ');
   if(protocolId==='bodyweight-squat-60s')return ['60 s',strength.squat60?.depthCriterion&&`profundidad: ${strength.squat60.depthCriterion}`,strength.squat60?.stance&&`base: ${strength.squat60.stance}`].filter(Boolean).join(' · ');
   if(protocolId==='posterior-chain-endurance')return [strength.posteriorChain?.protocol,strength.posteriorChain?.equipmentCompatible?'equipo compatible':'equipo no confirmado'].filter(Boolean).join(' · ');
