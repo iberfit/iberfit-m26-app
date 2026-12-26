@@ -16,7 +16,7 @@ end
 $guard$;
 revoke all on function public.iberfit_account_invitation_v4_preflight() from public,anon,authenticated,service_role;
 select public.iberfit_account_invitation_v4_preflight();
-drop function public.iberfit_account_invitation_v4_preflight();
+-- Retain the owner-only preflight for catalog evidence; no API role has EXECUTE.
 
 create function public.iberfit_account_invitation_identity_retired_v1(p_identity uuid)
 returns boolean language sql stable security invoker set search_path='' as $retired$
