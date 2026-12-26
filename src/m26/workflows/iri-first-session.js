@@ -1,4 +1,4 @@
-import {normalizeSegmentalForm,SEGMENTAL_REGIONS,SEGMENTAL_FIELDS,segmentalFieldName} from './iri-report-measurements.js';
+import {measuredNumber,normalizeSegmentalForm,SEGMENTAL_REGIONS,SEGMENTAL_FIELDS,segmentalFieldName} from './iri-report-measurements.js';
 import {buildIriProtocolRecords,flattenIriProtocolRecords} from './iri-protocol-catalog.js';
 const SCHEMA='iberfit-iri-first-session-v1';
 export const IRI_FIRST_SESSION_STEPS=Object.freeze(['perfil','entrevista','composicion','movilidad','fuerza','cardio','fotografia','revision']);
@@ -32,7 +32,7 @@ function priorityRecords(raw={},existing=[],priorities=[],fallbackReviewDate='')
 }
 
 function text(value,max=1200){return String(value??'').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,max);}
-function num(value,{min=-Infinity,max=Infinity}={}){if(value===null||value===undefined||value==='')return null;const number=Number(value);return Number.isFinite(number)&&number>=min&&number<=max?number:null;}
+function num(value,{min=-Infinity,max=Infinity}={}){return measuredNumber(value,min,max);}
 function bool(value){return value===true||value==='true'||value==='1'||value==='on'||value===1;}
 function list(value,max=30){return String(value??'').split(/[,;\n]/).map((item)=>text(item,180)).filter(Boolean).slice(0,max);}
 function values(raw,prefix,count,{min=0,max=1000}={}){return Array.from({length:count},(_,index)=>num(raw[`${prefix}${index+1}`],{min,max})).filter((item)=>item!==null);}
@@ -180,17 +180,24 @@ export function normalizeFirstSessionDraft(raw={},current={},clientId=''){
   return Object.freeze({schema:SCHEMA,clientId:text(clientId||body.clientId||body.client_id,200),assessmentId:text(current?.id||body.id,200),assessmentDate,canonicalClientRevision:num(raw.canonicalClientRevision??body.canonicalClientRevision,{min:0,max:Number.MAX_SAFE_INTEGER}),canonicalProfileRevision:num(raw.canonicalProfileRevision??body.canonicalProfileRevision,{min:0,max:Number.MAX_SAFE_INTEGER}),personProfile:Object.freeze(personProfile),interview:Object.freeze(interview),bodyComposition:Object.freeze(bodyComposition),mobility:Object.freeze(mobility),strength:Object.freeze(strength),cardio:Object.freeze(cardio),diagnosis:Object.freeze(diagnosis),protocolRecords,updatedAt:new Date().toISOString()});
 }
 
-function hasBodyMeasurement(value){return [value.weightKg,value.bodyFatPercent,value.fatMassKg,value.leanMassKg,value.muscleMassKg,value.waistCm].some((item)=>item!==null);}
+function hasBodyMeasurement(value){return [value.weightKg,value.bodyFatPercent,value.fatMassKg,value.leanMassKg,value.muscleMassKg,value.waistCm].some((item)=>measuredNumber(item,0)!==null);}
 export function coreDomainCoverage(draft={}){
-  const ankleMeasured=!draft.mobility?.ankle?.skipped&&draft.mobility?.ankle?.leftBest!==null&&draft.mobility?.ankle?.rightBest!==null;
-  const posteriorMeasured=!draft.mobility?.posteriorChain?.skipped&&draft.mobility?.posteriorChain?.leftBest!==null&&draft.mobility?.posteriorChain?.rightBest!==null;
+  const observed=(value,min=-Infinity)=>measuredNumber(value,min)!==null;
+  const ankleMeasured=!draft.mobility?.ankle?.skipped&&observed(draft.mobility?.ankle?.leftBest,0)&&observed(draft.mobility?.ankle?.rightBest,0);
+  const posteriorMeasured=!draft.mobility?.posteriorChain?.skipped&&observed(draft.mobility?.posteriorChain?.leftBest)&&observed(draft.mobility?.posteriorChain?.rightBest);
   const mobilityMeasured=!draft.mobility?.skipped&&(ankleMeasured||posteriorMeasured);
   const lowerBodyMeasured=!draft.strength?.lowerBody?.skipped&&(
-    (draft.strength?.chairStand?.repetitions!==null&&draft.strength?.chairStand?.valid===true)||
-    (draft.strength?.squat60?.repetitions!==null&&draft.strength?.squat60?.valid===true)
+    (observed(draft.strength?.chairStand?.repetitions,0)&&draft.strength?.chairStand?.valid===true)||
+    (observed(draft.strength?.squat60?.repetitions,0)&&draft.strength?.squat60?.valid===true)
   );
   const strengthMeasured=!draft.strength?.skipped&&lowerBodyMeasured;
-  const cardioMeasured=!draft.cardio?.skipped&&draft.cardio?.valid===true&&((draft.cardio?.protocol==='1msts-standard'&&draft.cardio?.durationSeconds===60&&draft.cardio?.repetitions!==null)||(['ymca-3min-standard','iberfit-3min-adapted'].includes(draft.cardio?.protocol)&&draft.cardio?.durationSeconds===180&&draft.cardio?.stepHeightCm!==null&&draft.cardio?.cadenceBpm!==null&&draft.cardio?.finalHr!==null&&draft.cardio?.oneMinuteHr!==null)||(draft.cardio?.protocol==='treadmill-3min-field'&&draft.cardio?.durationSeconds===180&&draft.cardio?.speedKmh!==null&&draft.cardio?.inclinePercent!==null&&draft.cardio?.finalHr!==null&&draft.cardio?.oneMinuteHr!==null&&Boolean(draft.cardio?.recoveryMode)));
+  const cardio=draft.cardio||{};
+  const observedHr=observed(cardio.finalHr,1)&&observed(cardio.oneMinuteHr,1);
+  const cardioMeasured=!cardio.skipped&&cardio.valid===true&&(
+    (cardio.protocol==='1msts-standard'&&cardio.durationSeconds===60&&observed(cardio.repetitions,0))
+    ||(['ymca-3min-standard','iberfit-3min-adapted'].includes(cardio.protocol)&&cardio.durationSeconds===180&&observed(cardio.stepHeightCm,1)&&observed(cardio.cadenceBpm,1)&&observedHr)
+    ||(cardio.protocol==='treadmill-3min-field'&&cardio.durationSeconds===180&&observed(cardio.speedKmh,0)&&observed(cardio.inclinePercent)&&observedHr&&Boolean(cardio.recoveryMode))
+  );
   const states=Object.freeze({mobility:mobilityMeasured,strength:strengthMeasured,cardio:cardioMeasured});
   const measured=Object.values(states).filter(Boolean).length;
   return Object.freeze({
@@ -208,19 +215,19 @@ function stepErrors(draft,step){const errors=[];const profile=draft.personProfil
   if(step==='entrevista'){if(!draft.interview.screeningAccepted)errors.push('screeningAccepted');if(!draft.interview.trainingExperience)errors.push('trainingExperience');if(!draft.interview.availability)errors.push('availability');}
   if(step==='composicion'){if(draft.bodyComposition.skipped){if(!draft.bodyComposition.skipReason)errors.push('bodyCompositionSkipReason');}else if(!hasBodyMeasurement(draft.bodyComposition))errors.push('bodyCompositionMeasurement');}
   if(step==='movilidad'){if(draft.mobility.skipped){if(!draft.mobility.skipReason)errors.push('mobilitySkipReason');}else{
-    if(draft.mobility.ankle.skipped){if(!draft.mobility.ankle.skipReason)errors.push('ankleSkipReason');}else if(draft.mobility.ankle.leftBest===null||draft.mobility.ankle.rightBest===null)errors.push('ankleTrials');
-    if(draft.mobility.posteriorChain.skipped){if(!draft.mobility.posteriorChain.skipReason)errors.push('posteriorMobilitySkipReason');}else if(draft.mobility.posteriorChain.leftBest===null||draft.mobility.posteriorChain.rightBest===null)errors.push('posteriorTrials');
+    if(draft.mobility.ankle.skipped){if(!draft.mobility.ankle.skipReason)errors.push('ankleSkipReason');}else if(num(draft.mobility.ankle.leftBest,{min:0})===null||num(draft.mobility.ankle.rightBest,{min:0})===null)errors.push('ankleTrials');
+    if(draft.mobility.posteriorChain.skipped){if(!draft.mobility.posteriorChain.skipReason)errors.push('posteriorMobilitySkipReason');}else if(num(draft.mobility.posteriorChain.leftBest)===null||num(draft.mobility.posteriorChain.rightBest)===null)errors.push('posteriorTrials');
     if(draft.mobility.hipRotation.skipped){if(!draft.mobility.hipRotation.skipReason)errors.push('hipRotationSkipReason');}else if(!draft.mobility.hipRotation.result)errors.push('hipRotationResult');
     if(draft.mobility.assistedSquat.skipped){if(!draft.mobility.assistedSquat.skipReason)errors.push('mobilitySquatSkipReason');}else if(!draft.mobility.assistedSquat.depth)errors.push('squatDepth');
   }}
   if(step==='fuerza'){if(draft.strength.skipped){if(!draft.strength.skipReason)errors.push('strengthSkipReason');}else{
-    const lowerBodyValid=(draft.strength.chairStand.repetitions!==null&&draft.strength.chairStand.valid)||(draft.strength.squat60.repetitions!==null&&draft.strength.squat60.valid);
+    const lowerBodyValid=(num(draft.strength.chairStand.repetitions,{min:0})!==null&&draft.strength.chairStand.valid)||(num(draft.strength.squat60.repetitions,{min:0})!==null&&draft.strength.squat60.valid);
     if(draft.strength.lowerBody?.skipped){if(!draft.strength.lowerBody.skipReason)errors.push('lowerBodySkipReason');}else if(!lowerBodyValid)errors.push('lowerBodyStrength');
-    if(draft.strength.push.skipped){if(!draft.strength.push.skipReason)errors.push('pushSkipReason');}else if(!draft.strength.push.variant||draft.strength.push.repetitions===null||!draft.strength.push.valid)errors.push('pushTest');
-    if(draft.strength.trxRow.skipped){if(!draft.strength.trxRow.skipReason)errors.push('trxSkipReason');}else if(draft.strength.trxRow.repetitions===null||!draft.strength.trxRow.valid)errors.push('trxRow');
-    if(draft.strength.core.skipped){if(!draft.strength.core.skipReason)errors.push('coreSkipReason');}else if(draft.strength.core.frontPlankSeconds===null)errors.push('frontPlank');
+    if(draft.strength.push.skipped){if(!draft.strength.push.skipReason)errors.push('pushSkipReason');}else if(!draft.strength.push.variant||num(draft.strength.push.repetitions,{min:0})===null||!draft.strength.push.valid)errors.push('pushTest');
+    if(draft.strength.trxRow.skipped){if(!draft.strength.trxRow.skipReason)errors.push('trxSkipReason');}else if(num(draft.strength.trxRow.repetitions,{min:0})===null||!draft.strength.trxRow.valid)errors.push('trxRow');
+    if(draft.strength.core.skipped){if(!draft.strength.core.skipReason)errors.push('coreSkipReason');}else if(num(draft.strength.core.frontPlankSeconds,{min:0})===null)errors.push('frontPlank');
   }}
-  if(step==='cardio'){if(draft.cardio.skipped){if(!draft.cardio.skipReason)errors.push('cardioSkipReason');}else{if(!['1msts-standard','ymca-3min-standard','treadmill-3min-field','iberfit-3min-adapted'].includes(draft.cardio.protocol))errors.push('cardioProtocol');if(!draft.cardio.valid)errors.push('cardioValid');if(draft.cardio.protocol==='1msts-standard'){if(draft.cardio.repetitions===null)errors.push('cardioRepetitions');if(draft.cardio.durationSeconds!==60)errors.push('cardioDuration');if((draft.cardio.finalHr===null)!==(draft.cardio.oneMinuteHr===null))errors.push('cardioHeartRatePair');if(draft.cardio.deltaOneMinute!==null&&draft.cardio.deltaOneMinute<0)errors.push('cardioHeartRate');}else if(['ymca-3min-standard','iberfit-3min-adapted'].includes(draft.cardio.protocol)){if(draft.cardio.stepHeightCm===null)errors.push('cardioStepHeight');if(draft.cardio.cadenceBpm===null)errors.push('cardioCadence');if(draft.cardio.durationSeconds!==180)errors.push('cardioDuration');if(draft.cardio.finalHr===null||draft.cardio.oneMinuteHr===null||draft.cardio.deltaOneMinute<0)errors.push('cardioHeartRate');if(draft.cardio.protocol==='ymca-3min-standard'&&(Math.abs(draft.cardio.stepHeightCm-30.5)>.05||draft.cardio.cadenceBpm!==96))errors.push('cardioYmcaStandard');}else if(draft.cardio.protocol==='treadmill-3min-field'){if(draft.cardio.durationSeconds!==180)errors.push('cardioDuration');if(draft.cardio.speedKmh===null||draft.cardio.inclinePercent===null)errors.push('cardioTreadmillLoad');if(!draft.cardio.locomotionMode||!draft.cardio.hrMethod||!draft.cardio.recoveryMode)errors.push('cardioTreadmillContext');if(draft.cardio.finalHr===null||draft.cardio.oneMinuteHr===null||draft.cardio.deltaOneMinute<0)errors.push('cardioHeartRate');}}}
+  if(step==='cardio'){if(draft.cardio.skipped){if(!draft.cardio.skipReason)errors.push('cardioSkipReason');}else{if(!['1msts-standard','ymca-3min-standard','treadmill-3min-field','iberfit-3min-adapted'].includes(draft.cardio.protocol))errors.push('cardioProtocol');if(!draft.cardio.valid)errors.push('cardioValid');if(draft.cardio.protocol==='1msts-standard'){if(num(draft.cardio.repetitions,{min:0})===null)errors.push('cardioRepetitions');if(draft.cardio.durationSeconds!==60)errors.push('cardioDuration');if((num(draft.cardio.finalHr,{min:1})===null)!==(num(draft.cardio.oneMinuteHr,{min:1})===null))errors.push('cardioHeartRatePair');if(draft.cardio.deltaOneMinute!==null&&draft.cardio.deltaOneMinute<0)errors.push('cardioHeartRate');}else if(['ymca-3min-standard','iberfit-3min-adapted'].includes(draft.cardio.protocol)){if(num(draft.cardio.stepHeightCm,{min:1})===null)errors.push('cardioStepHeight');if(num(draft.cardio.cadenceBpm,{min:1})===null)errors.push('cardioCadence');if(draft.cardio.durationSeconds!==180)errors.push('cardioDuration');if(num(draft.cardio.finalHr,{min:1})===null||num(draft.cardio.oneMinuteHr,{min:1})===null||draft.cardio.deltaOneMinute<0)errors.push('cardioHeartRate');if(draft.cardio.protocol==='ymca-3min-standard'&&(Math.abs(draft.cardio.stepHeightCm-30.5)>.05||draft.cardio.cadenceBpm!==96))errors.push('cardioYmcaStandard');}else if(draft.cardio.protocol==='treadmill-3min-field'){if(draft.cardio.durationSeconds!==180)errors.push('cardioDuration');if(num(draft.cardio.speedKmh,{min:0})===null||num(draft.cardio.inclinePercent)===null)errors.push('cardioTreadmillLoad');if(!draft.cardio.locomotionMode||!draft.cardio.hrMethod||!draft.cardio.recoveryMode)errors.push('cardioTreadmillContext');if(num(draft.cardio.finalHr,{min:1})===null||num(draft.cardio.oneMinuteHr,{min:1})===null||draft.cardio.deltaOneMinute<0)errors.push('cardioHeartRate');}}}
   if(step==='revision'){if(draft.diagnosis.strengths.length<1)errors.push('diagnosisStrengths');if(draft.diagnosis.priorities.length<1)errors.push('diagnosisPriorities');if(draft.diagnosis.coachInterpretation.length<20)errors.push('coachInterpretation');if(draft.diagnosis.initialPlan.length<20)errors.push('initialPlan');if(!draft.diagnosis.reviewAccepted)errors.push('reviewAccepted');if(!coreDomainCoverage(draft).complete)errors.push('coreDomains');}
   return errors;
 }
