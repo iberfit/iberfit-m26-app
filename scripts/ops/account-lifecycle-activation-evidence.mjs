@@ -1,5 +1,5 @@
 // Exact account lifecycle activation evidence builder. Offline only: no DB or network access.
-// A production COMMIT is deliberately not available until multi-connection/HTTP certification.
+// The CLI remains read-only/rollback-only. The protected release runner imports the exact atomic installer.
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
@@ -30,6 +30,7 @@ const signatures=Object.freeze([
  ['iberfit_account_invitation_v4_preflight()',null,'80c06207e6393c797655536e0e7ad55181d2e6de09ef9c8e1995e4b6d2b13f57',false,false,false,'v'],
  ['iberfit_account_invitation_identity_retired_v1(uuid)',null,'ac0a800bf29da9b859700e8ef47d00f97e9cc463da1660b7a8fc8153cb0f81b7',false,false,false,'s'],
 ]);
+export const accountInvitationBodyHashes=Object.freeze(Object.fromEntries(signatures.filter(([sig])=>sig.includes('admin_client_invitation_')).map(([sig,,after])=>[sig,after])));
 function checkedSource(read,path,digest){
  const source=normalize(read(path));if(hash(source)!==digest)fail('SOURCE_DRIFT:'+path);return source;
 }
@@ -82,6 +83,68 @@ export function buildAccountActivationEvidence({mode,projectRef,read=readDefault
  if(mode!=='qa-rollback')return ['BEGIN TRANSACTION READ ONLY;',...prefix,...suffix].join('\n');
  return ['BEGIN;',...prefix,...install,catalogGuard(true),restore,catalogGuard(),ledgerGuard(),...suffix].join('\n');
 }
+
+// The installer never executes historical reconciliation or account deletion.
+// Record each exact immutable source in the existing Supabase ledger atomically.
+const versions=Object.keys(migrations).map(p=>p.slice(0,14));
+function ledgerCandidatePredicate(){
+ const values=Object.entries(migrations).map(([p,h])=>'('+[p.slice(0,14),p.slice(15,-4),h].map(quote).join(',')+')').join(',');
+ return `(SELECT count(*)=5 FROM (VALUES ${values}) e(version,name,digest)
+ JOIN supabase_migrations.schema_migrations m ON m.version=e.version
+ WHERE m.name=e.name AND cardinality(m.statements)=1
+ AND pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(m.statements[1],'UTF8')),'hex')=e.digest)`;
+}
+function catalogPredicate(candidate){
+ const values=signatures.map(([sig,prior,after,definer,authenticated,service,volatility])=>
+  '('+['public.'+sig,candidate?after:prior].map(x=>x===null?'NULL':quote(x)).join(',')+','+
+  [definer,authenticated,service].map(String).join(',')+','+quote(volatility)+')').join(',');
+ return `(SELECT coalesce(bool_and(CASE WHEN e.digest IS NULL THEN p.oid IS NULL ELSE
+ p.oid IS NOT NULL AND ${candidate?"pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc,'UTF8')),'hex')":"pg_catalog.md5(pg_catalog.pg_get_functiondef(p.oid))"}=e.digest
+ AND p.prosecdef=e.definer AND p.provolatile::text=e.volatility AND p.proconfig=ARRAY['search_path=""']::text[]
+ AND pg_catalog.pg_get_userbyid(p.proowner)='postgres'
+ AND NOT EXISTS(SELECT 1 FROM pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
+ AND NOT pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
+ AND pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')=e.auth_exec
+ AND pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE')=e.service_exec END IS TRUE),false)
+ FROM (VALUES ${values}) e(signature,digest,definer,auth_exec,service_exec,volatility)
+ LEFT JOIN pg_catalog.pg_proc p ON p.oid=pg_catalog.to_regprocedure(e.signature))`;
+}
+export function accountCatalogReadbackSql(){
+ return `SELECT ${catalogPredicate(false)} AS baseline_ok,${catalogPredicate(true)} AS candidate_ok,
+ NOT EXISTS(SELECT 1 FROM supabase_migrations.schema_migrations WHERE version IN (${versions.map(quote).join(',')})) AS ledger_baseline,
+ ${ledgerCandidatePredicate()} AS ledger_candidate,
+ (SELECT value#>>'{}' FROM public.iberfit_system_settings WHERE key='environment') AS environment,
+ (SELECT value#>>'{}' FROM public.iberfit_system_settings WHERE key='real_data_allowed') AS real_data,
+ (SELECT value#>>'{}' FROM public.iberfit_system_settings WHERE key='production_blocked') AS production_blocked`;
+}
+export function classifyAccountCatalog(raw,environment='PRODUCTION'){
+ const a=Array.isArray(raw)?raw:raw?.result;
+ if(!Array.isArray(a)||a.length!==1)fail('READBACK_SHAPE');
+ const r=a[0],prod=environment==='PRODUCTION';
+ if(!['PRODUCTION','QA'].includes(environment)||r.environment!==environment||r.real_data!==String(prod)||r.production_blocked!==String(!prod))fail('ENVIRONMENT_DRIFT');
+ if(r.baseline_ok===true&&r.candidate_ok===false&&r.ledger_baseline===true&&r.ledger_candidate===false)return 'prior';
+ if(r.baseline_ok===false&&r.candidate_ok===true&&r.ledger_baseline===false&&r.ledger_candidate===true)return 'candidate';
+ fail('CATALOG_OR_LEDGER_UNKNOWN');
+}
+export function buildProtectedAccountInstall({projectRef,dryRun,read=readDefault}={}){
+ if(projectRef!==PROD||typeof dryRun!=='boolean')fail('PROTECTED_INSTALL_CONTEXT');
+ const sources=Object.entries(migrations).map(([p,h])=>[p,checkedSource(read,'supabase/migrations/'+p,h)]);
+ const restore=unwrap(checkedSource(read,rollbackPath,rollbackHash));
+ const rows=sources.map(([p,source])=>'('+[p.slice(0,14),p.slice(15,-4)].map(quote).join(',')+',ARRAY['+quote(source)+']::text[])').join(',\n');
+ const environmentGuard=`DO $account_environment$ BEGIN
+ IF (SELECT value#>>'{}' FROM public.iberfit_system_settings WHERE key='environment') IS DISTINCT FROM 'PRODUCTION'
+ OR (SELECT value#>>'{}' FROM public.iberfit_system_settings WHERE key='real_data_allowed') IS DISTINCT FROM 'true'
+ OR (SELECT value#>>'{}' FROM public.iberfit_system_settings WHERE key='production_blocked') IS DISTINCT FROM 'false'
+ THEN RAISE EXCEPTION 'ACCOUNT_PRODUCTION_ENVIRONMENT_DRIFT'; END IF; END $account_environment$;`;
+ const ledgerInsert='INSERT INTO supabase_migrations.schema_migrations(version,name,statements) VALUES '+rows+';';
+ const candidateLedgerGuard=`DO $account_candidate_ledger$ BEGIN IF NOT ${ledgerCandidatePredicate()} THEN RAISE EXCEPTION 'ACCOUNT_LEDGER_CANDIDATE_DRIFT'; END IF; END $account_candidate_ledger$;`;
+ return ['BEGIN;',"SET LOCAL lock_timeout='5s';","SET LOCAL statement_timeout='30s';","SET LOCAL standard_conforming_strings=on;",
+ 'LOCK TABLE supabase_migrations.schema_migrations IN SHARE ROW EXCLUSIVE MODE;',environmentGuard,catalogGuard(),ledgerGuard(),
+ ...sources.map(([,source])=>unwrap(source)),catalogGuard(true),ledgerInsert,candidateLedgerGuard,
+ ...(dryRun?[restore,catalogGuard(),"SELECT 'ACCOUNT_PROD_PREUSE_ROLLBACK_PASS' AS certification;",'ROLLBACK;']:
+ ["SELECT 'ACCOUNT_PROD_INSTALL_PASS' AS certification;",'COMMIT;']),''].join('\n');
+}
+
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const [mode,flag,projectRef,...extra]=process.argv.slice(2);
  if(flag!=='--project-ref'||extra.length)fail('CLI_ARGUMENTS');
