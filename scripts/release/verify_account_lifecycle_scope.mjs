@@ -1,0 +1,46 @@
+// Only the five independently certified account migrations may cross this boundary.
+// No general Supabase permission, no historical data reconciliation, no Edge change.
+import {execFileSync} from 'node:child_process';
+export const ACCOUNT_PREVIOUS='a4dabe580040fa5c5fe5420e72fad24fa6c7cc76';
+export const ACCOUNT_CERTIFIED='4e15b9229346bcfb055aab012844d1f6c1a50fd3';
+export const ACCOUNT_BLOBS=Object.freeze({
+ 'supabase/migrations/20261224040000_account_decommission_service_lifecycle_v1.sql':'b3148b03be001db6208e714ba8b31ba39cbd8e58',
+ 'supabase/migrations/20261225150000_reconcile_confirmed_account_decommission_v1.sql':'213b9a1d41db3d6ebfbfc3c2f0ed9333552c6dd8',
+ 'supabase/migrations/20261225190000_account_reconciliation_concurrency_guard_v2.sql':'6a325068429af1cd3c68e8b2c89388a236479515',
+ 'supabase/migrations/20261225235959_account_decommission_exact_capture_v3.sql':'3ffb573a4791a626447587bd79797eeec3b332d8',
+ 'supabase/migrations/20261226033746_account_invitation_decommission_guard_v4.sql':'c3a649ee29d5815c3cbc8becfe869f0f7c1c01b9',
+});
+const SHA=/^[a-f0-9]{40}$/u;
+const fail=c=>{throw Error('ACCOUNT_RELEASE_'+c);};
+const protectedPath=p=>/^(?:supabase|backend|scripts\/auth|security)(?:\/|$)/u.test(p)||p==='src/m26/workflows/report-trend-contract.js';
+export function validateAccountMarker(m,{sourceSha,expectedPreviousLiveSha}={}){
+ if(m?.accountLifecycleActivation===undefined&&m?.accountLifecycleContinuation===undefined)return null;
+ const activation=m.accountLifecycleActivation===true,continuation=m.accountLifecycleContinuation===true;
+ if(activation===continuation||m.accountLifecycleActivation!==undefined&&m.accountLifecycleActivation!==true||
+ m.accountLifecycleContinuation!==undefined&&m.accountLifecycleContinuation!==true||
+ m.schema!=='iberfit.production.release.v1'||m.promote!==true||m.target!=='iberfit-m26-production'||m.domain!=='app.iberfit.cl'||
+ m.sourceBranch!=='canary/rc74-4'||m.frontendOnly!==true||m.datedTrainingMode!=='active'||m.backendActivationProof!=='verified-dated-sql-edge'||
+ m.ultimate360ReportContinuation!==true||!SHA.test(sourceSha||'')||!SHA.test(expectedPreviousLiveSha||'')||
+ sourceSha===expectedPreviousLiveSha||m.sourceSha!==sourceSha||m.expectedPreviousLiveSha!==expectedPreviousLiveSha||
+ ['signatureReportEdgeActivation','ultimate360ReportEdgeActivation','brand2027ReportEdgeActivation','brand2027ReportContinuation','gx350BackendActivation','postGx350StableFrontend','postGx350Continuation','wear360DormantSource','cl360QaDormantSource'].some(k=>m[k]!==undefined&&m[k]!==false)||
+ (activation?expectedPreviousLiveSha!==ACCOUNT_PREVIOUS:expectedPreviousLiveSha===ACCOUNT_PREVIOUS))fail('MARKER');
+ return activation?'activation':'continuation';
+}
+export function verifyAccountDelta(paths,blobAtSource){
+ if(!Array.isArray(paths)||new Set(paths).size!==paths.length||typeof blobAtSource!=='function')fail('DELTA_SHAPE');
+ const protectedPaths=paths.filter(protectedPath);
+ const pins=Object.keys(ACCOUNT_BLOBS);
+ if(protectedPaths.length!==pins.length||pins.some(p=>!protectedPaths.includes(p)||blobAtSource(p)!==ACCOUNT_BLOBS[p]))fail('BACKEND_SCOPE_DRIFT');
+ return Object.freeze(pins);
+}
+const git=args=>execFileSync(process.platform==='win32'?'C:/Program Files/Git/cmd/git.exe':'/usr/bin/git',args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:20000,maxBuffer:16*1024*1024}).trim();
+export function verifyAccountReleaseScope(m,ctx,gitRun=git){
+ const mode=validateAccountMarker(m,ctx);if(!mode)return null;
+ const {sourceSha,expectedPreviousLiveSha}=ctx;
+ gitRun(['merge-base','--is-ancestor',ACCOUNT_PREVIOUS,ACCOUNT_CERTIFIED]);
+ gitRun(['merge-base','--is-ancestor',ACCOUNT_CERTIFIED,sourceSha]);
+ gitRun(['merge-base','--is-ancestor',expectedPreviousLiveSha,sourceSha]);
+ const check=sha=>verifyAccountDelta(gitRun(['diff','--name-only','--no-renames',ACCOUNT_PREVIOUS,sha]).split(/\r?\n/u).filter(Boolean),p=>gitRun(['rev-parse',sha+':'+p]));
+ if(mode==='continuation'){gitRun(['merge-base','--is-ancestor',ACCOUNT_CERTIFIED,expectedPreviousLiveSha]);check(expectedPreviousLiveSha);}
+ return Object.freeze({paths:check(sourceSha),sourceSha,ultimate360:true,continuation:true,accountLifecycle:true,backendMutationsAuthorized:false});
+}

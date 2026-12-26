@@ -1,5 +1,6 @@
 // ULTIMATE 360 independent exact report-only scope. No generic backend exception.
 import {execFileSync} from 'node:child_process';
+import {verifyAccountReleaseScope} from './verify_account_lifecycle_scope.mjs';
 import {ultimatePackages,CANDIDATE,PREVIOUS,ULTIMATE_REHEARSAL_SHA} from '../ops/ultimate360-report-scope.mjs';
 export {PREVIOUS as ULTIMATE_PREVIOUS};
 export const ULTIMATE_REHEARSAL=Object.freeze({
@@ -108,6 +109,8 @@ export function verifyWearDormantDelta(paths,pins,blobAtSource){
  return Object.freeze(allowed);
 }
 export function verifyUltimateScope(m,ctx){
+ const account=verifyAccountReleaseScope(m,ctx);
+ if(account){ultimatePackages();return account;}
  if(m?.wear360DormantSource!==undefined&&(m.wear360DormantSource!==true||m.ultimate360ReportContinuation!==true||m.cl360QaDormantSource!==undefined||ctx?.expectedPreviousLiveSha!==WEAR_DORMANT_PREVIOUS))fail('WEAR_DORMANT_MARKER');
  if(m?.cl360QaDormantSource!==undefined&&(m.cl360QaDormantSource!==true||m.ultimate360ReportContinuation!==true||
   ctx?.expectedPreviousLiveSha!==CL360_DORMANT_PREVIOUS))fail('CL360_DORMANT_MARKER');

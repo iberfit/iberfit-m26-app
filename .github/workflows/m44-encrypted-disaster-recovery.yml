@@ -1,3 +1,4 @@
+# Account Lifecycle: renew exact-source encrypted recovery on protected Canary merge. No policy change.
 # ULTIMATE 360 protected merge: refresh exact-source encrypted restore evidence; trigger only, all gates unchanged.
 # NG07 final release: refresh ONE protected encrypted PROD DB/Storage recovery archive and isolated restore.
 # Trigger-only; no job, credential, scope, retention, custody or two-hour release-gate change.

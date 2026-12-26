@@ -1,0 +1,30 @@
+name: IBERFIT Account Lifecycle Independent Activation
+on:
+  push:
+    branches: ['release/prod-*']
+    paths: ['.iberfit/production-release.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: iberfit-account-lifecycle-independent-activation
+  cancel-in-progress: false
+jobs:
+  activate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact activation contracts
+        run: node --test tests/m26_account_lifecycle_activation_evidence.test.mjs tests/m26_account_lifecycle_protected_release.test.mjs
+      - name: Independently activate exact account schema only
+        env:
+          GH_ACTIONS_TOKEN: ${{ github.token }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/ops/account-lifecycle-prod-activation.mjs --activate

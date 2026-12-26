@@ -1,6 +1,7 @@
 // Read-only LIVE backend attestation. This does not authorize a backend mutation
 // or certify full Hosted Auth/JWT/Vault disaster recovery.
 import {resolve} from 'node:path';
+import {accountCatalogReadbackSql,accountInvitationBodyHashes,classifyAccountCatalog} from '../ops/account-lifecycle-activation-evidence.mjs';
 import {pathToFileURL} from 'node:url';
 import {gx350SourceScope,verifyGx350Catalog,verifyGx350Edges,CATALOG_SQL,RLS_SQL,GX350_INVITE_DIGEST,verifyGx350ProdEdges,assertGx350ProdProof} from './verify_gx350_preactivated.mjs';
 
@@ -58,6 +59,9 @@ SELECT jsonb_build_object(
  'legacyAuth',has_function_privilege('authenticated','public.iberfit_occurrence_api_v1(text,jsonb)','EXECUTE'),
  'legacyAnon',has_function_privilege('anon','public.iberfit_occurrence_api_v1(text,jsonb)','EXECUTE')
 ) AS report`;
+// Account activation changes exactly these three previously attested functions.
+export const ACCOUNT_SQL=SQL.replace('coalesce(md5(pg_get_functiondef(p.oid))=e.hash,false) as hash_ok',
+ 'coalesce(CASE e.signature '+Object.entries(accountInvitationBodyHashes).map(([sig,digest])=>"WHEN 'public."+sig+"' THEN encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='"+digest+"'").join(' ')+' ELSE md5(pg_get_functiondef(p.oid))=e.hash END,false) as hash_ok');
 export function certifyAlreadyActiveBackend(raw,edge,{gx350=false,prodProof=null,stable=false,signatureReportProof=null}={}){
  const rows=Array.isArray(raw)?raw:raw?.result;
  if(!Array.isArray(rows)||rows.length!==1||!rows[0]?.report)
@@ -104,9 +108,14 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
    console.error('CUTOVER_ENV_OR_TOKEN_REQUIRED');process.exitCode=1;
  }else{
   try{
+   const signature=verifySignatureReportScope({sourceSha:process.env.SOURCE_SHA,expectedPreviousLiveSha:process.env.EXPECTED_PREVIOUS_LIVE_SHA});
+   if(signature?.accountLifecycle){
+    const catalog=await management('https://api.supabase.com/v1/projects/'+PROJECT+'/database/query/read-only',token,'POST',{query:accountCatalogReadbackSql()});
+    if(classifyAccountCatalog(catalog)!=='candidate')throw Error('ACCOUNT_RELEASE_CATALOG_NOT_ACTIVE');
+   }
    const [sql,edge]=await Promise.all([
     management('https://api.supabase.com/v1/projects/'+PROJECT+'/database/query/read-only',
-      token,'POST',{query:SQL}),
+      token,'POST',{query:signature?.accountLifecycle?ACCOUNT_SQL:SQL}),
     management('https://api.supabase.com/v1/projects/'+PROJECT+'/functions',token,'GET'),
    ]);
    const gx350=gx350SourceScope({sourceSha:process.env.SOURCE_SHA,expectedPreviousLiveSha:process.env.EXPECTED_PREVIOUS_LIVE_SHA});
@@ -122,7 +131,7 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
     for(const e of prodProof.snapshots)console.log('GX350_PROD_EDGE_SOURCE_VERIFIED:'+e.slug+':'+e.digest+':files='+e.files);
     console.log('GX350_PROD_CATALOG_EDGE_VERIFIED:sqlFunctions='+gxProof.functions+':edges=3:writes=0');
    }
-   const signature=verifySignatureReportScope({sourceSha:process.env.SOURCE_SHA,expectedPreviousLiveSha:process.env.EXPECTED_PREVIOUS_LIVE_SHA});
+
    const signatureReportProof=signature?await verifySignatureReportLive(edge,token,{brand2027:signature.brand2027===true,ultimate360:signature.ultimate360===true}):null;
    const proof=certifyAlreadyActiveBackend(sql,edge,{gx350:Boolean(gx350),prodProof,stable:Boolean(stable),signatureReportProof});
    process.stdout.write('IBERFIT_CUTOVER_BACKEND_CERTIFIED_READONLY functions='+
