@@ -776,12 +776,12 @@ function renderClients(vm){
       ?`<button type="button" data-m26-open-client-area="expediente" data-m26-client-id="${e(c.id)}">Abrir expediente</button>`
       :`<button type="button" class="m26-primary-action" data-m26-open-client-area="${e(primaryArea)}" data-m26-client-id="${e(c.id)}">${e(primaryLabel)}</button><button type="button" data-m26-open-client-area="informes" data-m26-client-id="${e(c.id)}">Informe IRI</button>`;
     const serviceForm=form('client-training-service',
-      `<input type="hidden" name="clientId" value="${e(c.id)}"><label>Estado del servicio<select name="status">${[
+      `<input type="hidden" name="clientId" value="${e(c.id)}"><input type="hidden" name="expectedStatus" value="${e(serviceStatus)}"><label>Estado del servicio<select name="status">${[
         ['active','Activo'],
-        ['paused','Pausa'],
+        ['paused','En pausa'],
         ['ended','Finalizado'],
-      ].map(([value,label])=>`<option value="${value}"${serviceStatus===value?' selected':''}>${label}</option>`).join('')}</select></label><label>Motivo del cambio<input name="reason" minlength="3" maxlength="500" required placeholder="Motivo del cambio"></label>`,
-      training?'Actualizar servicio':'Activar entrenamiento'
+      ].filter(([value])=>serviceStatus==='none'?value==='active':serviceStatus==='ended'?value!=='paused':true).map(([value,label])=>`<option value="${value}"${serviceStatus===value?' selected':''}>${label}</option>`).join('')}</select></label><label>Motivo del cambio<input name="reason" minlength="3" maxlength="500" required placeholder="Motivo del cambio"></label>`,
+      serviceStatus==='none'?'Activar entrenamiento':serviceStatus==='ended'?'Actualizar servicio':'Guardar cambio de servicio'
     );
     return `<article class="m26-crm-record" id="m26-crm-record-${e(c.id)}" data-admin-client-id="${e(c.id)}" data-admin-person-status="${e(c.lifecycle?.status||c.status)}" data-service-kind="${training?'training':'none'}" data-training-service-status="${e(serviceStatus)}"${c.id!==firstVisible?' hidden':''}>
       <header class="m26-admin-hero m26-crm-record-heading"><img class="m26-signature-mark" src="/m26/assets/brand/2027/iberfit-isotipo-dorado.svg" alt="" aria-hidden="true"><p class="m26-eyebrow">Expediente de cliente</p><h2>${e(c.name)}</h2><p>${e(c.email||'')}</p></header>
