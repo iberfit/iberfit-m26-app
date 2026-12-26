@@ -17,7 +17,7 @@ test('person without training filters and service activation preserve the same r
   await expect(page.locator('[data-admin-client-id]')).toHaveCount(2);
   const commands=await page.evaluate(()=>globalThis.__IBERFIT_ADMIN_INTERACTION_QA__.commands());
   expect(commands[0].type).toBe('ADMIN_CLIENTE_CAMBIAR_SERVICIO');
-  expect(commands[0].payload).toEqual({clientId:'iri-person',status:'active'});
+  expect(commands[0].payload).toEqual({clientId:'iri-person',status:'active',expectedStatus:'none'});
   expect(errors).toEqual([]);
 });
 

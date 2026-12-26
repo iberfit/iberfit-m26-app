@@ -10,6 +10,7 @@ const paths=[
  'supabase/migrations/20261225235959_account_decommission_exact_capture_v3.sql',
  'qa/sql/account_decommission_canonical_transaction.sql'
 ];
+const guard=readFileSync(new URL('../../qa/sql/account_lifecycle_source_guard.sql',import.meta.url),'utf8');
 const inside=paths.map(path=>{
  const source=readFileSync(new URL('../../'+path,import.meta.url),'utf8');
  const starts=[...source.matchAll(/^begin;\s*$/gmi)];
@@ -17,4 +18,4 @@ const inside=paths.map(path=>{
  if(starts.length!==1||ends.length!==1||starts[0].index>ends[0].index)throw Error('ACCOUNT_LIFECYCLE_TRANSACTION_BOUNDARY:'+path);
  return source.replace(/^begin;\s*$/mi,'').replace(/^(commit|rollback);\s*$/mi,'');
 });
-process.stdout.write('begin;\nset local lock_timeout=\'5s\'; set local statement_timeout=\'30s\';\n'+inside.join('\n')+'\nrollback;\n');
+process.stdout.write('begin;\nset local lock_timeout=\'5s\'; set local statement_timeout=\'30s\';\n'+guard+'\n'+inside.join('\n')+'\nrollback;\n');
