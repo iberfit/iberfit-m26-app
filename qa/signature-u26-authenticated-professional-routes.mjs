@@ -424,6 +424,15 @@ async function auditCoachExpediente(page){
     },clientId);
     expect(receipt.correctClient,'WC01H exact selected client').toBe(true);
     expect(receipt.proof?.trusted,'WC01H physical input required').toBe(true);
+    if(receipt.proof?.elapsedMs>5000){
+      const timing=await page.evaluate(()=>{
+        const sink=globalThis.__IBERFIT_QA_AUTH_INPUT_EVENTS__;
+        return (Array.isArray(sink?.shellRouteTimings)?sink.shellRouteTimings:[])
+          .slice(-28).map(({phase,area,elapsedMs,atMs})=>({phase,area,elapsedMs,atMs}));
+      }).catch(()=>[]);
+      // Timing only, never the selected owner, history, body or credentials.
+      console.log('WC01H_SLOW_REAL_PAINT '+Math.round(receipt.proof.elapsedMs)+'ms '+JSON.stringify(timing));
+    }
     expect(receipt.proof?.elapsedMs,'WC01H available content or explicit history gate within 5s').toBeLessThanOrEqual(5000);
     return Object.freeze(receipt.proof);
   }finally{

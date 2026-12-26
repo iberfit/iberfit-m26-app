@@ -6,7 +6,7 @@ import {
   normalizeAppointmentStatus,
 } from '../domain/appointment.js';
 import { parseDateValue,reportCivilDate } from '../domain/civil-date.js';
-import {appointmentForSession,appointmentSessionId,clientSessionProjection,sessionIdOf,sessionRowsById} from '../rc39/session-policy.js';
+import {actorCanExecuteSession,appointmentForSession,appointmentSessionId,sessionIdOf,sessionReadyToStart,sessionRowsById} from '../rc39/session-policy.js';
 
 function clone(value) {
   return value == null ? value : structuredClone(value);
@@ -264,13 +264,17 @@ function indexedUpcomingAppointments(index, clientId, now, limit = 3) {
     .map(clone);
 }
 
-function executableAutonomousSessionAvailable(sessions, appointments, now) {
-  const bySession=sessionRowsById(appointments,appointmentSessionId);
-  return sessions.some((session) =>
-    clientSessionProjection(session,
-      appointmentForSession(bySession.get(sessionIdOf(session))||[],session),
-      now).canClientStart
-  );
+function executableAutonomousSessionAvailable(sessions, appointments) {
+  // canClientStart is precisely the intersection of the canonical ready
+  // and execution policies. Terminal/draft history needs neither appointment
+  // indexing nor a full presentation projection (visibility, dates, labels).
+  let bySession=null;
+  return sessions.some(session=>{
+    if(!sessionReadyToStart(session))return false;
+    bySession??=sessionRowsById(appointments,appointmentSessionId);
+    const appointment=appointmentForSession(bySession.get(sessionIdOf(session))||[],session);
+    return actorCanExecuteSession({role:'client',session,appointment});
+  });
 }
 
 function indexedClientHealthSummary(client, clientId, index, now) {
@@ -285,8 +289,7 @@ function indexedClientHealthSummary(client, clientId, index, now) {
   const appointments = indexedUpcomingAppointments(index, clientId, now, 3);
   const autonomousSessionReady = executableAutonomousSessionAvailable(
     indexedRows(index, 'sessions', clientId),
-    indexedRows(index, 'appointments', clientId),
-    now
+    indexedRows(index, 'appointments', clientId)
   );
 
   return {
@@ -342,7 +345,7 @@ export function clientHealthSummary(state, clientId = state?.selectedClientId, n
     },
     nextAppointment: appointments[0] || null,
     autonomousSessionReady: executableAutonomousSessionAvailable(
-      sessions, rowsForClient(state, 'appointments', clientId), now
+      sessions, rowsForClient(state, 'appointments', clientId)
     ),
   };
 }
