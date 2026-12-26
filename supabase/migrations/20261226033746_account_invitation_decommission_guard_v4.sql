@@ -81,9 +81,11 @@ begin
   perform public.iberfit_assert_global_role_mutation_scope_v65e(v_org,v_target);
   -- The binding RPC locks access before membership. Take the same access lock
   -- before the original command and validate scope before any revocation.
+  -- Include already-revoked rows: a concurrent Admin prepare may otherwise
+  -- reopen an invitation while the decommission receipt is being committed.
   for v_client in
     select a.client_id from public.client_access_v26 a
-    where a.auth_user_id=v_target and a.status<>'revocado'
+    where a.auth_user_id=v_target
     order by a.client_id for update
   loop
     perform public.iberfit_assert_client_org_scope_v65e(v_org,v_client::text);
