@@ -1,13 +1,19 @@
 // Coach Hoy uses the canonical, bounded upcoming projection as positive evidence.
 // Its absence is NOT proof that another appointment has elapsed.
 const id=value=>typeof value==='string'?value.trim():'';
-const confirmed=item=>String(item?.statusRaw||'').trim().toLowerCase()==='confirmada';
+// Legacy presentation projections may carry the canonical English status
+// in status instead of statusRaw. An explicit raw status always wins.
+const confirmed=item=>['confirmada','confirmed'].includes(String(item?.statusRaw??item?.status??'').trim().toLowerCase());
 
 function sameAppointment(today,future){
   if(!id(today?.id)||id(today.id)!==id(future?.id))return false;
   if(!confirmed(today)||!confirmed(future))return false;
-  if(!id(today.clientId)||id(today.clientId)!==id(future.clientId))return false;
-  if(id(today.sessionId)!==id(future.sessionId))return false;
+  const client=id(today.clientId),session=id(today.sessionId);
+  if(client!==id(future.clientId)||session!==id(future.sessionId))return false;
+  // Older Coach views omit both client IDs but retain the same bound session.
+  // Preserve that existing navigation contract; the start gateway still
+  // resolves and authorizes the actual session. Never accept a one-sided ID.
+  if(!client&&!session)return false;
   // Compact canonical projections expose date and revision. Never let
   // a contradictory occurrence promote a start action.
   if((today.date!=null||future.date!=null)&&today.date!==future.date)return false;

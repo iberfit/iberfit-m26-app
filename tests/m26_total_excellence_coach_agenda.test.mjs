@@ -68,3 +68,17 @@ test('paused client retains appointment and agenda navigation but not session en
  assert.match(html,/class="m26-primary-action" data-m26-area="agenda"/);
  assert.doesNotMatch(html,/data-workflow-action="start-published-session"|Preparar sesión/);
 });
+test('legacy confirmed display status preserves navigation while raw cancellation wins',()=>{
+ const legacy={id:'legacy',clientId:'b',status:'confirmed',title:'Cita histórica',dateLabel:'Hoy'};
+ assert.equal(projectCoachTodayAgenda([legacy],[{...legacy}]).next,legacy);
+ assert.equal(projectCoachTodayAgenda([legacy],[{...legacy,statusRaw:'cancelada'}]).next,null);
+ assert.match(renderHoyRoute(vm({appointments:[legacy],upcoming:[legacy]})),/Preparar sesión/);
+});
+test('legacy session-only projection preserves direct gateway without accepting one-sided owner or session',()=>{
+ const legacy={id:'legacy',sessionId:'s-legacy',statusRaw:'confirmada',title:'Cita histórica',dateLabel:'Hoy'};
+ assert.equal(projectCoachTodayAgenda([legacy],[{...legacy}]).canStart(legacy),true);
+ assert.match(renderHoyRoute(vm({clients:[],appointments:[legacy],upcoming:[legacy]})),/data-workflow-action="start-published-session" data-entity-id="s-legacy"/);
+ for(const patch of [{clientId:'b'},{sessionId:null},{sessionId:'other'}]){
+   assert.equal(projectCoachTodayAgenda([legacy],[{...legacy,...patch}]).canStart(legacy),false);
+ }
+});
