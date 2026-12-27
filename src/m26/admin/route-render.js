@@ -1,6 +1,6 @@
 import {renderIberfitIcon} from '../design/icons.js';
 import {appointmentModalityLabel,clientModalityLabel,normalizeAppointmentModality,normalizeClientModality} from '../domain/modality.js';
-import {deriveAdminOperationsTriage} from './operation-triage.js';
+import {deriveAdminOperationsTriage,partitionAdminOperations} from './operation-triage.js';
 import {deriveAdminAuditTimeline} from './audit-experience.js';
 import {businessOverview,renderBusinessReportContent} from './business-report.js';
 import {renderPosthogConsentPanel} from '../analytics/posthog-manual.js';
@@ -206,10 +206,23 @@ function renderOperations(vm){
   const summary=triage.summary;
   const create=vm.canManage?form('task-create',
     `<label>Prioridad<select name="priority"><option value="normal">Normal</option><option value="high">Alta</option><option value="critical">Crítica</option></select></label><label>Tipo<input name="taskType" value="manual_review" maxlength="80" required></label><label>Título<input name="title" maxlength="200" required placeholder="Qué requiere atención"></label><label>Detalle<textarea name="detail" maxlength="2000" placeholder="Contexto verificable para resolverla"></textarea></label>`,'Crear incidencia'):'';
-  const priorityTasks=triage.open.length>8?triage.open.slice(0,5):triage.open;
-  const laterTasks=triage.open.length>8?triage.open.slice(5):[];
+  const {priority,routine}=partitionAdminOperations(triage.open);
+  // Keep the initial work surface bounded, while identifying any hidden urgent
+  // work separately from the routine queue. All records retain their actions.
+  const compact=triage.open.length>8;
+  const priorityLimit=compact?5:priority.length;
+  const routineLimit=compact?Math.max(0,5-priority.length):routine.length;
+  const taskGroup=(items,limit,{key,label,moreLabel})=>{
+    if(!items.length)return '';
+    const first=items.slice(0,limit),rest=items.slice(limit);
+    const cards=rows=>rows.map(item=>operationItem(item,{canManage:vm.canManage})).join('');
+    return `<section class="m26-admin-operation-group" data-admin-operation-group="${key}" aria-labelledby="m26-operations-${key}-title"><header><h3 id="m26-operations-${key}-title">${e(label)}</h3><span>${items.length}</span></header>`
+      +(first.length?`<div class="m26-admin-operation-list">${cards(first)}</div>`:'')
+      +(rest.length?`<details class="m26-signature-session-archive m26-admin-operation-more" data-admin-operation-more><summary><span>${e(moreLabel)}</span> <strong>${rest.length}</strong></summary><div class="m26-admin-operation-list">${cards(rest)}</div></details>`:'')
+      +'</section>';
+  };
   const pending=triage.open.length
-    ?`<div class="m26-admin-operation-list">${priorityTasks.map((item)=>operationItem(item,{canManage:vm.canManage})).join('')}${laterTasks.length?`<details class="m26-signature-session-archive m26-admin-operation-more" data-admin-operation-more><summary>Ver otras ${laterTasks.length} incidencias abiertas</summary><div class="m26-admin-operation-list">${laterTasks.map((item)=>operationItem(item,{canManage:vm.canManage})).join('')}</div></details>`:''}</div>`
+    ?`<div class="m26-admin-operation-groups">${taskGroup(priority,priorityLimit,{key:'priority',label:'Incidencias prioritarias',moreLabel:'Ver otras incidencias prioritarias'})}${taskGroup(routine,routineLimit,{key:'routine',label:priority.length?'Otras incidencias abiertas':'Incidencias abiertas',moreLabel:routineLimit?'Ver otras incidencias abiertas':'Ver incidencias abiertas'})}</div>`
     :triage.unverifiedCount?empty('Sin incidencias abiertas verificadas','Hay registros que requieren comprobar su revisión antes de actuar.'):empty('Sin incidencias pendientes','No existen tareas operativas abiertas con los datos actuales.');
   const history=triage.history.length
     ?`<details class="m26-admin-operation-history"><summary>Historial de incidencias · ${summary.history}</summary><div class="m26-admin-operation-list">${triage.history.map((item)=>operationItem(item)).join('')}</div></details>`
@@ -276,7 +289,7 @@ function renderHome(vm){
   const triage=vm.operationTriage||deriveAdminOperationsTriage({
     tasks:vm.tasks||[],timeZone:vm.organization?.timezone||'America/Santiago',
   });
-  const urgent=triage.open.filter((item)=>item.priorityRank<=1||item.overdue||item.dueToday);
+  const {priority:urgent}=partitionAdminOperations(triage.open);
   const renderUrgentRow=(item)=>{
     const task=item.task||{};
     const context=[item.priorityLabel,item.overdue?'Vencida':item.dueToday?'Vence hoy':null,item.ownerLabel].filter(Boolean).join(' · ');

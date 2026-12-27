@@ -6,6 +6,17 @@ const str=(value)=>String(value??'').trim();
 const list=(value)=>Array.isArray(value)?value:[];
 const priority=(value)=>PRIORITIES[str(value).toLowerCase()]||PRIORITIES.normal;
 export function isOperationalTaskOpen(task){return !CLOSED.has(str(task?.status).toLowerCase());}
+// The same priority evidence drives the Home decision and the working queue.
+// Do not reclassify an ordinary task as urgent solely because it is visible.
+export function isAdminPriorityTask(item){
+  return item?.open!==false&&(item?.priorityRank===0||item?.priorityRank===1||item?.overdue===true||item?.dueToday===true);
+}
+export function partitionAdminOperations(open){
+  const priority=[],routine=[];
+  for(const item of list(open))(isAdminPriorityTask(item)?priority:routine).push(item);
+  return {priority,routine};
+}
+
 function validDateOnly(raw){
   if(!/^\d{4}-\d{2}-\d{2}$/u.test(raw))return null;
   const date=new Date(`${raw}T00:00:00.000Z`);

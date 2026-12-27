@@ -1,5 +1,5 @@
 import {trainingServiceStatusFrom} from '../domain/training-service.js';
-import {deriveAdminOperationsTriage} from './operation-triage.js';
+import {deriveAdminOperationsTriage,isAdminPriorityTask} from './operation-triage.js';
 import {evidenceNumber} from '../domain/evidence-signal.js';
 import {buildCoachWeeklyCapacity} from './coach-capacity.js';
 const KIND_RANK=Object.freeze({critical:0,warning:1,process:2,info:3,clear:4});
@@ -138,7 +138,7 @@ export function deriveAdminCommandCenter({clients=[],coaches=[],tasks=[],operati
 // same triaged evidence shown below it. Weekly occupancy is a lower bound.
 export function adminPrimaryDecision(commandCenter={},triage={},{canOpenAgenda=true}={}){
   const open=arr(triage?.open);
-  if(open.some(item=>item.priorityRank<=1||item.overdue||item.dueToday))
+  if(open.some(isAdminPriorityTask))
     return {area:'admin-operaciones',kind:'urgent',title:'Resolver incidencias prioritarias',detail:'Incidencias verificadas pendientes de decisión',label:'Ver incidencias'};
   if(triage?.unverifiedCount>0)
     return {area:'admin-operaciones',kind:'verification',title:'Verificar incidencias pendientes',detail:'Hay registros que necesitan revisión antes de actuar',label:'Ver incidencias'};
