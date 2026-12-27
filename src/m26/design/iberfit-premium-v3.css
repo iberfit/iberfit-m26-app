@@ -1932,7 +1932,7 @@
 
 /* U52 · Confirmed athletic performance is the hero data, never fake imagery. */
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-evidence{
- display:grid;gap:1rem;min-width:0;overflow:hidden;
+ display:grid;gap:1rem;min-width:0;
  padding:clamp(1rem,2.1vw,1.45rem);
  border:1px solid rgba(216,192,138,.25);
  border-radius:1.15rem;
@@ -2167,13 +2167,13 @@
   grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-fact{
-  min-height:105px;padding:1rem 1.05rem;gap:.45rem;
+  min-height:105px;padding:clamp(.55rem,1.4vw,1rem);gap:.45rem;
   border:0;border-inline-end:1px solid rgba(210,191,146,.14);
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-fact strong{
   font-family:var(--iberfit-font-family-ui,Inter,system-ui,sans-serif);
-  font-size:clamp(2.3rem,5vw,3.4rem);font-weight:660;line-height:1;
-  letter-spacing:-.065em;color:#F3E6CD;
+  font-size:clamp(1.65rem,3vw,2.5rem);font-weight:660;line-height:1.12;
+  letter-spacing:-.045em;color:#F3E6CD;overflow-wrap:anywhere;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-fact span{
   color:#CFD8CB;font-size:.83rem;line-height:1.35;
@@ -2224,6 +2224,11 @@
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-tick,
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-date{
   fill:#C6D2C6;font:600 11px/1 var(--iberfit-font-family-ui,Inter,system-ui,sans-serif);
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-period{
+  display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:.4rem 1rem;
+  color:#C6D2C6;font-size:.82rem;line-height:1.45;font-variant-numeric:tabular-nums;
+  margin:-.45rem 0 .65rem;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-source{
   display:block;color:#B8C7B8;font-size:.73rem;line-height:1.48;
@@ -2282,7 +2287,7 @@
 }
 @media(min-width:790px){
  .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-evidence:has(.m26-athletic-chart){
-   grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);
+   grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));
    align-items:start;gap:1.25rem;
  }
  .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-evidence:has(.m26-athletic-chart) .m26-athletic-evidence-head{
@@ -2313,7 +2318,7 @@
    border-inline-end:1px solid rgba(210,191,146,.14);
  }
  .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-fact strong{
-   font-size:clamp(2.05rem,10vw,2.65rem);
+   font-size:clamp(1.5rem,6vw,2.05rem);
  }
 }
 @media(max-width:359px){

@@ -1,5 +1,6 @@
 // U52 — only confirmed owner-scoped training and check-in data. No IRI synthesis.
 import {confirmedScheduledCompletion} from '../engagement/progress-continuity.js';
+import {parseCivilDate,reportCivilDate} from '../domain/civil-date.js';
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');
 const score=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=10;
 const whole=v=>Number.isSafeInteger(v)&&v>=0?v:null;
@@ -7,13 +8,13 @@ function dial(name,value){
  if(!score(value))return '';
  const circumference=Number((2*Math.PI*31).toFixed(2));
  const actual=Number((circumference*value/10).toFixed(2));
- return `<li class="m26-athletic-dial"><svg viewBox="0 0 80 80" role="img" aria-label="${esc(name)}: ${esc(value)} de 10" focusable="false"><circle class="m26-athletic-track" cx="40" cy="40" r="31"/><circle class="m26-athletic-value" cx="40" cy="40" r="31" stroke-dasharray="${actual} ${circumference}" transform="rotate(-90 40 40)"/><text x="40" y="46" text-anchor="middle">${esc(value)}</text></svg><strong>${esc(name)}</strong></li>`;
+ return `<li class="m26-athletic-dial"><svg viewBox="0 0 80 80" role="img" aria-label="${esc(name)}: ${esc(value)} de 10" focusable="false"><circle class="m26-athletic-track" cx="40" cy="40" r="31"/>${value===0?'':`<circle class="m26-athletic-value" cx="40" cy="40" r="31" stroke-dasharray="${actual} ${circumference}" transform="rotate(-90 40 40)"/>`}<text x="40" y="46" text-anchor="middle">${esc(value)}</text></svg><strong>${esc(name)}</strong></li>`;
 }
 function dateLabel(value){
  if(!value)return '';
- const date=new Date(value);
- if(!Number.isFinite(date.getTime()))return '';
- try{return new Intl.DateTimeFormat('es-CL',{day:'2-digit',month:'short',year:'numeric',timeZone:'America/Santiago'}).format(date);}catch{return '';}
+ const day=reportCivilDate(value);
+ if(!day)return '';
+ return new Intl.DateTimeFormat('es-CL',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z'));
 }
 // Every SVG point is a confirmed, strictly comparable completed execution.
 // The x axis is actual time, the y axis starts at zero. No smoothed curves,
@@ -24,10 +25,12 @@ function comparableVolumeChart(summary){
     typeof summary?.volumeDelta!=='number'||!Number.isFinite(summary.volumeDelta))return '';
  const series=input.map((p)=>{
    const raw=p?.date;
-   const d=typeof raw==='string'&&raw.trim()?new Date(raw):new Date(NaN);
+   const day=typeof raw==='string'?reportCivilDate(raw):null;
+   const civil=day&&parseCivilDate(raw);
+   const d=day?new Date(civil?day+'T00:00:00Z':raw):new Date(NaN);
    const time=d.getTime();
    const volume=p?.volume;
-   return {time,volume,date:Number.isFinite(time)?dateLabel(p.date):''};
+   return {time,volume,date:Number.isFinite(time)?dateLabel(raw):'',civil:!!civil,datetime:civil?day:Number.isFinite(time)?d.toISOString():''};
  });
  if(series.some(p=>!Number.isFinite(p.time)||typeof p.volume!=='number'||
     !Number.isFinite(p.volume)||p.volume<0)||series.some((p,i)=>i&&p.time<series[i-1].time))return '';
@@ -45,7 +48,7 @@ function comparableVolumeChart(summary){
  const area=`${x0},${y0} ${line} ${points[points.length-1].x},${y0}`;
  const dots=points.map((p,i)=>`${i===points.length-1?`<circle class="m26-athletic-chart-last-halo" cx="${p.x}" cy="${p.y}" r="8"/>`:''}<circle class="m26-athletic-chart-dot" cx="${p.x}" cy="${p.y}" r="${i===points.length-1?4.5:3}"><title>${esc(p.date)}: ${esc(p.volume)} kg × repeticiones</title></circle>`).join('');
  const timeFormat=new Intl.DateTimeFormat('es-CL',{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'America/Santiago'});
- const readings=points.map(p=>`<tr><td><time datetime="${esc(new Date(p.time).toISOString())}">${esc(p.date)} · ${esc(timeFormat.format(p.time))}</time></td><td>${esc(p.volume)}</td></tr>`).join('');
+ const readings=points.map(p=>`<tr><td><time datetime="${esc(p.datetime)}">${esc(p.date)}${p.civil?'':' · '+esc(timeFormat.format(p.time))}</time></td><td>${esc(p.volume)}</td></tr>`).join('');
  return `<figure class="m26-athletic-chart" data-verified-volume-chart>
    <figcaption><div><span class="m26-athletic-chart-kicker">FUERZA · REGISTROS COMPARABLES</span><strong>Volumen por sesión</strong></div><span class="m26-athletic-chart-last">Último <strong>${esc(Number(points[points.length-1].volume.toFixed(1)))}</strong> kg·rep</span><small>${series.length} ejecuciones confirmadas</small></figcaption>
    <svg viewBox="0 0 370 180" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Volumen confirmado, de ${esc(points[0].volume)} a ${esc(points[points.length-1].volume)} kg por repeticiones, con ${series.length} sesiones comparables" focusable="false">
@@ -60,9 +63,8 @@ function comparableVolumeChart(summary){
     <polygon class="m26-athletic-chart-area" points="${area}"/>
     <polyline class="m26-athletic-chart-line" points="${line}"/>
     ${dots}
-    <text class="m26-athletic-chart-date" x="${x0}" y="169">${esc(points[0].date)}</text>
-    <text class="m26-athletic-chart-date" x="${x1}" y="169" text-anchor="end">${esc(points[points.length-1].date)}</text>
    </svg>
+   <div class="m26-athletic-chart-period"><time datetime="${esc(points[0].datetime)}">${esc(points[0].date)}</time><time datetime="${esc(points[points.length-1].datetime)}">${esc(points[points.length-1].date)}</time></div>
    <small class="m26-athletic-chart-source">Carga registrada × repeticiones · kg·rep · escala desde cero. Solo ejercicios y variantes comparables.</small>
    <details class="m26-athletic-chart-readings" data-verified-volume-readings>
      <summary>Ver registros de la gráfica <span aria-hidden="true">(${points.length})</span></summary>
