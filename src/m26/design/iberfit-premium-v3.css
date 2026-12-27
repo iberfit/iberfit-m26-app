@@ -5343,3 +5343,31 @@
  .m26-client-directory-route .m26-directory-disclosure{padding:.55rem .65rem}
  .m26-client-directory-route .m26-directory-tools>.m26-onboarding>summary{padding:.55rem .65rem}
 }
+
+/* Coach Hoy — put the next confirmed occurrence on an operational reading axis.
+ * Keep neutral history cards and existing action handlers untouched. */
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda .m26-appointment-card{
+ display:flex;flex-wrap:wrap;align-items:flex-start;gap:.7rem 1rem;min-inline-size:0;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda .m26-appointment-card>div:first-child{
+ flex:1 1 12rem;min-inline-size:0;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda .m26-appointment-state{
+ flex:1 1 10rem;min-inline-size:0;max-inline-size:100%;justify-items:start;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda .m26-list-card-actions{
+ inline-size:100%;min-inline-size:0;max-inline-size:100%;justify-items:stretch;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda .m26-list-card-actions button{
+ min-block-size:44px;min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda .m26-list-card-actions small{text-align:start;overflow-wrap:anywhere}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda [data-coach-today-next="true"]{
+ border-inline-start:3px solid var(--iberfit-color-accent,#C5A059);
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda [data-coach-today-next="true"] .m26-eyebrow{
+ font-variant-numeric:tabular-nums;letter-spacing:0;font-weight:650;text-transform:none;
+}
+@media(forced-colors:active){
+ .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda [data-coach-today-next="true"]{border-inline-start-color:Highlight}
+}
