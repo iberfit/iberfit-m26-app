@@ -1,5 +1,8 @@
 // IBERFIT REAL TRAINING 360 · catalog-only ACTIVE PROD evidence, never a rollout grant.
-// Exact ledger refreshed after certified 2026-11-23 M1 U72/U60 atomic migration.
+// Exact ledger refreshed after certified 2026-12-26 Account Lifecycle V4 activation.
+// The historical 228-entry ledger remains intact; five authorized entries added.
+// Independent activation evidence confirmed candidate_ok and ledger_candidate.
+// This catalog evidence does not authorize backend promotion.
 // This read-only job rejects a missing active backend or widened ACL;
 // green NO-GO evidence never authorizes another release or full DR.
 // The Supabase Management read-only role cannot see RLS-protected business rows
@@ -9,14 +12,16 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {HASHES as ACTIVE_BACKEND_HASHES} from '../release/verify_backend_preactivated.mjs';
 export const PROD_REF='pjhmrhejsoofmouedavw';
-export const EXACT_LEDGER_SHA256='7ac3c83cd710606e939159da21a08e6313e508b707868c7ae486a96faee7de56';
-export const EXACT_LEDGER_TOTAL=228;
-export const EXACT_LEDGER_LATEST='20261123150735';
+export const EXACT_LEDGER_SHA256='5fa4da2cf9e4133e3e453255d52a996f7cbc78e10827066e2509486fec481495';
+export const EXACT_LEDGER_TOTAL=233;
+export const EXACT_LEDGER_LATEST='20261226033746';
 export const REQUIRED_VERSIONS=Object.freeze([
  '20260831163404','20260831164756','20260831164829','20260831170443',
  '20260901012307','20261017003320','20261025182000','20261025194000',
  '20261025203500','20261025210500','20261025223000','20261025231500',
  '20261025235500','20261104150000',
+ '20261224040000','20261225150000','20261225190000',
+ '20261225235959','20261226033746',
 ]);
 // No CTE, no RLS-protected table rows, no direct user-record query, no
 // application function calls (including public.iberfit_environment()).
@@ -94,9 +99,9 @@ export function certifyCurrentProductionBaseline(input,{sourceSha}={}){
   ||d.autonomous_calendar_md5!==ACTIVE_BACKEND_HASHES.autonomousCalendar
   ||d.u60_public_detail_md5!==ACTIVE_BACKEND_HASHES.detail)
   throw Error('PROD_BASELINE_ACTIVE_U72_U60_SOURCE_DRIFT');
- if(d.coach_prepare_md5!=='c6ce72f2333fbc369b66792b735dc8ef'
-  ||d.coach_bind_md5!=='c8bbd63ace0634a4b1ad5f444fdd0d98'
-  ||d.coach_finalize_md5!=='168dc6bd262169a58a6d9ff12558078d')
+ if(d.coach_prepare_md5!=='f8a635b6045458bd2e3ecf4e7e4bbba3'
+  ||d.coach_bind_md5!=='9f58f6c84519f9333cec6c4abba0755e'
+  ||d.coach_finalize_md5!=='362ed0831aac3cec45c62eeb55fd7459')
   throw Error('PROD_BASELINE_COACH_INVITATION_SOURCE_DRIFT');
  if(!/^[0-9a-f]{40}$/u.test(sourceSha||''))throw Error('PROD_BASELINE_SHA_INVALID');
  return Object.freeze({
