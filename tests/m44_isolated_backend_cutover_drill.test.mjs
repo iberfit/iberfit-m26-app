@@ -394,3 +394,20 @@ test('M44 local Docker helper forwards rollback SQL stdin instead of returning e
  assert.equal(previous.status,0,previous.stderr);
  assert.equal(previous.stdout,'');
 });
+
+test('Account Lifecycle V4 uses canonical catalog and ledger readback and never legacy rollback',()=>{
+ const start=s.indexOf('account_present="$(db psql');
+ const branch=s.indexOf('if [[ "$account_present" == 1 ]]; then',start);
+ const legacy=s.indexOf('if [[ "$coach_guard_installed" == 1 ]]; then',branch);
+ const finish=s.indexOf('after_coach=',legacy);
+ assert.ok(start>0&&branch>start&&legacy>branch&&finish>legacy);
+ const probe=s.slice(start,branch);
+ for(const version of ['20261224040000','20261225150000','20261225190000','20261225235959','20261226033746'])assert.ok(probe.includes(version));
+ for(const marker of ['accountCatalogReadbackSql','classifyAccountCatalog','BEGIN READ ONLY;','ACCOUNT_V4_CATALOG_OR_LEDGER_DRIFT','ACCOUNT_STATE_READ_FAILED'])assert.ok(probe.includes(marker));
+ const active=s.slice(branch,legacy);
+ assert.ok(active.includes('verify_account_v4'));
+ assert.ok(active.includes('ACCOUNT_V4_COACH_GUARD_MISSING'));
+ assert.doesNotMatch(active,/apply COACH_|DROP FUNCTION|DELETE FROM/u);
+ assert.ok(s.slice(finish).includes('M44_ACCOUNT_V4_FINAL_CATALOG_PRESERVED_ONLY'));
+ assert.equal(spawnSync('bash',['-n',file],{encoding:'utf8'}).status,0);
+});

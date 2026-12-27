@@ -410,6 +410,32 @@ coach_guard_installed="$(db psql -X -t -A -v ON_ERROR_STOP=1 -c \
  2>"$out/coach-install-state.log")" || fail COACH_INSTALL_STATE_UNAVAILABLE
 [[ "$coach_guard_installed" == 0 || "$coach_guard_installed" == 1 ]] ||
  fail COACH_INSTALL_STATE_INVALID
+# Any lifecycle ledger entry or new function requires the complete V4 proof.
+# Never send a partial or active lifecycle snapshot through legacy rollback.
+account_present="$(db psql -X -q -t -A -v ON_ERROR_STOP=1 -c "SELECT (
+ EXISTS(SELECT 1 FROM supabase_migrations.schema_migrations WHERE version IN
+ ('20261224040000','20261225150000','20261225190000','20261225235959','20261226033746'))
+ OR to_regprocedure('public.iberfit_admin_decommission_user_v1_pre_lifecycle(jsonb,jsonb)') IS NOT NULL
+ OR to_regprocedure('public.iberfit_reconcile_confirmed_account_decommission_v1()') IS NOT NULL
+ OR to_regprocedure('public.iberfit_account_invitation_v4_preflight()') IS NOT NULL
+ OR to_regprocedure('public.iberfit_account_invitation_identity_retired_v1(uuid)') IS NOT NULL
+ )::int;" 2>"$out/account-state-private.log")" || fail ACCOUNT_STATE_READ_FAILED
+[[ "$account_present" == 0 || "$account_present" == 1 ]] || fail ACCOUNT_STATE_INVALID
+verify_account_v4(){
+ local query observed
+ query="$(node --input-type=module -e "import {accountCatalogReadbackSql} from './scripts/ops/account-lifecycle-activation-evidence.mjs'; process.stdout.write('SELECT row_to_json(r) FROM ('+accountCatalogReadbackSql()+') r;')" 2>"$out/account-query-private.log")" ||
+  fail ACCOUNT_QUERY_BUILD_FAILED
+ observed="$(db psql -X -q -t -A -v ON_ERROR_STOP=1 -c 'BEGIN READ ONLY;' -c "$query" -c 'ROLLBACK;' 2>"$out/account-readback-private.log")" ||
+  fail ACCOUNT_READBACK_FAILED
+ if ! printf '%s' "$observed" | node --input-type=module -e "import {readFileSync} from 'node:fs'; import {classifyAccountCatalog} from './scripts/ops/account-lifecycle-activation-evidence.mjs'; if(classifyAccountCatalog([JSON.parse(readFileSync(0,'utf8'))])!=='candidate') process.exit(1);" >"$out/account-classification-private.log" 2>&1; then
+  fail ACCOUNT_V4_CATALOG_OR_LEDGER_DRIFT
+ fi
+}
+if [[ "$account_present" == 1 ]]; then
+ [[ "$coach_guard_installed" == 1 ]] || fail ACCOUNT_V4_COACH_GUARD_MISSING
+ verify_account_v4
+ echo M44_ACCOUNT_V4_ACTIVE_RESTORE_VERIFIED_NO_LEGACY_ROLLBACK_ONLY
+else
 if [[ "$coach_guard_installed" == 1 ]]; then
  check_sql COACH_PREINSTALLED_SOURCE "SELECT (
   md5(pg_get_functiondef('public.iberfit_admin_client_invitation_prepare_v26(uuid,text)'::regprocedure))='c6ce72f2333fbc369b66792b735dc8ef'
@@ -443,6 +469,7 @@ else
   AND md5(pg_get_functiondef('public.iberfit_admin_client_invitation_finalize_v26(uuid,text,text,text)'::regprocedure))='66743cf255b81523a4733b63d1c98fc0'
  )::int;"
  echo M44_ISOLATED_COACH_ROLLBACK_REHEARSAL_VERIFIED_ONLY
+fi
 fi
 after_coach="$(db psql -X -t -A -v ON_ERROR_STOP=1 -c \
  "SELECT md5(pg_get_functiondef('public.iberfit_admin_client_invitation_finalize_v26(uuid,text,text,text)'::regprocedure));" \
@@ -540,6 +567,10 @@ else
   # Later releases are not forced through an obsolete V46 installer.
   # Existing recovery checks still run; do not claim a V48 proof on drift.
   echo 'M44_V48_LEGACY_BASELINE_NOT_APPLICABLE_NO_NEW_PROOF'
+fi
+if [[ "$account_present" == 1 ]]; then
+ verify_account_v4
+ echo M44_ACCOUNT_V4_FINAL_CATALOG_PRESERVED_ONLY
 fi
 # In the active lane, no U72 schema rollback is claimed; all restored roles,
 # RLS, dated functions and their real grants must match the protected source.
