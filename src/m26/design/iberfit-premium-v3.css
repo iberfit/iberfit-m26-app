@@ -5388,3 +5388,28 @@
  font-size:clamp(1.25rem,4vw,1.65rem);line-height:1.15;
  font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--iberfit-color-text-primary);
 }
+
+/* Client strength evidence: compact chronological comparison, not a new
+ * score or a diagnosis. Keep exact measurements available below it. */
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison{
+ margin-block-start:.85rem;padding-block-start:.7rem;border-block-start:1px solid var(--iberfit-color-border-strong);
+ min-inline-size:0;color:var(--iberfit-color-text-secondary);
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison dl{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));
+ gap:.55rem 1rem;margin:0 0 .45rem;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison dl>div{min-inline-size:0;overflow-wrap:anywhere}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison dt{font-size:.78rem;line-height:1.4}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison dd{
+ margin:.2rem 0 0;font-size:.82rem;line-height:1.45;font-variant-numeric:tabular-nums;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison dd>strong{
+ font-size:1.1rem;font-weight:700;color:var(--iberfit-color-text-primary);
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison dd>small{display:block}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison>small,
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-zero{font-size:.8rem;line-height:1.5;margin:0}
+@media(forced-colors:active){
+ .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison{border-block-start-color:CanvasText;color:CanvasText}
+}
