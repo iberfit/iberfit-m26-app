@@ -1,4 +1,5 @@
 import { scoreIriPerformance } from '../norms/iri-scoring.js';
+import {measuredNumber} from './iri-report-measurements.js';
 import { validateIriProfile } from './iri-profile.js';
 import { coreDomainCoverage as firstSessionCoreDomainCoverage } from './iri-first-session.js';
 
@@ -10,11 +11,11 @@ const REQUIRED = [
 const NORM_ENGINE_VERSION = 'iri-norms-2026.10-v2';
 
 function finite(value) {
-  return value !== null && value !== '' && Number.isFinite(Number(value));
+  return measuredNumber(value)!==null;
 }
 
 function hasObjectiveMeasurement(value) {
-  if (finite(value)) return Number(value) >= 0;
+  if (finite(value)) return measuredNumber(value) >= 0;
   if (!value || typeof value !== 'object') return false;
   return Object.values(value).some(hasObjectiveMeasurement);
 }
@@ -96,7 +97,7 @@ export function computeDeltaFc(finalHr, oneMinuteHr) {
   if (!finite(finalHr) || !finite(oneMinuteHr)) {
     throw new Error('M26_IRI_HR_REQUIRED');
   }
-  return Number(finalHr) - Number(oneMinuteHr);
+  return measuredNumber(finalHr) - measuredNumber(oneMinuteHr);
 }
 
 export function validateIriDraft(draft = {}) {

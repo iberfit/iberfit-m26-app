@@ -1,7 +1,5 @@
-function finite(value){
-  const n=Number(value);
-  return Number.isFinite(n)?n:null;
-}
+import {measuredNumber} from './iri-report-measurements.js';
+const finite=measuredNumber;
 function text(value,max=500){
   return String(value??'').replace(/\s+/gu,' ').trim().slice(0,max);
 }
@@ -38,8 +36,8 @@ export function buildIriPhotogrammetryDecisionSupport({measurements={},quality={
   const add=(finding)=>findings.push(Object.freeze(finding));
 
   if(sameSignedDirection(byId['front.shoulderTilt']?.value,byId['back.shoulderTilt']?.value)){
-    const front=Number(Math.abs(byId['front.shoulderTilt'].value).toFixed(1));
-    const back=Number(Math.abs(byId['back.shoulderTilt'].value).toFixed(1));
+    const front=Number(Math.abs(finite(byId['front.shoulderTilt'].value)).toFixed(1));
+    const back=Number(Math.abs(finite(byId['back.shoulderTilt'].value)).toFixed(1));
     add({
       id:'shoulder-tilt-reproduced',
       domain:'postural_geometry',
@@ -52,7 +50,7 @@ export function buildIriPhotogrammetryDecisionSupport({measurements={},quality={
   }
 
   if(sameSignedDirection(byId['front.pelvisTilt']?.value,byId['back.pelvisTilt']?.value)){
-    const evidence=[`Frontal ${Math.abs(byId['front.pelvisTilt'].value).toFixed(1)}°`,`Posterior ${Math.abs(byId['back.pelvisTilt'].value).toFixed(1)}°`];
+    const evidence=[`Frontal ${Math.abs(finite(byId['front.pelvisTilt'].value)).toFixed(1)}°`,`Posterior ${Math.abs(finite(byId['back.pelvisTilt'].value)).toFixed(1)}°`];
     const movementSupport=meaningful(squat?.lateralShift)||meaningful(squat?.knees)||meaningful(squat?.trunk);
     if(movementSupport)evidence.push('La sentadilla contiene una observación de control/compensación');
     add({
