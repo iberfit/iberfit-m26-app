@@ -62,6 +62,12 @@ SELECT jsonb_build_object(
 // Account activation changes exactly these three previously attested functions.
 export const ACCOUNT_SQL=SQL.replace('coalesce(md5(pg_get_functiondef(p.oid))=e.hash,false) as hash_ok',
  'coalesce(CASE e.signature '+Object.entries(accountInvitationBodyHashes).map(([sig,digest])=>"WHEN 'public."+sig+"' THEN encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='"+digest+"'").join(' ')+' ELSE md5(pg_get_functiondef(p.oid))=e.hash END,false) as hash_ok');
+export function selectAccountContract(catalog,{activation=false}={}){
+ const state=classifyAccountCatalog(catalog);
+ if(activation&&state!=='candidate')
+   throw Error('ACCOUNT_RELEASE_CATALOG_NOT_ACTIVE');
+ return state==='candidate'?ACCOUNT_SQL:SQL;
+}
 export function certifyAlreadyActiveBackend(raw,edge,{gx350=false,prodProof=null,stable=false,signatureReportProof=null}={}){
  const rows=Array.isArray(raw)?raw:raw?.result;
  if(!Array.isArray(rows)||rows.length!==1||!rows[0]?.report)
@@ -109,13 +115,11 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
  }else{
   try{
    const signature=verifySignatureReportScope({sourceSha:process.env.SOURCE_SHA,expectedPreviousLiveSha:process.env.EXPECTED_PREVIOUS_LIVE_SHA});
-   if(signature?.accountLifecycle){
-    const catalog=await management('https://api.supabase.com/v1/projects/'+PROJECT+'/database/query/read-only',token,'POST',{query:accountCatalogReadbackSql()});
-    if(classifyAccountCatalog(catalog)!=='candidate')throw Error('ACCOUNT_RELEASE_CATALOG_NOT_ACTIVE');
-   }
+   const catalog=await management('https://api.supabase.com/v1/projects/'+PROJECT+'/database/query/read-only',token,'POST',{query:accountCatalogReadbackSql()});
+   const activeSql=selectAccountContract(catalog,{activation:signature?.accountLifecycle===true});
    const [sql,edge]=await Promise.all([
     management('https://api.supabase.com/v1/projects/'+PROJECT+'/database/query/read-only',
-      token,'POST',{query:signature?.accountLifecycle?ACCOUNT_SQL:SQL}),
+      token,'POST',{query:activeSql}),
     management('https://api.supabase.com/v1/projects/'+PROJECT+'/functions',token,'GET'),
    ]);
    const gx350=gx350SourceScope({sourceSha:process.env.SOURCE_SHA,expectedPreviousLiveSha:process.env.EXPECTED_PREVIOUS_LIVE_SHA});
