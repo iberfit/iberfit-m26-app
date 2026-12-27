@@ -5371,3 +5371,20 @@
 @media(forced-colors:active){
  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda [data-coach-today-next="true"]{border-inline-start-color:Highlight}
 }
+
+/* Dated workout: the confirmed clock belongs beside status, before exercise
+ * instructions and forms. No sticky surface or additional clock lifecycle. */
+[data-u60-workout] .m26-dated-workout-status{
+ display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
+ gap:.55rem 1rem;min-inline-size:0;
+}
+[data-u60-workout] .m26-dated-workout-status>p{margin:0;min-inline-size:0;overflow-wrap:anywhere}
+[data-u60-workout] .m26-dated-active-clock{
+ flex:0 1 auto;display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .65rem;
+ color:var(--iberfit-color-text-secondary);
+}
+[data-u60-workout] .m26-dated-active-clock>span{font-size:.8125rem}
+[data-u60-workout] .m26-dated-active-clock>strong{
+ font-size:clamp(1.25rem,4vw,1.65rem);line-height:1.15;
+ font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--iberfit-color-text-primary);
+}
