@@ -2398,3 +2398,31 @@ html:has(.m26-shell[data-m26-role="admin"] form[data-client-create-wizard]){
   .m26-admin-availability-editor summary::marker{color:CanvasText}
   .m26-admin-availability-editor :is(summary,input,select,button):focus-visible{outline-color:Highlight}
 }
+
+/* Operational work queue: one visual axis, priority before routine. */
+.m26-admin-operations .m26-admin-operation-groups{display:grid;gap:1.2rem;min-inline-size:0}
+.m26-admin-operations .m26-admin-operation-group{display:grid;gap:.65rem;min-inline-size:0}
+.m26-admin-operations .m26-admin-operation-group>header{
+ display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;
+ gap:.35rem .75rem;min-inline-size:0;padding-block-end:.45rem;
+ border-block-end:1px solid var(--iberfit-color-border,rgba(197,160,89,.18));
+}
+.m26-admin-operations .m26-admin-operation-group>header h3{
+ margin:0;font-size:1rem;line-height:1.4;overflow-wrap:anywhere;
+}
+.m26-admin-operations .m26-admin-operation-group>header>span{
+ font-variant-numeric:tabular-nums;font-weight:650;color:var(--iberfit-color-text-secondary);
+}
+.m26-admin-operations [data-admin-operation-group="priority"]>header{
+ border-block-end-color:var(--iberfit-color-accent-strong,#c5a059);
+}
+.m26-admin-operations .m26-admin-operation-more>summary{
+ min-block-size:48px;min-inline-size:0;white-space:normal;overflow-wrap:anywhere;
+}
+.m26-admin-operations .m26-admin-operation-more>summary:focus-visible{
+ outline:3px solid var(--iberfit-color-focus);outline-offset:3px;
+}
+@media(forced-colors:active){
+ .m26-admin-operations [data-admin-operation-group="priority"]>header{border-block-end-color:Highlight}
+ .m26-admin-operations .m26-admin-operation-more>summary:focus-visible{outline-color:Highlight}
+}

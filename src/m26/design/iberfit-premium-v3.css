@@ -1932,7 +1932,7 @@
 
 /* U52 · Confirmed athletic performance is the hero data, never fake imagery. */
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-evidence{
- display:grid;gap:1rem;min-width:0;overflow:hidden;
+ display:grid;gap:1rem;min-width:0;
  padding:clamp(1rem,2.1vw,1.45rem);
  border:1px solid rgba(216,192,138,.25);
  border-radius:1.15rem;
@@ -2167,13 +2167,13 @@
   grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-fact{
-  min-height:105px;padding:1rem 1.05rem;gap:.45rem;
+  min-height:105px;padding:clamp(.55rem,1.4vw,1rem);gap:.45rem;
   border:0;border-inline-end:1px solid rgba(210,191,146,.14);
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-fact strong{
   font-family:var(--iberfit-font-family-ui,Inter,system-ui,sans-serif);
-  font-size:clamp(2.3rem,5vw,3.4rem);font-weight:660;line-height:1;
-  letter-spacing:-.065em;color:#F3E6CD;
+  font-size:clamp(1.65rem,3vw,2.5rem);font-weight:660;line-height:1.12;
+  letter-spacing:-.045em;color:#F3E6CD;overflow-wrap:anywhere;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-fact span{
   color:#CFD8CB;font-size:.83rem;line-height:1.35;
@@ -2224,6 +2224,11 @@
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-tick,
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-date{
   fill:#C6D2C6;font:600 11px/1 var(--iberfit-font-family-ui,Inter,system-ui,sans-serif);
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-period{
+  display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:.4rem 1rem;
+  color:#C6D2C6;font-size:.82rem;line-height:1.45;font-variant-numeric:tabular-nums;
+  margin:-.45rem 0 .65rem;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-source{
   display:block;color:#B8C7B8;font-size:.73rem;line-height:1.48;
@@ -2282,7 +2287,7 @@
 }
 @media(min-width:790px){
  .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-evidence:has(.m26-athletic-chart){
-   grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);
+   grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));
    align-items:start;gap:1.25rem;
  }
  .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-evidence:has(.m26-athletic-chart) .m26-athletic-evidence-head{
@@ -2313,7 +2318,7 @@
    border-inline-end:1px solid rgba(210,191,146,.14);
  }
  .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-fact strong{
-   font-size:clamp(2.05rem,10vw,2.65rem);
+   font-size:clamp(1.5rem,6vw,2.05rem);
  }
 }
 @media(max-width:359px){
@@ -5337,4 +5342,74 @@
  .m26-client-directory-route .m26-directory-tools>#m26-directory-priorities{grid-column:1/-1}
  .m26-client-directory-route .m26-directory-disclosure{padding:.55rem .65rem}
  .m26-client-directory-route .m26-directory-tools>.m26-onboarding>summary{padding:.55rem .65rem}
+}
+
+/* Coach Hoy — put the next confirmed occurrence on an operational reading axis.
+ * Keep neutral history cards and existing action handlers untouched. */
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda .m26-appointment-card{
+ display:flex;flex-wrap:wrap;align-items:flex-start;gap:.7rem 1rem;min-inline-size:0;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda .m26-appointment-card>div:first-child{
+ flex:1 1 12rem;min-inline-size:0;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda .m26-appointment-state{
+ flex:1 1 10rem;min-inline-size:0;max-inline-size:100%;justify-items:start;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda .m26-list-card-actions{
+ inline-size:100%;min-inline-size:0;max-inline-size:100%;justify-items:stretch;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda .m26-list-card-actions button{
+ min-block-size:44px;min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda .m26-list-card-actions small{text-align:start;overflow-wrap:anywhere}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda [data-coach-today-next="true"]{
+ border-inline-start:3px solid var(--iberfit-color-accent,#C5A059);
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda [data-coach-today-next="true"] .m26-eyebrow{
+ font-variant-numeric:tabular-nums;letter-spacing:0;font-weight:650;text-transform:none;
+}
+@media(forced-colors:active){
+ .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-agenda [data-coach-today-next="true"]{border-inline-start-color:Highlight}
+}
+
+/* Dated workout: the confirmed clock belongs beside status, before exercise
+ * instructions and forms. No sticky surface or additional clock lifecycle. */
+[data-u60-workout] .m26-dated-workout-status{
+ display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
+ gap:.55rem 1rem;min-inline-size:0;
+}
+[data-u60-workout] .m26-dated-workout-status>p{margin:0;min-inline-size:0;overflow-wrap:anywhere}
+[data-u60-workout] .m26-dated-active-clock{
+ flex:0 1 auto;display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .65rem;
+ color:var(--iberfit-color-text-secondary);
+}
+[data-u60-workout] .m26-dated-active-clock>span{font-size:.8125rem}
+[data-u60-workout] .m26-dated-active-clock>strong{
+ font-size:clamp(1.25rem,4vw,1.65rem);line-height:1.15;
+ font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--iberfit-color-text-primary);
+}
+
+/* Client strength evidence: compact chronological comparison, not a new
+ * score or a diagnosis. Keep exact measurements available below it. */
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison{
+ margin-block-start:.85rem;padding-block-start:.7rem;border-block-start:1px solid var(--iberfit-color-border-strong);
+ min-inline-size:0;color:var(--iberfit-color-text-secondary);
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison dl{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));
+ gap:.55rem 1rem;margin:0 0 .45rem;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison dl>div{min-inline-size:0;overflow-wrap:anywhere}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison dt{font-size:.78rem;line-height:1.4}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison dd{
+ margin:.2rem 0 0;font-size:.82rem;line-height:1.45;font-variant-numeric:tabular-nums;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison dd>strong{
+ font-size:1.1rem;font-weight:700;color:var(--iberfit-color-text-primary);
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison dd>small{display:block}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison>small,
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-zero{font-size:.8rem;line-height:1.5;margin:0}
+@media(forced-colors:active){
+ .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison{border-block-start-color:CanvasText;color:CanvasText}
 }

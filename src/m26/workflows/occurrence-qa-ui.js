@@ -56,6 +56,9 @@ export function syncDatedClockNode(node,at=Date.now()){
   if(node.textContent!==time)node.textContent=time;
   return running;
 }
+export function renderDatedActiveClock(view,at=Date.now()){
+  return (view?.startedAt&&!(view.phase==='completed'&&view.completionSummary?.activeMs!=null)?'<p class="m26-dated-active-clock"><span>Tiempo activo confirmado</span><strong role="timer" aria-live="off" data-u60-clock-start="'+escape(view.activeSince||view.startedAt)+'" data-u60-active-since="'+escape(view.activeSince||'')+'" data-u60-accumulated-ms="'+escape(view.accumulatedActiveMs||0)+'" data-u60-paused="'+(view.executionStatus==='paused'?'true':'false')+'" data-u60-execution-status="'+escape(view.executionStatus||'')+'">'+escape(formatDatedElapsed(executionElapsedMs({status:view.executionStatus,activeSince:view.activeSince,accumulatedActiveMs:view.accumulatedActiveMs},at)))+'</strong></p>':'');
+}
 export function renderDatedCompletionSummary(view){
   const summary=view?.completionSummary;
   if(view?.phase!=='completed'||view.busy===true||view.error||view.hasUncertain||view.unsavedWork||!summary)return '';
@@ -661,10 +664,9 @@ export function createDatedOccurrenceQaUi({
         ?'<button type="button" class="m26-primary-action" data-iberdates-action="u60-retry-complete">Confirmar finalización pendiente en servidor</button>':'';
       body='<section class="m26-panel" data-u60-workout data-u60-phase="'+escape(phase)+'"'+
         (phaseState.loading?' aria-busy="true"':'')+'><h3>Fecha independiente</h3>'+
-        summary+(phaseState.loading?'<p class="m26-field-help">Verificando autorización, fecha y estado con el servidor. Todavía no se ha iniciado ningún entrenamiento.</p>':'')+
+        '<div class="m26-dated-workout-status">'+summary+renderDatedActiveClock(view)+'</div>'+(phaseState.loading?'<p class="m26-field-help">Verificando autorización, fecha y estado con el servidor. Todavía no se ha iniciado ningún entrenamiento.</p>':'')+
         renderDatedCompletionSummary(view)+stepMarkup+stepMedia+buttons+pauseControls+recordForm+
         (plateKey?renderDatedPlateTool(view,scope.role,exercise):'')+feedbackForm+save+retryComplete+
-        (view.startedAt&&!(phase==='completed'&&view.completionSummary?.activeMs!=null)?'<p class="m26-field-help">Tiempo activo confirmado · <strong role="timer" aria-live="off" data-u60-clock-start="'+escape(view.activeSince||view.startedAt)+'" data-u60-active-since="'+escape(view.activeSince||'')+'" data-u60-accumulated-ms="'+escape(view.accumulatedActiveMs||0)+'" data-u60-paused="'+(view.executionStatus==='paused'?'true':'false')+'" data-u60-execution-status="'+escape(view.executionStatus||'')+'">'+escape(formatDatedElapsed(executionElapsedMs({status:view.executionStatus,activeSince:view.activeSince,accumulatedActiveMs:view.accumulatedActiveMs})))+'</strong></p>':'')+
         '<p role="alert" data-u60-input-warning hidden></p>'+
         (phase==='active'&&['active','awaiting_feedback','paused'].includes(view.executionStatus)
           ?'<button type="button" data-iberdates-action="u60-save-close">Guardar y salir</button>'

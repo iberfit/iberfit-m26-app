@@ -1,4 +1,10 @@
 export const ADMIN_SURFACE_ROWS=Object.freeze([
+ ["Incidencias prioritarias","Priority incidents","Incidents prioritaires","Ocorrências prioritárias"],
+ ["Otras incidencias abiertas","Other open incidents","Autres incidents ouverts","Outras ocorrências abertas"],
+ ["Incidencias abiertas","Open incidents","Incidents ouverts","Ocorrências abertas"],
+ ["Ver otras incidencias abiertas","View other open incidents","Voir les autres incidents ouverts","Ver outras ocorrências abertas"],
+ ["Ver incidencias abiertas","View open incidents","Voir les incidents ouverts","Ver ocorrências abertas"],
+
  ["El servicio cambió desde que abriste esta ficha. Actualízala y confirma el estado antes de guardar.","The service changed since you opened this record. Refresh it and confirm its status before saving.","Le service a changé depuis l’ouverture de cette fiche. Actualisez-la et confirmez son état avant d’enregistrer.","O serviço mudou desde que abriu esta ficha. Atualize-a e confirme o estado antes de guardar."],
  ["Guardar cambio de servicio","Save service change","Enregistrer le changement de service","Guardar alteração do serviço"],
  ["Configurar disponibilidad","Configure availability","Configurer la disponibilité","Configurar disponibilidade"],

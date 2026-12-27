@@ -1,4 +1,13 @@
 export const ROUTE_SURFACE_ROWS_E=Object.freeze([
+  ["Medias de volumen por grupo de sesiones","Average volume by session group","Volumes moyens par groupe de séances","Volume médio por grupo de sessões"],
+  ["Media del grupo anterior","Previous group average","Moyenne du groupe précédent","Média do grupo anterior"],
+  ["Media del grupo reciente","Recent group average","Moyenne du groupe récent","Média do grupo recente"],
+  ["Sin porcentaje: la media del grupo anterior es cero.","No percentage: the previous group average is zero.","Pas de pourcentage : la moyenne du groupe précédent est nulle.","Sem percentagem: a média do grupo anterior é zero."],
+  ["La variación compara las medias de dos grupos cronológicos de sesiones.","The change compares averages from two chronological groups of sessions.","La variation compare les moyennes de deux groupes chronologiques de séances.","A variação compara médias de dois grupos cronológicos de sessões."],
+  ["Registros mostrados","Records shown","Données affichées","Registos apresentados"],
+  ["ejecuciones confirmadas","confirmed workouts","séances confirmées","treinos confirmados"],
+  ["Los registros mostrados son cero.","All displayed records are zero.","Les données affichées sont toutes nulles.","Os registos apresentados são todos zero."],
+
   ["Necesitamos dos exposiciones confirmadas con variante, material, lateralidad y base de carga registrados y compatibles. El historial sigue disponible sin convertir datos ausentes en cero. Siguiente paso: registra otra exposición confirmada con la misma señal y su contexto.","Two confirmed exposures with compatible recorded variant, equipment, side and load basis are needed. History remains available without turning missing data into zero. Next step: record another confirmed exposure with the same signal and its context.","Deux expositions confirmées avec variante, matériel, latéralité et base de charge enregistrés et compatibles sont nécessaires. L’historique reste disponible sans transformer les données manquantes en zéros. Prochaine étape : enregistrez une autre exposition confirmée avec le même signal et son contexte.","São necessárias duas exposições confirmadas com variante, material, lateralidade e base de carga registados e compatíveis. O histórico continua disponível sem transformar dados ausentes em zero. Próximo passo: registe outra exposição confirmada com o mesmo sinal e o seu contexto."],
   ["Volumen registrado parcial","Partial recorded volume","Volume enregistré partiel","Volume registado parcial"],
   ["Volumen registrado","Recorded volume","Volume enregistré","Volume registado"],

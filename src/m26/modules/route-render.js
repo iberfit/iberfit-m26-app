@@ -5,6 +5,7 @@ import {renderProposalRecovery} from '../intelligence/proposal-ui.js';
 import {renderProtectedRecoveryReview} from '../workflows/protected-recovery-review-ui.js';
 import {renderCommunicationRoute} from '../communication/route-render.js';
 import {coachPriorityTaskKey} from '../experience/coach-cockpit.js';
+import {projectCoachTodayAgenda} from '../experience/coach-today-agenda.js';
 import {areaAllowedForRole} from '../shell/navigation.js';
 import {buildCoachFollowUpPlan} from '../engagement/adherence-engine.js';
 import {renderAdminRoute} from '../admin/route-render.js';
@@ -113,7 +114,7 @@ function clientOperationDisclosure(operations={}){
     +'<button type="button" data-m26-area="ajustes">'+escapeHtml(tx('Consultar sincronización'))+'</button></div>'
     +'</details>';
 }
-function appointmentCard(item,{canManage=false,canStartSession=false,canCancel=false}={}) {
+function appointmentCard(item,{canManage=false,canStartSession=false,canCancel=false,coachTodayPriority=false}={}) {
   const detail=[item.modality,item.location]
     .filter(Boolean)
     .filter((value,index,list)=>list.indexOf(value)===index)
@@ -135,7 +136,7 @@ function appointmentCard(item,{canManage=false,canStartSession=false,canCancel=f
     ?`<details class="m26-publication-confirm" data-appointment-cancel><summary>Cancelar esta cita</summary><label>Motivo de cancelación<textarea data-appointment-cancel-reason maxlength="1000" minlength="3" required></textarea></label><button type="button" data-workflow-action="cancel-appointment" data-entity-id="${escapeHtml(item.id)}">Confirmar cancelación</button><small>La cancelación no borra el historial. Las fechas independientes se gestionan por su ejecución individual.</small></details>`
     :'';
   const controls=primary+cancellation;
-  return `<article class="m26-list-card m26-appointment-card"><div><p class="m26-eyebrow">${escapeHtml(item.dateLabel)}</p><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(detail||'Modalidad pendiente de definir')}</p></div><div class="m26-appointment-state">${badge(item.status,/confirm|realiz|complet/i.test(item.status)?'success':'neutral')}${controls}</div></article>`;
+  return `<article class="m26-list-card m26-appointment-card"${coachTodayPriority?' data-coach-today-next="true"':''}><div><p class="m26-eyebrow">${escapeHtml(item.dateLabel)}</p><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(detail||'Modalidad pendiente de definir')}</p></div><div class="m26-appointment-state">${badge(item.status,/confirm|realiz|complet/i.test(item.status)?'success':'neutral')}${controls}</div></article>`;
 }
 function clientIriState(client={}) {
   if (client?.iri?.confirmed===true) return 'completed';
@@ -307,9 +308,9 @@ function renderCoachHoyRoute(vm) {
   // Today's agenda deliberately includes completed earlier appointments.
   // Never promote one of those as the "next session". Only the confirmed,
   // chronological future projection is eligible for that priority.
-  const todayAppointmentIds=new Set(appointments.map((item)=>String(item?.id||'').trim()).filter(Boolean));
-  const todayAppointment=upcoming.find((item)=>todayAppointmentIds.has(String(item?.id||'').trim()))||null;
-  const upcomingAppointment=upcoming[0]||null;
+  const todayAgenda=projectCoachTodayAgenda(appointments,upcoming);
+  const todayAppointment=todayAgenda.next;
+  const upcomingAppointment=todayAgenda.nextOutsideToday;
 
   const appointmentClient=(appointment)=>{
     const clientId=String(appointment?.clientId||'').trim();
@@ -354,14 +355,15 @@ function renderCoachHoyRoute(vm) {
     };
   }else if(todayAppointment){
     const client=appointmentClient(todayAppointment);
+    const canPrepare=Boolean(client?.id)&&client.serviceActive!==false;
     primary={
-      tone:'success',
+      tone:canPrepare?'success':'neutral',
       eyebrow:'Próxima sesión',
       title:client?.name||todayAppointment.title||'Sesión de hoy',
       copy:[todayAppointment.dateLabel,todayAppointment.modality].filter(Boolean).join(' · '),
-      area:client?.id?'sesion':'agenda',
-      clientId:client?.id||null,
-      label:client?.id?'Preparar sesión':'Abrir agenda',
+      area:canPrepare?'sesion':'agenda',
+      clientId:canPrepare?client.id:null,
+      label:canPrepare?'Preparar sesión':'Abrir agenda',
     };
   }else if(proposalCount){
     primary={
@@ -395,14 +397,15 @@ function renderCoachHoyRoute(vm) {
     };
   }else if(upcomingAppointment){
     const client=appointmentClient(upcomingAppointment);
+    const canPrepare=Boolean(client?.id)&&client.serviceActive!==false;
     primary={
       tone:'neutral',
       eyebrow:'Próxima cita',
       title:client?.name||upcomingAppointment.title||'Próxima sesión',
       copy:[upcomingAppointment.dateLabel,upcomingAppointment.modality].filter(Boolean).join(' · '),
-      area:client?.id?'sesion':'agenda',
-      clientId:client?.id||null,
-      label:client?.id?'Preparar sesión':'Abrir agenda',
+      area:canPrepare?'sesion':'agenda',
+      clientId:canPrepare?client.id:null,
+      label:canPrepare?'Preparar sesión':'Abrir agenda',
     };
   }
 
@@ -449,13 +452,12 @@ function renderCoachHoyRoute(vm) {
 
   // A confirmed appointment may remain in today's history after its slot.
   // Keep it readable in the agenda, but never offer a stale Start control.
-  const upcomingAppointmentIds=new Set(upcoming.map((item)=>String(item?.id||'').trim()).filter(Boolean));
   const agendaBody=appointments.length
-    ?renderCoachProgressiveRecords(appointments,(item)=>{
+    ?renderCoachProgressiveRecords(todayAgenda.ordered,(item)=>{
         const linkedClient=appointmentClient(item);
         return appointmentCard(item,{
-          canStartSession:linkedClient?.serviceActive!==false&&
-            upcomingAppointmentIds.has(String(item?.id||'').trim()),
+          canStartSession:linkedClient?.serviceActive!==false&&todayAgenda.canStart(item),
+          coachTodayPriority:item===todayAgenda.next,
         });
       },{visible:4,batch:18,kind:'hoy',label:'Citas'})
     :`<div class="m26-coach-home-clear">

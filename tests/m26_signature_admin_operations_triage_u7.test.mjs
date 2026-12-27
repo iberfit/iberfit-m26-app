@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {deriveAdminOperationsTriage,isOperationalTaskOpen} from '../src/m26/admin/operation-triage.js';
+import {deriveAdminOperationsTriage,isOperationalTaskOpen,partitionAdminOperations,isAdminPriorityTask} from '../src/m26/admin/operation-triage.js';
 import {renderAdminRoute} from '../src/m26/admin/route-render.js';
 import {deriveAdminCommandCenter} from '../src/m26/admin/command-center.js';
 
@@ -166,4 +166,48 @@ test('EX23 rejects ambiguous deadline instants but preserves explicit offsets an
 test('EX23 command center fallback forwards the same reference instant and organization timezone',()=>{
  const source=readFileSync(new URL('../src/m26/admin/command-center.js',import.meta.url),'utf8');
  assert.match(source,/operationTriage\|\|deriveAdminOperationsTriage\(\{tasks,now,timeZone\}\)/u);
+});
+
+test('long Admin queue distinguishes additional urgent work from routine work without losing commands',()=>{
+ const records=[
+  ...Array.from({length:6},(_,i)=>({id:'critical-'+i,status:'open',priority:'critical',title:'Critical '+i,revision:2})),
+  {id:'normal-overdue',status:'open',priority:'normal',dueAt:'2026-10-17',title:'Normal overdue',revision:3},
+  {id:'normal-today',status:'open',priority:'normal',dueAt:'2026-10-18',title:'Normal today'},
+  ...Array.from({length:4},(_,i)=>({id:'routine-'+i,status:'open',priority:'normal',title:'Routine '+i})),
+  {id:'done',status:'resolved',priority:'critical',title:'Closed history'},
+ ];
+ const result=deriveAdminOperationsTriage({tasks:records,now});
+ const {priority,routine}=partitionAdminOperations(result.open);
+ assert.equal(priority.length,8);assert.equal(routine.length,4);
+ assert.deepEqual([...priority,...routine],result.open);
+ const html=renderAdminRoute({admin:true,kind:'admin-operaciones',operationTriage:result,canManage:true});
+ const urgent=html.slice(html.indexOf('data-admin-operation-group="priority"'),html.indexOf('data-admin-operation-group="routine"'));
+ assert.match(urgent,/Incidencias prioritarias/);
+ assert.match(urgent,/Ver otras incidencias prioritarias<\/span> <strong>3<\/strong>/u);
+ assert.ok(urgent.includes('Normal overdue')&&urgent.includes('Normal today'));
+ assert.doesNotMatch(urgent,/Routine 0/);
+ assert.match(html,/Ver incidencias abiertas<\/span> <strong>4<\/strong>/u);
+ assert.equal((html.match(/data-admin-form="task-resolve"/g)||[]).length,12);
+ for(const task of records.filter(x=>x.status==='open')){
+  assert.equal(html.split('name="taskId" value="'+task.id+'"').length-1,1,task.id);
+ }
+ assert.ok(html.indexOf('Closed history')>html.indexOf('data-admin-operation-group="routine"'));
+ const readOnly=renderAdminRoute({admin:true,kind:'admin-operaciones',operationTriage:result,canManage:false});
+ assert.doesNotMatch(readOnly,/data-admin-form="task-resolve"/);
+ assert.match(readOnly,/Ver otras incidencias prioritarias/);
+});
+test('small operational queue remains immediately accessible and invalid urgency is not invented',()=>{
+ const result=deriveAdminOperationsTriage({tasks,now});
+ const html=renderAdminRoute({admin:true,kind:'admin-operaciones',operationTriage:result,canManage:true});
+ assert.doesNotMatch(html,/data-admin-operation-more/);
+ assert.equal(isAdminPriorityTask({priorityRank:null}),false);
+ assert.equal(isAdminPriorityTask({priorityRank:0,open:false}),false);
+ assert.equal(isAdminPriorityTask({priorityRank:2,dueToday:true}),true);
+ assert.equal(isAdminPriorityTask({priorityRank:2,overdue:true}),true);
+});
+test('new Admin queue headings and disclosure labels are translated in all supported languages',async()=>{
+ const {iberfitSurfaceTranslate}=await import('../src/m26/ui/i18n-surface.js');
+ for(const label of ['Incidencias prioritarias','Otras incidencias abiertas','Incidencias abiertas','Ver otras incidencias abiertas','Ver incidencias abiertas','Ver otras incidencias prioritarias']){
+  for(const language of ['en','fr','pt'])assert.notEqual(iberfitSurfaceTranslate(label,{language}),label,language+': '+label);
+ }
 });
