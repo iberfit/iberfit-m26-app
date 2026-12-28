@@ -164,8 +164,9 @@ test('Client Mastery · activity shortcuts reach the real wellbeing form and ret
   // Serve on the real test origin so native module imports and SPA navigation
   // behave like the app, rather than fragment navigation from about:blank.
   const fixtureUrl='/qa/client-mastery-activity-synthetic.html';
-  await page.route('**'+fixtureUrl,route=>route.fulfill({contentType:'text/html',body:'<html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style></head><body>'+surface('client',renderActivityRoute(vm),width-16)+'</body></html>'}));
+  await page.route('**'+fixtureUrl,route=>route.fulfill({contentType:'text/html; charset=utf-8',body:'<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style></head><body>'+surface('client',renderActivityRoute(vm),width-16)+'</body></html>'}));
   await page.goto(fixtureUrl);
+  expect(await page.evaluate(()=>document.characterSet)).toBe('UTF-8');
   await page.evaluate(async()=>{
     const {createEngagementController}=await import('/src/m26/engagement/engagement-controller.js');
     const root=document.querySelector('.m26-shell');
@@ -177,6 +178,8 @@ test('Client Mastery · activity shortcuts reach the real wellbeing form and ret
   await reflow(nav);
   await targets(nav.locator('a'),{minHeight:48});
   await expect(nav.locator('a')).toHaveCount(3);
+  await expect(nav.getByRole('link',{name:'Mis hábitos',exact:true})).toBeVisible();
+  await expect(nav.getByRole('link',{name:'Mis dispositivos',exact:true})).toBeVisible();
   const link=nav.getByRole('link',{name:'Registrar bienestar'});
   await link.focus();
   await page.keyboard.press('Enter');
@@ -192,11 +195,11 @@ test('Client Mastery · activity shortcuts reach the real wellbeing form and ret
   await expect(form.locator('[name="fatigue"]')).toHaveValue('0');
   await expect(form.locator('[name="motivation"]')).toHaveValue('9');
   await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});
-  await nav.getByRole('link',{name:'Mis hábitos'}).click();
+  await nav.getByRole('link',{name:'Mis hábitos',exact:true}).click({timeout:10000});
   await expect(page.locator('#m26-activity-habits')).toBeInViewport();
   await expect(page.locator('#m26-activity-habits')).toBeFocused();
   await reflow(nav);
-  await nav.getByRole('link',{name:'Mis dispositivos'}).click();
+  await nav.getByRole('link',{name:'Mis dispositivos',exact:true}).click({timeout:10000});
   await expect(page.locator('#m26-device-hub-heading')).toBeInViewport();
   await expect(page.locator('#m26-device-hub-heading')).toBeFocused();
   await expect(form.locator('[name="fatigue"]')).toHaveValue('0');
