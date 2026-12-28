@@ -122,7 +122,7 @@ export function selectInitialIriRecord(records,clientId,{assessmentId=null,confi
 }
 // Same owner, actual measurement date, earliest confirmed initial diagnosis.
 // The date of creation or a later follow-up never replaces the baseline.
-export function selectInitialIriBaseline(records,clientId,{now=new Date()}={}){
+export function selectInitialIriBaseline(records,clientId,{now=new Date(),allowHistoricalUnconfirmed=false}={}){
   const end=reportCivilDate(now);
   if(!end)return null;
   let selected=null;
@@ -135,7 +135,11 @@ export function selectInitialIriBaseline(records,clientId,{now=new Date()}={}){
     const date=initialIriMeasurementDate(record);
     if(sync&&sync!=='clean')continue;
     if(status&&!CONFIRMED_INITIAL_STATUSES.has(status))continue;
-    if(!CONFIRMED_INITIAL_STATUSES.has(status)&&!receipt)continue;
+    // Untyped historical rows may describe a recorded assessment, but never
+    // establish a confirmed diagnosis. This opt-in is for descriptive counts only.
+    const historical=allowHistoricalUnconfirmed&&iriAssessmentClassification(record)==='legacy'&&
+      !declaredIriValues(record,['status','estado']).length&&!hasInitialIriCompletionReceipt(record);
+    if(!CONFIRMED_INITIAL_STATUSES.has(status)&&!receipt&&!historical)continue;
     if(hasInitialIriCompletionReceipt(record)&&!initialIriCompletionReceipt(record,{now}))continue;
     if(!isWithinCivilPeriod(date,'0001-01-01',end,now))continue;
     const civil=reportCivilDate(date),instant=parseDateValue(date)?.getTime()??Infinity;

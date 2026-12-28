@@ -550,7 +550,9 @@ export function computeProgressSummary(state,clientId,{now=new Date(),days=28,ci
   const wearable=reportEvidenceOnly?null:summarizeWearableData(forClient(state,'wearableDailySummaries',clientId),{now:end,days:Math.min(7,window.days)});
   const checkinSeries=checkins.map(checkinValues);
   const iriBaselineRecordValue=reportEvidenceOnly?null:iriBaselineRecord(state,clientId,{confirmedOnly:true});
-  const legacyIri=reportEvidenceOnly||iriBaselineRecordValue?null:selectInitialIriBaseline(collection(state,'iriAssessments'),clientId,{now});
+  const legacyIri=reportEvidenceOnly||iriBaselineRecordValue?null:(
+    selectInitialIriBaseline(collection(state,'iriAssessments'),clientId,{now})||
+    selectInitialIriBaseline(collection(state,'iriAssessments'),clientId,{now,allowHistoricalUnconfirmed:true}));
   const iriRecord=iriBaselineRecordValue||legacyIri;
   const iri=iriRecord?[unwrap(iriRecord)]:[];
   const iriCoverage=iri.map(iriDomainCoverage);

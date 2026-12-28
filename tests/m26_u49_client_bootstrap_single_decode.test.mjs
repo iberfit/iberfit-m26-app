@@ -50,7 +50,7 @@ test('U49: Client Planning never computes private professional IRI editor seed o
  assert.ok(start>0&&end>start);
  assert.match(block,/let iriPlanningSeed=null;\s*if\(canEdit\)\{/u);
  const gate=block.indexOf('if(canEdit){');
- const assessments=block.indexOf("recordsForClient(state,'iriAssessments',clientId)",gate);
+ const assessments=block.indexOf('selectInitialIriRecord(state?.collections?.iriAssessments,clientId,{confirmedOnly:true})',gate);
  assert.ok(assessments>gate,'IRI private calculations run only behind Coach/Admin edit permission');
  assert.match(block,/const currentCycle=selectCurrentTrainingCycle\(cycles,\{clientId,now\}\);/u);
  assert.equal((block.match(/selectCurrentTrainingCycle\(cycles,\{clientId,now\}\)/gu)||[]).length,1);

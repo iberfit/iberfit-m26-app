@@ -131,6 +131,27 @@ test('all surfaces agree on the confirmed starting point while the Coach retains
   assert.equal(buildProgressTimeline(onlyDraft,clientId,{now,days:90,confirmedIriOnly:true}).some(row=>row.kind==='iri'),false);
 });
 
+test('untyped historical IRI preserves recorded coverage without asserting a confirmed diagnosis',()=>{
+  const historical={id,clientId,assessmentDate:'2025-09-01',score:75};
+  const summary=rows=>computeProgressSummary({collections:{iriAssessments:rows}},clientId,{now});
+  const recorded=summary([historical]);
+  assert.equal(recorded.iriCurrent,0);
+  assert.equal(recorded.iriAssessmentCount,1);
+  assert.equal(recorded.iriConfirmedCount,0);
+  assert.equal(recorded.iriBaseline,null);
+  for(const patch of [
+    {status:'draft'}, {serverConfirmed:false}, {syncStatus:'pending'},
+    {assessmentType:'reevaluacion'}, {firstSessionCompletedAt:'invalid'},
+    {assessmentDate:'2030-01-01'}, {clientId:other},
+  ]){
+    const excluded=summary([{...historical,...patch}]);
+    assert.equal(excluded.iriAssessmentCount,0);
+    assert.equal(excluded.iriCurrent,null);
+  }
+  assert.equal(summary([historical,{...historical,revision:1,status:'revoked'}]).iriAssessmentCount,0);
+  assert.equal(summary([historical,{...historical,score:70}]).iriAssessmentCount,0);
+});
+
 function workflowHistoryHarness(initial,handler){
   let state=initial;
   const listeners={},host={innerHTML:'INITIAL'};

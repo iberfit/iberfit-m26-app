@@ -1887,7 +1887,7 @@ export function renderProgressRoute(vm){
       ${stat('Adherencia',formatPercent(summary.adherence),`${summary.completedSessions} de ${summary.plannedSessions} sesiones`)}
       ${stat('RPE medio',metricValue(summary.averageRpe),'Solo ejecuciones confirmadas')}
       ${stat('Volumen medio',metricValue(summary.volume),'Carga × repeticiones cuando existe')}
-      ${stat('Evaluaciones IRI',summary.iriCurrent===null?'Sin evaluación':'Datos disponibles',summary.iriDelta===null?'Sin dos evaluaciones comparables':'Comparar por dominios, no por puntuación global')}
+      ${stat('Evaluaciones IRI',summary.iriConfirmedCount===1?'Diagnóstico confirmado':summary.iriAssessmentCount?'Registro histórico':'Sin evaluación confirmada','Punto de partida, sin comparación longitudinal')}
     </section>
     ${pendingProgressNotice}
     ${sessionImpact}

@@ -454,7 +454,7 @@ export function enhanceCliente360({root,viewModel,state,now=new Date()}={}){
     card(document,'Esfuerzo medio',number(summary.averageRpe),'RPE de ejecuciones confirmadas'),
     card(document,'Volumen medio',number(summary.volume),recordedVolumeCoverageLabel(summary)),
     card(document,'Tendencia de volumen',Number.isFinite(summary.volumeDelta)?`${summary.volumeDelta>0?'+':''}${summary.volumeDelta}%`:'Sin comparación','Grupos cronológicos del mismo periodo'),
-    card(document,'Evaluación IRI',summary.iriCurrent===null?'Sin evaluación comparable':`${summary.iriCurrent} de 3 dominios`,`${summary.iriAssessmentCount} evaluación${summary.iriAssessmentCount===1?'':'es'} en el historial`),
+    card(document,'Evaluación IRI',summary.iriConfirmedCount===1?`${summary.iriCurrent} de 3 dominios`:summary.iriAssessmentCount?'Registro histórico':'Sin evaluación confirmada',summary.iriConfirmedCount===1?'Diagnóstico inicial confirmado':summary.iriAssessmentCount?'Sin confirmación documental':'Pendiente de diagnóstico'),
     card(document,'Bienestar',summary.checkins?`${summary.checkins} registro${summary.checkins===1?'':'s'}`:'Sin registros',summary.latestCheckinAt?`Último: ${dateLabel(summary.latestCheckinAt)}`:'Sin registro confirmado'),
     card(document,'Dispositivos',summary.wearable?.daysWithData?`${summary.wearable.daysWithData} día${summary.wearable.daysWithData===1?'':'s'} con datos`:'Sin datos',summary.wearable?.freshness==='reciente'?'Datos recientes':'No se inventan datos ausentes'),
     card(document,'Calidad del dato',String(summary.dataQuality||'limitada'),summary.unconfirmedExecutions?`${summary.unconfirmedExecutions} sesión${summary.unconfirmedExecutions===1?'':'es'} fuera del cálculo hasta confirmar`:'Solo información confirmada'),
