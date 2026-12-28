@@ -22,3 +22,11 @@ Local Node 24 targeted suite: 51/51 pass across new foundation, owner-lease, U85
 3. Run full regression, device, real-write QA, WebAuthn, performance, Sonar and relevant remote gates. Do not relax thresholds, bypass security or treat retries as a performance fix.
 4. Only promote the integrated candidate after exact Canary verification, current M44 recovery evidence, protected production policy and live source identity readback.
 
+
+## Follow-up: wellbeing continuity and direct access
+
+- Preserve all six user-authored wellbeing scores through the Client-only allowlist, including measured zero and optional fatigue/motivation. Reject contradictory or malformed score aliases rather than infer a value. Preserve explicit recorded time separately from creation time.
+- Share the existing confirmation eligibility rule between Client projection and longitudinal evidence. Keep denial markers (including higher revision pending/cancelled observations), so flattening an envelope cannot present unconfirmed evidence as confirmed. Conflicting owner, ID or revision envelopes are not projected.
+- Add native in-page links before long activity/device history: wellbeing, habits and devices when available. Existing forms, capabilities, feed and history remain; no new route, RPC, write or service entitlement. The links and navigation landmark use the existing four-language catalog. Targets support focus and scroll margin, with 48px controls and forced-colors styles.
+- The real-source test verifies projected scores reach progress and Hoy, negative evidence stays denied, and native shortcut destinations exist only on appropriate surfaces. Device-gate case covers keyboard focus, rendered anchors, touch size, reflow, native score selection and forced colors.
+- Latest local targeted suite passes; real browser and authenticated exact-head release gates are still required. Full macroblock remains WIP.

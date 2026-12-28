@@ -1,5 +1,5 @@
 import {summarizeWearableData} from '../wearables/normalization.js';
-import {evidenceNumber,observedSet,observedLoadKg,stableEvidenceJson,observedMetricNumber,observedExerciseContext} from '../domain/evidence-signal.js';
+import {evidenceNumber,observedSet,checkinConfirmationAllowsEvidence,observedLoadKg,stableEvidenceJson,observedMetricNumber,observedExerciseContext} from '../domain/evidence-signal.js';
 import {unambiguousTrainingRecordOwner} from '../domain/training-operational-truth.js';
 import {reportResultCollection,verifiedSportCoordinates} from '../workflows/report-result-coordinates.js';
 import {buildPeriodSportProjection,SPORT_REPORT_LABELS} from '../workflows/report-sport-evidence.js';
@@ -174,7 +174,6 @@ export function confirmedCheckinRecordsForClient(state,clientId){
   const byId=new Map();
   const aliases=(parts,keys)=>parts.flatMap(part=>keys.map(key=>part[key]))
     .filter(value=>value!==undefined&&value!==null&&value!=='');
-  const denied=new Set(['anulado','anulada','void','voided','cancelled','canceled','cancelado','cancelada','deleted','eliminado','eliminada','archivado','archivada','rejected','rechazado','rechazada','conflict','conflicto','draft','pending','pendiente','unconfirmed','borrador']);
   for(const raw of collection(state,'checkins')){
     if(!raw||typeof raw!=='object'||Array.isArray(raw))continue;
     const parts=[raw,...(raw.body&&typeof raw.body==='object'&&!Array.isArray(raw.body)?[raw.body]:[])];
@@ -186,10 +185,7 @@ export function confirmedCheckinRecordsForClient(state,clientId){
     const revision=revisions.length?evidenceNumber(revisions[0],{min:0,integer:true}):0;
     if(revision===null||revisions.some(value=>evidenceNumber(value,{min:0,integer:true})!==revision))continue;
     const item=unwrap(raw),values=checkinValues(item);
-    const confirmed=parts.every(part=>observedSet(part)&&part.server_confirmed!==false&&
-      !aliases([part],['status','estado']).some(value=>denied.has(String(value).trim().toLowerCase()))&&
-      !aliases([part],['syncStatus','sync_status']).some(value=>String(value).trim().toLowerCase()!=='clean'));
-    const date=dateOf(item);
+    const confirmed=parts.every(checkinConfirmationAllowsEvidence);    const date=dateOf(item);
     const usable=confirmed&&Boolean(safeDate(date))&&Object.values(values).some(Number.isFinite);
     const signature=stableEvidenceJson({date,values,usable});
     const key=ids.length?'id:'+ids[0]:'legacy:'+signature;

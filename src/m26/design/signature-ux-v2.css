@@ -3065,3 +3065,29 @@ body{
 .m26-shell .m26-coach-weekly-capacity li>header{display:flex;flex-wrap:wrap;gap:.25rem .75rem;justify-content:space-between}
 .m26-shell .m26-coach-weekly-capacity li time{font-size:.8rem;color:var(--iberfit-color-text-secondary)}
 .m26-shell .m26-coach-weekly-capacity [data-coach-schedule-slots]{display:grid;gap:.2rem;font-size:.85rem;overflow-wrap:anywhere}
+
+
+/* Client activity: native in-page shortcuts keep the wellbeing form reachable
+ * even when the connected activity timeline and device history are long. */
+.m26-shell[data-m26-role="client"] .m26-activity-section-nav{
+  display:flex;flex-wrap:wrap;gap:.35rem .75rem;min-width:0;
+  padding:.25rem 0;border-bottom:1px solid var(--iberfit-v2-line);
+}
+.m26-shell[data-m26-role="client"] .m26-activity-section-nav a{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-height:48px;min-width:44px;max-width:100%;box-sizing:border-box;
+  padding:.5rem .65rem;color:var(--iberfit-color-text-primary);font-weight:600;
+  text-decoration:underline;text-underline-offset:.25em;overflow-wrap:anywhere;
+  touch-action:manipulation;
+}
+.m26-shell[data-m26-role="client"] :is(#m26-activity-checkin,#m26-activity-habits,#m26-device-hub-heading){scroll-margin-block-start:6rem}
+.m26-shell[data-m26-role="client"] .m26-activity-section-nav a:focus-visible,
+.m26-shell[data-m26-role="client"] :is(#m26-activity-checkin,#m26-activity-habits,#m26-device-hub-heading):focus-visible{
+  outline:2px solid var(--iberfit-color-accent-strong);outline-offset:2px;
+}
+@media(forced-colors:active){
+  .m26-shell[data-m26-role="client"] .m26-activity-section-nav{border-color:CanvasText}
+  .m26-shell[data-m26-role="client"] .m26-activity-section-nav a{color:LinkText}
+  .m26-shell[data-m26-role="client"] .m26-activity-section-nav a:focus-visible,
+  .m26-shell[data-m26-role="client"] :is(#m26-activity-checkin,#m26-activity-habits,#m26-device-hub-heading):focus-visible{outline-color:Highlight}
+}

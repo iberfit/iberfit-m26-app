@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import {renderAthleticClientEvidence} from '../../src/m26/design/athletic-client-evidence.js';
-import {renderClientsRoute} from '../../src/m26/modules/route-render.js';
+import {renderClientsRoute,renderActivityRoute} from '../../src/m26/modules/route-render.js';
 import {renderClientSetEffortQuick} from '../../src/m26/workflows/session-ui.js';
 
 // Uses the exact production stylesheet order. Local synthetic evidence only:
@@ -155,4 +155,35 @@ test('Professional Mastery · truthful access and mobile directory controls',asy
   await expect(cards.nth(1)).toContainText('Invitación pendiente');
   await reflow(directory);
   await capture(page,info,'professional-mastery-directory');
+});
+
+test('Client Mastery · activity shortcuts reach the real wellbeing form and retain native keyboard access',async({page},info)=>{
+  const width=info.project.use.viewport?.width||390;
+  const vm={role:'client',serviceKind:'training',capabilities:{checkins:{ready:true},habits:{ready:true}},checkins:[],habits:[],
+    wearables:{summary:{metrics:{},providers:[],daysWithData:0},connections:[],providers:[],canControl:true}};
+  await page.setContent('<html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style></head><body>'+surface('client',renderActivityRoute(vm),width-16)+'</body></html>');
+  const nav=page.getByRole('navigation',{name:'Secciones de mis actividades'});
+  await reflow(nav);
+  await targets(nav.locator('a'),{minHeight:48});
+  await expect(nav.locator('a')).toHaveCount(3);
+  const link=nav.getByRole('link',{name:'Registrar bienestar'});
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#m26-activity-checkin')).toBeInViewport();
+  await expect(page.locator('#m26-activity-checkin')).toBeFocused();
+  const form=page.locator('[data-engagement-form="checkin"]');
+  await reflow(form);
+  const controls=form.locator('select[data-checkin-score]');
+  await expect(controls).toHaveCount(6);
+  await targets(controls,{minHeight:48});
+  await form.locator('[name="fatigue"]').selectOption('0');
+  await form.locator('[name="motivation"]').selectOption('9');
+  await expect(form.locator('[name="fatigue"]')).toHaveValue('0');
+  await expect(form.locator('[name="motivation"]')).toHaveValue('9');
+  await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});
+  await nav.getByRole('link',{name:'Mis hábitos'}).click();
+  await expect(page.locator('#m26-activity-habits')).toBeInViewport();
+  await expect(page.locator('#m26-activity-habits')).toBeFocused();
+  await reflow(nav);
+  await capture(page,info,'client-mastery-activity-shortcuts');
 });
