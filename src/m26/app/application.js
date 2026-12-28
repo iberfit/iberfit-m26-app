@@ -70,6 +70,7 @@ import {createSessionForegroundRefreshCoordinator} from './session-foreground-re
 import {createHydrationCoordinator} from './hydration-coordinator.js';
 import {loadWearablesWithBoundedRoleEvidence} from './wearable-bootstrap-demand.js';
 import {canPrefetchClientCommunication} from './client-communication-prefetch.js';
+import {createVerifiedRoleRead} from './verified-role-read.js';
 import {clearIberfitExperiencePreferences} from '../ui/preferences.js';
 import {inspectOwnerDeviceData,ownerDeviceClearPrompt,clearOwnerDeviceData} from '../privacy/device-data.js';
 import {renderAccessUi,preserveRecoveryEmail} from './access-ui.js';
@@ -921,6 +922,25 @@ export async function createM26Application({root=document.querySelector('#app'),
           });
         }).catch(()=>null) // A stale lease is checked again before ANY commit.
         :Promise.resolve(null);
+      // Independent role-specific reads can overlap the canonical snapshot.
+      // Neither speculative evidence nor the read result selects a role.
+      const prefetchRead=(role,read)=>createVerifiedRoleRead({
+        roleEvidence:earlyWearableRoles,requestedRole:preferredEarlyRole,
+        role,assertOwner:requireOwner,read,
+      });
+      const adminRead=adminTransport?prefetchRead('admin',()=>optionalAuthBootstrap(
+        ()=>adminTransport.bootstrapOptional(currentToken()),
+        {available:false,reason:'timeout_or_unavailable',data:null},'admin',
+      )):null;
+      const coachCommunicationRead=communicationTransport?prefetchRead('coach',()=>optionalAuthBootstrap(
+        ()=>communicationTransport.bootstrapOptional(currentToken(),{application:'coach'}),
+        communicationFallback,'communication',
+      )):null;
+      const dailyProductionRead=runtime.environment==='production'&&runtime.qaOnly===false
+        &&typeof transport.connected360DailyProduction==='function'
+        ?prefetchRead('client',()=>optionalAuthBootstrap(
+          ()=>transport.connected360DailyProduction(currentToken()),null,'connected360-v47-readonly',
+        )):null;
       const [snapshot,installed,extensions,contextExtension,backendV43,wearablePreflight]=await Promise.all([
         primarySnapshot,
         transport.commandRegistry(currentToken()),
@@ -975,11 +995,8 @@ export async function createM26Application({root=document.querySelector('#app'),
         throw Error('M26_COACH_HISTORY_SCOPE_FORBIDDEN');
       qaStage('rc64-hydrate-scope-ready');
       const [adminExtension,communicationExtension,v47Daily]=await Promise.all([
-        activeRole==='admin'&&adminTransport?optionalAuthBootstrap(
-          ()=>adminTransport.bootstrapOptional(currentToken()),
-          {available:false,reason:'timeout_or_unavailable',data:null},
-          'admin',
-        ):Promise.resolve({available:false,reason:'role_not_admin',data:null}),
+        activeRole==='admin'&&adminRead?adminRead.forRole(activeRole)
+          :Promise.resolve({available:false,reason:'role_not_admin',data:null}),
         ['client','coach'].includes(activeRole)&&communicationTransport
           ?(async()=>{
             // Consume exactly the one prefetched read if its verified role
@@ -989,6 +1006,7 @@ export async function createM26Application({root=document.querySelector('#app'),
               requireOwner();
               if(early&&typeof early==='object')return early;
             }
+            if(activeRole==='coach'&&coachCommunicationRead)return coachCommunicationRead.forRole(activeRole);
             return optionalAuthBootstrap(
               ()=>communicationTransport.bootstrapOptional(currentToken(),{application:activeRole}),
               communicationFallback,
@@ -996,12 +1014,8 @@ export async function createM26Application({root=document.querySelector('#app'),
             );
           })()
           :Promise.resolve({available:false,reason:'unsupported',data:null}),
-        activeRole==='client'&&runtime.environment==='production'
-          &&runtime.qaOnly===false&&typeof transport.connected360DailyProduction==='function'
-          ?optionalAuthBootstrap(
-            ()=>transport.connected360DailyProduction(currentToken()),
-            null,'connected360-v47-readonly',
-          ):Promise.resolve(null),
+        activeRole==='client'&&dailyProductionRead
+          ?dailyProductionRead.forRole(activeRole):Promise.resolve(null),
       ]);
       requireOwner(); // The second wave may finish after logout or account change.
       qaStage('rc64-hydrate-secondary-ready');

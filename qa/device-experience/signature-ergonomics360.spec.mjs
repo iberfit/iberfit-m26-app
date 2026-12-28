@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import {renderAthleticClientEvidence} from '../../src/m26/design/athletic-client-evidence.js';
+import {renderClientsRoute} from '../../src/m26/modules/route-render.js';
 import {renderClientSetEffortQuick} from '../../src/m26/workflows/session-ui.js';
 
 // Uses the exact production stylesheet order. Local synthetic evidence only:
@@ -114,4 +115,44 @@ test('Signature 360 · effort scales follow workbench width, 1–10 unchanged',a
     await page.emulateMedia({forcedColors:'none',reducedMotion:'reduce'});
   }
   await capture(page,info,'signature-effort-controls');
+});
+
+test('Professional Mastery · truthful access and mobile directory controls',async({page},info)=>{
+  const width=info.project.use.viewport?.width||390;
+  const clients=[
+    {id:'synthetic-revoked',name:'Cliente sintético · acceso retirado',accessKnown:true,
+      accessStatus:'revocado',access:'Acceso revocado',status:'Inactivo',modality:'Presencial'},
+    {id:'synthetic-pending',name:'Cliente sintético · acceso pendiente',accessKnown:true,
+      accessStatus:'invitacion_pendiente',access:'Invitación pendiente',status:'Activo',modality:'Online'},
+    {id:'synthetic-active',name:'Cliente sintético · seguimiento activo',accessKnown:true,
+      accessStatus:'activo',access:'Activo',status:'Activo',modality:'Híbrida'},
+  ];
+  const markup=renderClientsRoute({role:'coach',clients,selectedClientId:null});
+  await page.setContent('<html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style></head><body>'+surface('coach',markup,width-16)+'</body></html>');
+  const directory=page.locator('.m26-client-directory-route');
+  await reflow(directory);
+  const cards=directory.locator('.m26-client-card');
+  await expect(cards).toHaveCount(3);
+  for(const card of await cards.all())await reflow(card);
+  await expect(cards.nth(0).locator('.m26-badge.is-warning')).toHaveText('Acceso revocado');
+  await expect(cards.nth(1).locator('.m26-badge.is-pending')).toHaveText('Invitación pendiente');
+  await expect(cards.nth(2).locator('.m26-badge.is-success').first()).toHaveText('Activo');
+  await expect(cards.nth(0).locator('.m26-badge.is-success')).toHaveCount(0);
+  const search=directory.getByRole('searchbox',{name:'Buscar cliente'});
+  await expect(search).toHaveAttribute('enterkeyhint','search');
+  await targets(search);
+  await search.focus();
+  await expect(search).toBeFocused();
+  await search.fill('sintético');
+  await expect(search).toHaveValue('sintético');
+  const stages=directory.getByRole('combobox',{name:'Etapa del seguimiento'});
+  await expect(stages.locator('option[value=paused]')).toHaveText('Entrenamiento en pausa');
+  await stages.selectOption('paused');
+  await expect(stages).toHaveValue('paused');
+  await targets(cards.locator('button'));
+  await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});
+  await expect(cards.nth(0)).toContainText('Acceso revocado');
+  await expect(cards.nth(1)).toContainText('Invitación pendiente');
+  await reflow(directory);
+  await capture(page,info,'professional-mastery-directory');
 });

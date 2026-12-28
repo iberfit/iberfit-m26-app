@@ -35,6 +35,7 @@ import {renderAthleticClientEvidence} from '../design/athletic-client-evidence.j
 import {renderPosthogConsentPanel} from '../analytics/posthog-manual.js';
 import {iberfitSurfaceTranslate} from '../ui/i18n-surface.js';
 import {getIberfitLanguage,getIberfitLocale} from '../ui/i18n.js';
+import {professionalAccessTone,professionalServiceTone} from '../ui/professional-status-tone.js';
 function escapeHtml(value) {
   return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
 }
@@ -170,7 +171,7 @@ function clientCard(client, selected = false) {
   const experiencePriority =
     Number(client.experience?.priority || 5);
   const experienceStage =
-    String(client.experience?.stage || 'active');
+    String(client.experience?.stage || 'unknown');
   const searchable = foldSearch(
     [
       client.name,
@@ -187,13 +188,13 @@ function clientCard(client, selected = false) {
       .filter(Boolean)
       .join(' ')
   );
-  const accessTone = client.accessKnown&&/activ|invit|habilit|configur/i.test(accessText) ? 'success' : 'neutral';
+  const accessTone = professionalAccessTone(client);
 
   return `<article class="m26-client-card${selected ? ' is-selected' : ''}" data-client-text="${escapeHtml(searchable)}" data-client-iri="${iriState}" data-client-modality="${escapeHtml(foldSearch(client.modality))}" data-client-name="${escapeHtml(foldSearch(client.name))}" data-client-priority="${escapeHtml(experiencePriority)}" data-client-stage="${escapeHtml(experienceStage)}">
     <button type="button" data-m26-select-client="${escapeHtml(client.id)}" aria-label="Abrir expediente de ${escapeHtml(client.name)}">
       <div class="m26-client-avatar" data-iberfit-avatar-client="${escapeHtml(client.id)}" aria-hidden="true">${escapeHtml(client.name.slice(0, 1).toUpperCase())}</div>
       <div class="m26-client-copy"><p class="m26-eyebrow">${escapeHtml(client.modality)}</p><h3>${escapeHtml(client.name)}</h3><p>${escapeHtml(iri)} · ${escapeHtml(frequency)}</p><small>${escapeHtml(objective)}</small><strong class="m26-client-next">Siguiente: ${escapeHtml(nextStep)}</strong></div>
-      <div class="m26-client-meta">${selected ? badge('Expediente activo', 'success') : ''}${noTrainingService?badge('Sin entrenamiento','neutral'):badge(experienceLabel, experienceStage === 'active' ? 'success' : 'pending')}${badge(statusText, /activ/i.test(statusText) ? 'success' : 'neutral')}${badge(accessText, accessTone)}<small>${noTrainingService?'Sin servicio de entrenamiento activo':client.nextAppointment ? `Próxima cita: ${escapeHtml(client.nextAppointment.dateLabel)}` : 'Sin cita programada'}</small><span class="m26-card-action">Abrir expediente</span></div>
+      <div class="m26-client-meta">${selected ? badge('Expediente activo', 'success') : ''}${noTrainingService?badge('Sin entrenamiento','neutral'):badge(experienceLabel, experienceStage === 'active' ? 'success' : experienceStage === 'unknown' ? 'neutral' : 'pending')}${badge(statusText, professionalServiceTone(statusText))}${badge(accessText, accessTone)}<small>${noTrainingService?'Sin servicio de entrenamiento activo':client.nextAppointment ? `Próxima cita: ${escapeHtml(client.nextAppointment.dateLabel)}` : 'Sin cita programada'}</small><span class="m26-card-action">Abrir expediente</span></div>
     </button>
   </article>`;
 }
@@ -1513,7 +1514,7 @@ export function renderClientsRoute(vm) {
   const productivity=['coach','admin'].includes(String(vm.role||''))
     ? `<details id="m26-directory-views" class="m26-coach-productivity-toolbar m26-directory-disclosure" data-coach-productivity-toolbar><summary class="m26-directory-disclosure-summary"><span><strong>Vistas y recientes</strong><small>Productividad Coach</small></span><span class="m26-directory-chevron" aria-hidden="true">⌄</span></summary><div><h3>Vistas y recientes</h3><p>Guarda combinaciones de búsqueda y filtros en este dispositivo. No se guardan datos de salud.</p></div><div class="m26-coach-productivity-controls"><label>Nombre de la vista<input data-coach-view-name maxlength="60" placeholder="Ej. Seguimiento activo"></label><label>Vistas guardadas<select data-coach-saved-view><option value="">Seleccionar vista…</option></select></label><button type="button" data-coach-save-view>Guardar vista actual</button><button type="button" data-coach-delete-view>Eliminar vista</button></div><div class="m26-coach-recents" data-coach-recents><span>Recientes</span><small>Aparecerán al abrir expedientes.</small></div><p class="m26-coach-productivity-status" data-coach-productivity-status role="status" aria-live="polite"></p></details>`
     : '';
-  return `<div class="m26-route m26-client-directory-route"><section class="m26-route-intro"><div><p class="m26-eyebrow">Seguimiento de clientes</p><h2>Clientes y próximos pasos</h2><p>Abre un expediente, identifica la prioridad y continúa desde una única ruta de trabajo.</p></div>${badge(`${vm.clients.length} cliente${vm.clients.length === 1 ? '' : 's'}`, 'neutral')}</section><div class="m26-directory-tools">${followUpQueue}${vm.canCreate ? clientOnboardingForm(vm.role) : ''}${productivity}</div><section class="m26-panel"><div class="m26-client-controls"><label>Buscar cliente<input type="search" data-client-search autocomplete="off" spellcheck="false" aria-describedby="m26-client-search-status" placeholder="Nombre, objetivo, modalidad, etapa o estado"></label><label>Estado del IRI<select data-client-filter="iri"><option value="">Todos</option><option value="pending">No iniciado</option><option value="progress">En progreso</option><option value="completed">Completado</option></select></label><label>Modalidad<select data-client-filter="modality"><option value="">Todas</option><option value="presencial">Presencial</option><option value="hibrid">Híbrida</option><option value="online">Online</option></select></label><label>Etapa del seguimiento<select data-client-filter="stage"><option value="">Todas</option><option value="onboarding">Alta incompleta</option><option value="evaluation">Evaluación pendiente</option><option value="planning">Planificación pendiente</option><option value="scheduling">Próxima cita pendiente</option><option value="active">Seguimiento activo</option></select></label><label>Ordenar<select data-client-sort><option value="priority">Prioridad operativa</option><option value="name">Nombre</option></select></label><button type="button" data-client-clear>Limpiar filtros</button></div></section><section class="m26-panel m26-directory-results"><p id="m26-client-search-status" data-client-search-status role="status" aria-live="polite" aria-atomic="true">Mostrando ${countLabel(vm.clients.length, 'cliente', 'clientes')}.</p>${content}${vm.clients.length?`<section class="m26-empty m26-directory-no-matches" data-client-search-empty hidden><h3>No hay clientes con estos filtros</h3><p>Prueba otra búsqueda o elimina los filtros.</p><button type="button" data-client-clear>Limpiar filtros</button></section>`:''}</section></div>`;
+  return `<div class="m26-route m26-client-directory-route"><section class="m26-route-intro"><div><p class="m26-eyebrow">Seguimiento de clientes</p><h2>Clientes y próximos pasos</h2><p>Abre un expediente, identifica la prioridad y continúa desde una única ruta de trabajo.</p></div>${badge(`${vm.clients.length} cliente${vm.clients.length === 1 ? '' : 's'}`, 'neutral')}</section><div class="m26-directory-tools">${followUpQueue}${vm.canCreate ? clientOnboardingForm(vm.role) : ''}${productivity}</div><section class="m26-panel"><div class="m26-client-controls"><label>Buscar cliente<input type="search" data-client-search autocomplete="off" spellcheck="false" enterkeyhint="search" autocapitalize="none" aria-describedby="m26-client-search-status" placeholder="Nombre, objetivo, modalidad, etapa o estado"></label><label>Estado del IRI<select data-client-filter="iri"><option value="">Todos</option><option value="pending">No iniciado</option><option value="progress">En progreso</option><option value="completed">Completado</option></select></label><label>Modalidad<select data-client-filter="modality"><option value="">Todas</option><option value="presencial">Presencial</option><option value="hibrid">Híbrida</option><option value="online">Online</option></select></label><label>Etapa del seguimiento<select data-client-filter="stage"><option value="">Todas</option><option value="onboarding">Alta incompleta</option><option value="evaluation">Evaluación pendiente</option><option value="planning">Planificación pendiente</option><option value="scheduling">Próxima cita pendiente</option><option value="active">Seguimiento activo</option><option value="paused">Entrenamiento en pausa</option></select></label><label>Ordenar<select data-client-sort><option value="priority">Prioridad operativa</option><option value="name">Nombre</option></select></label><button type="button" data-client-clear>Limpiar filtros</button></div></section><section class="m26-panel m26-directory-results"><p id="m26-client-search-status" data-client-search-status role="status" aria-live="polite" aria-atomic="true">Mostrando ${countLabel(vm.clients.length, 'cliente', 'clientes')}.</p>${content}${vm.clients.length?`<section class="m26-empty m26-directory-no-matches" data-client-search-empty hidden><h3>No hay clientes con estos filtros</h3><p>Prueba otra búsqueda o elimina los filtros.</p><button type="button" data-client-clear>Limpiar filtros</button></section>`:''}</section></div>`;
 }
 
 function field(label, value) {
@@ -1533,11 +1534,7 @@ function listValue(value) {
 }
 
 function accessBadge(data) {
-  const tone = data.accessKnown
-    ? /activ|habilit|conect/i.test(data.access)
-      ? 'success'
-      : 'neutral'
-    : 'neutral';
+  const tone = professionalAccessTone(data);
   return badge(data.access, tone);
 }
 

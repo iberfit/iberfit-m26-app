@@ -296,6 +296,7 @@ function compactSummary(summary, role = 'coach', {state=null,now=new Date(),prog
       ? statusLabel(summary.access, 'Acceso registrado')
       : 'Acceso no informado',
     accessKnown: Boolean(summary.access),
+    accessStatus: summary.access ? domainStatus(summary.access) : null,
     iri: compactIri(summary.iri),
     cycle: summary.cycle
       ? {

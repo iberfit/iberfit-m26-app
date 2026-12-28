@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {createHydrationCoordinator} from '../src/m26/app/hydration-coordinator.js';
+import {createVerifiedRoleRead} from '../src/m26/app/verified-role-read.js';
 import {loadWearablesWithBoundedRoleEvidence} from '../src/m26/app/wearable-bootstrap-demand.js';
 import {mergeV47DailyIntoClientProgress} from '../src/m26/wearables/v47-progress-bridge.js';
 import {prepareQaClientEnvelopeForApplicationRole} from '../src/m26/production-state.js';
@@ -113,7 +114,7 @@ function fixture(){
   };
   const state={
     Promise,Error,session:a,hydrationLeaseFor,activeApplicationRole:null,runtime:{version:'26.0.0'},
-    qaStage(){},mergeV47DailyIntoClientProgress,prepareQaClientEnvelopeForApplicationRole,loadWearablesWithBoundedRoleEvidence,currentToken(){return state.session?.token;},
+    qaStage(){},createVerifiedRoleRead,mergeV47DailyIntoClientProgress,prepareQaClientEnvelopeForApplicationRole,loadWearablesWithBoundedRoleEvidence,currentToken(){return state.session?.token;},
     refreshSessionIfNeeded:async()=>state.session,
     store:{
       setHydration:(status)=>statuses.push(status),
@@ -239,4 +240,46 @@ test('production controller uses owner-aware coordinator and stale-error fence',
   assert.match(hydrateSource,/qaStage\('rc64-hydrate-store-start'\);\s*if\(typeof store\.hydrateFast==='function'\)store\.hydrateFast\(enriched\)/u);
   assert.match(hydrateSource,/else store\.hydrate\(enriched\)/u);
   assert.match(hydrateSource,/M26_COACH_HISTORY_CONCURRENT_CHANGE/u);
+});
+
+test('actual Coach hydrate overlaps communication with primary and commits exactly once',async()=>{
+  const f=fixture(),reads=[];
+  f.state.rc39Transport={extensions:async()=>({rolesAvailable:true,authorizedRoles:['coach'],changeRequests:[]})};
+  f.state.communicationTransport={bootstrapOptional:async(token,{application})=>{
+    reads.push({token,application});return {available:true,data:{conversations:[]}};
+  }};
+  const pending=f.coordinator.request({reason:'login'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(reads,[{token:'token-A',application:'coach'}]);
+  assert.deepEqual(f.writes,[],'optional data cannot paint before canonical confirmation');
+  f.backend.A.resolve({...snapshot('A'),user:{id:'A',role:'coach'}});
+  assert.equal((await pending).snapshot.user.role,'coach');
+  assert.deepEqual(reads,[{token:'token-A',application:'coach'}]);
+  assert.deepEqual(f.writes,['A']);
+});
+test('actual Admin hydrate overlaps dashboard read and retains owner fencing',async()=>{
+  const f=fixture(),reads=[];
+  f.state.rc39Transport={extensions:async()=>({rolesAvailable:true,authorizedRoles:['admin'],changeRequests:[]})};
+  f.state.adminTransport={applicationContextOptional:async()=>({available:false}),bootstrapOptional:async(token)=>{
+    reads.push(token);return {available:true,data:{clients:[]}};
+  }};
+  const pending=f.coordinator.request({reason:'login'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(reads,['token-A']);assert.deepEqual(f.writes,[]);
+  f.backend.A.resolve({...snapshot('A'),user:{id:'A',role:'admin'}});
+  assert.equal((await pending).snapshot.user.role,'admin');
+  assert.deepEqual(reads,['token-A']);
+  assert.deepEqual(f.writes,['A']);
+});
+test('actual production Client daily read overlaps canonical load; null fallback is not fetched twice',async()=>{
+  const f=fixture(),reads=[];
+  f.state.runtime={environment:'production',qaOnly:false,version:'26.0.0'};
+  f.state.rc39Transport={extensions:async()=>({rolesAvailable:true,authorizedRoles:['client'],changeRequests:[]})};
+  f.state.transport.connected360DailyProduction=async(token)=>{reads.push(token);return null;};
+  const pending=f.coordinator.request({reason:'login'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(reads,['token-A']);assert.deepEqual(f.writes,[]);
+  f.backend.A.resolve(snapshot('A'));
+  assert.equal((await pending).snapshot.user.role,'client');
+  assert.deepEqual(reads,['token-A']);assert.deepEqual(f.writes,['A']);
 });
