@@ -15,6 +15,7 @@ export default defineConfig({
     'stitch-client-composition.spec.mjs',
     'signature-u96-retina4k.spec.mjs',
     'signature-norte-identity.spec.mjs',
+    'signature-ergonomics360.spec.mjs',
   ],
   fullyParallel:false,
   forbidOnly:true,
