@@ -5,8 +5,7 @@ import {reportResultCollection,verifiedSportCoordinates} from '../workflows/repo
 import {buildPeriodSportProjection,SPORT_REPORT_LABELS} from '../workflows/report-sport-evidence.js';
 import {confirmedAdherenceEvidence} from './confirmed-adherence.js';
 import {parseDateValue,reportCivilDate,isWithinCivilPeriod} from '../domain/civil-date.js';
-import {confirmedFirstSessionDraft,validateFirstSessionDraft} from '../workflows/iri-first-session.js';
-import {IRI_INITIAL_DIAGNOSTIC_KIND,isInitialIriAssessment,iriAssessmentClassification,initialIriCompletionReceipt} from '../workflows/iri-2-longitudinal.js';
+import {IRI_INITIAL_DIAGNOSTIC_KIND,selectInitialIriRecord,selectInitialIriBaseline,iriAssessmentRecordId,initialIriMeasurementDate} from '../workflows/iri-2-longitudinal.js';
 import {
   confirmedSessionExecutionsForClient,
   unconfirmedSessionExecutionIds as unconfirmedCompletionIds,
@@ -214,39 +213,15 @@ function iriDomainCoverage(record){
 }
 function safePositiveInteger(value,{fallback,min=1,max=3650}={}){const parsed=Number(value);return Number.isInteger(parsed)&&parsed>=min&&parsed<=max?parsed:fallback;}
 
-function iriRecordBody(record={}){
-  return record?.body&&typeof record.body==='object'&&!Array.isArray(record.body)?record.body:record;
-}
-function iriConfirmedRecord(record={}){
-  return Boolean(initialIriCompletionReceipt(record));
-}
-function iriRecordClientId(record={}){
-  const item=iriRecordBody(record);
-  return String(first(record,'clientId','client_id','clienteId','cliente_id')||first(item,'clientId','client_id','clienteId','cliente_id')||'').trim();
-}
 function iriBaselineRecord(state,clientId,{confirmedOnly=false}={}){
-  const expectedClient=String(clientId||'').trim();
-  const candidates=collection(state,'iriAssessments').filter((record)=>{
-    if(iriRecordClientId(record)!==expectedClient)return false;
-    if(!isInitialIriAssessment(record))return false;
-    return !confirmedOnly||iriConfirmedRecord(record);
-  });
-  const explicit=candidates.filter((record)=>iriAssessmentClassification(record)==='initial');
-  const pool=explicit.length?explicit:candidates;
-  return [...pool].sort((a,b)=>{
-    const at=safeDate(dateOf(unwrap(a)))?.getTime()||0;
-    const bt=safeDate(dateOf(unwrap(b)))?.getTime()||0;
-    return at-bt;
-  })[0]||null;
+  return selectInitialIriRecord(collection(state,'iriAssessments'),clientId,{confirmedOnly});
 }
-function iriBaselineProgressSummary(state,clientId){
-  const record=iriBaselineRecord(state,clientId,{confirmedOnly:true});
+function iriBaselineProgressSummary(record,clientId){
   if(!record)return null;
-  let baseline=null;
-  try{
-    baseline=confirmedFirstSessionDraft(record,clientId);
-    if(!validateFirstSessionDraft(baseline).ok)return null;
-  }catch{return null;}
+  // A valid, owner-scoped completion receipt proves the diagnostic event.
+  // Do not require or reconstruct the professional's private assessment draft
+  // merely to display its identity/date; no scores or comparisons are inferred.
+  const baseline={assessmentId:iriAssessmentRecordId(record),assessmentDate:initialIriMeasurementDate(record)};
   return Object.freeze({
     kind:IRI_INITIAL_DIAGNOSTIC_KIND,
     initialDiagnosticKind:IRI_INITIAL_DIAGNOSTIC_KIND,
@@ -574,11 +549,13 @@ export function computeProgressSummary(state,clientId,{now=new Date(),days=28,ci
   const checkins=confirmedCheckinRecordsForClient(state,clientId).filter(item=>withinWindow(confirmedCheckinDate(item),window)).sort(byDateDesc);
   const wearable=reportEvidenceOnly?null:summarizeWearableData(forClient(state,'wearableDailySummaries',clientId),{now:end,days:Math.min(7,window.days)});
   const checkinSeries=checkins.map(checkinValues);
-  const iriBaselineRecordValue=reportEvidenceOnly?null:iriBaselineRecord(state,clientId);
-  const iri=iriBaselineRecordValue?[unwrap(iriBaselineRecordValue)]:[];
+  const iriBaselineRecordValue=reportEvidenceOnly?null:iriBaselineRecord(state,clientId,{confirmedOnly:true});
+  const legacyIri=reportEvidenceOnly||iriBaselineRecordValue?null:selectInitialIriBaseline(collection(state,'iriAssessments'),clientId,{now});
+  const iriRecord=iriBaselineRecordValue||legacyIri;
+  const iri=iriRecord?[unwrap(iriRecord)]:[];
   const iriCoverage=iri.map(iriDomainCoverage);
   const iriDelta=null;
-  const iriBaseline=reportEvidenceOnly?null:iriBaselineProgressSummary(state,clientId);
+  const iriBaseline=reportEvidenceOnly?null:iriBaselineProgressSummary(iriBaselineRecordValue,clientId);
   const evolution=iriBaseline;
   const iri2=iriBaseline;
   const sortedExecutions=[...completedExecutions].sort((a,b)=>executionTime(b,window)-executionTime(a,window));
@@ -601,7 +578,7 @@ export function computeProgressSummary(state,clientId,{now=new Date(),days=28,ci
     comparableVolumeSeries,volumeEvidence,strengthVolume,
     ...(!reportEvidenceOnly?{sportSummary:Object.freeze(buildPeriodSportProjection(confirmedRecords,{clientId}).summary)}:{}),
     ...(reportEvidenceOnly?{reportVolumeReadings,reportCheckinReadings:checkins.filter(item=>clientIdOf(item)===clientId).map(item=>({date:reportCivilDate(dateOf(item)),...checkinValues(item)}))}:{}),
-    iriCurrent:iri.length?iriCoverage[0]:null,iriPrevious:null,iriDelta:round(iriDelta,1),iriAssessmentCount:iri.length,
+    iriCurrent:iri.length?iriCoverage[0]:null,iriPrevious:null,iriDelta:round(iriDelta,1),iriAssessmentCount:iri.length,iriConfirmedCount:iriBaselineRecordValue?1:0,
     iriBaseline,
     evolution,
     iri2,

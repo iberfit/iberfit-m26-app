@@ -1,4 +1,4 @@
-import {iriAssessmentClassification,iriConfirmationDenied,hasInitialIriCompletionReceipt,initialIriCompletionReceipt} from '../workflows/iri-2-longitudinal.js';
+import {iriAssessmentClassification,iriConfirmationDenied,hasInitialIriCompletionReceipt,initialIriCompletionReceipt,reconcileIriAssessmentsForClient,iriVisibleToClient} from '../workflows/iri-2-longitudinal.js';
 import {isClientVisibleAppointment} from '../domain/appointment.js';
 import {sessionVisibilityLevel} from '../rc39/session-policy.js';
 import {readGoalMeasurement} from '../planning/goal-measurement.js';
@@ -296,7 +296,8 @@ export function projectCollectionsForRole(collections,user,collectionKeys=Object
   const own=safeId(user?.clientId||user?.client_id);if(!own)throw new Error('M26_CLIENT_IDENTITY_REQUIRED');
   const projected={};
   for(const key of collectionKeys){
-    const records=Array.isArray(collections?.[key])?collections[key]:[];
+    const source=Array.isArray(collections?.[key])?collections[key]:[];
+    const records=key==='iriAssessments'?reconcileIriAssessmentsForClient(source,own):source;
     if(ALWAYS_PRIVATE_FOR_CLIENT.has(key)){projected[key]=[];continue;}
     projected[key]=records.filter((record)=>{
       if(clientIdOf(record,key)!==own)return false;
@@ -304,6 +305,7 @@ export function projectCollectionsForRole(collections,user,collectionKeys=Object
       if(key==='trainingCycles')return isVisibleClientCycle(record,own);
       if(PUBLICATION_SCOPED.has(key))return isVisiblePublication(record)&&(key!=='sessions'||sessionVisibilityLevel(record)!=='hidden');
       if(key==='appointments')return isClientVisibleAppointment(record);
+      if(key==='iriAssessments')return iriVisibleToClient(record);
       return isVisibleGeneric(record);
     }).map((record)=>projectRecordForClient(key,record)).filter(Boolean);
   }

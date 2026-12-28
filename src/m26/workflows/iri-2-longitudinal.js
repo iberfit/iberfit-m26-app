@@ -39,6 +39,11 @@ function declaredIriValues(record,keys){
   return [record,record?.body].flatMap(part=>keys.map(key=>part?.[key]))
     .filter(value=>value!==null&&value!==undefined&&value!=='');
 }
+// An explicitly withheld diagnosis cannot be exposed by a conflicting alias.
+export function iriVisibleToClient(record){
+  return declaredIriValues(record,['visibleToClient','visible_to_client','clientVisible','client_visible'])
+    .every(value=>value===true||['true','1','sí','si','yes'].includes(String(value).trim().toLowerCase()));
+}
 const DENIED_IRI_STATUSES=new Set(['draft','borrador','pending','pendiente','cancelled','canceled','cancelado','cancelada','revoked','revocado','revocada','withdrawn','retirado','retirada','archived','archivado','archivada','anulado','anulada']);
 export function iriConfirmationDenied(record){
   const normalize=value=>String(value).trim().toLowerCase();
@@ -71,30 +76,58 @@ function baselineField(record,...keys){
 export function initialIriMeasurementDate(record){
   return baselineField(record,'assessmentDate','assessment_date','evaluatedAt','evaluated_at');
 }
+// Resolve the canonical record before any classification, visibility or receipt
+// filter. A superseded row must not reappear just because its replacement was
+// revoked, reclassified, hidden or quarantined. Equal-revision conflicts fail closed.
+export function iriAssessmentRecordId(record){
+  const ids=declaredIriValues(record,['id','entityId','entity_id']);
+  return ids.length&&ids.every(value=>typeof value==='string'&&value.trim()===value&&value===ids[0])?ids[0]:null;
+}
+export function reconcileIriAssessmentsForClient(records,clientId){
+  const owner=String(clientId||'').trim();
+  if(!owner)return [];
+  const byId=new Map(),blocked=new Set();
+  for(const record of Array.isArray(records)?records:[]){
+    if(!record||typeof record!=='object'||Array.isArray(record))continue;
+    const owners=declaredIriValues(record,['clientId','client_id','clienteId','cliente_id']);
+    if(!owners.includes(owner))continue;
+    const ids=declaredIriValues(record,['id','entityId','entity_id']);
+    const id=iriAssessmentRecordId(record);
+    const revisions=declaredIriValues(record,['revision']).map(value=>evidenceNumber(value,{min:0,integer:true}));
+    if(!id||owners.some(value=>value!==owner)||revisions.some(value=>value===null||value!==revisions[0])){
+      for(const candidate of ids)if(typeof candidate==='string'&&candidate.trim())blocked.add(candidate);
+      continue;
+    }
+    const revision=revisions[0]??0,previous=byId.get(id);
+    if(!previous||revision>previous.revision)byId.set(id,{record,revision,conflict:false});
+    else if(revision===previous.revision&&stableEvidenceJson(previous.record)!==stableEvidenceJson(record))previous.conflict=true;
+  }
+  return [...byId.entries()].filter(([id,row])=>!blocked.has(id)&&!row.conflict).map(([,row])=>row.record);
+}
+export function initialIriRecordsForClient(records,clientId){
+  const sortDate=record=>parseDateValue(initialIriMeasurementDate(record))?.getTime()??Infinity;
+  return reconcileIriAssessmentsForClient(records,clientId).filter(isInitialIriAssessment)
+    .sort((a,b)=>sortDate(a)-sortDate(b)||iriAssessmentRecordId(a).localeCompare(iriAssessmentRecordId(b)));
+}
+export function selectInitialIriRecord(records,clientId,{assessmentId=null,confirmedOnly=false,selection='baseline',now=new Date()}={}){
+  const initial=initialIriRecordsForClient(records,clientId);
+  const confirmed=record=>Boolean(initialIriCompletionReceipt(record,{now}));
+  const eligible=confirmedOnly?initial.filter(confirmed):initial;
+  if(assessmentId)return eligible.find(record=>iriAssessmentRecordId(record)===assessmentId)||null;
+  if(selection==='latest'){
+    const time=record=>parseDateValue(initialIriMeasurementDate(record)||baselineField(record,'updatedAt','updated_at','createdAt','created_at'))?.getTime()??0;
+    return eligible.reduce((latest,record)=>!latest||time(record)>time(latest)?record:latest,null);
+  }
+  return eligible.find(confirmed)||eligible[0]||null;
+}
 // Same owner, actual measurement date, earliest confirmed initial diagnosis.
 // The date of creation or a later follow-up never replaces the baseline.
 export function selectInitialIriBaseline(records,clientId,{now=new Date()}={}){
-  const owner=String(clientId||'').trim(),end=reportCivilDate(now);
-  if(!owner||!end)return null;
-  const byId=new Map();
-  for(const record of Array.isArray(records)?records:[]){
-    if(!record||typeof record!=='object'||Array.isArray(record))continue;
-    const outer=record.clientId??record.client_id,inner=record.body?.clientId??record.body?.client_id;
-    if((outer!==undefined&&String(outer)!==owner)||(inner!==undefined&&String(inner)!==owner)||(!outer&&!inner))continue;
-    const id=String(baselineField(record,'id','entityId','entity_id')||'').trim();
-    if(!id)continue;
-    const raw=baselineField(record,'revision');
-    const parsed=evidenceNumber(raw,{min:0,integer:true}),revision=parsed??0;
-    const invalid=raw!==null&&parsed===null;
-    const previous=byId.get(id);
-    // Reconcile all revisions before identifying initial assessments. Otherwise
-    // a later follow-up/cancellation could resurrect an obsolete diagnosis.
-    if(!previous||revision>previous.revision)byId.set(id,{record,revision,invalid,conflict:false});
-    else if(revision===previous.revision&&stableEvidenceJson(previous.record)!==stableEvidenceJson(record))previous.conflict=true;
-  }
+  const end=reportCivilDate(now);
+  if(!end)return null;
   let selected=null;
-  for(const [id,{record,revision,conflict,invalid}] of byId){
-    if(conflict||invalid||!isInitialIriAssessment(record))continue;
+  for(const record of initialIriRecordsForClient(records,clientId)){
+    const id=iriAssessmentRecordId(record),revision=evidenceNumber(baselineField(record,'revision'),{min:0,integer:true})??0;
     if(iriConfirmationDenied(record))continue;
     const status=String(baselineField(record,'status','estado')||'').trim().toLowerCase();
     const sync=String(baselineField(record,'syncStatus','sync_status')||'').trim().toLowerCase();

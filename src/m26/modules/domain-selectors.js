@@ -1,5 +1,5 @@
 import { selectedClient } from '../production-state.js';
-import {isInitialIriAssessment} from '../workflows/iri-2-longitudinal.js';
+import {selectInitialIriRecord} from '../workflows/iri-2-longitudinal.js';
 import {
   isClientVisibleAppointment,
   isConfirmedAppointment,
@@ -141,7 +141,7 @@ export function accessForClient(state, clientId = state?.selectedClientId) {
 }
 
 export function latestIriForClient(state, clientId = state?.selectedClientId) {
-  return latestForClient(state, 'iriAssessments', clientId, isInitialIriAssessment);
+  return clone(selectInitialIriRecord(list(state,'iriAssessments'),clientId,{selection:'latest'}));
 }
 
 export function latestReportForClient(state, clientId = state?.selectedClientId) {
@@ -296,7 +296,7 @@ function indexedClientHealthSummary(client, clientId, index, now) {
     client: clone(client),
     profile: latestIndexed(index, 'clientProfiles', clientId),
     access: latestIndexed(index, 'clientAccess', clientId),
-    iri: latestIndexed(index, 'iriAssessments', clientId, isInitialIriAssessment),
+    iri: clone(selectInitialIriRecord(indexedRows(index,'iriAssessments',clientId),clientId,{selection:'latest'})),
     report: latestIndexed(index, 'reports', clientId),
     cycle: clone(cycle),
     counts: {

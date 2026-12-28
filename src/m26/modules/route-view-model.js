@@ -54,7 +54,7 @@ import { deriveAgeYears } from '../workflows/iri-profile.js';
 import {confirmedFirstSessionDraft,validateFirstSessionDraft} from '../workflows/iri-first-session.js';
 import {buildReassessmentReview} from '../workflows/report-reassessment-evidence.js';
 import {scoreIriPerformance} from '../norms/iri-scoring.js';
-import {buildIri2DecisionLog,buildIriPlanningSeed,isInitialIriAssessment,initialIriCompletionReceipt} from '../workflows/iri-2-longitudinal.js';
+import {buildIri2DecisionLog,buildIriPlanningSeed,initialIriCompletionReceipt,selectInitialIriRecord} from '../workflows/iri-2-longitudinal.js';
 import {getIberfitLanguage,iberfitLanguageOptions,iberfitLocaleOptions,iberfitPlannedLanguages} from '../ui/i18n.js';
 import {exerciseDisplayName} from '../exercises/names.js';
 import {readIberfitExperiencePreferences,socialPolicyFromPreferences,notificationConsentFromPreferences} from '../ui/preferences.js';
@@ -230,6 +230,7 @@ function compactIriDiagnosis(record,{role,clientId}={}) {
   }
   return Object.freeze({
     previewAvailable,
+    domains:iri.domains,
     assessmentId: iri.id,
     dateLabel: iri.dateLabel,
     classification:
@@ -921,12 +922,9 @@ if (area === 'clientes') {
 
   if (area === 'iri') {
     const clientId = routeClientId(shellVm, state);
-    const iriRecords = recordsForClient(state, 'iriAssessments', clientId)
-      .filter(isInitialIriAssessment)
-      .sort((a, b) => String(domainDate(a) || '').localeCompare(String(domainDate(b) || '')));
-    const current = iriRecords.find(
-      (record) => text(record, 'id') === state.selectedIriAssessmentId
-    ) || iriRecords[0] || null;
+    const sourceIri=state?.collections?.iriAssessments||[];
+    const current=selectInitialIriRecord(sourceIri,clientId,{assessmentId:state.selectedIriAssessmentId})||
+      selectInitialIriRecord(sourceIri,clientId,{selection:'latest'});
     const rawProfile = recordsForClient(state, 'clientProfiles', clientId)[0] || null;
     const client = (state?.collections?.clients || []).find(
       (item) => item.id === clientId
@@ -977,9 +975,7 @@ if (area === 'clientes') {
     // Keep the full original editor path for Coach/Admin only.
     let iriPlanningSeed=null;
     if(canEdit){
-      const baselineIri=recordsForClient(state,'iriAssessments',clientId)
-        .filter(isInitialIriAssessment)
-        .sort((a,b)=>String(domainDate(a)||'').localeCompare(String(domainDate(b)||'')))[0]||null;
+      const baselineIri=selectInitialIriRecord(state?.collections?.iriAssessments,clientId,{confirmedOnly:true});
       const baselineDraft=baselineIri&&compactIri(baselineIri)?.confirmed
         ?confirmedFirstSessionDraft(baselineIri,clientId)
         :null;
@@ -1093,14 +1089,9 @@ if (area === 'clientes') {
     const trainingActive=clientHasTrainingService(state,clientId);
     const reports = recordsForClient(state, 'reports', clientId);
     const role = String(shellVm.identity?.role || '');
-    const iriAssessments = recordsForClient(state, 'iriAssessments', clientId)
-      .filter(isInitialIriAssessment)
-      .sort((a, b) =>
-        String(domainDate(a) || '').localeCompare(String(domainDate(b) || ''))
-      );
-    const iri = iriAssessments.find(
-      (record) => text(record, 'id') === state.selectedIriAssessmentId && compactIri(record)?.confirmed
-    ) || iriAssessments.find((record)=>compactIri(record)?.confirmed) || null;
+    const iriSource=state?.collections?.iriAssessments||[];
+    const iri=selectInitialIriRecord(iriSource,clientId,{assessmentId:state.selectedIriAssessmentId,confirmedOnly:true})||
+      selectInitialIriRecord(iriSource,clientId,{confirmedOnly:true});
     const reportItems = publicationItems(reports, 'report', role);
     return Object.freeze({
       kind: 'informes',

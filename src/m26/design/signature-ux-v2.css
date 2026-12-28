@@ -3091,3 +3091,25 @@ body{
   .m26-shell[data-m26-role="client"] .m26-activity-section-nav a:focus-visible,
   .m26-shell[data-m26-role="client"] :is(#m26-activity-checkin,#m26-activity-habits,#m26-device-hub-heading):focus-visible{outline-color:Highlight}
 }
+
+
+/* Client IRI is a read-only document, not the professional assessment wizard. */
+.m26-client-iri-detail{min-width:0;margin-block:1rem;border-block:1px solid var(--iberfit-v2-line);}
+.m26-client-iri-detail>summary{min-height:48px;padding:.75rem .25rem;cursor:pointer;color:var(--iberfit-color-text-primary);font-weight:650;box-sizing:border-box;}
+.m26-client-iri-detail>summary:focus-visible{outline:2px solid var(--iberfit-color-accent-strong);outline-offset:3px;border-radius:.35rem;}
+.m26-client-iri-detail>p{margin:.7rem .25rem;color:var(--iberfit-color-text-secondary);max-width:68ch;}
+.m26-client-iri-detail dl{display:grid;gap:0;margin:.8rem 0;}
+.m26-client-iri-detail dl>div{display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap;padding:.7rem .25rem;border-block-end:1px solid var(--iberfit-v2-line);}
+.m26-client-iri-detail dl>div:last-child{border-block-end:0;}
+.m26-client-iri-detail dt,.m26-client-iri-detail dd{margin:0;min-width:0;overflow-wrap:anywhere;}
+.m26-client-iri-detail dt{font-weight:600;color:var(--iberfit-color-text-primary);}
+.m26-client-iri-detail dd{color:var(--iberfit-color-text-secondary);}
+.m26-iri-diagnosis-card .m26-external-report-actions>button{min-height:48px;white-space:normal;max-width:100%;overflow-wrap:anywhere;}
+@media(max-width:440px){
+  .m26-client-iri-detail dl>div{flex-direction:column;gap:.25rem;}
+  .m26-iri-diagnosis-card .m26-external-report-actions>button{width:100%;}
+}
+@media(forced-colors:active){
+  .m26-client-iri-detail,.m26-client-iri-detail dl>div{border-color:CanvasText;}
+  .m26-client-iri-detail>summary:focus-visible{outline-color:Highlight;}
+}

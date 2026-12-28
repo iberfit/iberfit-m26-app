@@ -92,7 +92,7 @@ test('una etapa IRI validada no queda atrapada por el respaldo local ni por el c
 
 test('el IRI activo usa la evaluación inicial más reciente y aísla el borrador por assessment',()=>{
   const workflow=read('src/m26/app/workflow-controller.js');
-  assert.match(workflow,/String\(b\.assessmentDate\|\|b\.assessment_date\|\|b\.updatedAt/u);
+  assert.match(workflow,/selectInitialIriRecord\(records,clientId,\{selection:'latest'\}\)/u);
   assert.ok(workflow.includes('return assessmentId?`${IRI_DRAFT_SCOPE}:${assessmentId}`:IRI_DRAFT_SCOPE;'));
   assert.match(workflow,/legacyAssessmentId===currentAssessmentId/u);
   assert.match(workflow,/async function clearIriDraftBackups\(clientId,draft,form=null\)/u);
@@ -151,7 +151,7 @@ test('el consentimiento previo a pruebas es fail-soft sin conexión y fail-close
 
 test('Cliente y Coach reservan la ventana de informe antes de esperar evidencias asíncronas',()=>{
   const workflow=read('src/m26/app/workflow-controller.js');
-  const start=workflow.indexOf('async function generateIriReport(variant)');
+  const start=workflow.indexOf('async function generateIriReport(variant,button=null)');
   const end=workflow.indexOf('async function validatePlan()',start);
   assert.ok(start>=0&&end>start);
   const block=workflow.slice(start,end);

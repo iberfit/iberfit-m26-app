@@ -18,7 +18,7 @@ function sampleState(){
         {id:'e2',clientId:'c1',sessionId:'s1',appointmentId:'a2',status:'completed',syncStatus:'clean',completedAt:'2026-08-27T11:00:00Z',results:{x:{exerciseId:'squat',reps:8,loadKg:45,rpe:7}}},
         {id:'e3',clientId:'c1',sessionId:'s1',appointmentId:'a3',status:'completed',syncStatus:'clean',completedAt:'2026-09-03T11:00:00Z',results:{x:{exerciseId:'squat',reps:8,loadKg:50,rpe:7}}},
       ],
-      iriAssessments:[{id:'iri1',clientId:'c1',assessmentDate:'2026-09-01T10:00:00Z',stepFinalHr:150,stepOneMinuteHr:115,bodyComposition:{weightKg:70},strengthPatterns:{squat:1}}],
+      iriAssessments:[{id:'iri1',clientId:'c1',assessmentDate:'2026-09-01T10:00:00Z',firstSessionCompletedAt:'2026-09-01T11:00:00Z',stepFinalHr:150,stepOneMinuteHr:115,bodyComposition:{weightKg:70},strengthPatterns:{squat:1}}],
       checkins:[
         {id:'ch1',clientId:'c1',createdAt:'2026-09-01T08:00:00Z',energy:8,sleep:7,stress:3,pain:1},
         {id:'ch2',clientId:'c1',createdAt:'2026-09-03T08:00:00Z',energy:8,sleep:8,stress:2,pain:1},
@@ -130,4 +130,16 @@ test('Progress Hub sin IRI mantiene Evolución disponible sin fabricar un diagn�
   assert.equal(hub.diagnosticBaseline.available,false);
   assert.equal(hub.diagnosticBaseline.coverage,null);
   assert.match(hub.diagnosticBaseline.evidence,/Sin diagnóstico IRI confirmado/u);
+});
+
+test('Progress Hub never calls a status-only or revoked IRI confirmed',()=>{
+  const state=sampleState();
+  delete state.collections.iriAssessments[0].firstSessionCompletedAt;
+  state.collections.iriAssessments[0].status='completed';
+  const legacy=buildProgressHub(state,'c1',{now:NOW});
+  assert.equal(legacy.diagnosticBaseline.available,false);
+  assert.equal(legacy.diagnosticBaseline.coverage,null);
+  const confirmed=sampleState().collections.iriAssessments[0];
+  state.collections.iriAssessments=[{...confirmed,revision:1},{...confirmed,revision:2,status:'revoked'}];
+  assert.equal(buildProgressHub(state,'c1',{now:NOW}).diagnosticBaseline.available,false);
 });

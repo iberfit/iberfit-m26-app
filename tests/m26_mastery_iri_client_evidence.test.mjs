@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {projectCollectionsForRole} from '../src/m26/security/role-projection.js';
-import {initialIriCompletionReceipt,isInitialIriAssessment,selectInitialIriBaseline} from '../src/m26/workflows/iri-2-longitudinal.js';
+import {initialIriCompletionReceipt,isInitialIriAssessment,selectInitialIriBaseline,selectInitialIriRecord} from '../src/m26/workflows/iri-2-longitudinal.js';
+import {latestIriForClient} from '../src/m26/modules/domain-selectors.js';
+import {computeProgressSummary,buildProgressTimeline} from '../src/m26/engagement/progress-engine.js';
+import {createWorkflowController} from '../src/m26/app/workflow-controller.js';
 import {deriveClientExperience} from '../src/m26/experience/client-experience.js';
 import {__routeViewModelInternals} from '../src/m26/modules/route-view-model.js';
 import {renderReportsRoute} from '../src/m26/modules/route-render.js';
@@ -78,4 +81,97 @@ test('external document intent distinguishes legacy exact published state from n
   assert.throws(()=>resolveIriExternalReportIntent(state([record({client_id:other})]),intent),/NOT_FOUND/);
   assert.equal(resolveIriExternalReportIntent(state([record({first_session_completed_at:null},{status:'published'})]),intent).assessmentId,id);
   assert.equal(resolveIriExternalReportContext(state([record(),record({assessment_kind:'seguimiento',assessment_date:'2025-09-02'},{id:other})])).assessmentId,id);
+});
+
+test('highest revision wins before confirmation, publication and classification across all read models',()=>{
+  const original=record();
+  for(const replacement of [
+    record({},{revision:2,status:'revoked'}),
+    record({assessment_kind:'evolution-followup'},{revision:2}),
+    record({},{revision:2,visibleToClient:false}),
+    record({visible_to_client:false},{revision:2,visibleToClient:true}),
+    record({revision:3},{revision:2}),
+    record({client_id:other},{revision:2}),
+    record({push_ups:22}),
+  ]){
+    const source=[original,replacement];
+    const projected=project(source);
+    assert.ok(projected.every(row=>!compactIri(row).confirmed));
+    assert.equal(selectInitialIriRecord(source,clientId,{confirmedOnly:true})===null,replacement.visibleToClient==null);
+    const state={identity,collections:{iriAssessments:projected}};
+    assert.equal(latestIriForClient(state,clientId)&&compactIri(latestIriForClient(state,clientId)).confirmed||false,false);
+    assert.equal(computeProgressSummary(state,clientId,{now}).iriAssessmentCount,0);
+    assert.equal(buildProgressTimeline(state,clientId,{now,days:90,confirmedIriOnly:true}).some(row=>row.kind==='iri'),false);
+    assert.throws(()=>resolveIriExternalReportIntent(state,{status:'valid',assessmentId:id}),/NOT_FOUND/);
+  }
+  const revision2=record({push_ups:12},{revision:2});
+  assert.equal(project([original,revision2]).length,1);
+  assert.equal(project([revision2,original])[0].revision,2);
+  assert.equal(project([revision2,revision2]).length,1);
+});
+
+test('all surfaces agree on the confirmed starting point while the Coach retains provisional trace',()=>{
+  const draft=record({first_session_completed_at:null,assessment_date:'2025-08-31'},{id:other,status:'draft'});
+  const confirmed=record();
+  const raw={identity,collections:{iriAssessments:[draft,confirmed]}};
+  const projected={identity,collections:{iriAssessments:project(raw.collections.iriAssessments)}};
+  for(const state of [raw,projected]){
+    assert.equal(selectInitialIriRecord(state.collections.iriAssessments,clientId).id,id);
+    assert.equal(latestIriForClient(state,clientId).id,id);
+    const summary=computeProgressSummary(state,clientId,{now});
+    assert.equal(summary.iriBaseline.baselineAssessmentId,id);
+    assert.equal(summary.iriBaseline.available,false);
+    assert.equal(summary.iriAssessmentCount,1);
+    assert.equal(summary.iriPrevious,null);
+    assert.equal(summary.iriDelta,null);
+  }
+  const onlyDraft={collections:{iriAssessments:[draft]}};
+  assert.equal(computeProgressSummary(onlyDraft,clientId,{now}).iriAssessmentCount,0);
+  assert.ok(buildProgressTimeline(onlyDraft,clientId,{now,days:90}).some(row=>row.kind==='iri'));
+  assert.equal(buildProgressTimeline(onlyDraft,clientId,{now,days:90,confirmedIriOnly:true}).some(row=>row.kind==='iri'),false);
+});
+
+function workflowHistoryHarness(initial,handler){
+  let state=initial;
+  const listeners={},host={innerHTML:'INITIAL'};
+  const root={addEventListener(type,fn,capture){if(!capture)listeners[type]=fn;},removeEventListener(){},querySelectorAll(){return [];},querySelector(selector){return selector==='[data-iri-issued-history]'?host:null;},dispatchEvent(){return true;}};
+  const controller=createWorkflowController({root,store:{getState:()=>state},commandBus:{execute:async()=>({ok:true})},catalog:{list:()=>[],count:367},getIriReportHistory:handler});
+  controller.mount();
+  const click=assessmentId=>{
+    const button={dataset:{assessmentId},disabled:false,type:'button',closest(selector){return selector==='[data-workflow-action]'?this:null;},getAttribute(key){return key==='data-workflow-action'?'refresh-issued-iri-history':null;},setAttribute(){},removeAttribute(){}};
+    return listeners.click({target:button,preventDefault(){}});
+  };
+  return {host,click,setState:next=>{state=next;},destroy:()=>controller.destroy()};
+}
+const historyState=(rows,selected=null)=>({identity,activeArea:'informes',selectedIriAssessmentId:selected,collections:{clients:[{id:clientId}],iriAssessments:rows}});
+test('actual workflow queries the selected document, not an unrelated latest assessment',async()=>{
+  const requested=record(),later=record({assessment_date:'2025-09-02'},{id:other});
+  const called=[];
+  const harness=workflowHistoryHarness(historyState([requested,later],other),async key=>{called.push(key);return {items:[]};});
+  try{
+    await harness.click(id);
+    assert.deepEqual(called,[id]);
+    assert.match(harness.host.innerHTML,/Sin documentos emitidos/);
+    await harness.click('stale-id');
+    assert.deepEqual(called,[id]);
+  }finally{harness.destroy();}
+});
+test('delayed private history cannot populate a different identity, selection or revised assessment',async()=>{
+  for(const change of [
+    initial=>({...initial,identity:{...identity,id:'another-user'}}),
+    initial=>({...initial,selectedIriAssessmentId:other}),
+    initial=>({...initial,collections:{...initial.collections,iriAssessments:[record({},{revision:2,status:'revoked'})]}}),
+  ]){
+    const initial=historyState([record()]);
+    let resolve;
+    const pending=new Promise(done=>{resolve=done;});
+    const harness=workflowHistoryHarness(initial,()=>pending);
+    try{
+      const work=harness.click(id);
+      harness.setState(change(initial));
+      resolve({items:[{issuanceId:'private-doc',audience:'cliente',version:1}]});
+      await work;
+      assert.equal(harness.host.innerHTML,'INITIAL');
+    }finally{harness.destroy();}
+  }
 });

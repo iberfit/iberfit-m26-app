@@ -113,5 +113,5 @@ test('el motor de Progreso ya no conecta iriAssessments con el comparador longit
   const source=fs.readFileSync(new URL('../src/m26/engagement/progress-engine.js',import.meta.url),'utf8');
   assert.doesNotMatch(source,/buildEvolutionProfile|evolutionComparisonSummary|EVOLUTION_FOLLOWUP_KIND/u);
   assert.match(source,/iriBaselineRecord/u);
-  assert.match(source,/type&&type!=='inicial'/u);
+  assert.match(source,/selectInitialIriRecord\(collection\(state,'iriAssessments'\),clientId/u);
 });

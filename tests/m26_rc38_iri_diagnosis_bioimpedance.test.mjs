@@ -93,7 +93,8 @@ test('App Cliente presenta Diagnóstico IRI como unidad documental con PDF y bio
   assert.match(html,/Fecha de evaluación/);
   assert.match(html,/Perfil IRI por dominios/);
   assert.match(html,/Revisión 2/);
-  assert.match(html,/data-m26-area="iri"/);
+  assert.match(html,/data-client-iri-detail/);
+  assert.doesNotMatch(html,/data-m26-area="iri"/);
   assert.match(html,/generate-client-iri-report/);
   assert.match(html,/data-iri-external-report-host/);
   assert.doesNotMatch(html,/bodyCompositionAttachment|Subir y guardar informe|Reemplazar y guardar|objectPath/);
