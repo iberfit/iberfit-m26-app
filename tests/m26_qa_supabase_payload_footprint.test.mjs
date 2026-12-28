@@ -93,3 +93,36 @@ test('wire telemetry absent/failing is explicit and never fabricated as billable
  assert.equal(row.meanSampledBrowserWireBodyBytes,null);
  assert.equal(out.requestsIssuedByObserver,0);
 });
+
+test('canonical bootstrap attribution measures fixed collection labels, never values, IDs or arbitrary keys',async()=>{
+ const ctx=new EventEmitter(),m=createQaSupabasePayloadFootprint();m.attach(ctx);
+ const sessions=[{id:'SECRET_SESSION',title:'Entrenamiento de José'}];
+ const payload={user:{id:'SECRET_USER'},data:{sessions,session_executions:[{id:'SECRET_EXECUTION'}],SECRET_COLLECTION:[{notes:'SECRET_PRIVATE'}]}};
+ const body=Buffer.from(JSON.stringify(payload));
+ const rpc={url:()=>QA+'/rest/v1/rpc/iberfit_bootstrap_v26',status:()=>200,body:async()=>body};
+ ctx.emit('response',rpc);ctx.emit('response',rpc);
+ const out=await m.flush(),attr=out.bootstrapAttribution;
+ assert.equal(attr.samples,2);
+ assert.equal(attr.unavailableSamples,0);
+ const section=attr.sections.find(x=>x.section==='sessions');
+ assert.equal(section.samplesPresent,2);
+ assert.equal(section.arrayRecords,2);
+ assert.equal(section.estimatedJsonBytes,2*Buffer.byteLength(JSON.stringify(sessions)));
+ assert.equal(section.maxEstimatedJsonBytes,Buffer.byteLength(JSON.stringify(sessions)));
+ assert.deepEqual(attr.sections.map(x=>x.section).sort(),['other','sessionExecutions','sessions']);
+ assert.ok(!JSON.stringify(out).includes('SECRET_'));
+ assert.ok(!JSON.stringify(out).includes('José'));
+ assert.equal(out.requestsIssuedByObserver,0);
+});
+test('bootstrap attribution refuses oversized, malformed and non-success bodies while retaining size measurements',async()=>{
+ const ctx=new EventEmitter(),m=createQaSupabasePayloadFootprint();m.attach(ctx);
+ ctx.emit('response',response('/rest/v1/rpc/iberfit_bootstrap_v26',{size:20_000_001}));
+ ctx.emit('response',response('/rest/v1/rpc/iberfit_bootstrap_v26',{size:50}));
+ ctx.emit('response',{url:()=>QA+'/rest/v1/rpc/iberfit_bootstrap_v26',status:()=>403,
+   body:async()=>Buffer.from('{"data":{"sessions":[1]}}')});
+ const out=await m.flush();
+ assert.equal(out.endpoints[0].sampledResponses,3);
+ assert.equal(out.bootstrapAttribution.samples,0);
+ assert.equal(out.bootstrapAttribution.unavailableSamples,2);
+ assert.deepEqual(out.bootstrapAttribution.sections,[]);
+});

@@ -91,3 +91,54 @@ test('RC64.2B first hydration skips full-state JSON equality work but rehydratio
   assert.match(store,/if\(!initialHydration&&sameJson\(next,state\)\)return returnSnapshot\?getState\(\):false;/u);
   assert.match(store,/function sameJson\(a,b\)/u);
 });
+
+test('Client bootstrap projection owns nested data independently and never retains private raw collections',()=>{
+  const source=coachSnapshot();
+  source.user={id:'usr-client',role:'cliente',clientId:'client-a'};
+  source.data.iriAssessments=[
+    {id:'assessment-a',clientId:'client-a',bodyComposition:{weight:75},strengthPatterns:[{name:'squat',value:12}]},
+    {id:'assessment-b',clientId:'client-b',bodyComposition:{weight:88}},
+  ];
+  source.data.privateNotes=[{id:'note-a',clientId:'client-a',notes:'PRIVATE_NEVER_PROJECT'}];
+  source.data.sessions=[
+    {id:'session-a',clientId:'client-a',status:'published',visibleToClient:true,title:'A'},
+    {id:'session-b',clientId:'client-a',status:'draft',visibleToClient:false,title:'PRIVATE_DRAFT'},
+  ];
+  const before=structuredClone(source);
+  const state=stateFromBootstrap(source);
+  assert.deepEqual(source,before);
+  assert.deepEqual(state.collections.clients.map(r=>r.id),['client-a']);
+  assert.deepEqual(state.collections.iriAssessments.map(r=>r.id),['assessment-a']);
+  assert.equal(state.collections.privateNotes.length,0);
+  assert.ok(!JSON.stringify(state).includes('PRIVATE_'));
+  const record=state.collections.iriAssessments[0];
+  assert.equal(record.bodyComposition.weight,75);
+  assert.equal(record.strengthPatterns[0].value,12);
+  source.data.iriAssessments[0].bodyComposition.weight=99;
+  assert.equal(record.bodyComposition.weight,75);
+  record.strengthPatterns[0].value=20;
+  assert.equal(source.data.iriAssessments[0].strengthPatterns[0].value,12);
+});
+
+test('Client canonical entity reconciliation preserves the newest published session without modifying the source',()=>{
+  const source=coachSnapshot();
+  const client='11111111-1111-4111-8111-111111111111';
+  const session='22222222-2222-4222-8222-222222222222';
+  source.user={id:'usr-client',role:'client',clientId:client};
+  source.data.clients=[{id:client,name:'A'}];
+  source.data.sessions=[{id:session,clientId:client,status:'published',visibleToClient:true,title:'Previous',revision:1}];
+  source.data.m26Entities=[{entityType:'session',entityId:session,clientId:client,status:'published',revision:2,
+    body:{id:session,clientId:client,title:'Newest',visibleToClient:true,privateNotes:'PRIVATE_NEVER_PROJECT'}}];
+  const before=structuredClone(source);
+  const freeze=value=>{
+    if(value&&typeof value==='object'&&!Object.isFrozen(value)){
+      Object.values(value).forEach(freeze);Object.freeze(value);
+    }
+    return value;
+  };
+  const state=stateFromBootstrap(freeze(source));
+  assert.deepEqual(source,before);
+  assert.equal(state.collections.sessions.length,1);
+  assert.equal(state.collections.sessions[0].title,'Newest');
+  assert.ok(!JSON.stringify(state).includes('PRIVATE_NEVER_PROJECT'));
+});

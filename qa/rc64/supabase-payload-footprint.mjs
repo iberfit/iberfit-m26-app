@@ -1,4 +1,4 @@
-// QA-only. Read ALREADY RECEIVED Playwright response bodies for size only.
+// QA-only. Read ALREADY RECEIVED Playwright response bodies for aggregate size attribution only.
 // No HTTP calls, payload persistence, URL, identity, header, or JWT logging.
 // Decoded response length does not equal Supabase billable Egress.
 import {SUPABASE_ORIGIN} from './secure-current-source-auth.mjs';
@@ -12,6 +12,41 @@ const KNOWN=new Set([
  'iberfit_privileged_history_page_u38_qa','m26_backend_bootstrap_v43',
  'm26_wearable_bootstrap_v44',
 ]);
+// Fixed labels only. Never derive report labels from server-provided keys.
+const BOOTSTRAP_RPC='rpc:iberfit_bootstrap_v26';
+const MAX_BOOTSTRAP_ATTRIBUTION_BYTES=20_000_000;
+const SECTIONS=new Map([
+  ...['clients','clientProfiles','clientAccess','iriAssessments','reports','trainingCycles',
+    'sessions','sessionExecutions','appointments','checkins','habits','habitLogs',
+    'privateNotes','intelligenceRuns','domainEvents','coachAvailability',
+    'wearableConnections','wearableDailySummaries','wearableSyncRuns','m26Entities','metrics']
+    .map(key=>[key,key]),
+  ...Object.entries({client_profiles:'clientProfiles',client_access:'clientAccess',
+    iri_assessments:'iriAssessments',training_cycles:'trainingCycles',cycles:'trainingCycles',
+    session_executions:'sessionExecutions',check_ins:'checkins',client_checkins:'checkins',
+    client_habits:'habits',habit_logs:'habitLogs',client_habit_logs:'habitLogs',
+    private_notes:'privateNotes',coach_private_notes:'privateNotes',intelligence_runs:'intelligenceRuns',
+    domain_events:'domainEvents',coach_availability:'coachAvailability',
+    wearable_connections:'wearableConnections',wearable_daily_summaries:'wearableDailySummaries',
+    wearable_sync_runs:'wearableSyncRuns',m26_entities:'m26Entities'}),
+]);
+function bootstrapAttribution(bytes){
+  if(bytes.byteLength>MAX_BOOTSTRAP_ATTRIBUTION_BYTES)return null;
+  try{
+    const root=JSON.parse(Buffer.from(bytes).toString('utf8'));
+    const data=root?.data;
+    if(!data||typeof data!=='object'||Array.isArray(data))return null;
+    const rows=new Map();
+    for(const [key,value] of Object.entries(data)){
+      const section=SECTIONS.get(key)||'other';
+      const row=rows.get(section)||{section,estimatedJsonBytes:0,arrayRecords:0};
+      row.estimatedJsonBytes+=Buffer.byteLength(JSON.stringify(value),'utf8');
+      row.arrayRecords+=Array.isArray(value)?value.length:0;
+      rows.set(section,row);
+    }
+    return [...rows.values()];
+  }catch{return null;}
+}
 function fixedGroup(input){
   try{
     const url=new URL(input);
@@ -34,6 +69,8 @@ function fixedGroup(input){
 export function createQaSupabasePayloadFootprint(){
   const groups=new Map(),pending=new Set(),contexts=[];
   let closed=false;
+  const attribution=new Map();
+  let attributionSamples=0,unavailableAttributionSamples=0;
   const onResponse=(response)=>{
     if(closed)return;
     const group=fixedGroup(response.url?.());
@@ -57,6 +94,22 @@ export function createQaSupabasePayloadFootprint(){
       row.sampledDecodedBytes+=count;
       row.maxDecodedBytes=Math.max(row.maxDecodedBytes,count);
       row.sampledResponses++;
+      if(group===BOOTSTRAP_RPC&&Number(response.status?.())>=200&&Number(response.status?.())<300){
+        const sections=bootstrapAttribution(bytes);
+        if(sections){
+          attributionSamples++;
+          for(const section of sections){
+            const aggregate=attribution.get(section.section)||{
+              section:section.section,samplesPresent:0,estimatedJsonBytes:0,arrayRecords:0,maxEstimatedJsonBytes:0,
+            };
+            aggregate.samplesPresent++;
+            aggregate.estimatedJsonBytes+=section.estimatedJsonBytes;
+            aggregate.arrayRecords+=section.arrayRecords;
+            aggregate.maxEstimatedJsonBytes=Math.max(aggregate.maxEstimatedJsonBytes,section.estimatedJsonBytes);
+            attribution.set(section.section,aggregate);
+          }
+        }else unavailableAttributionSamples++;
+      }
       // Playwright sizes() is local browser telemetry for this SAME response.
       // It does not issue another request and is NOT Supabase billed Egress.
       try{
@@ -126,6 +179,12 @@ export function createQaSupabasePayloadFootprint(){
         observedAllWireBodyBytes:endpoints.reduce((n,x)=>n+x.observedWireBodyBytes,0),
         observedAllWireHeadersBytes:endpoints.reduce((n,x)=>n+x.observedWireHeadersBytes,0),
         endpoints,
+        bootstrapAttribution:{
+          measurement:'estimated_reserialized_json_value_bytes_not_wire_or_billing',
+          privacy:'aggregate_fixed_collection_labels_only',
+          samples:attributionSamples,unavailableSamples:unavailableAttributionSamples,
+          sections:[...attribution.values()].sort((a,b)=>b.estimatedJsonBytes-a.estimatedJsonBytes),
+        },
       };
     },
   });
