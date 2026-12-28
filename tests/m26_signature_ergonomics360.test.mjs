@@ -52,3 +52,12 @@ test('component audit is included in the existing device gate',()=>{
   assert.match(spec,/authorized-synthetic/u);
   assert.match(spec,/forcedColors:'active'/u);
 });
+
+test('Signature 360 preserves the opaque Client surface and bounds Admin KPI decoration',()=>{
+  const primary=block.match(/\.m26-client-home-primary-zone\s*\{([^}]+)\}/u)?.[1];
+  assert.ok(primary);
+  assert.doesNotMatch(primary,/\bbackground(?:-color|-image)?\s*:/u);
+  assert.doesNotMatch(block,/gradient\(/u);
+  assert.match(block,/\.m30-admin-kpis \.m26-admin-stat::after\s*\{\s*content:none;\s*\}/u);
+  assert.match(block,/\.m30-admin-kpis \.m26-admin-stat\s*\{[^}]*grid-template-columns:minmax\(0,1fr\)/u);
+});
