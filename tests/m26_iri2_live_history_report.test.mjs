@@ -10,7 +10,7 @@ test('informe IRI inicial no consulta ni inyecta historial iriAssessments',()=>{
   assert.doesNotMatch(workflow,/longitudinalHistory/u);
   assert.match(
     workflow,
-    /openIriReportPrint\(\{\.\.\.reportContext\(draft\),variant,externalReport,photogrammetryReport,printTarget\}\)/u
+    /openIriReportPrint\(\{\.\.\.capturedContext,variant,externalReport,photogrammetryReport,printTarget\}\)/u
   );
 });
 
@@ -36,7 +36,7 @@ test('longitudinal comparison remains a separate follow-up capability rather tha
 test('workflow and report routes reject explicit reevaluation rows as IRI report sources',()=>{
   const workflow=read('src/m26/app/workflow-controller.js');
   const routeVm=read('src/m26/modules/route-view-model.js');
-  assert.match(workflow,/isInitialIriAssessment\(item\)/u);
-  assert.match(routeVm,/area === 'informes'[\s\S]*\.filter\(isInitialIriAssessment\)/u);
+  assert.match(workflow,/selectInitialIriRecord\(state.collections.iriAssessments,clientId,\{assessmentId:explicit,confirmedOnly:true\}\)/u);
+  assert.match(routeVm,/area === 'informes'[\s\S]*selectInitialIriRecord\(iriSource,clientId,\{confirmedOnly:true\}\)/u);
   assert.match(read('src/m26/workflows/iri-2-longitudinal.js'),/FOLLOWUP_IRI_TYPES\.has\(value\)/u);
 });

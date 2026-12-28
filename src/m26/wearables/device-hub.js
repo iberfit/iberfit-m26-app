@@ -81,7 +81,7 @@ export function renderClientDeviceHub(wearable,{importer='',deviceSummary='',dai
   return `<section class="m26-device-hub" data-m26-device-hub aria-labelledby="m26-device-hub-heading">
     <header class="m26-device-hub-heading">
       <div><p class="m26-eyebrow">Tu actividad · IBERFIT</p>
-      <h2 id="m26-device-hub-heading">Tus dispositivos</h2>
+      <h2 id="m26-device-hub-heading" tabindex="-1">Tus dispositivos</h2>
       <p>Conecta tu reloj y controla qué datos compartes con IBERFIT.</p></div>
       <span class="m26-device-link-state" role="status">${escapeHtml(status)}</span>
     </header>

@@ -16,9 +16,10 @@ const read=(path)=>fs.readFileSync(path,'utf8').replace(/\r\n/g,'\n');
 test('Reports V2.6 keeps primary diagnosis, report actions and publication lifecycle',()=>{
   const html=renderReportsRoute({
     role:'client',
-    latestIri:{id:'iri-1',revision:3},
+    latestIri:{id:'iri-1',revision:3,firstSessionCompletedAt:'2026-09-10T12:00:00Z'},
     iriDiagnosis:{
       assessmentId:'iri-1',
+      confirmed:true,
       dateLabel:'10 septiembre 2026',
       classification:'Perfil IRI por dominios',
       processLabel:'Evaluación confirmada',
@@ -31,7 +32,12 @@ test('Reports V2.6 keeps primary diagnosis, report actions and publication lifec
   assert.ok(html.includes('m30-reports-route'));
   assert.ok(html.includes('data-reports-role="client"'));
   assert.ok(html.includes('m30-report-primary'));
-  assert.ok(html.includes('data-m26-area="iri"'));
+  assert.ok(!html.includes('data-m26-area="iri"'),'Client must not navigate to the professional IRI editor');
+  assert.ok(html.includes('data-client-iri-detail'));
+  const pending=renderReportsRoute({role:'client',latestIri:{id:'iri-1',revision:3,status:'draft'},iriDiagnosis:{assessmentId:'iri-1',confirmed:false},reports:[],canManage:false});
+  assert.ok(!pending.includes('m30-report-primary'));
+  assert.ok(!pending.includes('data-workflow-action="generate-client-iri-report"'));
+  assert.ok(pending.includes('Diagnóstico IRI pendiente'));
   assert.ok(html.includes('data-workflow-action="generate-client-iri-report"'));
   assert.ok(html.includes('data-iri-external-report-host'));
 

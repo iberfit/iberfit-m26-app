@@ -129,17 +129,16 @@ test('Client planning never exposes internal IRI decision context',()=>{
 
 test('planning view model derives the handoff only from the confirmed initial IRI baseline',()=>{
   const source=fs.readFileSync(new URL('../src/m26/modules/route-view-model.js',import.meta.url),'utf8');
-  assert.match(source,/const baselineIri=recordsForClient\(state,'iriAssessments',clientId\)/u);
-  assert.match(source,/\.filter\(isInitialIriAssessment\)/u);
+  assert.match(source,/const baselineIri=selectInitialIriRecord\(state\?\.collections\?\.iriAssessments,clientId,\{confirmedOnly:true\}\)/u);
+  assert.match(fs.readFileSync(new URL('../src/m26/workflows/iri-2-longitudinal.js',import.meta.url),'utf8'),/reconcileIriAssessmentsForClient\(records,clientId\)\.filter\(isInitialIriAssessment\)/u);
   assert.match(source,/baselineIri&&compactIri\(baselineIri\)\?\.confirmed/u);
   assert.match(source,/confirmedFirstSessionDraft\(baselineIri,clientId\)/u);
-  assert.match(source,/String\(domainDate\(a\)\|\|''\)\.localeCompare\(String\(domainDate\(b\)\|\|''\)\)/u);
   assert.match(source,/buildIriPlanningSeed\(\{decisionLog,profile\}\)/u);
   // A Client must not build private IRI editor decisions; only Coaches
   // or Admins with an active training service may compute the handoff.
   assert.match(source,/let iriPlanningSeed=null;\s*if\(canEdit\)\{/u);
   assert.match(source,/iriPlanningSeed=buildIriPlanningSeed\(\{decisionLog,profile\}\)/u);
   const block=source.slice(source.indexOf("if (area === 'planificacion') {"),source.indexOf("if (area === 'agenda') {"));
-  assert.ok(block.indexOf("recordsForClient(state,'iriAssessments',clientId)")>block.indexOf('if(canEdit){'));
+  assert.ok(block.indexOf('selectInitialIriRecord(state?.collections?.iriAssessments,clientId,{confirmedOnly:true})')>block.indexOf('if(canEdit){'));
   assert.match(block,/iriPlanningSeed,/u);
 });

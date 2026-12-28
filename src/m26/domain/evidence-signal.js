@@ -60,6 +60,15 @@ export function observedSet(row){
     row.skipped!==true&&row.completed!==false&&row.serverConfirmed!==false&&
     !['skipped','omitida','omitido','unconfirmed','pending','borrador'].includes(String(row.status||'').trim().toLowerCase()));
 }
+// A canonical check-in may have a legacy implicit confirmation, but any
+// explicit contrary evidence from wrapper or body must survive role projection.
+const CHECKIN_DENIED_STATUSES=new Set(['anulado','anulada','void','voided','cancelled','canceled','cancelado','cancelada','deleted','eliminado','eliminada','archivado','archivada','rejected','rechazado','rechazada','conflict','conflicto','draft','pending','pendiente','unconfirmed','borrador']);
+export function checkinConfirmationAllowsEvidence(row){
+  const declared=keys=>keys.map(key=>row?.[key]).filter(v=>v!==undefined&&v!==null&&v!=='');
+  return observedSet(row)&&row.server_confirmed!==false&&
+    !declared(['status','estado']).some(value=>CHECKIN_DENIED_STATUSES.has(String(value).trim().toLowerCase()))&&
+    !declared(['syncStatus','sync_status']).some(value=>String(value).trim().toLowerCase()!=='clean');
+}
 // Preserve explicitly recorded kg (including 0). Reject contradictions
 // across every alias, including equivalent unit spellings and raw labels.
 export function observedLoadKg(row,{max=10000}={}){

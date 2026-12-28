@@ -6,7 +6,7 @@ import {confirmPrivateWeeklyDraft} from '../wearables/document-coach-draft.js';
 import {mountDocumentCoachPanel} from '../wearables/document-coach-panel.js';
 import {buildIriCommand} from '../workflows/iri-workflow.js';
 import {createIriCountdown} from '../workflows/iri-countdown.js';
-import {isInitialIriAssessment} from '../workflows/iri-2-longitudinal.js';
+import {selectInitialIriRecord,initialIriCompletionReceipt,iriAssessmentRecordId} from '../workflows/iri-2-longitudinal.js';
 import {clientContentView} from '../publication/client-content.js';
 import {openEvolutionReportPreview} from '../workflows/evolution-report-document.js';
 import {evolutionPdfActionScope} from '../workflows/evolution-pdf-access.js';
@@ -187,6 +187,7 @@ function friendlyError(error){
   if(/M26_PROPOSAL_DRAFT_UNAVAILABLE/.test(String(error?.message||error)))return 'No se pudo recuperar el borrador. Vuelve a consultar los guardados en este dispositivo.';
   if(String(error?.message||'').startsWith('M26_SESSION_PDF_'))return sessionPdfErrorMessage(error);
   const code=String(error?.message||error||'');
+  if(/M26_IRI_ASSESSMENT_CONTEXT_CHANGED/.test(code))return 'El diagnóstico cambió. Actualiza el expediente antes de continuar; no se ha seleccionado otra evaluación automáticamente.';
   if(/M26_REPORT_DRAFT_CLIENT_CONTEXT_CHANGED/.test(code))return 'El contexto del informe cambió. Revisa el borrador del cliente seleccionado antes de continuar.';
   if(/M44_PRIVILEGED_ASSURANCE_REQUIRED|M44_PRIVILEGED_ROLE_REQUIRED/.test(code))return 'Para proteger los informes del cliente, necesitas verificar de nuevo tu acceso seguro como Coach o Admin. Conservamos el borrador; completa la verificación y vuelve a intentarlo.';
   if(/M44_PDF_DOWNLOAD_INTEGRITY_INVALID|M44_PDF_STORAGE_CHECKSUM_MISMATCH/.test(code))return 'La comprobación de integridad del documento ha fallado. No se ha abierto el archivo; consulta con el equipo IBERFIT.';
@@ -459,6 +460,7 @@ export function createWorkflowController({
   if(!root?.addEventListener||!store?.getState||!commandBus?.execute)throw new Error('M26_WORKFLOW_CONTROLLER_REQUIRED');
   let mounted=false,observer=null,scanQueued=false,iriSaveTimer=null,iriRemoteSaveTimer=null,onboardingSaveTimer=null,reportSaveTimer=null,planSaveTimer=null,iriTimer=null,clientListRaf=null,pendingClientQuery=null,clientListScheduledGrid=null;
   let iriRemoteSaveChain=Promise.resolve();
+  let iriHistoryGeneration=0;
   const iriRemoteRevisionByAssessment=new Map();
   const inFlightMutations=new Set();
   const confirmedPublicationReceipts=new Map();
@@ -1000,12 +1002,41 @@ export function createWorkflowController({
     return clientId;
   }
   function currentIriRecord(form=null){
-    const {clientId,state}=context();const entityId=String(form?.elements?.namedItem?.('entityId')?.value||state.selectedIriAssessmentId||'');
-    const records=(state.collections.iriAssessments||[]).filter((item)=>
-      (item.clientId||item.client_id||item.body?.clientId||item.body?.client_id)===clientId
-      &&isInitialIriAssessment(item)
-    );
-    return (entityId?records.find((item)=>String(item.id)===entityId):null)||records.sort((a,b)=>String(b.assessmentDate||b.assessment_date||b.updatedAt||b.updated_at||b.createdAt||b.created_at||'').localeCompare(String(a.assessmentDate||a.assessment_date||a.updatedAt||a.updated_at||a.createdAt||a.created_at||'')))[0]||{};
+    const {clientId,state}=context();
+    const explicit=String(form?.elements?.namedItem?.('entityId')?.value||'').trim();
+    const records=state.collections.iriAssessments||[];
+    if(explicit){
+      const selected=selectInitialIriRecord(records,clientId,{assessmentId:explicit});
+      if(!selected)throw new Error('M26_IRI_ASSESSMENT_CONTEXT_CHANGED');
+      return selected;
+    }
+    return selectInitialIriRecord(records,clientId,{assessmentId:state.selectedIriAssessmentId})||
+      selectInitialIriRecord(records,clientId,{selection:'latest'})||{};
+  }
+  function iriDocumentRecord(button=null){
+    const {state,clientId}=context();
+    const explicit=String(button?.dataset?.assessmentId||
+      button?.closest?.('[data-iri-report-assessment]')?.dataset?.iriReportAssessment||
+      button?.closest?.('[data-iri-diagnosis]')?.dataset?.assessmentId||
+      button?.closest?.('[data-workflow-form="iri"]')?.elements?.namedItem?.('entityId')?.value||'').trim();
+    const record=explicit?selectInitialIriRecord(state.collections.iriAssessments,clientId,{assessmentId:explicit,confirmedOnly:true}):
+      selectInitialIriRecord(state.collections.iriAssessments,clientId,{assessmentId:state.selectedIriAssessmentId,confirmedOnly:true})||
+      selectInitialIriRecord(state.collections.iriAssessments,clientId,{confirmedOnly:true});
+    if(!record)throw new Error('M26_IRI_REPORT_REQUIRES_CONFIRMATION');
+    return record;
+  }
+  function iriDocumentFence(record){
+    const live=draftWorkspaceFence(),id=iriAssessmentRecordId(record),receipt=initialIriCompletionReceipt(record);
+    const revision=record?.revision??record?.body?.revision??0;
+    const selected=context().state.selectedIriAssessmentId;
+    return ()=>{
+      if(!live())return false;
+      const {state,clientId}=context();
+      if(state.selectedIriAssessmentId!==selected)return false;
+      const current=selectInitialIriRecord(state.collections.iriAssessments,clientId,{assessmentId:id,confirmedOnly:true});
+      return Boolean(current)&&initialIriCompletionReceipt(current)===receipt&&
+        (current?.revision??current?.body?.revision??0)===revision;
+    };
   }
   function recordId(record){return String(record?.id||record?.body?.id||'').trim();}
   function recordClientId(record){return String(record?.clientId||record?.client_id||record?.body?.clientId||record?.body?.client_id||'').trim();}
@@ -1725,8 +1756,7 @@ export function createWorkflowController({
     setIriStep(form,index+direction,{focus:true});try{computed(form);}catch{}
   }
   function confirmedIriAllowsDirectReview(form){
-    const body=recordBody(currentIriRecord(form));
-    return Boolean(body?.firstSessionCompletedAt||body?.first_session_completed_at);
+    return Boolean(initialIriCompletionReceipt(currentIriRecord(form)));
   }
   async function jumpIri(index){
     const form=root.querySelector?.('[data-workflow-form="iri"]');if(!form)return;
@@ -1741,12 +1771,13 @@ export function createWorkflowController({
     return {draft,clientId,clientName:clientName(client),coachName,logoUrl,signatureUrl,iriOnly:lifecycle==='iri_only'};
   }
   function iriReportStatusScope(){return root.querySelector?.('[data-workflow-form="iri"]')?'iri':'iri-report';}
-  async function generateIriReport(variant){
+  async function generateIriReport(variant,button=null){
     const {role,clientId,state}=context();
     if(variant!=='client'&&!['admin','coach'].includes(role))throw new Error('M26_WORKFLOW_ROLE_FORBIDDEN');
     if(variant==='coach')requireCoach();
     requireVisibleClient(clientId);
-    const confirmedRecord=currentIriRecord();const confirmedBody=recordBody(confirmedRecord);if(!confirmedBody?.firstSessionCompletedAt&&!confirmedBody?.first_session_completed_at)throw new Error('M26_IRI_REPORT_REQUIRES_CONFIRMATION');const draft=confirmedFirstSessionDraft(confirmedRecord,clientId);const check=validateFirstSessionDraft(draft);if(!check.ok){const error=new Error(`M26_IRI_CONFIRMED_REPORT_DATA_INVALID:${check.errors.join(',')}`);error.userMessage=`El IRI confirmado no puede convertirse todavía en informe: ${check.errors.map((item)=>IRI_FIELD_LABELS[item]||item).join(', ')}.`;throw error;}
+    const confirmedRecord=iriDocumentRecord(button);const live=iriDocumentFence(confirmedRecord);const draft=confirmedFirstSessionDraft(confirmedRecord,clientId);const check=validateFirstSessionDraft(draft);if(!check.ok){const error=new Error(`M26_IRI_CONFIRMED_REPORT_DATA_INVALID:${check.errors.join(',')}`);error.userMessage=`El IRI confirmado no puede convertirse todavía en informe: ${check.errors.map((item)=>IRI_FIELD_LABELS[item]||item).join(', ')}.`;throw error;}
+    const capturedContext=reportContext(draft);
     let externalReport=null;let photogrammetryReport=null;let printTarget=null;
     try{
       printTarget=prepareIriReportPrintTarget();
@@ -1755,7 +1786,8 @@ export function createWorkflowController({
         getIriExternalReport(draft.assessmentId,{variant}),
         getIriPhotogrammetryReport(draft.assessmentId,{variant}),
       ]);
-      const result=openIriReportPrint({...reportContext(draft),variant,externalReport,photogrammetryReport,printTarget});status(root,iriReportStatusScope(),variant==='client'?'Informe Cliente preparado para guardar como PDF.':'Informe Coach / Admin preparado para guardar como PDF.','success');return result;
+      if(!live()){try{printTarget?.close?.();}catch{}return null;}
+      const result=openIriReportPrint({...capturedContext,variant,externalReport,photogrammetryReport,printTarget});status(root,iriReportStatusScope(),variant==='client'?'Informe Cliente preparado para guardar como PDF.':'Informe Coach / Admin preparado para guardar como PDF.','success');return result;
     }catch(error){try{printTarget?.close?.();}catch{}throw error;}
   }
 
@@ -1783,40 +1815,47 @@ export function createWorkflowController({
     }).join('')}</div>`;
     return true;
   }
-  async function loadIriIssuedHistory(){
+  async function loadIriIssuedHistory(button=null){
     if(typeof getIriReportHistory!=='function')throw new Error('M26_IRI_REPORT_GOVERNANCE_UNAVAILABLE');
-    const assessmentId=recordId(currentIriRecord());
+    const record=iriDocumentRecord(button),assessmentId=iriAssessmentRecordId(record),live=iriDocumentFence(record);
+    const generation=++iriHistoryGeneration;
     if(!assessmentId)throw new Error('M26_IRI_REPORT_ASSESSMENT_INVALID');
     status(root,iriReportStatusScope(),'Cargando historial de documentos emitidos…','pending');
     const history=await withTimeout(Promise.resolve(getIriReportHistory(assessmentId)),35_000,'M26_IRI_REPORT_HISTORY_TIMEOUT');
+    if(!live()||generation!==iriHistoryGeneration)return null;
     renderIriIssuedHistory(history);
     status(root,iriReportStatusScope(),'Historial documental actualizado.','success');
     return history;
   }
-  async function issueIriReportDocument(variant){
+  async function issueIriReportDocument(variant,button=null){
     requireCoach();
     if(typeof issueIriReport!=='function')throw new Error('M26_IRI_REPORT_GOVERNANCE_UNAVAILABLE');
-    const record=currentIriRecord(),assessmentId=recordId(record),body=recordBody(record);
-    if(!assessmentId||(!body?.firstSessionCompletedAt&&!body?.first_session_completed_at))throw new Error('M26_IRI_REPORT_REQUIRES_CONFIRMATION');
+    const record=iriDocumentRecord(button),assessmentId=iriAssessmentRecordId(record),live=iriDocumentFence(record);
+    ++iriHistoryGeneration;
+    if(!assessmentId)throw new Error('M26_IRI_REPORT_REQUIRES_CONFIRMATION');
     let target=null;
     try{target=prepareIriReportPrintTarget();}catch{}
     status(root,iriReportStatusScope(),variant==='client'?'Emitiendo y archivando el PDF Cliente…':'Emitiendo y archivando el dossier Coach / Admin…','pending');
     try{
       const issued=await withTimeout(Promise.resolve(issueIriReport(assessmentId,{variant})),180_000,'M26_IRI_REPORT_EMISSION_TIMEOUT');
+      if(!live()){try{target?.close?.();}catch{}return issued;}
       if(issued?.signedUrl&&target?.location?.replace)target.location.replace(issued.signedUrl);else try{target?.close?.();}catch{}
-      try{const history=await getIriReportHistory?.(assessmentId);if(history)renderIriIssuedHistory(history);}catch{}
+      try{const generation=++iriHistoryGeneration;const history=await getIriReportHistory?.(assessmentId);if(history&&live()&&generation===iriHistoryGeneration)renderIriIssuedHistory(history);}catch{}
+      if(!live())return issued;
       status(root,iriReportStatusScope(),`Documento emitido y archivado como versión ${Number(issued?.version||0)}. La versión emitida queda inmutable.`,'success');
       return issued;
     }catch(error){try{target?.close?.();}catch{}throw error;}
   }
   async function openIriIssued(button){
     if(typeof openIriIssuedReport!=='function')throw new Error('M26_IRI_REPORT_GOVERNANCE_UNAVAILABLE');
+    const record=iriDocumentRecord(button),live=iriDocumentFence(record);
     const issuanceId=String(button?.dataset?.issuanceId||'').trim();
     if(!issuanceId)throw new Error('M26_IRI_REPORT_ISSUANCE_INVALID');
     let target=null;
     try{target=prepareIriReportPrintTarget();}catch{}
     try{
       const opened=await withTimeout(Promise.resolve(openIriIssuedReport(issuanceId)),35_000,'M26_IRI_REPORT_OPEN_TIMEOUT');
+      if(!live()){try{target?.close?.();}catch{}return null;}
       if(!opened?.signedUrl)throw new Error('M26_IRI_REPORT_SIGNED_URL_REQUIRED');
       if(target?.location?.replace)target.location.replace(opened.signedUrl);
       else throw new Error('M26_IRI_REPORT_POPUP_BLOCKED');
@@ -1826,13 +1865,17 @@ export function createWorkflowController({
   async function withdrawIriIssued(button){
     requireCoach();
     if(typeof withdrawIriIssuedReport!=='function')throw new Error('M26_IRI_REPORT_GOVERNANCE_UNAVAILABLE');
+    const record=iriDocumentRecord(button),live=iriDocumentFence(record);
+    ++iriHistoryGeneration;
     const issuanceId=String(button?.dataset?.issuanceId||'').trim();
     const item=button?.closest?.('[data-iri-issued-item]');
     const reason=String(item?.querySelector?.('[data-iri-withdraw-reason]')?.value||'').trim();
     if(reason.length<3)throw new Error('M26_IRI_REPORT_WITHDRAW_REASON_INVALID');
     status(root,iriReportStatusScope(),'Retirando la versión sin alterar el artefacto archivado…','pending');
     await withTimeout(Promise.resolve(withdrawIriIssuedReport(issuanceId,reason)),35_000,'M26_IRI_REPORT_WITHDRAW_TIMEOUT');
-    await loadIriIssuedHistory();
+    if(!live())return;
+    await loadIriIssuedHistory(button);
+    if(!live())return;
     status(root,iriReportStatusScope(),'Versión retirada. El historial permanece íntegro y auditable.','success');
   }
 
@@ -2916,7 +2959,7 @@ export function createWorkflowController({
   }
 
   async function executeWorkflowAction(action,button){
-    const actionScope=['approve-report','validate-plan','copy-plan-conflict','copy-report-conflict'].includes(action)?draftWorkspaceFence():null;
+    const actionScope=['approve-report','validate-plan','copy-plan-conflict','copy-report-conflict','generate-client-iri-report','generate-coach-iri-report','issue-client-iri-report','issue-coach-iri-report','refresh-issued-iri-history','open-issued-iri-report','withdraw-issued-iri-report'].includes(action)?draftWorkspaceFence():null;
     const {clientId}=context();
     const key=['copy-plan-conflict','copy-report-conflict'].includes(action)?[action,clientId].join(':'):action==='coach-send-client-invite'
       ?['coach-client-invitation',String(clientId||'')].join(':')
@@ -2928,7 +2971,7 @@ export function createWorkflowController({
     if(key)inFlightMutations.add(key);
     const wasDisabled=Boolean(button?.disabled);if(button){button.disabled=true;button.setAttribute?.('aria-busy','true');}
     try{
-      if(action==='copy-plan-conflict'||action==='copy-report-conflict')await copyConflictingDraft(button?.closest?.('form'),action==='copy-plan-conflict');else if(action==='create-client-draft')await createClient();else if(action==='coach-send-client-invite')await sendCoachClientInvitation(button);else if(action==='complete-iri')await completeIri();else if(action==='save-iri-draft')await saveIriDraft();else if(action==='save-report-draft')await saveReportDraft(button?.closest?.('[data-workflow-form="report-approval"]'));else if(action==='prepare-document-draft')await prepareDocumentDraft(button?.closest?.('[data-workflow-form="report-approval"]'));else if(action==='iri-prev')await moveIri(-1);else if(action==='iri-next')await moveIri(1);else if(action==='generate-client-iri-report')await generateIriReport('client');else if(action==='generate-coach-iri-report')await generateIriReport('coach');else if(action==='issue-client-iri-report')await issueIriReportDocument('client');else if(action==='issue-coach-iri-report')await issueIriReportDocument('coach');else if(action==='refresh-issued-iri-history')await loadIriIssuedHistory();else if(action==='open-issued-iri-report')await openIriIssued(button);else if(action==='withdraw-issued-iri-report')await withdrawIriIssued(button);else if(action==='save-plan-draft')await savePlanDraft(button?.closest?.('[data-workflow-form="planning"]'));else if(action==='validate-plan')await validatePlan();else if(action==='create-appointment')await createAppointment();else if(action==='confirm-appointment')await confirmAppointment(button);else if(action==='cancel-appointment')await cancelAppointment(button);else if(action==='download-session-pdf')exportPublishedSessionPdf(button);else if(action==='reuse-session')reuseSession(button);else if(action==='open-session-builder')openBuilder(button);else if(action==='start-published-session')await startSession(button);else if(action==='generate-intelligence')generateIntelligence();else if(['transfer-intelligence','list-intelligence-drafts','recover-intelligence-draft'].includes(action))await transferIntelligence(action,button);else if(action==='manage-publication')await managePublication(button);else if(action==='approve-report')await approveReport();else if(action==='open-published-evolution-report')openPublishedEvolutionReport(button);else if(action==='issue-evolution-pdf')await handleIssuedEvolutionPdf(button,{issue:true});else if(action==='open-issued-evolution-pdf')await handleIssuedEvolutionPdf(button);else if(action==='show-issued-evolution-history')await showIssuedEvolutionHistory(button);else if(action==='withdraw-issued-evolution-pdf')await withdrawIssuedEvolutionPdf(button);else throw new Error('M26_WORKFLOW_ACTION_UNKNOWN');
+      if(action==='copy-plan-conflict'||action==='copy-report-conflict')await copyConflictingDraft(button?.closest?.('form'),action==='copy-plan-conflict');else if(action==='create-client-draft')await createClient();else if(action==='coach-send-client-invite')await sendCoachClientInvitation(button);else if(action==='complete-iri')await completeIri();else if(action==='save-iri-draft')await saveIriDraft();else if(action==='save-report-draft')await saveReportDraft(button?.closest?.('[data-workflow-form="report-approval"]'));else if(action==='prepare-document-draft')await prepareDocumentDraft(button?.closest?.('[data-workflow-form="report-approval"]'));else if(action==='iri-prev')await moveIri(-1);else if(action==='iri-next')await moveIri(1);else if(action==='generate-client-iri-report')await generateIriReport('client',button);else if(action==='generate-coach-iri-report')await generateIriReport('coach',button);else if(action==='issue-client-iri-report')await issueIriReportDocument('client',button);else if(action==='issue-coach-iri-report')await issueIriReportDocument('coach',button);else if(action==='refresh-issued-iri-history')await loadIriIssuedHistory(button);else if(action==='open-issued-iri-report')await openIriIssued(button);else if(action==='withdraw-issued-iri-report')await withdrawIriIssued(button);else if(action==='save-plan-draft')await savePlanDraft(button?.closest?.('[data-workflow-form="planning"]'));else if(action==='validate-plan')await validatePlan();else if(action==='create-appointment')await createAppointment();else if(action==='confirm-appointment')await confirmAppointment(button);else if(action==='cancel-appointment')await cancelAppointment(button);else if(action==='download-session-pdf')exportPublishedSessionPdf(button);else if(action==='reuse-session')reuseSession(button);else if(action==='open-session-builder')openBuilder(button);else if(action==='start-published-session')await startSession(button);else if(action==='generate-intelligence')generateIntelligence();else if(['transfer-intelligence','list-intelligence-drafts','recover-intelligence-draft'].includes(action))await transferIntelligence(action,button);else if(action==='manage-publication')await managePublication(button);else if(action==='approve-report')await approveReport();else if(action==='open-published-evolution-report')openPublishedEvolutionReport(button);else if(action==='issue-evolution-pdf')await handleIssuedEvolutionPdf(button,{issue:true});else if(action==='open-issued-evolution-pdf')await handleIssuedEvolutionPdf(button);else if(action==='show-issued-evolution-history')await showIssuedEvolutionHistory(button);else if(action==='withdraw-issued-evolution-pdf')await withdrawIssuedEvolutionPdf(button);else throw new Error('M26_WORKFLOW_ACTION_UNKNOWN');
     }catch(error){if(actionScope&&!actionScope())return;const isIriReport=['generate-client-iri-report','generate-coach-iri-report','issue-client-iri-report','issue-coach-iri-report','refresh-issued-iri-history','open-issued-iri-report','withdraw-issued-iri-report'].includes(action);const isEvolutionPdf=['issue-evolution-pdf','open-issued-evolution-pdf','show-issued-evolution-history','withdraw-issued-evolution-pdf'].includes(action);const scope=isEvolutionPdf?'report':isIriReport?iriReportStatusScope():action?.includes('iri')?'iri':action?.includes('client')?'client-onboarding':action?.includes('plan')?'planning':action?.includes('appointment')?'appointment':action?.includes('intelligence')?'intelligence':action?.includes('report')?'report':button?.dataset?.publicationEntity==='report'?'report':button?.dataset?.publicationEntity==='planning'?'planning':'session';status(root,scope,friendlyError(error),'error');
       // Some Client routes show a workout CTA without a session-status node.
       // Never let a failed workspace entry become an invisible no-op.

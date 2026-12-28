@@ -139,7 +139,8 @@ export function buildProgressHub(
   const wearableAvailableDays=wearableSignal.availableDays;
   const wearableEligible=wearableSignal.eligible;
   const checkins=count(summary28.checkins)??0;
-  const iriCoverage=finite(summary28.iriCurrent);
+  const iriConfirmed=summary28.iriConfirmedCount===1||Boolean(summary28.iriBaseline?.baselineAssessmentId);
+  const iriCoverage=iriConfirmed?finite(summary28.iriCurrent):null;
 
   const wearableEvidence=wearableEligible
     ?`${wearableDays} día${wearableDays===1?'':'s'} con datos actuales de dispositivo`
@@ -216,12 +217,12 @@ export function buildProgressHub(
     label:'Diagnóstico IRI',
     role:'initial-diagnostic',
     contributesToEvolution:false,
-    available:Number(summary28.iriAssessmentCount||0)>0,
+    available:iriConfirmed,
     reassessmentAvailable:false,
     coverage:iriCoverage,
     unit:'de 3 dominios',
-    assessments:summary28.iriAssessmentCount?1:0,
-    evidence:summary28.iriAssessmentCount
+    assessments:iriConfirmed?1:0,
+    evidence:iriConfirmed
       ?'Diagnóstico IRI inicial confirmado'
       :'Sin diagnóstico IRI confirmado',
     context:'El IRI establece el punto de partida; las reevaluaciones y la evolución se registran fuera del Diagnóstico IRI.',

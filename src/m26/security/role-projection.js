@@ -1,7 +1,8 @@
+import {iriAssessmentClassification,iriConfirmationDenied,hasInitialIriCompletionReceipt,initialIriCompletionReceipt,reconcileIriAssessmentsForClient,iriVisibleToClient} from '../workflows/iri-2-longitudinal.js';
 import {isClientVisibleAppointment} from '../domain/appointment.js';
 import {sessionVisibilityLevel} from '../rc39/session-policy.js';
 import {readGoalMeasurement} from '../planning/goal-measurement.js';
-import {evidenceNumber} from '../domain/evidence-signal.js';
+import {evidenceNumber,checkinConfirmationAllowsEvidence} from '../domain/evidence-signal.js';
 
 const ROLE_ALIASES=Object.freeze({admin:'admin',administrador:'admin',administrator:'admin',coach:'coach',entrenador:'coach',client:'client',cliente:'client'});
 const ALWAYS_PRIVATE_FOR_CLIENT=new Set(['privateNotes','coachAvailability','intelligenceRuns','domainEvents','wearableSyncRuns']);
@@ -191,7 +192,7 @@ const GENERIC_FIELDS=Object.freeze({
     iriAssessments:[['assessmentDate',['assessmentDate','assessment_date','evaluatedAt','evaluated_at']],['evaluatedAt',['evaluatedAt','evaluated_at']],['stepFinalHr',['stepFinalHr','step_final_hr']],['stepOneMinuteHr',['stepOneMinuteHr','step_one_minute_hr']],['pushUps',['pushUps','push_ups']],['chairStand30s',['chairStand30s','chair_stand_30s']],['bodyComposition',['bodyComposition','body_composition']],['strengthPatterns',['strengthPatterns','strength_patterns']]],
     sessionExecutions:[['sessionId',['sessionId','session_id']],['appointmentId',['appointmentId','appointment_id']],['title',['title','sessionTitle','session_title']],['startedAt',['startedAt','started_at']],['completedAt',['completedAt','completed_at','remoteConfirmedAt','remote_confirmed_at','localClosedAt','local_closed_at']],['executionStatus',['executionStatus','execution_status']],['remoteConfirmedAt',['remoteConfirmedAt','remote_confirmed_at']],['localClosedAt',['localClosedAt','local_closed_at']],['updatedAt',['updatedAt','updated_at']],['currentBlockIndex',['currentBlockIndex','current_block_index']],['currentSetIndex',['currentSetIndex','current_set_index']]],
     appointments:[['sessionId',['sessionId','session_id']],['title',['title','titulo','name','nombre']],['startAt',['startAt','start_at','scheduledAt','scheduled_at','date']],['endAt',['endAt','end_at']],['location',['location','ubicacion']],['modality',['modality','modalidad']],['visibleToClient',['visibleToClient','visible_to_client']],['confirmedByClientAt',['confirmedByClientAt','confirmed_by_client_at']],['clientResponse',['clientResponse','client_response']],['changeRequestedAt',['changeRequestedAt','change_requested_at']],['changeRequestReason',['changeRequestReason','change_request_reason']],['changeRequest',['changeRequest','change_request']]],
-    checkins:[['createdAt',['createdAt','created_at','recordedAt','recorded_at']],['energy',['energy','energia']],['sleep',['sleep','sueno']],['stress',['stress','estres']],['pain',['pain','dolor']],['notes',['notes','notas']],['wearableSummary',['wearableSummary','wearable_summary']]],
+    checkins:[['createdAt',['createdAt','created_at','recordedAt','recorded_at']],['recordedAt',['recordedAt','recorded_at']],['notes',['notes','notas']],['wearableSummary',['wearableSummary','wearable_summary']]],
     habits:[['title',['title','titulo','name','nombre']],['description',['description','descripcion']],['frequency',['frequency','frecuencia']],['createdAt',['createdAt','created_at']]],
     habitLogs:[['habitId',['habitId','habit_id']],['completed',['completed','completado']],['recordedAt',['recordedAt','recorded_at']],['value',['value','valor']]],
     wearableConnections:[['provider',['provider','proveedor']],['lastSyncedAt',['lastSyncedAt','last_synced_at']],['scopes',['scopes','permisos']],['quality',['quality','calidad']]],
@@ -209,8 +210,51 @@ function projectGeneric(key,record){
   }
   return out;
 }
+// Retain the six client-authored wellbeing measurements and the negative
+// confirmation marker even when the backend uses a canonical body envelope.
+// Never allow a wrapper/body or alias disagreement to become a valid score.
+const CHECKIN_SCORES=Object.freeze({
+  energy:['energy','energia'],sleep:['sleep','sueno','sueño'],
+  stress:['stress','estres','estrés'],pain:['pain','dolor'],
+  fatigue:['fatigue','fatiga'],motivation:['motivation','motivacion','motivación'],
+});
+function projectCheckin(record,projected){
+  const parts=[record,bodyOf(record)];
+  const owners=cycleDeclared(record,['clientId','client_id','clienteId','cliente_id']);
+  const ids=cycleDeclared(record,['id','entityId','entity_id']);
+  const revisions=cycleDeclared(record,['revision']).map(v=>evidenceNumber(v,{min:0,integer:true}));
+  if(!owners.length||owners.some(v=>v!==projected.clientId)||
+    ids.some(v=>typeof v!=='string'||!v.trim()||v!==ids[0])||
+    revisions.some(v=>v===null||v!==revisions[0]))return null;
+  if(ids.length)projected.id=ids[0];
+  if(revisions.length)projected.revision=revisions[0];
+  if(!parts.every(checkinConfirmationAllowsEvidence))projected.serverConfirmed=false;
+  for(const [key,aliases] of Object.entries(CHECKIN_SCORES)){
+    const values=cycleDeclared(record,aliases).map(v=>evidenceNumber(typeof v==='string'?v.trim().replace(',','.'):v,{min:0,max:10}));
+    if(values.length&&values[0]!==null&&values.every(v=>v===values[0]))projected[key]=values[0];
+  }
+  return projected;
+}
+function projectIriAssessment(record,projected){
+  const owners=cycleDeclared(record,['clientId','client_id','clienteId','cliente_id']);
+  const ids=cycleDeclared(record,['id','entityId','entity_id']);
+  const revisions=cycleDeclared(record,['revision']).map(v=>evidenceNumber(v,{min:0,integer:true}));
+  if(!owners.length||owners.some(v=>v!==projected.clientId)||
+    ids.some(v=>typeof v!=='string'||!safeId(v)||v!==ids[0])||
+    revisions.some(v=>v===null||v!==revisions[0]))return null;
+  if(ids.length)projected.id=ids[0];
+  if(revisions.length)projected.revision=revisions[0];
+  const kind=iriAssessmentClassification(record);
+  if(kind!=='legacy')projected.assessmentType=({initial:'inicial',followup:'seguimiento',unknown:'unknown'})[kind];
+  const receipt=initialIriCompletionReceipt(record);
+  if(receipt)projected.firstSessionCompletedAt=receipt;
+  if(iriConfirmationDenied(record)||(hasInitialIriCompletionReceipt(record)&&!receipt))projected.serverConfirmed=false;
+  return projected;
+}
 function projectRecordForClient(key,record){
   const projected=PUBLICATION_SCOPED.has(key)?projectPublication(key,record):projectGeneric(key,record);
+  if(key==='checkins')return projectCheckin(record,projected);
+  if(key==='iriAssessments')return projectIriAssessment(record,projected);
   // RLS-owned canonical execution metadata is needed to prove that a
   // published prescription already has EXACTLY one active remote execution.
   // Keep only checked opaque references, not body/results/Coach notes.
@@ -252,7 +296,8 @@ export function projectCollectionsForRole(collections,user,collectionKeys=Object
   const own=safeId(user?.clientId||user?.client_id);if(!own)throw new Error('M26_CLIENT_IDENTITY_REQUIRED');
   const projected={};
   for(const key of collectionKeys){
-    const records=Array.isArray(collections?.[key])?collections[key]:[];
+    const source=Array.isArray(collections?.[key])?collections[key]:[];
+    const records=key==='iriAssessments'?reconcileIriAssessmentsForClient(source,own):source;
     if(ALWAYS_PRIVATE_FOR_CLIENT.has(key)){projected[key]=[];continue;}
     projected[key]=records.filter((record)=>{
       if(clientIdOf(record,key)!==own)return false;
@@ -260,6 +305,7 @@ export function projectCollectionsForRole(collections,user,collectionKeys=Object
       if(key==='trainingCycles')return isVisibleClientCycle(record,own);
       if(PUBLICATION_SCOPED.has(key))return isVisiblePublication(record)&&(key!=='sessions'||sessionVisibilityLevel(record)!=='hidden');
       if(key==='appointments')return isClientVisibleAppointment(record);
+      if(key==='iriAssessments')return iriVisibleToClient(record);
       return isVisibleGeneric(record);
     }).map((record)=>projectRecordForClient(key,record)).filter(Boolean);
   }

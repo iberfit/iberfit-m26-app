@@ -1,3 +1,4 @@
+import {isInitialIriAssessment,iriConfirmationDenied,hasInitialIriCompletionReceipt,initialIriCompletionReceipt,initialIriRecordsForClient,iriAssessmentRecordId,iriVisibleToClient} from './iri-2-longitudinal.js';
 import {
   M26_PRODUCTION_PROJECT_REF,
   M26_PRODUCTION_SUPABASE_ORIGIN,
@@ -69,30 +70,17 @@ function recordBody(record = {}) {
 }
 
 function recordId(record = {}) {
-  return cleanText(record?.id || record?.body?.id, 80);
+  return cleanText(iriAssessmentRecordId(record),80);
 }
 
 function recordIsConfirmed(record = {}) {
-  const body = recordBody(record);
-  const status = cleanText(
-    record?.status || record?.estado || body?.status || body?.estado,
-    80
-  ).toLowerCase();
-  return Boolean(
-    body?.firstSessionCompletedAt ||
-      body?.first_session_completed_at ||
-      /complet|confirm|publish|publicad/.test(status)
-  );
-}
-
-function recordClientId(record = {}) {
-  return cleanText(
-    record?.clientId ||
-      record?.client_id ||
-      record?.body?.clientId ||
-      record?.body?.client_id,
-    80
-  );
+  if(!isInitialIriAssessment(record)||iriConfirmationDenied(record))return false;
+  if(hasInitialIriCompletionReceipt(record))return Boolean(initialIriCompletionReceipt(record));
+  // Preserve exact legacy issued states but never interpret substrings as confirmation.
+  const statuses=[record,recordBody(record)].flatMap(part=>[part?.status,part?.estado])
+    .filter(value=>typeof value==='string'&&value.trim()).map(value=>value.trim().toLowerCase());
+  const confirmed=new Set(['completed','confirmed','published','completado','completada','confirmado','confirmada','publicado','publicada']);
+  return statuses.length>0&&statuses.every(value=>confirmed.has(value));
 }
 
 function assessmentSortValue(record = {}) {
@@ -308,11 +296,9 @@ export function resolveIriExternalReportContext(state = {}, requestedAssessmentI
   if (role !== 'client' && clients.every((item) => cleanText(item?.id, 80) !== clientId)) {
     return Object.freeze({ role, clientId: null, assessmentId: null, canManage: false });
   }
-  const assessments = (Array.isArray(state?.collections?.iriAssessments)
-    ? state.collections.iriAssessments
-    : [])
-    .filter((item) => recordClientId(item) === clientId && UUID_PATTERN.test(recordId(item)))
-    .sort((a, b) => assessmentSortValue(b).localeCompare(assessmentSortValue(a)));
+  const assessments=initialIriRecordsForClient(state?.collections?.iriAssessments,clientId)
+    .filter(item=>UUID_PATTERN.test(recordId(item))&&(role!=='client'||iriVisibleToClient(item)))
+    .sort((a,b)=>assessmentSortValue(b).localeCompare(assessmentSortValue(a)));
   const requested = cleanText(requestedAssessmentId, 80);
   const selectedAssessment = requested && UUID_PATTERN.test(requested)
     ? assessments.find((item) => recordId(item) === requested)
@@ -330,9 +316,8 @@ export function resolveIriExternalReportIntent(state = {}, intent = {}) {
     throw new Error('M26_IRI_EXTERNAL_REPORT_NOT_FOUND');
   }
   const context = resolveIriExternalReportContext(state, intent.assessmentId);
-  const record = (state?.collections?.iriAssessments || []).find(
-    (item) => recordId(item) === context.assessmentId && recordClientId(item) === context.clientId
-  );
+  const record=initialIriRecordsForClient(state?.collections?.iriAssessments,context.clientId)
+    .find(item=>recordId(item)===context.assessmentId);
   if (!context.clientId || !context.assessmentId || !record || !recordIsConfirmed(record)) {
     throw new Error('M26_IRI_EXTERNAL_REPORT_NOT_FOUND');
   }

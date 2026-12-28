@@ -91,7 +91,7 @@ test('un IRI confirmado permite revisar directamente cualquier etapa sin rebajar
   const start=source.indexOf('function confirmedIriAllowsDirectReview');
   const end=source.indexOf('\n  function reportContext',start);
   const block=source.slice(start,end);
-  assert.match(block,/firstSessionCompletedAt\|\|body\?\.first_session_completed_at/u);
+  assert.match(block,/initialIriCompletionReceipt\(currentIriRecord\(form\)\)/u);
   assert.match(block,/const confirmedReview=confirmedIriAllowsDirectReview\(form\)/u);
   assert.match(block,/const target=confirmedReview\?index:\(index>current\+1\?current\+1:index\)/u);
   assert.match(block,/if\(!confirmedReview&&target>current\)/u);

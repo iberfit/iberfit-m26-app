@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import {renderAthleticClientEvidence} from '../../src/m26/design/athletic-client-evidence.js';
+import {renderClientsRoute,renderRouteView,renderReportsRoute} from '../../src/m26/modules/route-render.js';
 import {renderClientSetEffortQuick} from '../../src/m26/workflows/session-ui.js';
 
 // Uses the exact production stylesheet order. Local synthetic evidence only:
@@ -114,4 +115,138 @@ test('Signature 360 · effort scales follow workbench width, 1–10 unchanged',a
     await page.emulateMedia({forcedColors:'none',reducedMotion:'reduce'});
   }
   await capture(page,info,'signature-effort-controls');
+});
+
+test('Professional Mastery · truthful access and mobile directory controls',async({page},info)=>{
+  const width=info.project.use.viewport?.width||390;
+  const clients=[
+    {id:'synthetic-revoked',name:'Cliente sintético · acceso retirado',accessKnown:true,
+      accessStatus:'revocado',access:'Acceso revocado',status:'Inactivo',modality:'Presencial'},
+    {id:'synthetic-pending',name:'Cliente sintético · acceso pendiente',accessKnown:true,
+      accessStatus:'invitacion_pendiente',access:'Invitación pendiente',status:'Activo',modality:'Online'},
+    {id:'synthetic-active',name:'Cliente sintético · seguimiento activo',accessKnown:true,
+      accessStatus:'activo',access:'Activo',status:'Activo',modality:'Híbrida'},
+  ];
+  const markup=renderClientsRoute({role:'coach',clients,selectedClientId:null});
+  await page.setContent('<html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style></head><body>'+surface('coach',markup,width-16)+'</body></html>');
+  const directory=page.locator('.m26-client-directory-route');
+  await reflow(directory);
+  const cards=directory.locator('.m26-client-card');
+  await expect(cards).toHaveCount(3);
+  for(const card of await cards.all())await reflow(card);
+  await expect(cards.nth(0).locator('.m26-badge.is-warning')).toHaveText('Acceso revocado');
+  await expect(cards.nth(1).locator('.m26-badge.is-pending')).toHaveText('Invitación pendiente');
+  await expect(cards.nth(2).locator('.m26-badge.is-success').first()).toHaveText('Activo');
+  await expect(cards.nth(0).locator('.m26-badge.is-success')).toHaveCount(0);
+  const search=directory.getByRole('searchbox',{name:'Buscar cliente'});
+  await expect(search).toHaveAttribute('enterkeyhint','search');
+  await targets(search);
+  await search.focus();
+  await expect(search).toBeFocused();
+  await search.fill('sintético');
+  await expect(search).toHaveValue('sintético');
+  const stages=directory.getByRole('combobox',{name:'Etapa del seguimiento'});
+  await expect(stages.locator('option[value=paused]')).toHaveText('Entrenamiento en pausa');
+  await stages.selectOption('paused');
+  await expect(stages).toHaveValue('paused');
+  await targets(cards.locator('button'));
+  await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});
+  await expect(cards.nth(0)).toContainText('Acceso revocado');
+  await expect(cards.nth(1)).toContainText('Invitación pendiente');
+  await reflow(directory);
+  await capture(page,info,'professional-mastery-directory');
+});
+
+test('Client Mastery · activity shortcuts reach the real wellbeing form and retain native keyboard access',async({page},info)=>{
+  const width=info.project.use.viewport?.width||390;
+  const vm={kind:'actividad',role:'client',serviceKind:'training',capabilities:{checkins:{ready:true},habits:{ready:true}},checkins:[],habits:[],
+    wearables:{summary:{metrics:{},providers:[],daysWithData:0},connections:[],providers:[],canControl:true}};
+  // Use the canonical route wrapper including the Client dock. At <=900px
+  // the shell clips overflow on purpose: only the route body inside this
+  // wrapper scrolls. Testing a bare route in that shell clips every destination.
+  // A real HTTP origin and standards mode also match the production document.
+  const fixtureUrl='/qa/client-mastery-activity-synthetic.html';
+  const critical=readFileSync(new URL('../../public/m26/preauth-critical.css',import.meta.url),'utf8');
+  await page.route('**'+fixtureUrl,route=>route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>'+critical+'\n'+css+'</style></head><body><div id="app">'+surface('client',renderRouteView(vm),width-16)+'</div></body></html>'}));
+  await page.goto(fixtureUrl);
+  expect(await page.evaluate(()=>({encoding:document.characterSet,mode:document.compatMode}))).toEqual({encoding:'UTF-8',mode:'CSS1Compat'});
+  await page.evaluate(async()=>{
+    const {createEngagementController}=await import('/src/m26/engagement/engagement-controller.js');
+    const root=document.querySelector('.m26-shell');
+    // Real delegated controller, synthetic identity without a client or backend.
+    const controller=createEngagementController({root,store:{getState:()=>({identity:{role:'client'}})},draftRepository:{save:async()=>{},load:async()=>null}});
+    controller.mount();
+  });
+  const routeShell=page.locator('.m26-client-route-shell[data-client-bottom-nav-route="actividad"]');
+  const scrollport=routeShell.locator(':scope > .m26-route');
+  await expect(scrollport).toBeVisible();
+  const dock=routeShell.locator(':scope > .m26-client-bottom-nav-layer .m26-client-bottom-nav');
+  if(width<=900){
+    await expect(dock).toBeInViewport();
+    expect(await scrollport.evaluate(el=>({overflow:getComputedStyle(el).overflowY,scrollable:el.scrollHeight>el.clientHeight}))).toEqual({overflow:'auto',scrollable:true});
+  }
+  const nav=page.getByRole('navigation',{name:'Secciones de mis actividades'});
+  await reflow(nav);
+  await targets(nav.locator('a'),{minHeight:48});
+  await expect(nav.locator('a')).toHaveCount(3);
+  await expect(nav.getByRole('link',{name:'Mis hábitos',exact:true})).toBeVisible();
+  await expect(nav.getByRole('link',{name:'Mis dispositivos',exact:true})).toBeVisible();
+  const link=nav.getByRole('link',{name:'Registrar bienestar'});
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#m26-activity-checkin')).toBeInViewport();
+  await expect(page.locator('#m26-activity-checkin')).toBeFocused();
+  if(width<=900){
+    expect(await scrollport.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+    expect(await page.evaluate(()=>scrollY)).toBe(0);
+    await expect(dock).toBeInViewport();
+  }
+  const form=page.locator('[data-engagement-form="checkin"]');
+  await reflow(form);
+  const controls=form.locator('select[data-checkin-score]');
+  await expect(controls).toHaveCount(6);
+  await targets(controls,{minHeight:48});
+  await form.locator('[name="fatigue"]').selectOption('0');
+  await form.locator('[name="motivation"]').selectOption('9');
+  await expect(form.locator('[name="fatigue"]')).toHaveValue('0');
+  await expect(form.locator('[name="motivation"]')).toHaveValue('9');
+  await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});
+  await nav.getByRole('link',{name:'Mis hábitos',exact:true}).click({timeout:10000});
+  await expect(page.locator('#m26-activity-habits')).toBeInViewport();
+  await expect(page.locator('#m26-activity-habits')).toBeFocused();
+  await reflow(nav);
+  await nav.getByRole('link',{name:'Mis dispositivos',exact:true}).click({timeout:10000});
+  await expect(page.locator('#m26-device-hub-heading')).toBeInViewport();
+  await expect(page.locator('#m26-device-hub-heading')).toBeFocused();
+  if(width<=900){
+    expect(await page.evaluate(()=>scrollY)).toBe(0);
+    await expect(dock).toBeInViewport();
+  }
+  await expect(form.locator('[name="fatigue"]')).toHaveValue('0');
+  await expect(form.locator('[name="motivation"]')).toHaveValue('9');
+  await capture(page,info,'client-mastery-activity-shortcuts');
+});
+
+
+test('Client Mastery · IRI documents open accessible inline diagnostic, not the Coach route',async({page},info)=>{
+  const width=info.project.use.viewport?.width||390;
+  const diagnosis={assessmentId:'iri-synthetic',dateLabel:'1 diciembre 2025',classification:'Perfil IRI por dominios',processLabel:'Evaluación confirmada',revision:2,confirmed:true,previewAvailable:false,domains:{strength:true,mobility:false,cardio:false,bodyComposition:true}};
+  await page.setContent('<html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style></head><body>'+surface('client',renderReportsRoute({role:'client',reports:[],iriDiagnosis:diagnosis}),width-16)+'</body></html>');
+  const card=page.locator('[data-iri-diagnosis]');
+  const details=card.locator('[data-client-iri-detail]');
+  await reflow(card);
+  await expect(card.locator('[data-m26-area="iri"]')).toHaveCount(0);
+  await expect(card.locator('[data-workflow-action="generate-client-iri-report"]')).toHaveCount(0);
+  await targets(details.locator('summary'),{minHeight:48});
+  await targets(card.getByRole('button',{name:'Ver versiones emitidas'}),{minHeight:48});
+  await details.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(details).toHaveAttribute('open','');
+  await expect(details.getByText('Registro disponible',{exact:true})).toHaveCount(2);
+  await expect(details.getByText('No disponible en esta vista',{exact:true})).toHaveCount(2);
+  await reflow(details);
+  await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});
+  await expect(details.getByText('Fuerza funcional')).toBeVisible();
+  await reflow(card);
+  await capture(page,info,'client-mastery-iri-document');
 });

@@ -113,6 +113,9 @@ export const WORKSPACE_SURFACE_ROWS=Object.freeze([
 ['Tu planificación está preparada','Your plan is ready','Votre planification est prête','O seu planeamento está pronto'],
 ['Energía, sueño, estrés, dolor, fatiga y motivación.','Energy, sleep, stress, pain, fatigue and motivation.','Énergie, sommeil, stress, douleur, fatigue et motivation.','Energia, sono, stress, dor, fadiga e motivação.'],
 ['Registrar bienestar','Log wellbeing','Enregistrer le bien-être','Registar bem-estar'],
+['Secciones de mis actividades','My activity sections','Rubriques de mes activités','Secções das minhas atividades'],
+['Mis hábitos','My habits','Mes habitudes','Os meus hábitos'],
+['Mis dispositivos','My devices','Mes appareils','Os meus dispositivos'],
 ['Cómo estoy hoy','How I feel today','Comment je me sens aujourd’hui','Como estou hoje'],
 ['Ver planificación','View plan','Voir la planification','Ver planeamento'],
 ['Revisar mi planificación','Review my plan','Revoir ma planification','Rever o meu planeamento'],
@@ -252,4 +255,8 @@ export const WORKSPACE_SURFACE_ROWS=Object.freeze([
 ["Acciones Coach","Coach actions","Actions Coach","Ações do Coach"],
 ["El tiempo de estos atajos se medirá solo en este dispositivo, sin guardar nombres ni datos de salud.","Shortcut time will be measured only on this device, without storing names or health data.","Le temps de ces raccourcis sera mesuré uniquement sur cet appareil, sans enregistrer de noms ni de données de santé.","O tempo destes atalhos será medido apenas neste dispositivo, sem guardar nomes nem dados de saúde."],
 ["Mediana en este dispositivo","Median on this device","Médiane sur cet appareil","Mediana neste dispositivo"],
+["Tu diagnóstico inicial es el punto de partida. Las mediciones posteriores pertenecen a tu seguimiento.","Your initial assessment is your starting point. Subsequent measurements belong to your progress tracking.","Votre diagnostic initial est votre point de départ. Les mesures suivantes relèvent de votre suivi.","O teu diagnóstico inicial é o ponto de partida. As medições posteriores pertencem ao teu acompanhamento."],
+["Registro disponible","Record available","Enregistrement disponible","Registo disponível"],
+["No disponible en esta vista","Not available in this view","Non disponible dans cette vue","Não disponível nesta vista"],
+["Consulta los documentos emitidos para conocer los resultados completos de la evaluación.","See your issued documents for the full assessment results.","Consultez les documents émis pour connaître les résultats complets de l’évaluation.","Consulta os documentos emitidos para conhecer os resultados completos da avaliação."],
 ]);

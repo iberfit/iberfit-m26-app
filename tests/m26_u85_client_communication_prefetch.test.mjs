@@ -13,7 +13,7 @@ test('U85 parallel optional communication is permitted only for independently ve
   assert.equal(canPrefetchClientCommunication(['client'],'admin'),false);
 });
 
-test('U85 never pre-renders unverified state, never starts an extra role request and preserves old path for Coach and Admin',()=>{
+test('U85 never pre-renders unverified state, never starts an extra Client role request and consumes only its final role',()=>{
   const source=readFileSync(new URL('../src/m26/app/application.js',import.meta.url),'utf8');
   const begin=source.indexOf('const extensionsPending=');
   const prefetch=source.indexOf('const clientCommunicationPending=',begin);

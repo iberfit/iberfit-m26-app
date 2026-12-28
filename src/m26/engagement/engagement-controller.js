@@ -201,6 +201,24 @@ export function createActionOutcomeRetryGuard({newId=createM26Id,maxPending=32}=
   });
 }
 
+// Keep activity navigation inside the mounted Client route. Native links remain
+// valid without JS, while the SPA explicitly scrolls and transfers keyboard focus.
+const activitySectionIds=new Set(['m26-activity-checkin','m26-activity-habits','m26-device-hub-heading']);
+export function handleClientActivitySectionNavigation(event){
+  if(event?.defaultPrevented||event?.metaKey||event?.ctrlKey||event?.shiftKey||event?.altKey||(event?.button??0)!==0)return false;
+  const link=event?.target?.closest?.('.m26-activity-section-nav a[href]');
+  const route=link?.closest?.('.m26-route');
+  if(!route?.closest?.('.m26-shell[data-m26-role="client"]'))return false;
+  const href=link.getAttribute('href');
+  if(!href?.startsWith('#')||!activitySectionIds.has(href.slice(1)))return false;
+  const target=route.querySelector(href);
+  if(!target||target.getClientRects().length===0)return false;
+  event.preventDefault();
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+  return true;
+}
+
 export function createEngagementController({root,store,draftRepository,service,submitCheckin,savePrivateNote,refreshState}={}){
   if(!root?.addEventListener||!store?.getState||!draftRepository?.save)throw new Error('M26_ENGAGEMENT_CONTROLLER_REQUIRED');let mounted=false;let restoreScheduled=false;let renewalUiScheduled=false;let actionOutcomeUiScheduled=false;let renewalObserver=null;
   const actionFlights=createEngagementActionFlightGuard();
@@ -721,9 +739,9 @@ export function createEngagementController({root,store,draftRepository,service,s
     }
     });
   }
-  async function onClick(event){const button=event.target.closest?.('[data-engagement-action]');if(!button)return;const action=button.getAttribute('data-engagement-action');if(button.closest?.('form')&&['submit-checkin','define-habit','save-commercial-renewal','save-action-tracking','save-action-outcome'].includes(action))return;event.preventDefault?.();await executeAction(action,button);}
+  async function onClick(event){if(handleClientActivitySectionNavigation(event))return;const button=event.target.closest?.('[data-engagement-action]');if(!button)return;const action=button.getAttribute('data-engagement-action');if(button.closest?.('form')&&['submit-checkin','define-habit','save-commercial-renewal','save-action-tracking','save-action-outcome'].includes(action))return;event.preventDefault?.();await executeAction(action,button);}
   async function onSubmit(event){const form=event.target.closest?.('[data-engagement-form]');if(!form)return;event.preventDefault?.();const scope=form.getAttribute('data-engagement-form');const action=scope==='checkin'?'submit-checkin':scope==='habit-definition'?'define-habit':scope==='commercial-renewal'?'save-commercial-renewal':scope==='action-tracking'?'save-action-tracking':scope==='action-outcome'?'save-action-outcome':null;if(!action)return;const button=event.submitter?.matches?.(`[data-engagement-action="${action}"]`)?event.submitter:form.querySelector?.(`[data-engagement-action="${action}"]`);await executeAction(action,button);}
-  function scheduleRestore(event){const area=event?.target?.closest?.('[data-m26-area]')?.getAttribute?.('data-m26-area');if(area&&area!=='actividad'&&area!=='clientes')return;if(!area||area==='clientes')scheduleClientManagers();if(area==='clientes')return;if(restoreScheduled)return;restoreScheduled=true;queueMicrotask(()=>{restoreScheduled=false;void restore();});}
+  function scheduleRestore(event){if(event?.target?.closest?.('.m26-activity-section-nav a[href]'))return;const area=event?.target?.closest?.('[data-m26-area]')?.getAttribute?.('data-m26-area');if(area&&area!=='actividad'&&area!=='clientes')return;if(!area||area==='clientes')scheduleClientManagers();if(area==='clientes')return;if(restoreScheduled)return;restoreScheduled=true;queueMicrotask(()=>{restoreScheduled=false;void restore();});}
   async function restoreScope(scope,formSelector){const {clientId}=context();if(!clientId)return;const record=await draftRepository.load(clientId,scope);const form=root.querySelector?.(formSelector);if(!record?.value||!form)return;for(const [key,value] of Object.entries(record.value)){const field=form.elements?.namedItem?.(key);if(!field||value===null||value===undefined)continue;if(field.type==='checkbox'||field.type==='radio')field.checked=Boolean(value);else field.value=String(value);}setStatus(root,scope==='checkin'?'checkin':'habit','Borrador local recuperado. Aún no está confirmado.','pending');}
   async function restore(){await restoreScope('checkin','[data-engagement-form="checkin"]');await restoreScope('habit-definition','[data-engagement-form="habit-definition"]');}
   return Object.freeze({mount(){if(mounted)return;root.addEventListener('click',onClick);root.addEventListener('click',scheduleRestore);root.addEventListener('submit',onSubmit);mounted=true;scheduleClientManagers();if(typeof globalThis.MutationObserver==='function'){renewalObserver=new globalThis.MutationObserver(scheduleClientManagers);renewalObserver.observe(root,{childList:true,subtree:true});}void restore();},destroy(){actionTrackingRetries.clear();actionOutcomeRetries.clear();if(!mounted)return;root.removeEventListener('click',onClick);root.removeEventListener('click',scheduleRestore);root.removeEventListener('submit',onSubmit);renewalObserver?.disconnect?.();renewalObserver=null;mounted=false;},restore,saveCheckinDraft,saveHabitDraft,ensureCommercialRenewalManagers,ensureActionOutcomeManagers});

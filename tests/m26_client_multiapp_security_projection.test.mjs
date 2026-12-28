@@ -67,3 +67,103 @@ test('role aliases are normalized and the active role is retained only in applic
   assert.equal(state.identity.role,'client');
   assert.equal(Object.hasOwn(state.identity,'authorizedRoles'),false);
 });
+
+test('wellbeing projection preserves submitted optional scores, measured zero and actual recorded time through progress',async()=>{
+  const {computeProgressSummary}=await import('../src/m26/engagement/progress-engine.js');
+  const {buildClientDayContext,renderClientDayContext}=await import('../src/m26/experience/client-day-context.js');
+  const raw=snapshot();
+  raw.data.checkins=[{
+    id:'checkin-own',clientId:'client-own',revision:1,createdAt:'2026-12-28T19:00:00Z',
+    body:{recordedAt:'2026-12-28T12:00:00Z',energy:7,sueño:8,estrés:2,pain:0,fatiga:0,motivación:'9',privateNotes:'PRIVATE_MARKER'},
+  },{id:'checkin-other',clientId:'client-other',energy:10,fatigue:10,motivation:10}];
+  const state=stateFromBootstrap(raw);
+  const projected=state.collections.checkins[0];
+  assert.equal(state.collections.checkins.length,1);
+  assert.equal(projected.fatigue,0);
+  assert.equal(projected.motivation,9);
+  assert.equal(projected.recordedAt,'2026-12-28T12:00:00Z');
+  assert.ok(!JSON.stringify(state).includes('PRIVATE_MARKER'));
+  const now=new Date('2026-12-28T16:00:00Z');
+  const progress=computeProgressSummary(state,'client-own',{now});
+  assert.equal(progress.latestCheckin.fatigue,0);
+  assert.equal(progress.latestCheckin.motivation,9);
+  assert.equal(progress.latestCheckinAt,projected.recordedAt);
+  const html=renderClientDayContext(buildClientDayContext({clientId:'client-own',progress,now}));
+  assert.match(html,/Fatiga<\/dt><dd>0 \/ 10/);
+  assert.match(html,/Motivación<\/dt><dd>9 \/ 10/);
+});
+
+test('Client projection preserves explicit negative confirmation and highest-revision cancellation',async()=>{
+  const {confirmedCheckinRecordsForClient}=await import('../src/m26/engagement/progress-engine.js');
+  const raw=snapshot();
+  const base={clientId:'client-own',recordedAt:'2026-12-28T12:00:00Z',energy:6};
+  raw.data.checkins=[
+    {...base,id:'replaced',revision:1},
+    {...base,id:'replaced',revision:2,body:{sync_status:'pending'}},
+    {...base,id:'pending-flag',body:{server_confirmed:false}},
+    {...base,id:'cancelled',status:'confirmed',body:{estado:'cancelada'}},
+    {...base,id:'cross-owner',body:{clientId:'client-other',motivation:10}},
+    {...base,id:'conflict',fatigue:3,body:{fatiga:8},motivation:11},
+    {...base,id:'legacy',fatigue:null,motivation:0},
+  ];
+  const state=stateFromBootstrap(raw);
+  const rows=confirmedCheckinRecordsForClient(state,'client-own');
+  assert.deepEqual(rows.map(r=>r.id).sort(),['conflict','legacy']);
+  assert.equal(state.collections.checkins.some(r=>r.id==='cross-owner'),false);
+  assert.equal(Object.hasOwn(rows.find(r=>r.id==='conflict'),'fatigue'),false);
+  assert.equal(Object.hasOwn(rows.find(r=>r.id==='conflict'),'motivation'),false);
+  assert.equal(rows.find(r=>r.id==='legacy').motivation,0);
+});
+
+test('Client activity navigation lands on existing focusable sections without exposing restricted training',async()=>{
+  const {renderActivityRoute}=await import('../src/m26/modules/route-render.js');
+  const vm={role:'client',serviceKind:'training',capabilities:{checkins:{ready:true},habits:{ready:true}},checkins:[],habits:[],
+    wearables:{summary:{metrics:{},providers:[],daysWithData:0},connections:[],providers:[],canControl:true}};
+  const html=renderActivityRoute(vm);
+  const nav=html.match(/<nav class="m26-activity-section-nav".*?<\/nav>/)?.[0];
+  assert.ok(nav);
+  for(const id of ['m26-activity-checkin','m26-activity-habits','m26-device-hub-heading']){
+    assert.ok(nav.includes('href="#'+id+'"'));
+    assert.equal(html.split('id="'+id+'" tabindex="-1"').length,2);
+  }
+  assert.ok(html.indexOf(nav)<html.indexOf('data-prod-connected360-feed'));
+  assert.match(html,/data-engagement-form="checkin"/);
+  assert.doesNotMatch(renderActivityRoute({...vm,serviceKind:'none'}),/m26-activity-section-nav|data-engagement-form="checkin"/);
+  assert.doesNotMatch(renderActivityRoute({...vm,role:'coach',wearables:{...vm.wearables,canControl:false}}),/m26-activity-section-nav/);
+  const restricted=renderActivityRoute({...vm,wearables:{...vm.wearables,canControl:false}});
+  assert.doesNotMatch(restricted,/href="#m26-device-hub-heading"/);
+});
+
+test('new activity shortcuts and landmark translate with the existing four-language surface catalog',async()=>{
+  const {iberfitSurfaceTranslate}=await import('../src/m26/ui/i18n-surface.js');
+  const labels=['Secciones de mis actividades','Mis hábitos','Mis dispositivos','Registrar bienestar'];
+  for(const language of ['en','fr','pt'])for(const label of labels){
+    const translated=iberfitSurfaceTranslate(label,{language});
+    assert.ok(translated&&translated!==label,language+': '+label);
+  }
+});
+
+test('Client activity section navigation is local, preserves native modified clicks and focuses the exact target',async()=>{
+  const {handleClientActivitySectionNavigation}=await import('../src/m26/engagement/engagement-controller.js');
+  function fixture({href='#m26-activity-checkin',role='client',present=true,visible=true,eventProps={}}={}){
+    const calls=[];
+    const target={getClientRects:()=>visible?[{}]:[],focus:options=>calls.push(['focus',options]),scrollIntoView:options=>calls.push(['scroll',options])};
+    const route={closest:selector=>selector==='.m26-shell[data-m26-role="client"]'&&role==='client'?{}:null,
+      querySelector:selector=>{calls.push(['query',selector]);return present?target:null;}};
+    const link={closest:selector=>selector==='.m26-route'?route:null,getAttribute:()=>href};
+    const event={target:{closest:()=>link},preventDefault:()=>calls.push(['prevent']),...eventProps};
+    return {event,calls};
+  }
+  for(const id of ['m26-activity-checkin','m26-activity-habits','m26-device-hub-heading']){
+    const {event,calls}=fixture({href:'#'+id});
+    assert.equal(handleClientActivitySectionNavigation(event),true);
+    assert.deepEqual(calls,[['query','#'+id],['prevent'],['focus',{preventScroll:true}],['scroll',{block:'center',inline:'nearest',behavior:'instant'}]]);
+  }
+  for(const options of [{href:'#unknown'},{href:'https://example.invalid'},{role:'coach'},{role:'admin'},
+    {present:false},{visible:false},{eventProps:{defaultPrevented:true}},{eventProps:{ctrlKey:true}},
+    {eventProps:{metaKey:true}},{eventProps:{shiftKey:true}},{eventProps:{altKey:true}},{eventProps:{button:1}}]){
+    const {event,calls}=fixture(options);
+    assert.equal(handleClientActivitySectionNavigation(event),false);
+    assert.ok(!calls.some(([kind])=>['prevent','focus','scroll'].includes(kind)));
+  }
+});

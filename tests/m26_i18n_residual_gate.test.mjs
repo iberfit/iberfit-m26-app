@@ -191,3 +191,17 @@ test('segmental IRI fields have explicit complete EN, FR and PT translations',()
  }
  assert.match(fs.readFileSync('src/m26/workflows/report-print-fonts.js','utf8'),/doc\.fonts\.load\(spec,'ÁÉÍÓÚ ñ 0123456789'\)/u);
 });
+
+
+test('Mastery IRI historical and confirmed states are explicitly localized without invented coverage',()=>{
+  const rows=[
+    ['Registro histórico','Historical record','Dossier historique','Registo histórico'],
+    ['Sin confirmación documental','No documented confirmation','Sans confirmation documentaire','Sem confirmação documental'],
+    ['Pendiente de diagnóstico','Assessment pending','Évaluation en attente','Avaliação pendente'],
+    ['Diagnóstico confirmado','Confirmed assessment','Évaluation confirmée','Avaliação confirmada'],
+    ['Punto de partida, sin comparación longitudinal','Starting point, no longitudinal comparison','Point de départ, sans comparaison longitudinale','Ponto de partida, sem comparação longitudinal'],
+    ...Array.from({length:4},(_,i)=>[`${i} de 3 dominios`,`${i} of 3 domains`,`${i} sur 3 domaines`,`${i} de 3 domínios`]),
+  ];
+  for(const row of rows)for(const [i,language] of ['es','en','fr','pt'].entries())
+    assert.equal(iberfitSurfaceTranslate(row[0],{language}),row[i],language+': '+row[0]);
+});

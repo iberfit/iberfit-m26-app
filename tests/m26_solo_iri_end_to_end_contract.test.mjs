@@ -107,8 +107,9 @@ test('diagnóstico inicial y reevaluaciones quedan físicamente separados',()=>{
   assert.match(migration,/follow-up\/evolution never mutates baseline semantics/u);
   assert.doesNotMatch(migration,/drop constraint/u);
   assert.doesNotMatch(migration,/drop index/u);
-  assert.match(viewModel,/\.filter\(isInitialIriAssessment\)/u);
+  assert.match(viewModel,/selectInitialIriRecord\(sourceIri,clientId/u);
   const classification=fs.readFileSync('src/m26/workflows/iri-2-longitudinal.js','utf8');
+  assert.match(classification,/reconcileIriAssessmentsForClient\(records,clientId\)\.filter\(isInitialIriAssessment\)/u);
   assert.match(classification,/FOLLOWUP_IRI_TYPES\.has\(value\)/u);
 });
 

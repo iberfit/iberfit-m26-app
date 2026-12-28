@@ -168,7 +168,7 @@ export function assertProductionSnapshot(snapshot) {
   return snapshot;
 }
 
-function normalizeCollection(data, key) {
+function normalizeCollection(data, key, copy = true) {
   const aliases = {
     clientProfiles: ['clientProfiles', 'client_profiles'],
     clientAccess: ['clientAccess', 'client_access'],
@@ -189,7 +189,7 @@ function normalizeCollection(data, key) {
   };
   const candidates = aliases[key] || [key];
   for (const candidate of candidates) {
-    if (Array.isArray(data?.[candidate])) return clone(data[candidate]);
+    if (Array.isArray(data?.[candidate])) return copy ? clone(data[candidate]) : data[candidate];
   }
   return [];
 }
@@ -276,8 +276,12 @@ export function stateFromBootstrap(rawSnapshot, previous = createProductionState
     throw error;
   }
   qaStage('rc64-state-assert-ready');
+  // Client projection constructs independent allowlisted records, including nested
+  // values. Reconciliation is read-only: avoid cloning raw private/duplicate
+  // records just to discard them. Coach/Admin retain defensive cloning.
+  const copyRawCollections = normalizeRole(snapshot.user.role) !== 'client';
   const rawCollections = reconcileCanonicalTrainingCollections(Object.fromEntries(
-    M26_COLLECTION_KEYS.map((key) => [key, normalizeCollection(snapshot.data, key)]),
+    M26_COLLECTION_KEYS.map((key) => [key, normalizeCollection(snapshot.data, key, copyRawCollections)]),
   ));
   qaStage('rc64-state-collections-ready');
   const identity=projectIdentityForRole(snapshot.user);

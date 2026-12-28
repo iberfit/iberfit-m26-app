@@ -139,7 +139,23 @@ test('V2.7 does not replace absent progress data with fabricated values',()=>{
   assert.ok(source.includes("'Sin dato'"));
   assert.ok(source.includes("'Sin comparación suficiente'"));
   assert.ok(source.includes('no se convierten en cero'));
-  assert.ok(source.includes('Comparar por dominios, no por puntuación global'));
+  assert.ok(source.includes('Punto de partida, sin comparación longitudinal'));
+  const renderIri=(iri)=>renderProgressRoute({
+    role:'coach',summary:{days:28,dataQuality:'limitada',adherence:null,completedSessions:0,
+      plannedSessions:0,averageRpe:null,volume:null,checkins:0,checkinAverage:{},
+      ...iri},signal:{label:'Seguimiento',level:'neutral'},timeline:[],longitudinal:null,
+    alerts:[],exerciseProgress:[],
+  });
+  for(const [iri,expected] of [
+    [{iriCurrent:null,iriAssessmentCount:0,iriConfirmedCount:0},'Sin evaluación confirmada'],
+    [{iriCurrent:0,iriAssessmentCount:1,iriConfirmedCount:0},'Registro histórico'],
+    [{iriCurrent:0,iriAssessmentCount:1,iriConfirmedCount:1},'Diagnóstico confirmado'],
+  ]){
+    const html=renderIri(iri);
+    assert.match(html,new RegExp(expected,'u'));
+    assert.ok(html.includes('Punto de partida, sin comparación longitudinal'));
+    assert.doesNotMatch(html,/puntuación global|0 de 3 dominios|undefined/u);
+  }
 });
 
 test('Signature V2.7 adapts portfolio, record and progress without hiding capabilities',()=>{
