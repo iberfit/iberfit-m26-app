@@ -1,3 +1,4 @@
+import {iriAssessmentClassification,iriConfirmationDenied,hasInitialIriCompletionReceipt,initialIriCompletionReceipt} from '../workflows/iri-2-longitudinal.js';
 import {isClientVisibleAppointment} from '../domain/appointment.js';
 import {sessionVisibilityLevel} from '../rc39/session-policy.js';
 import {readGoalMeasurement} from '../planning/goal-measurement.js';
@@ -234,9 +235,26 @@ function projectCheckin(record,projected){
   }
   return projected;
 }
+function projectIriAssessment(record,projected){
+  const owners=cycleDeclared(record,['clientId','client_id','clienteId','cliente_id']);
+  const ids=cycleDeclared(record,['id','entityId','entity_id']);
+  const revisions=cycleDeclared(record,['revision']).map(v=>evidenceNumber(v,{min:0,integer:true}));
+  if(!owners.length||owners.some(v=>v!==projected.clientId)||
+    ids.some(v=>typeof v!=='string'||!safeId(v)||v!==ids[0])||
+    revisions.some(v=>v===null||v!==revisions[0]))return null;
+  if(ids.length)projected.id=ids[0];
+  if(revisions.length)projected.revision=revisions[0];
+  const kind=iriAssessmentClassification(record);
+  if(kind!=='legacy')projected.assessmentType=({initial:'inicial',followup:'seguimiento',unknown:'unknown'})[kind];
+  const receipt=initialIriCompletionReceipt(record);
+  if(receipt)projected.firstSessionCompletedAt=receipt;
+  if(iriConfirmationDenied(record)||(hasInitialIriCompletionReceipt(record)&&!receipt))projected.serverConfirmed=false;
+  return projected;
+}
 function projectRecordForClient(key,record){
   const projected=PUBLICATION_SCOPED.has(key)?projectPublication(key,record):projectGeneric(key,record);
   if(key==='checkins')return projectCheckin(record,projected);
+  if(key==='iriAssessments')return projectIriAssessment(record,projected);
   // RLS-owned canonical execution metadata is needed to prove that a
   // published prescription already has EXACTLY one active remote execution.
   // Keep only checked opaque references, not body/results/Coach notes.

@@ -1,3 +1,4 @@
+import {initialIriCompletionReceipt} from '../workflows/iri-2-longitudinal.js';
 import {isIriDeferred} from '../domain/initial-assessment.js';
 import {
   hasTrainingService,
@@ -90,11 +91,7 @@ function iriReadiness(record){
     });
   }
 
-  const completedAt=value(
-    record,
-    'firstSessionCompletedAt',
-    'first_session_completed_at'
-  );
+  const completedAt=initialIriCompletionReceipt(record);
 
   // Only an actually completed first-session record establishes the baseline.
   // Never infer confirmation from editable/negated presentation labels.

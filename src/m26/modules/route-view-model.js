@@ -51,10 +51,10 @@ import {
   reportCivilDate,isWithinCivilPeriod,parseDateValue,
 } from '../domain/civil-date.js';
 import { deriveAgeYears } from '../workflows/iri-profile.js';
-import {confirmedFirstSessionDraft} from '../workflows/iri-first-session.js';
+import {confirmedFirstSessionDraft,validateFirstSessionDraft} from '../workflows/iri-first-session.js';
 import {buildReassessmentReview} from '../workflows/report-reassessment-evidence.js';
 import {scoreIriPerformance} from '../norms/iri-scoring.js';
-import {buildIri2DecisionLog,buildIriPlanningSeed,isInitialIriAssessment} from '../workflows/iri-2-longitudinal.js';
+import {buildIri2DecisionLog,buildIriPlanningSeed,isInitialIriAssessment,initialIriCompletionReceipt} from '../workflows/iri-2-longitudinal.js';
 import {getIberfitLanguage,iberfitLanguageOptions,iberfitLocaleOptions,iberfitPlannedLanguages} from '../ui/i18n.js';
 import {exerciseDisplayName} from '../exercises/names.js';
 import {readIberfitExperiencePreferences,socialPolicyFromPreferences,notificationConsentFromPreferences} from '../ui/preferences.js';
@@ -173,11 +173,7 @@ function compactIri(record) {
     'evaluatedAt',
     'evaluated_at'
   );
-  const firstSessionCompletedAt = text(
-    record,
-    'firstSessionCompletedAt',
-    'first_session_completed_at'
-  );
+  const firstSessionCompletedAt = initialIriCompletionReceipt(record);
   const ageYears = Number(
     text(record, 'ageYears', 'age_years') ?? normScoring?.context?.ageYears
   );
@@ -223,12 +219,17 @@ function compactIri(record) {
   });
 }
 
-function compactIriDiagnosis(record) {
+function compactIriDiagnosis(record,{role,clientId}={}) {
   const iri = compactIri(record);
   if (!iri) return null;
   const body = record?.body && typeof record.body === 'object' ? record.body : record || {};
   const revision = Number(record?.revision ?? body?.revision ?? 1);
+  let previewAvailable=true;
+  if(role==='client'){
+    try{previewAvailable=validateFirstSessionDraft(confirmedFirstSessionDraft(record,clientId)).ok;}catch{previewAvailable=false;}
+  }
   return Object.freeze({
+    previewAvailable,
     assessmentId: iri.id,
     dateLabel: iri.dateLabel,
     classification:
@@ -1120,7 +1121,7 @@ if (area === 'clientes') {
       reportCounts: publicationCounts(reports),
       endedTrainingHistory:role==='client'?projectEndedClientTrainingHistory(state,clientId):null,
       latestIri: clone(iri),
-      iriDiagnosis: compactIriDiagnosis(iri),
+      iriDiagnosis: compactIriDiagnosis(iri,{role,clientId}),
     });
   }
 

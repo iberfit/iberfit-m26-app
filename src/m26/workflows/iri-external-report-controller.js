@@ -1,3 +1,4 @@
+import {isInitialIriAssessment,iriConfirmationDenied,hasInitialIriCompletionReceipt,initialIriCompletionReceipt} from './iri-2-longitudinal.js';
 import {
   M26_PRODUCTION_PROJECT_REF,
   M26_PRODUCTION_SUPABASE_ORIGIN,
@@ -73,16 +74,13 @@ function recordId(record = {}) {
 }
 
 function recordIsConfirmed(record = {}) {
-  const body = recordBody(record);
-  const status = cleanText(
-    record?.status || record?.estado || body?.status || body?.estado,
-    80
-  ).toLowerCase();
-  return Boolean(
-    body?.firstSessionCompletedAt ||
-      body?.first_session_completed_at ||
-      /complet|confirm|publish|publicad/.test(status)
-  );
+  if(!isInitialIriAssessment(record)||iriConfirmationDenied(record))return false;
+  if(hasInitialIriCompletionReceipt(record))return Boolean(initialIriCompletionReceipt(record));
+  // Preserve exact legacy issued states but never interpret substrings as confirmation.
+  const statuses=[record,recordBody(record)].flatMap(part=>[part?.status,part?.estado])
+    .filter(value=>typeof value==='string'&&value.trim()).map(value=>value.trim().toLowerCase());
+  const confirmed=new Set(['completed','confirmed','published','completado','completada','confirmado','confirmada','publicado','publicada']);
+  return statuses.length>0&&statuses.every(value=>confirmed.has(value));
 }
 
 function recordClientId(record = {}) {
@@ -311,7 +309,8 @@ export function resolveIriExternalReportContext(state = {}, requestedAssessmentI
   const assessments = (Array.isArray(state?.collections?.iriAssessments)
     ? state.collections.iriAssessments
     : [])
-    .filter((item) => recordClientId(item) === clientId && UUID_PATTERN.test(recordId(item)))
+    .filter((item) => recordClientId(item) === clientId && UUID_PATTERN.test(recordId(item)) && isInitialIriAssessment(item) &&
+      [item,item?.body].flatMap(part=>[part?.clientId,part?.client_id]).filter(value=>value!=null&&value!=='').every(value=>value===clientId))
     .sort((a, b) => assessmentSortValue(b).localeCompare(assessmentSortValue(a)));
   const requested = cleanText(requestedAssessmentId, 80);
   const selectedAssessment = requested && UUID_PATTERN.test(requested)

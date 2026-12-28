@@ -6,7 +6,7 @@ import {buildPeriodSportProjection,SPORT_REPORT_LABELS} from '../workflows/repor
 import {confirmedAdherenceEvidence} from './confirmed-adherence.js';
 import {parseDateValue,reportCivilDate,isWithinCivilPeriod} from '../domain/civil-date.js';
 import {confirmedFirstSessionDraft,validateFirstSessionDraft} from '../workflows/iri-first-session.js';
-import {IRI_INITIAL_DIAGNOSTIC_KIND} from '../workflows/iri-2-longitudinal.js';
+import {IRI_INITIAL_DIAGNOSTIC_KIND,isInitialIriAssessment,iriAssessmentClassification,initialIriCompletionReceipt} from '../workflows/iri-2-longitudinal.js';
 import {
   confirmedSessionExecutionsForClient,
   unconfirmedSessionExecutionIds as unconfirmedCompletionIds,
@@ -218,26 +218,20 @@ function iriRecordBody(record={}){
   return record?.body&&typeof record.body==='object'&&!Array.isArray(record.body)?record.body:record;
 }
 function iriConfirmedRecord(record={}){
-  const item=iriRecordBody(record);
-  return Boolean(item?.firstSessionCompletedAt||item?.first_session_completed_at);
+  return Boolean(initialIriCompletionReceipt(record));
 }
 function iriRecordClientId(record={}){
   const item=iriRecordBody(record);
   return String(first(record,'clientId','client_id','clienteId','cliente_id')||first(item,'clientId','client_id','clienteId','cliente_id')||'').trim();
 }
-function iriRecordType(record={}){
-  const item=iriRecordBody(record);
-  return String(first(record,'assessmentType','assessment_type')||first(item,'assessmentType','assessment_type')||'').trim().toLowerCase();
-}
 function iriBaselineRecord(state,clientId,{confirmedOnly=false}={}){
   const expectedClient=String(clientId||'').trim();
   const candidates=collection(state,'iriAssessments').filter((record)=>{
     if(iriRecordClientId(record)!==expectedClient)return false;
-    const type=iriRecordType(record);
-    if(type&&type!=='inicial')return false;
+    if(!isInitialIriAssessment(record))return false;
     return !confirmedOnly||iriConfirmedRecord(record);
   });
-  const explicit=candidates.filter((record)=>iriRecordType(record)==='inicial');
+  const explicit=candidates.filter((record)=>iriAssessmentClassification(record)==='initial');
   const pool=explicit.length?explicit:candidates;
   return [...pool].sort((a,b)=>{
     const at=safeDate(dateOf(unwrap(a)))?.getTime()||0;

@@ -76,7 +76,7 @@ test('B23 client readiness ignores negative or status-only completion labels',()
 test('B23 route read model never confirms diagnosis from a presentation status alone',()=>{
   const source=readFileSync(new URL('../src/m26/modules/route-view-model.js',import.meta.url),'utf8');
   const start=source.indexOf('function compactIri(record)');
-  const end=source.indexOf('function compactIriDiagnosis(record)',start);
+  const end=source.indexOf('function compactIriDiagnosis(',start);
   assert.ok(start>0&&end>start);
   const block=source.slice(start,end);
   assert.match(block,/const confirmed=Boolean\(firstSessionCompletedAt\)/);

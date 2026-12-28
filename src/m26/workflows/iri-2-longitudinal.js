@@ -11,8 +11,8 @@ const FOLLOWUP_IRI_TYPES=new Set([EVOLUTION_FOLLOWUP_KIND,'followup','follow-up'
 
 // The same baseline classification is used by Client, Coach, Admin and reports.
 // A contradictory explicit follow-up marker is never silently reclassified as IRI.
-export function isInitialIriAssessment(record){
-  if(!record||typeof record!=='object'||Array.isArray(record))return false;
+export function iriAssessmentClassification(record){
+  if(!record||typeof record!=='object'||Array.isArray(record))return 'unknown';
   const body=record.body&&typeof record.body==='object'&&!Array.isArray(record.body)
     ?record.body:{};
   const fields=['assessmentType','assessment_type','assessmentKind','assessment_kind','kind','type','phase'];
@@ -25,11 +25,39 @@ export function isInitialIriAssessment(record){
       if(value)markers.push({key,value});
     }
   }
-  if(markers.some(({value})=>FOLLOWUP_IRI_TYPES.has(value)))return false;
+  if(markers.some(({value})=>FOLLOWUP_IRI_TYPES.has(value)))return 'followup';
   const primary=markers.find(({key})=>key==='assessmentType'||key==='assessment_type'||key==='assessmentKind'||key==='assessment_kind')
     ||markers.find(({key})=>key==='kind')
     ||markers[0];
-  return !primary||INITIAL_IRI_TYPES.has(primary.value);
+  return !primary?'legacy':INITIAL_IRI_TYPES.has(primary.value)?'initial':'unknown';
+}
+export function isInitialIriAssessment(record){
+  return ['initial','legacy'].includes(iriAssessmentClassification(record));
+}
+const RECEIPT_KEYS=['firstSessionCompletedAt','first_session_completed_at'];
+function declaredIriValues(record,keys){
+  return [record,record?.body].flatMap(part=>keys.map(key=>part?.[key]))
+    .filter(value=>value!==null&&value!==undefined&&value!=='');
+}
+const DENIED_IRI_STATUSES=new Set(['draft','borrador','pending','pendiente','cancelled','canceled','cancelado','cancelada','revoked','revocado','revocada','withdrawn','retirado','retirada','archived','archivado','archivada','anulado','anulada']);
+export function iriConfirmationDenied(record){
+  const normalize=value=>String(value).trim().toLowerCase();
+  return declaredIriValues(record,['serverConfirmed','server_confirmed']).some(value=>value!==true&&value!=='true')||
+    declaredIriValues(record,['syncStatus','sync_status']).some(value=>normalize(value)!=='clean')||
+    declaredIriValues(record,['status','estado']).some(value=>DENIED_IRI_STATUSES.has(normalize(value)));
+}
+export function hasInitialIriCompletionReceipt(record){
+  return declaredIriValues(record,RECEIPT_KEYS).length>0;
+}
+export function initialIriCompletionReceipt(record,{now=new Date()}={}){
+  if(!isInitialIriAssessment(record)||iriConfirmationDenied(record))return null;
+  const end=reportCivilDate(now),values=declaredIriValues(record,RECEIPT_KEYS);
+  if(!end||!values.length||values.some(value=>typeof value!=='string'||
+    !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(value)||
+    !isWithinCivilPeriod(value,'0001-01-01',end,now)))return null;
+  const instant=parseDateValue(values[0])?.getTime();
+  if(values.some(value=>parseDateValue(value)?.getTime()!==instant))return null;
+  return values[0];
 }
 
 const CONFIRMED_INITIAL_STATUSES=new Set(['confirmed','confirmada','confirmado','completed','completada','completado','approved','aprobada','aprobado']);
@@ -67,7 +95,7 @@ export function selectInitialIriBaseline(records,clientId,{now=new Date()}={}){
   let selected=null;
   for(const [id,{record,revision,conflict,invalid}] of byId){
     if(conflict||invalid||!isInitialIriAssessment(record))continue;
-    if(record.serverConfirmed===false||record.body?.serverConfirmed===false)continue;
+    if(iriConfirmationDenied(record))continue;
     const status=String(baselineField(record,'status','estado')||'').trim().toLowerCase();
     const sync=String(baselineField(record,'syncStatus','sync_status')||'').trim().toLowerCase();
     const receipt=baselineField(record,'firstSessionCompletedAt','first_session_completed_at');
@@ -75,7 +103,7 @@ export function selectInitialIriBaseline(records,clientId,{now=new Date()}={}){
     if(sync&&sync!=='clean')continue;
     if(status&&!CONFIRMED_INITIAL_STATUSES.has(status))continue;
     if(!CONFIRMED_INITIAL_STATUSES.has(status)&&!receipt)continue;
-    if(receipt&&!isWithinCivilPeriod(receipt,'0001-01-01',end,now))continue;
+    if(hasInitialIriCompletionReceipt(record)&&!initialIriCompletionReceipt(record,{now}))continue;
     if(!isWithinCivilPeriod(date,'0001-01-01',end,now))continue;
     const civil=reportCivilDate(date),instant=parseDateValue(date)?.getTime()??Infinity;
     const rank={record,id,revision,civil,instant};
