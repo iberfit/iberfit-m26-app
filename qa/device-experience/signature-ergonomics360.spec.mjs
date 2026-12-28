@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import {renderAthleticClientEvidence} from '../../src/m26/design/athletic-client-evidence.js';
-import {renderClientsRoute,renderActivityRoute,renderReportsRoute} from '../../src/m26/modules/route-render.js';
+import {renderClientsRoute,renderRouteView,renderReportsRoute} from '../../src/m26/modules/route-render.js';
 import {renderClientSetEffortQuick} from '../../src/m26/workflows/session-ui.js';
 
 // Uses the exact production stylesheet order. Local synthetic evidence only:
@@ -159,14 +159,17 @@ test('Professional Mastery · truthful access and mobile directory controls',asy
 
 test('Client Mastery · activity shortcuts reach the real wellbeing form and retain native keyboard access',async({page},info)=>{
   const width=info.project.use.viewport?.width||390;
-  const vm={role:'client',serviceKind:'training',capabilities:{checkins:{ready:true},habits:{ready:true}},checkins:[],habits:[],
+  const vm={kind:'actividad',role:'client',serviceKind:'training',capabilities:{checkins:{ready:true},habits:{ready:true}},checkins:[],habits:[],
     wearables:{summary:{metrics:{},providers:[],daysWithData:0},connections:[],providers:[],canControl:true}};
-  // Serve on the real test origin so native module imports and SPA navigation
-  // behave like the app, rather than fragment navigation from about:blank.
+  // Use the canonical route wrapper including the Client dock. At <=900px
+  // the shell clips overflow on purpose: only the route body inside this
+  // wrapper scrolls. Testing a bare route in that shell clips every destination.
+  // A real HTTP origin and standards mode also match the production document.
   const fixtureUrl='/qa/client-mastery-activity-synthetic.html';
-  await page.route('**'+fixtureUrl,route=>route.fulfill({contentType:'text/html; charset=utf-8',body:'<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style></head><body>'+surface('client',renderActivityRoute(vm),width-16)+'</body></html>'}));
+  const critical=readFileSync(new URL('../../public/m26/preauth-critical.css',import.meta.url),'utf8');
+  await page.route('**'+fixtureUrl,route=>route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>'+critical+'\n'+css+'</style></head><body><div id="app">'+surface('client',renderRouteView(vm),width-16)+'</div></body></html>'}));
   await page.goto(fixtureUrl);
-  expect(await page.evaluate(()=>document.characterSet)).toBe('UTF-8');
+  expect(await page.evaluate(()=>({encoding:document.characterSet,mode:document.compatMode}))).toEqual({encoding:'UTF-8',mode:'CSS1Compat'});
   await page.evaluate(async()=>{
     const {createEngagementController}=await import('/src/m26/engagement/engagement-controller.js');
     const root=document.querySelector('.m26-shell');
@@ -174,6 +177,14 @@ test('Client Mastery · activity shortcuts reach the real wellbeing form and ret
     const controller=createEngagementController({root,store:{getState:()=>({identity:{role:'client'}})},draftRepository:{save:async()=>{},load:async()=>null}});
     controller.mount();
   });
+  const routeShell=page.locator('.m26-client-route-shell[data-client-bottom-nav-route="actividad"]');
+  const scrollport=routeShell.locator(':scope > .m26-route');
+  await expect(scrollport).toBeVisible();
+  const dock=routeShell.locator(':scope > .m26-client-bottom-nav-layer .m26-client-bottom-nav');
+  if(width<=900){
+    await expect(dock).toBeInViewport();
+    expect(await scrollport.evaluate(el=>({overflow:getComputedStyle(el).overflowY,scrollable:el.scrollHeight>el.clientHeight}))).toEqual({overflow:'auto',scrollable:true});
+  }
   const nav=page.getByRole('navigation',{name:'Secciones de mis actividades'});
   await reflow(nav);
   await targets(nav.locator('a'),{minHeight:48});
@@ -185,6 +196,11 @@ test('Client Mastery · activity shortcuts reach the real wellbeing form and ret
   await page.keyboard.press('Enter');
   await expect(page.locator('#m26-activity-checkin')).toBeInViewport();
   await expect(page.locator('#m26-activity-checkin')).toBeFocused();
+  if(width<=900){
+    expect(await scrollport.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+    expect(await page.evaluate(()=>scrollY)).toBe(0);
+    await expect(dock).toBeInViewport();
+  }
   const form=page.locator('[data-engagement-form="checkin"]');
   await reflow(form);
   const controls=form.locator('select[data-checkin-score]');
@@ -202,6 +218,10 @@ test('Client Mastery · activity shortcuts reach the real wellbeing form and ret
   await nav.getByRole('link',{name:'Mis dispositivos',exact:true}).click({timeout:10000});
   await expect(page.locator('#m26-device-hub-heading')).toBeInViewport();
   await expect(page.locator('#m26-device-hub-heading')).toBeFocused();
+  if(width<=900){
+    expect(await page.evaluate(()=>scrollY)).toBe(0);
+    await expect(dock).toBeInViewport();
+  }
   await expect(form.locator('[name="fatigue"]')).toHaveValue('0');
   await expect(form.locator('[name="motivation"]')).toHaveValue('9');
   await capture(page,info,'client-mastery-activity-shortcuts');
