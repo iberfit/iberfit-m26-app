@@ -105,6 +105,48 @@ const verifiedV17=[
 if(new Set(verifiedV17).size!==27||verifiedV17.some(d=>! /^[a-f0-9]{64}$/u.test(d)||RETAINED_HISTORY_DIGESTS.has(d)))throw Error('M43_V17_RETENTION_INVALID');
 for(const digest of verifiedV17)RETAINED_HISTORY_DIGESTS.add(digest);
 
+// V18: QA-only exact terminal fingerprints, read-only observation 2026-12-28.
+// Verified successful writer, browser and aggregate jobs for runs:
+// 52138987573, 52136146332, 51950486112, 51947975333, 51943867044, 51901839925, 51897977815, 51892063695, 51879937604, 51879647667, 51876243118
+// No database mutation; unknown or changed records still consume budget.
+const verifiedV18=[
+  "569e407d9466799915fb2ed547096fdd5c525e96af24ab5a3786f48310d50cf2",
+  "0737fc328721074b93c107b273ec4c27324eff12550bf063bfe8cece7e4b518a",
+  "cd367856918b3ae5e5ee80cbb39370bf0d8d6603e49b105d9866d1354715fb47",
+  "1eb4d3330078e714918bbf7a7926413fab02b3bef05c650bfe90d15d8ad94b35",
+  "a10762c6ff1b8a519268064595a778f2c8791553ddcba79babd25fb494a4cdc5",
+  "0d5f380a6409640dc5bd664d5146a4ec08d21437c76383b17794645a9a2e22d7",
+  "3b281645fc1dcf022c551342b083e96ffb4745734127ef062e9878cc9f272f60",
+  "94c764cf9dafda230787d481ea294364e61de79dc1149188c2969c7b74181233",
+  "5f42ef54bc9b75dd26763bc994161129ba48adbf3cb79e133d6307f859dae119",
+  "d72f6759f426f139fb3d9ee5869d1a9edfef99afb9ef00e0dd991929539743d4",
+  "d3ca70e74a9369d4127c825271fcf9bbe273ac7124294effb7c4ec283247779f",
+  "e835c4f8fceafacc5f8a5f99312abb6eb535f9ccc50dc650140d69dc251355e5",
+  "abb723096d40307ff4e114c6075a514e566fe7f9972df5521b778639bd1c84ce",
+  "e34c0b68222aac06aa3bab07c54c48c4e5a1e54016e24178c6cdbdb288ace9ce",
+  "7a27834faa2a9367075375d6a5cee5c97bfff6bdc3cc85dd88cde72bf8441b34",
+  "7f3f1c31f531aa637cd8fc105309c59d67d46afd9c3ef0afb7d3e6f6c35e2746",
+  "92c4cc88f4deb4be728184397b48ae43e1f7d0b749b9fbe61e70391b5f5678e2",
+  "4353873fb676f0b1691a3e99850c5b41040ee9b4c435f16cd00c21c5058d2d9d",
+  "08371790a8a0ae131d99ec0abf6b1662c2148bf1d752c984c1d715a908cf1caf",
+  "e86d1ae4953673d69e8691d803e82a24126b5e05a757e984b117afc97103f09d",
+  "e83d6917e5a6a93a09a610336a76c7b8e6099f6de51ebc72b251bd49e21000ea",
+  "22a610a65f234a12fbae8e5ceb16d6c43668de6a3f025bf08dcce55f14c5b6e6",
+  "91cd6269ba36ac0b3a603f905fc790aa841a367fdb537a6b1173fa738d5ae570",
+  "fdf0fd76f1c2c337d36b6fe1d52d539f374d118d4ab7c842a10de53e0852fd8e",
+  "5d02824e5beca862c4ad051ab1d6d297b59228c47e229e85b8549179fd879847",
+  "20bc7e776255d994b42ef5725062e522f89593260e8edac9c4d2888699ee6c3d",
+  "f3f0208dc8b7a530b4bf10a60457bc1270b5b50776b7d4bd5721023994de35e9",
+  "d3835f4e26597a845ae5a49b95f1868201113d5eefe20f10f15c7a5ef866f127",
+  "3f1fbf28afd94fc8875491be2aa94472c063d4f461edd71f2be44d85e4e32849",
+  "f2e8e748c261fca93a59aadb768b4454365c9398f398a88aea3ec36dc95e971f",
+  "192867fb6d313a0fd0a4f7a21adf6ef22f98983687b6a680c13982cb13fef4d1",
+  "c28f5df0d56e297ede2717b130c642949dcf6b5dc3d7dad919c8461c67c08d4d",
+  "768e5eb56ed94ee3d10f5d94736f33b5b9304d877410808f3e5c0d8684df0c11"
+];
+if(new Set(verifiedV18).size!==33||verifiedV18.some(d=>! /^[a-f0-9]{64}$/u.test(d)||RETAINED_HISTORY_DIGESTS.has(d)))throw Error('M43_V18_RETENTION_INVALID');
+for(const digest of verifiedV18)RETAINED_HISTORY_DIGESTS.add(digest);
+
 /**
  * A literal fingerprint of an old, completed QA run is not a deletion.
  * Status, server revision, client scope, ID and exact run marker must STILL

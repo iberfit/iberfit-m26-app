@@ -1,0 +1,117 @@
+import {test,expect} from '@playwright/test';
+import {readFileSync} from 'node:fs';
+import {renderAthleticClientEvidence} from '../../src/m26/design/athletic-client-evidence.js';
+import {renderClientSetEffortQuick} from '../../src/m26/workflows/session-ui.js';
+
+// Uses the exact production stylesheet order. Local synthetic evidence only:
+// never sends authenticated requests, never modifies real client data.
+const html=readFileSync(new URL('../../public/m26/index.html',import.meta.url),'utf8');
+const css=[...html.matchAll(/data-href="\/(src\/[^"]+\.css)"/gu)]
+  .map(([,file])=>readFileSync(new URL('../../'+file,import.meta.url),'utf8')).join('\n');
+const widths=new Set([320,390,768,1024,1440]);
+async function capture(page,info,name){
+  if(['device-mobile-chromium','device-desktop-chromium'].includes(info.project.name))
+    await info.attach(name,{body:await page.screenshot({fullPage:true}),contentType:'image/png'});
+}
+const surface=(role,markup,width)=>'<div class="m26-shell" data-m26-role="'+role+'" style="display:block;min-height:0"><div class="m26-workspace" style="width:'+width+'px;max-width:100%;margin:auto;box-sizing:border-box"><main class="m26-main" style="padding:8px;min-width:0;max-width:100%">'+markup+'</main></div></div>';
+async function reflow(locator){
+  const result=await locator.evaluate(el=>({visible:el.clientWidth,scroll:el.scrollWidth}));
+  expect(result.visible).toBeGreaterThan(0);
+  expect(result.scroll).toBeLessThanOrEqual(result.visible+2);
+}
+async function targets(locator,{minHeight=44,minWidth=44}={}){
+  const rects=await locator.evaluateAll(elements=>elements.map(el=>{const r=el.getBoundingClientRect();return {height:r.height,width:r.width};}));
+  expect(rects.length).toBeGreaterThan(0);
+  for(const r of rects){
+    expect(r.height).toBeGreaterThanOrEqual(minHeight-.5);
+    expect(r.width).toBeGreaterThanOrEqual(minWidth-.5);
+  }
+}
+
+test('Signature 360 · actual Client evidence remains readable and exact',async({page},info)=>{
+  const width=info.project.use.viewport?.width;
+  test.skip(!widths.has(width),'Canonical device sample');
+  await page.goto('/qa/visual/signature-route-shell.fixture.html?role=client&body=real');
+  await expect(page.locator('.m26-client-home-primary-zone')).toBeVisible();
+  const evidence=renderAthleticClientEvidence({
+    completedSessions:25,plannedSessions:30,scheduledCompletedSessions:25,adherence:25/30,
+    volumeDelta:25.5,checkins:1,latestCheckinAt:'2026-12-26',latestCheckin:{energy:8,stress:0},
+    comparableVolumeSeries:[{date:'2026-12-01',volume:730},{date:'2026-12-10',volume:1100},{date:'2026-12-26',volume:1300}],
+  });
+  await page.locator('.m26-client-home-stitch-v23').evaluate((el,markup)=>el.insertAdjacentHTML('beforeend',markup),evidence);
+  // Keep the actual route fixture's original evidence, if any, separate.
+  const card=page.locator('[data-client-confirmed-evidence]').last();
+  await expect(card).toBeVisible();
+  await reflow(card);
+  await targets(card.locator('header > button'),{minHeight:48});
+  const readings=card.locator('[data-verified-volume-readings]');
+  await readings.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(readings).toHaveAttribute('open','');
+  await expect(readings.locator('tbody tr')).toHaveCount(3);
+  await expect(readings.locator('tbody tr').last()).toContainText('1300');
+  await reflow(readings);
+  await capture(page,info,'signature-client-evidence');
+});
+
+test('Signature 360 · real Coach route retains quick destinations and touch size',async({page},info)=>{
+  const width=info.project.use.viewport?.width;
+  test.skip(!widths.has(width),'Canonical device sample');
+  await page.goto('/qa/visual/signature-route-shell.fixture.html?role=coach&body=real');
+  await expect(page.locator('.m26-coach-home-v1')).toBeVisible();
+  await page.evaluate(async()=>{
+    const {renderHoyRoute}=await import('/src/m26/modules/route-render.js');
+    const route=document.querySelector('.m26-coach-home-v1');
+    const clients=[{id:'signature-synthetic-client',name:'Cliente sintético',serviceActive:true}];
+    route.outerHTML=renderHoyRoute({kind:'hoy',role:'coach',clients,appointments:[],upcoming:[],
+      proposals:[],operations:{conflicts:1},coachCockpit:{totalClients:1,items:[],attentionCount:0}});
+  });
+  const rail=page.locator('.m26-coach-home-quick');
+  await expect(rail.locator('button')).toHaveCount(3);
+  expect(await rail.locator('button').evaluateAll(els=>els.map(el=>el.dataset.m26Area))).toEqual(['clientes','planificacion','agenda']);
+  await reflow(rail);
+  await targets(rail.locator('button'),{minHeight:52});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(2);
+  await capture(page,info,'signature-coach-hoy');
+});
+
+test('Signature 360 · actual Admin command center preserves KPI reading and focus',async({page},info)=>{
+  const width=info.project.use.viewport?.width;
+  test.skip(!widths.has(width),'Canonical device sample');
+  await page.goto('/qa/visual/signature-route-shell.fixture.html?role=admin&body=real&adminSurface=authorized-synthetic');
+  const route=page.locator('.m30-admin-command-route');
+  await expect(route).toBeVisible();
+  const kpis=route.locator('.m30-admin-kpis');
+  await expect(kpis.locator('.m26-admin-stat')).toHaveCount(6);
+  await reflow(kpis);
+  for(const card of await kpis.locator('.m26-admin-stat').all())await reflow(card);
+  await targets(route.locator('[data-admin-primary-action] > button'));
+  await capture(page,info,'signature-admin-direction');
+});
+
+test('Signature 360 · effort scales follow workbench width, 1–10 unchanged',async({page},info)=>{
+  const viewport=info.project.use.viewport?.width;
+  test.skip(!widths.has(viewport),'Canonical device sample');
+  // Real set controls, isolated feedback reproduction: width and keyboard,
+  // not command dispatch or authenticated write certification.
+  const feedback='<div class="m26-session-feedback-rpe-quick" role="group" aria-label="Esfuerzo real"><span>¿Qué esfuerzo te supuso? 1 = muy suave · 10 = máximo.</span>'+
+    Array.from({length:10},(_,j)=>'<button type="button" data-session-action="set-session-rpe-quick" data-rpe-value="'+(j+1)+'" aria-pressed="'+(j===6)+'">'+(j+1)+'</button>').join('')+'</div>';
+  const scales=renderClientSetEffortQuick()+feedback;
+  const markup='<section class="m26-guided m26-session-live m26-session-live-v3" data-session-role="client"><article class="m26-panel m26-session-live-entry m26-session-live-entry-v3">'+scales+'</article></section>';
+  for(const available of [Math.min(viewport-16,280),Math.min(viewport-16,470),Math.min(viewport-16,900)]){
+    await page.setContent('<html lang="es"><head><style>'+css+'</style></head><body>'+surface('client',markup,available)+'</body></html>');
+    for(const kind of ['.m26-session-client-rpe-quick','.m26-session-feedback-rpe-quick']){
+      const group=page.locator(kind),buttons=group.locator('button');
+      await reflow(group);
+      await targets(buttons,{minHeight:48,minWidth:44});
+      expect(await buttons.allTextContents()).toEqual(Array.from({length:10},(_,i)=>String(i+1)));
+      await buttons.nth(6).focus();
+      await expect(buttons.nth(6)).toBeFocused();
+      await expect(buttons.nth(6)).toHaveAttribute('aria-pressed',kind.includes('feedback')?'true':'false');
+    }
+    await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});
+    await targets(page.locator('.m26-session-client-rpe-quick > button'),{minHeight:48,minWidth:44});
+    await page.emulateMedia({forcedColors:'none',reducedMotion:'reduce'});
+  }
+  await capture(page,info,'signature-effort-controls');
+});

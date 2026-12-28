@@ -1718,7 +1718,7 @@ export function sessionEffortPlaceholder(value){
   return target===null?'RPE real':`Objetivo ${target}`;
 }
 export function renderClientSetEffortQuick(){
-  return `<div class="m26-session-client-rpe-quick" data-session-client-rpe-quick role="group" aria-label="Registrar esfuerzo real de la serie"><span>¿Qué esfuerzo te supuso esta serie? Del 1 al 10</span><small class="m26-session-effort-scale">1 = muy suave · 10 = máximo. Registra cómo te sentiste, no el objetivo.</small>${Array.from({length:10},(_,index)=>index+1).map((value)=>`<button type="button" data-session-action="set-rpe-quick" data-rpe-value="${e(value)}" aria-label="RPE ${e(value)}" aria-pressed="false">${e(value)}</button>`).join('')}</div>`;
+  return `<div class="m26-session-client-rpe-quick" data-session-client-rpe-quick role="group" aria-label="Registrar esfuerzo real de la serie" aria-describedby="m26-live-effort-scale"><span>¿Qué esfuerzo te supuso esta serie? Del 1 al 10</span><small id="m26-live-effort-scale" class="m26-session-effort-scale">1 = muy suave · 10 = máximo. Registra cómo te sentiste, no el objetivo.</small>${Array.from({length:10},(_,index)=>index+1).map((value)=>`<button type="button" data-session-action="set-rpe-quick" data-rpe-value="${e(value)}" aria-label="RPE ${e(value)}" aria-pressed="false">${e(value)}</button>`).join('')}</div>`;
 }
 function carrySetEntryFields(planned={},isCoach=false){
   return `<div class="${isCoach?'m26-session-coach-set-fields':'m26-field-grid m26-session-set-fields'}" data-session-carry-entry>
@@ -1987,7 +1987,7 @@ export function renderGuidedExecution({execution,session,catalog,actionState,med
     const feedbackQuickPrompt=isCoach
       ?'Esfuerzo referido por el cliente · 1 = muy suave · 10 = máximo'
       :'¿Qué esfuerzo te supuso? 1 = muy suave · 10 = máximo';
-    const feedbackQuickRpe='<div class="m26-session-feedback-rpe-quick" data-session-feedback-rpe-quick role="group" aria-label="Esfuerzo percibido al finalizar"><span>'+e(feedbackQuickPrompt)+'</span>'+Array.from({length:10},(_,index)=>index+1).map((value)=>'<button type="button" data-session-action="set-session-rpe-quick" data-rpe-value="'+e(value)+'" aria-label="Esfuerzo '+e(value)+' de 10" aria-pressed="false">'+e(value)+'</button>').join('')+'</div>';
+    const feedbackQuickRpe='<div class="m26-session-feedback-rpe-quick" data-session-feedback-rpe-quick role="group" aria-label="Esfuerzo percibido al finalizar" aria-describedby="m26-final-effort-scale"><span id="m26-final-effort-scale">'+e(feedbackQuickPrompt)+'</span>'+Array.from({length:10},(_,index)=>index+1).map((value)=>'<button type="button" data-session-action="set-session-rpe-quick" data-rpe-value="'+e(value)+'" aria-label="Esfuerzo '+e(value)+' de 10" aria-pressed="false">'+e(value)+'</button>').join('')+'</div>';
     const reviewLastSetAction=Array.isArray(execution?.queue)&&execution.queue.length
       ?'<button type="button" data-session-action="previous">Revisar última serie</button>'
       :'';

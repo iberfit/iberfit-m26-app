@@ -5413,3 +5413,190 @@
 @media(forced-colors:active){
  .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-volume-comparison{border-block-start-color:CanvasText;color:CanvasText}
 }
+
+/* SIGNATURE DESIGN & ERGONOMICS 360
+ * Existing, deferred premium stylesheet; no new runtime dependency or cache URL.
+ * Three distinct reading rhythms. No commands, permissions, evidence, DOM order,
+ * sticky positioning or hidden states are altered by this section. */
+
+/* CLIENT — one warm, tactile training surface; editorial evidence below it. */
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-primary-zone {
+  /* Preserve the established opaque material and action contrast. */
+  gap:clamp(.75rem,1.8vw,1.15rem);
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-greeting h2 {
+  text-wrap:balance;
+  letter-spacing:-.04em;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-stitch-session-facts {
+  background:rgba(11,19,16,.42);
+  border-color:rgba(245,245,240,.14);
+  font-variant-numeric:tabular-nums;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-evidence-head > div {
+  min-inline-size:0;
+  flex:1 1 12rem;
+  overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-evidence-head > button {
+  min-inline-size:0;
+  max-inline-size:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-readings table :is(th,td):last-child {
+  text-align:end;
+  font-variant-numeric:tabular-nums;
+}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-readings tbody tr + tr {
+  border-block-start:1px solid rgba(245,245,240,.13);
+}
+
+/* COACH — decision first, then a space-efficient rail with natural wrapping.
+ * Use the actual available width rather than the viewport: the sidebar,
+ * split-screen tablet and zoom can leave very little space for each action. */
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
+  gap:.5rem;
+  min-inline-size:0;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick > button,
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick > button:first-child,
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick > button:last-child {
+  grid-column:auto;
+  order:0;
+  inline-size:100%;
+  min-inline-size:0;
+  min-block-size:52px;
+  padding:.55rem .7rem;
+  flex-direction:row;
+  justify-content:flex-start;
+  text-align:start;
+  gap:.55rem;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick > button > strong {
+  flex:1 1 auto;
+  min-inline-size:0;
+  overflow-wrap:anywhere;
+  white-space:normal;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-command-copy > p:not(.m26-eyebrow) {
+  max-inline-size:62ch;
+  line-height:1.55;
+}
+.m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-glance > span > strong {
+  font-variant-numeric:tabular-nums lining-nums;
+}
+
+/* Preserve the certified full-width mobile command rail. */
+@media(max-width:640px){
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick {
+    grid-template-columns:minmax(0,1fr);
+  }
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick > button,
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick > button:first-child,
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick > button:last-child {
+    grid-column:1/-1;
+    box-sizing:border-box;
+  }
+}
+
+/* LIVE TRAINING — every RPE value has a real touch target even when the
+ * desktop workbench is split. Auto-fit follows content width, including at
+ * 200% zoom, without hiding values or changing their 1–10 DOM sequence. */
+.m26-shell[data-m26-role] .m26-workspace .m26-session-live :is(.m26-session-client-rpe-quick,.m26-session-feedback-rpe-quick) {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,max(44px,calc((100% - 4.05rem) / 10))),1fr));
+  gap:.45rem;
+  min-inline-size:0;
+}
+.m26-shell[data-m26-role] .m26-workspace .m26-session-live :is(.m26-session-client-rpe-quick,.m26-session-feedback-rpe-quick) > :is(span,small) {
+  grid-column:1/-1;
+  overflow-wrap:anywhere;
+}
+.m26-shell[data-m26-role] .m26-workspace .m26-session-live :is(.m26-session-client-rpe-quick,.m26-session-feedback-rpe-quick) > button {
+  min-inline-size:0;
+  min-block-size:48px;
+  padding-inline:.2rem;
+  font-variant-numeric:tabular-nums;
+}
+.m26-shell[data-m26-role] .m26-workspace .m26-session-live :is(.m26-session-client-rpe-quick,.m26-session-feedback-rpe-quick) > button[aria-pressed="true"] {
+  outline:2px solid currentColor;
+  outline-offset:-4px;
+}
+.m26-shell[data-m26-role] .m26-workspace .m26-session-live :is(.m26-session-client-rpe-quick,.m26-session-feedback-rpe-quick) > button:focus-visible {
+  outline:3px solid var(--iberfit-color-focus);
+  outline-offset:2px;
+}
+
+/* ADMIN — readable, dense decision surfaces and visible keyboard table focus.
+ * Highlight a row when editing without making it a second clickable control. */
+.m26-shell[data-m26-role="admin"] .m26-main .m30-admin-command-route .m30-admin-kpis .m26-admin-stat {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-content:start;
+  justify-items:start;
+  min-inline-size:0;
+  gap:.5rem;
+  padding:clamp(.65rem,1.2vw,.95rem);
+}
+/* The inherited KPI decoration is positioned 3.2rem outside its card, which
+ * contributes phantom scroll width even when visually clipped. Keep this
+ * operational surface matte with no out-of-bounds decorative geometry. */
+.m26-shell[data-m26-role="admin"] .m26-main .m30-admin-command-route .m30-admin-kpis .m26-admin-stat::after {
+  content:none;
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m30-admin-command-route .m30-admin-kpis .m26-admin-stat > div {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  inline-size:100%;
+  min-inline-size:0;
+  gap:.35rem;
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m30-admin-command-route .m30-admin-kpis .m26-stat-icon {
+  inline-size:1.8rem;
+  block-size:1.8rem;
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m30-admin-command-route .m30-admin-kpis .m26-stat-icon svg {
+  inline-size:1rem;
+  block-size:1rem;
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m30-admin-command-route .m30-admin-kpis .m26-admin-stat > div > span {
+  text-wrap:pretty;
+  overflow-wrap:anywhere;
+  line-height:1.4;
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-table[tabindex="0"]:focus-visible {
+  outline:2px solid var(--iberfit-color-focus);
+  outline-offset:3px;
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-table tbody tr:focus-within > td {
+  background-color:rgba(197,160,89,.09);
+}
+.m26-shell[data-m26-role="admin"] .m26-main .m26-admin-table tbody td :is(input:not([type="hidden"]),select,textarea) {
+  min-inline-size:0;
+  max-inline-size:100%;
+}
+@media(prefers-reduced-motion:reduce) {
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick > button,
+  .m26-shell[data-m26-role="admin"] .m26-main .m26-admin-table tbody td,
+  .m26-shell[data-m26-role] .m26-workspace .m26-session-live :is(.m26-session-client-rpe-quick,.m26-session-feedback-rpe-quick) > button {
+    transition:none;
+  }
+}
+@media(forced-colors:active) {
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-editorial-v3.m26-client-home-stitch-v23 .m26-client-home-primary-zone {
+    background:Canvas;color:CanvasText;border-color:CanvasText;box-shadow:none;
+  }
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-athletic-chart-readings tbody tr + tr {
+    border-color:CanvasText;
+  }
+  .m26-shell[data-m26-role="admin"] .m26-main .m26-admin-table tbody tr:focus-within > td {
+    outline:1px solid Highlight;outline-offset:-1px;
+  }
+  .m26-shell[data-m26-role="admin"] .m26-main .m26-admin-table[tabindex="0"]:focus-visible,
+  .m26-shell[data-m26-role] .m26-workspace .m26-session-live :is(.m26-session-client-rpe-quick,.m26-session-feedback-rpe-quick) > button:is([aria-pressed="true"],:focus-visible) {
+    outline-color:Highlight;
+  }
+}
+/* END SIGNATURE DESIGN & ERGONOMICS 360 */
