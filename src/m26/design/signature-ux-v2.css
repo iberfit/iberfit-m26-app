@@ -3080,6 +3080,12 @@ body{
   text-decoration:underline;text-underline-offset:.25em;overflow-wrap:anywhere;
   touch-action:manipulation;
 }
+/* The general role-surface form rule uses logical sizing and comes later.
+ * Protect the six native wellbeing scores without changing other forms. */
+.m26-shell[data-m26-role="client"] .m26-main [data-engagement-form="checkin"] .m26-wellbeing-score-control select[data-checkin-score]{
+  min-height:48px;min-block-size:48px;min-width:44px;max-width:100%;
+  width:100%;box-sizing:border-box;touch-action:manipulation;
+}
 .m26-shell[data-m26-role="client"] :is(#m26-activity-checkin,#m26-activity-habits,#m26-device-hub-heading){scroll-margin-block-start:6rem}
 .m26-shell[data-m26-role="client"] .m26-activity-section-nav a:focus-visible,
 .m26-shell[data-m26-role="client"] :is(#m26-activity-checkin,#m26-activity-habits,#m26-device-hub-heading):focus-visible{

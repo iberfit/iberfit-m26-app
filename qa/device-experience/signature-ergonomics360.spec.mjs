@@ -161,7 +161,18 @@ test('Client Mastery · activity shortcuts reach the real wellbeing form and ret
   const width=info.project.use.viewport?.width||390;
   const vm={role:'client',serviceKind:'training',capabilities:{checkins:{ready:true},habits:{ready:true}},checkins:[],habits:[],
     wearables:{summary:{metrics:{},providers:[],daysWithData:0},connections:[],providers:[],canControl:true}};
-  await page.setContent('<html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style></head><body>'+surface('client',renderActivityRoute(vm),width-16)+'</body></html>');
+  // Serve on the real test origin so native module imports and SPA navigation
+  // behave like the app, rather than fragment navigation from about:blank.
+  const fixtureUrl='/qa/client-mastery-activity-synthetic.html';
+  await page.route('**'+fixtureUrl,route=>route.fulfill({contentType:'text/html',body:'<html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style></head><body>'+surface('client',renderActivityRoute(vm),width-16)+'</body></html>'}));
+  await page.goto(fixtureUrl);
+  await page.evaluate(async()=>{
+    const {createEngagementController}=await import('/src/m26/engagement/engagement-controller.js');
+    const root=document.querySelector('.m26-shell');
+    // Real delegated controller, synthetic identity without a client or backend.
+    const controller=createEngagementController({root,store:{getState:()=>({identity:{role:'client'}})},draftRepository:{save:async()=>{},load:async()=>null}});
+    controller.mount();
+  });
   const nav=page.getByRole('navigation',{name:'Secciones de mis actividades'});
   await reflow(nav);
   await targets(nav.locator('a'),{minHeight:48});
@@ -185,6 +196,11 @@ test('Client Mastery · activity shortcuts reach the real wellbeing form and ret
   await expect(page.locator('#m26-activity-habits')).toBeInViewport();
   await expect(page.locator('#m26-activity-habits')).toBeFocused();
   await reflow(nav);
+  await nav.getByRole('link',{name:'Mis dispositivos'}).click();
+  await expect(page.locator('#m26-device-hub-heading')).toBeInViewport();
+  await expect(page.locator('#m26-device-hub-heading')).toBeFocused();
+  await expect(form.locator('[name="fatigue"]')).toHaveValue('0');
+  await expect(form.locator('[name="motivation"]')).toHaveValue('9');
   await capture(page,info,'client-mastery-activity-shortcuts');
 });
 

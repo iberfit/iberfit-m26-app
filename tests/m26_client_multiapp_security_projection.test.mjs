@@ -142,3 +142,28 @@ test('new activity shortcuts and landmark translate with the existing four-langu
     assert.ok(translated&&translated!==label,language+': '+label);
   }
 });
+
+test('Client activity section navigation is local, preserves native modified clicks and focuses the exact target',async()=>{
+  const {handleClientActivitySectionNavigation}=await import('../src/m26/engagement/engagement-controller.js');
+  function fixture({href='#m26-activity-checkin',role='client',present=true,visible=true,eventProps={}}={}){
+    const calls=[];
+    const target={getClientRects:()=>visible?[{}]:[],focus:options=>calls.push(['focus',options]),scrollIntoView:options=>calls.push(['scroll',options])};
+    const route={closest:selector=>selector==='.m26-shell[data-m26-role="client"]'&&role==='client'?{}:null,
+      querySelector:selector=>{calls.push(['query',selector]);return present?target:null;}};
+    const link={closest:selector=>selector==='.m26-route'?route:null,getAttribute:()=>href};
+    const event={target:{closest:()=>link},preventDefault:()=>calls.push(['prevent']),...eventProps};
+    return {event,calls};
+  }
+  for(const id of ['m26-activity-checkin','m26-activity-habits','m26-device-hub-heading']){
+    const {event,calls}=fixture({href:'#'+id});
+    assert.equal(handleClientActivitySectionNavigation(event),true);
+    assert.deepEqual(calls,[['query','#'+id],['prevent'],['focus',{preventScroll:true}],['scroll',{block:'center',inline:'nearest',behavior:'instant'}]]);
+  }
+  for(const options of [{href:'#unknown'},{href:'https://example.invalid'},{role:'coach'},{role:'admin'},
+    {present:false},{visible:false},{eventProps:{defaultPrevented:true}},{eventProps:{ctrlKey:true}},
+    {eventProps:{metaKey:true}},{eventProps:{shiftKey:true}},{eventProps:{altKey:true}},{eventProps:{button:1}}]){
+    const {event,calls}=fixture(options);
+    assert.equal(handleClientActivitySectionNavigation(event),false);
+    assert.ok(!calls.some(([kind])=>['prevent','focus','scroll'].includes(kind)));
+  }
+});
