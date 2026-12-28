@@ -5489,6 +5489,19 @@
   font-variant-numeric:tabular-nums lining-nums;
 }
 
+/* Preserve the certified full-width mobile command rail. */
+@media(max-width:640px){
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick {
+    grid-template-columns:minmax(0,1fr);
+  }
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick > button,
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick > button:first-child,
+  .m26-shell[data-m26-role="coach"] .m26-workspace .m26-coach-home-v1 .m26-coach-home-quick > button:last-child {
+    grid-column:1/-1;
+    box-sizing:border-box;
+  }
+}
+
 /* LIVE TRAINING — every RPE value has a real touch target even when the
  * desktop workbench is split. Auto-fit follows content width, including at
  * 200% zoom, without hiding values or changing their 1–10 DOM sequence. */
@@ -5527,7 +5540,7 @@
   gap:.5rem;
   padding:clamp(.65rem,1.2vw,.95rem);
 }
-/* The inherited KPI glow is positioned 3.2rem outside its card, which
+/* The inherited KPI decoration is positioned 3.2rem outside its card, which
  * contributes phantom scroll width even when visually clipped. Keep this
  * operational surface matte with no out-of-bounds decorative geometry. */
 .m26-shell[data-m26-role="admin"] .m26-main .m30-admin-command-route .m30-admin-kpis .m26-admin-stat::after {
