@@ -2638,16 +2638,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     dialog.className='m26-operation-inspection';
     dialog.setAttribute('aria-label','Detalle de sincronización');
 
-    Object.assign(dialog.style,{
-      width:'min(540px, calc(100% - 32px))',
-      maxHeight:'85vh',
-      overflow:'auto',
-      padding:'24px',
-      border:'1px solid #52675a',
-      borderRadius:'16px',
-      background:'#13221c',
-      color:'#f5f5f0'
-    });
+
 
     const heading=doc.createElement('h2');
     heading.textContent='Detalle de sincronización';
@@ -2655,11 +2646,11 @@ export async function createM26Application({root=document.querySelector('#app'),
 
     function addField(label,value){
       const row=doc.createElement('div');
-      row.style.padding='10px 0';
+      row.className='m26-operation-inspection-field';
       const title=doc.createElement('strong');
       title.textContent=label;
       const content=doc.createElement('p');
-      content.style.margin='4px 0 0';
+      content.className='m26-operation-inspection-value';
       content.textContent=String(value??'No disponible');
       row.append(title,content);
       dialog.append(row);
@@ -2724,7 +2715,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     close.type='button';
     close.className='m26-primary-action';
     close.textContent='Cerrar';
-    close.style.marginTop='16px';
+    close.classList.add('m26-operation-inspection-close');
     close.addEventListener('click',closeOperationInspection);
     dialog.append(close);
 

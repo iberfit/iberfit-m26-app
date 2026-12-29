@@ -837,3 +837,41 @@
  .m26-shell[data-m26-role] .m26-main>.m26-operation-status-notice{border:1px solid CanvasText!important}
  .m26-operation-status-notice>.m26-status-dot{background:CanvasText!important}
 }
+
+
+/* Protected operation inspection */
+.m26-operation-inspection{
+  box-sizing:border-box;
+  width:min(540px,calc(100% - 32px));
+  max-height:85vh;
+  overflow:auto;
+  padding:24px;
+  border:1px solid #52675a;
+  border-radius:16px;
+  background:#13221c;
+  color:#f5f5f0;
+  overflow-wrap:anywhere;
+}
+.m26-operation-inspection::backdrop{
+  background:rgba(0,0,0,.65);
+}
+.m26-operation-inspection-field{
+  padding:10px 0;
+}
+.m26-operation-inspection-value{
+  margin:4px 0 0;
+}
+.m26-operation-inspection-close{
+  margin-top:16px;
+  min-height:44px;
+}
+.m26-operation-inspection-close:focus-visible{
+  outline:2px solid #d7ba7c;
+  outline-offset:3px;
+}
+@media(max-width:480px){
+  .m26-operation-inspection{
+    padding:18px;
+    max-height:85dvh;
+  }
+}
