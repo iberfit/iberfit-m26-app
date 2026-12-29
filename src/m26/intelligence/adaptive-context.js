@@ -79,7 +79,7 @@ function exposureFor(execution,id,exerciseRows){
     if(reps!==null){repsSum+=reps;repsCount++;}
     const context=observedExerciseContext(row);
     const number=observedMetricNumber(row,['setNumber','set_number'],{min:1,max:100,integer:true});
-    const timed=['duration','durationSeconds','duration_seconds','actualDurationSeconds','actual_duration_seconds','distance','distanceMeters','distance_meters','actualDistanceMeters','actual_distance_meters'].some(key=>row[key]!=null&&row[key]!=='');
+    const timed=['seconds','actualSeconds','actual_seconds','distanceKm','distance_km','distanceM','distance_m','intervalsCompleted','intervals_completed','duration','durationSeconds','duration_seconds','actualDurationSeconds','actual_duration_seconds','distance','distanceMeters','distance_meters','actualDistanceMeters','actual_distance_meters'].some(key=>row[key]!=null&&row[key]!=='');
     if(!context||!context.variantId||!context.equipmentId||context.side!=='bilateral'||context.loadBasis!=='total'||context.loadUnit!=='kg'||load===null||load<=0||(comparisonLoad!==null&&load!==comparisonLoad)||rpe===null||rir===null||!Number.isInteger(reps)||reps<=0||number===null||setNumbers.has(number)||timed)comparable=false;
     if(comparisonContext&&context&&Object.keys(comparisonContext).some(key=>comparisonContext[key]!==context[key]))comparable=false;
     if(!comparisonContext&&context)comparisonContext=context;

@@ -48,6 +48,23 @@ export function deriveAdaptiveExperience({experience={},baseAction={},adaptiveCo
     });
   }
 
+  if(level==='normal'&&adaptiveContext?.decision?.reviewRequired===true){
+    const agenda=adaptiveContext.decision.reason==='adherence_evidence_pending';
+    const label=agenda?'Revisar registros de agenda':'Confirmar bienestar actual';
+    const reason=agenda
+      ?'Hay registros de asistencia pendientes de resolver. No se atribuyen al cliente ni modifican la sesión.'
+      :'El bienestar informado necesita actualización antes de valorar ajustes.';
+    const common={level,kind:'warning',coachReviewRequired:true,source:'adaptive-context',dataQuality:txt(evidence?.dataQuality,'limitada')};
+    if(normalizedRole==='client'){
+      const clientReason=agenda?'Tu seguimiento contiene registros pendientes de confirmar. El plan no cambia automáticamente.':'Confirma cómo estás hoy antes de valorar cambios con tu Coach.';
+      return Object.freeze({...common,label:'Seguimiento a revisar',reason:clientReason,action:frozenAction(baseAction,{reason:clientReason})});
+    }
+    if(normalizedRole==='admin'){
+      return Object.freeze({...common,label:'Revisión del Coach pendiente',reason:'El seguimiento del cliente requiere revisión del Coach.',action:frozenAction(baseAction,{key:'confirm_coach_review',label:'Confirmar revisión del Coach',area:'admin-clientes',reason:'El seguimiento del cliente requiere revisión del Coach.'})});
+    }
+    return Object.freeze({...common,label,reason,action:frozenAction(baseAction,{key:agenda?'review_adherence_session':'review_session_adjustment',label,area:'expediente',reason})});
+  }
+
   if(level==='reduced'||level==='simplified'){
     const label=level==='reduced'?'Revisar ajuste de sesión':'Revisar adherencia y sesión';
     if(normalizedRole==='client'){

@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs';
 import {buildAdaptiveSessionContext,extractSessionHistory} from '../src/m26/intelligence/adaptive-context.js';
 import {generateSessionProposal} from '../src/m26/intelligence/session-engine.js';
 import {createExerciseCatalog} from '../src/m26/exercises/catalog.js';
+import {buildSessionEntryDecision} from '../src/m26/intelligence/session-entry-policy.js';
+import {deriveAdaptiveExperience} from '../src/m26/experience/adaptive-experience.js';
 import {adherenceDecisionContext} from '../src/m26/engagement/progress-continuity.js';
 
 const now=new Date('2026-12-28T18:00:00Z'),owner='client-a';
@@ -43,7 +45,7 @@ test('numerical range is only a conditional Coach suggestion from comparable rec
  assert.ok(h.performanceHistory[exercise.id][0].comparisonContext);
  const p=proposal(h);assert.match(p.exercises.find(x=>x.exerciseId===exercise.id).loadInstruction,/Valorar.*confirmar misma variante/);
  assert.equal(p.qualityChecks.automaticProgression,false);assert.equal(p.requiresCoachApproval,true);
- for(const bad of [{variantId:'other'},{equipmentId:'other'},{side:'left'},{loadBasis:'per-dumbbell'},{loadBasis:undefined},{rpe:undefined},{RPE:9},{reps:9},{durationSeconds:30}]){
+ for(const bad of [{variantId:'other'},{equipmentId:'other'},{side:'left'},{loadBasis:'per-dumbbell'},{loadBasis:undefined},{rpe:undefined},{RPE:9},{reps:9},{durationSeconds:30},{seconds:30},{distanceKm:2},{intervalsCompleted:1}]){
   const next=proposal(history([row()],[row(bad)]));
   assert.doesNotMatch(next.exercises.find(x=>x.exerciseId===exercise.id).loadInstruction,/Valorar/,JSON.stringify(bad));
  }
@@ -53,4 +55,28 @@ test('numerical range is only a conditional Coach suggestion from comparable rec
  const old=extractSessionHistory([execution(31,[row()]),execution(34,[row()])]);
  assert.doesNotMatch(proposal(old).exercises.find(x=>x.exerciseId===exercise.id).loadInstruction,/Valorar/);
  assert.equal(proposal(h,{reviewRequired:true,progressionAllowed:false}).requiresManualReview,true);
+});
+
+test('neutral review reaches real entry policy and all role surfaces without changing the plan',()=>{
+ for(const reason of ['adherence_evidence_pending','historical_recovery_review']){
+  const adaptiveContext={decision:{level:'normal',reason,reviewRequired:true,progressionAllowed:false}};
+  const entry=buildSessionEntryDecision(adaptiveContext);
+  assert.equal(entry.directStartAllowed,false);assert.equal(entry.reviewRequired,true);assert.equal(entry.actionLabel,'Revisar antes de entrenar');
+  const baseAction={key:'current_training',area:'sesion',label:'Entrenar'};
+  for(const role of ['coach','client','admin']){
+   const view=deriveAdaptiveExperience({experience:{stage:'active'},baseAction,adaptiveContext,role});
+   assert.equal(view.kind,'warning');assert.equal(view.coachReviewRequired,true);assert.equal(view.level,'normal');
+   if(role==='client')assert.equal(view.action.key,baseAction.key);
+   if(role==='admin')assert.doesNotMatch(view.reason,/agenda|bienestar/);
+   const paused=deriveAdaptiveExperience({experience:{stage:'paused'},baseAction,adaptiveContext,role});
+   assert.equal(paused.level,'structural');assert.deepEqual(paused.action,baseAction);
+  }
+ }
+ assert.equal(buildSessionEntryDecision({decision:{level:'normal'}}).directStartAllowed,true);
+ assert.equal(buildSessionEntryDecision({decision:{level:'hold'}}).directStartAllowed,false);
+});
+test('contradictory review and progression flags cannot authorize a numerical increase',()=>{
+ const h=history([row()],[row()]);const p=proposal(h,{reviewRequired:true,progressionAllowed:true});
+ assert.doesNotMatch(p.exercises.find(x=>x.exerciseId===exercise.id).loadInstruction,/Valorar/);
+ assert.equal(p.requiresManualReview,true);
 });

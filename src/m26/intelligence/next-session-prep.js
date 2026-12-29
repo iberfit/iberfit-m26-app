@@ -472,7 +472,7 @@ export function preparationAdherenceDetail(progress){
   return Object.freeze({fulfilled:scheduled.completed,missed:evidence.missedAppointments,
     unresolved:evidence.unresolvedAppointments,coachAbsence:evidence.coachAbsenceAppointments,
     standalone:evidence.standaloneExecutions,
-    needsVerification:evidence.unresolvedAppointments>0||keys.slice(4).some(key=>evidence[key]>0)||Number(progress.unconfirmedExecutions||0)>0});
+    needsVerification:keys.slice(4).some(key=>evidence[key]>0)||Number(progress.unconfirmedExecutions||0)>0});
 }
 // Only use the reconciled, loaded Coach records. Dates are civil dates in
 // Santiago; due dates never imply a specific review time or causal effect.
