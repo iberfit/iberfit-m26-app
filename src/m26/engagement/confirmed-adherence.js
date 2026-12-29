@@ -1,4 +1,5 @@
 import {evidenceNumber,stableEvidenceJson} from '../domain/evidence-signal.js';
+import {unambiguousTrainingRecordOwner} from '../domain/training-operational-truth.js';
 import {normalizeAppointmentStatus} from '../domain/appointment.js';
 import {sessionExecutionIsConfirmed,sessionExecutionIsCompleted,sessionExecutionEvidenceSignature} from '../domain/session-execution-truth.js';
 
@@ -13,6 +14,14 @@ import {sessionExecutionIsConfirmed,sessionExecutionIsCompleted,sessionExecution
  */
 function body(row){return row?.body&&typeof row.body==='object'&&!Array.isArray(row.body)?{...row,...row.body}:row||{};}
 function field(row,...keys){for(const key of keys){const value=row?.[key];if(value!==null&&value!==undefined&&value!=='')return value;}return null;}
+// Ownerless rows remain supported only for legacy pre-scoped callers without
+// a client argument. Contradictory explicit aliases are never evidence.
+function matchesOwner(record,clientId){
+  const owner=unambiguousTrainingRecordOwner(record);
+  if(clientId!==null&&clientId!==undefined)return owner!==null&&owner===String(clientId).trim();
+  const hasClaim=[record,record?.body].some(part=>part&&['clientId','client_id','clienteId','cliente_id'].some(key=>part[key]!=null&&part[key]!==''));
+  return owner!==null||!hasClaim;
+}
 function stableId(value){return typeof value==='string'&&value.trim()?value.trim():null;}
 function revision(row){return evidenceNumber(field(row,'revision','remoteRevision','remote_revision'),{min:0,integer:true})??0;}
 function appointmentKind(row){
@@ -28,9 +37,7 @@ function appointmentRows(rows,{clientId=null,include=()=>true}={}){
   const groups=new Map();let withoutIdentity=0;
   for(const raw of Array.isArray(rows)?rows:[]){
     const row=body(raw);
-    const outer=field(raw||{},'clientId','client_id','clienteId','cliente_id');
-    const inner=field(raw?.body||{},'clientId','client_id','clienteId','cliente_id');
-    if((outer&&inner&&outer!==inner)||(clientId&&String(outer??inner??'')!==String(clientId)))continue;
+    if(!matchesOwner(raw,clientId))continue;
     const id=stableId(field(row,'id','entityId','entity_id'));
     if(!id){if(include(row))withoutIdentity++;continue;}
     const value={id,row,status:appointmentKind(row),revision:revision(row),
@@ -67,6 +74,7 @@ export function confirmedAdherenceEvidence({appointments=[],executions=[],client
   const executionsById=new Map();
   let executionsWithoutIdentity=0;
   for(const raw of Array.isArray(executions)?executions:[]){
+    if(!matchesOwner(raw,clientId))continue;
     const row=body(raw),id=stableId(field(row,'id','executionId','execution_id'));
     if(!id){executionsWithoutIdentity++;continue;}
     const value={
@@ -91,7 +99,7 @@ export function confirmedAdherenceEvidence({appointments=[],executions=[],client
   let standaloneExecutions=0;
   let contradictoryAppointmentLinks=0;
   const matchedAppointmentIds=new Set();
-  for(const {appointmentId,sessionId} of uniqueExecutions){
+  for(const {appointmentId,sessionId,row} of uniqueExecutions){
     // Only explicit, noncontradictory, confirmed appointments can be fulfilled.
     // A completed execution cannot retroactively turn a recorded no-show into
     // attendance or resolve a same-revision canonical conflict.
@@ -100,7 +108,10 @@ export function confirmedAdherenceEvidence({appointments=[],executions=[],client
     const dueAppointment=appointmentId?due.get(appointmentId):null;
     const sameSession=!dueAppointment?.sessionId||!sessionId
       ||dueAppointment.sessionId===sessionId;
-    if(dueAppointment&&sameSession&&['confirmada','realizada'].includes(dueAppointment.status)){
+    const appointmentOwner=unambiguousTrainingRecordOwner(dueAppointment?.row);
+    const executionOwner=unambiguousTrainingRecordOwner(row);
+    const sameOwner=!appointmentOwner||!executionOwner||appointmentOwner===executionOwner;
+    if(dueAppointment&&sameSession&&sameOwner&&['confirmada','realizada'].includes(dueAppointment.status)){
       linkedExecutions++;
       matchedAppointmentIds.add(appointmentId);
       fulfilled.add(appointmentId);

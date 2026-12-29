@@ -1,4 +1,4 @@
-import {buildAdherenceWindows,reusableConfirmedSummary,confirmedScheduledCompletion} from './progress-continuity.js';
+import {buildAdherenceWindows,reusableConfirmedSummary,confirmedScheduledCompletion,adherenceDecisionContext} from './progress-continuity.js';
 import {computeProgressSummary,recordedVolumeCoverageLabel} from './progress-engine.js';
 import {buildDatedTrendEvidence} from '../workflows/report-trend-contract.js';
 import {reportCivilDate} from '../domain/civil-date.js';
@@ -131,6 +131,7 @@ export function buildProgressHub(
   const strength=trendEvidence(memories,{loadDirectionForExercise});
   const scheduled28=confirmedScheduledCompletion(summary28);
   const adherence28=scheduled28?.adherence??null;
+  const continuityDecision=adherenceDecisionContext(summary28);
   const adherence90=byDays.get(90)?.adherence??null;
   const wearableDecision=summary28?.wearable?.decision||{};
   const wearableSignal=currentWearableEvidence(summary28?.wearable);
@@ -155,10 +156,10 @@ export function buildProgressHub(
     Object.freeze({
       id:'consistency',
       label:'Constancia',
-      status:status(adherence28),
+      status:continuityDecision.uncertain?'insufficient':status(adherence28),
       value:percent(adherence28),
       unit:'%',
-      evidence:adherence28===null?'Sin planificación comparable en 28 días':`${scheduled28.completed} de ${scheduled28.planned} citas programadas cumplidas en 28 días`,
+      evidence:adherence28===null?'Sin planificación comparable en 28 días':`${scheduled28.completed} de ${scheduled28.planned} citas programadas cumplidas en 28 días${continuityDecision.uncertain?' · pendiente de verificar cierres':''}`,
       context:adherence90===null?'Sin ventana comparable de 90 días':`90 días · ${percent(adherence90)}%`,
       source:'appointments+sessionExecutions',
       quality:summary28.dataQuality,

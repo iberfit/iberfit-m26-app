@@ -49,6 +49,19 @@ export function trainingServiceStatusFrom(record={}){
   return TRAINING_SERVICE_STATUSES.active;
 }
 
+// Analytics cannot use the access-compatible default of active. Only an
+// explicit service state or a recognized historical lifecycle is evidence.
+export function trainingServiceEvidence(record={}){
+  const service=record?.trainingService;
+  const explicit=[record?.trainingServiceStatus,record?.training_service_status,record?.serviceStatus,record?.service_status,service?.status].map(clean).filter(Boolean);
+  if(explicit.length)return explicit.every(value=>Object.hasOwn(TRAINING_SERVICE_STATUSES,value)&&value===explicit[0])?explicit[0]:null;
+  const map={iri_only:'none',paused:'paused',inactive:'ended',active:'active',activo:'active'};
+  const lifecycle=[record?.lifecycleStatus,record?.lifecycle_status,record?.lifecycle?.status,record?.status].map(clean).filter(Boolean);
+  if(!lifecycle.length)return null;
+  const statuses=lifecycle.map(value=>Object.hasOwn(map,value)?map[value]:null);
+  return statuses[0]&&statuses.every(value=>value===statuses[0])?statuses[0]:null;
+}
+
 export function hasTrainingService(record={}){
   const status=trainingServiceStatusFrom(record);
   return status===TRAINING_SERVICE_STATUSES.active||status===TRAINING_SERVICE_STATUSES.paused;

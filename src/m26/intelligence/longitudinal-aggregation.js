@@ -12,7 +12,7 @@ import {
 import {buildProgressHub} from '../engagement/progress-hub.js';
 import {finiteOptionalNumber} from '../domain/optional-number.js';
 import {reportCivilDate} from '../domain/civil-date.js';
-import {confirmedScheduledCompletion} from '../engagement/progress-continuity.js';
+import {confirmedScheduledCompletion,adherenceDecisionContext} from '../engagement/progress-continuity.js';
 
 export const LONGITUDINAL_AGGREGATION_SCHEMA_VERSION=
   'iberfit.longitudinal-aggregation.v1';
@@ -534,7 +534,8 @@ export function buildLongitudinalAggregation(
     d90:confirmedScheduledCompletion(progress.d90)?.adherence??null,
     baseline28:previousAdherence,
     change28VsPrevious28:
-      Number.isFinite(currentAdherence)&&Number.isFinite(previousAdherence)
+      Number.isFinite(currentAdherence)&&Number.isFinite(previousAdherence)&&
+      adherenceDecisionContext(progress.d28).ready&&adherenceDecisionContext(baselineProgress).ready
         ?round(currentAdherence-previousAdherence,3):null,
   });
 

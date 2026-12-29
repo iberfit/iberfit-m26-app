@@ -1,4 +1,5 @@
 import {reportCivilDate,parseCivilDate} from '../domain/civil-date.js';
+import {unambiguousTrainingRecordOwner} from '../domain/training-operational-truth.js';
 import {evidenceNumber,stableEvidenceJson} from '../domain/evidence-signal.js';
 
 export const ACTION_OUTCOME_ENTITY_TYPE='action_outcome';
@@ -85,10 +86,8 @@ function createdTime(record){
 
 export function normalizeActionOutcomeEntity(record={}){
   if(entityTypeOf(record)!==ACTION_OUTCOME_ENTITY_TYPE)return null;
-  const clientId=clientIdOf(record);
-  const outer=record?.clientId??record?.client_id;
-  const inner=record?.body?.clientId??record?.body?.client_id;
-  if(!clientId||(outer!=null&&inner!=null&&String(outer)!==String(inner)))return null;
+  const clientId=unambiguousTrainingRecordOwner(record);
+  if(!clientId||clientId.length>200)return null;
   const id=text(field(record,'entityId','entity_id','id'),200);
   if(!id)return null;
 
