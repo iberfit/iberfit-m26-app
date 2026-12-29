@@ -66,6 +66,7 @@ test('neutral review reaches real entry policy and all role surfaces without cha
   for(const role of ['coach','client','admin']){
    const view=deriveAdaptiveExperience({experience:{stage:'active'},baseAction,adaptiveContext,role});
    assert.equal(view.kind,'warning');assert.equal(view.coachReviewRequired,true);assert.equal(view.level,'normal');
+   assert.equal(view.reviewReason,reason==='adherence_evidence_pending'?'adherence_evidence_pending':'wellbeing_review_pending');
    if(role==='client')assert.equal(view.action.key,baseAction.key);
    if(role==='admin')assert.doesNotMatch(view.reason,/agenda|bienestar/);
    const paused=deriveAdaptiveExperience({experience:{stage:'paused'},baseAction,adaptiveContext,role});
