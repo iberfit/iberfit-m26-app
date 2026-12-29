@@ -282,7 +282,11 @@ function compactSummary(summary, role = 'coach', {state=null,now=new Date(),prog
     adaptiveContext,
     role,
   });
-  const nextAction=experience.serviceKind!=='training'?structuralNextAction:adaptiveExperience.action;
+  const neutralReview=adaptiveExperience.level==='normal'&&adaptiveExperience.coachReviewRequired===true;
+  // Keep routine navigation independent of neutral review; the adaptive
+  // signal remains available to the cockpit and training entry policy.
+  const nextAction=experience.serviceKind!=='training'||(role==='coach'&&neutralReview)
+    ?structuralNextAction:adaptiveExperience.action;
 
   return {
     id: client.id,
