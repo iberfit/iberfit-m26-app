@@ -1376,7 +1376,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     // RC71_2_PREFERENCES_CHANGE_BEGIN — stable regression marker; behavior remains fail-closed.
     const preferenceControl=event.target.closest?.('[data-m26-preference]');
     if(preferenceControl){
-      const state=store.getState();
+      const state=store.getSessionActorSnapshot?.()??store.getState();
       const scope=String(state?.identity?.id||'').trim();
       const path=String(preferenceControl.getAttribute('data-m26-preference')||'').trim();
       const value=preferenceControl.type==='checkbox'?Boolean(preferenceControl.checked):String(preferenceControl.value||'').trim();

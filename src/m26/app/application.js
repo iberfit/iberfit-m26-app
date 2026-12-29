@@ -1100,7 +1100,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     const target=event?.target?.closest?.('[data-m26-qa-coach-history-load]');
     if(!target)return;
     event.preventDefault();
-    const state=store.getState();
+    const state=store.getRouteAuthorizationSnapshot();
     const clientId=String(state.selectedClientId||'');
     if(!session?.token||runtime.qaOnly!==true||state.identity?.role!=='coach'
       ||String(session?.user?.email||'').trim().toLowerCase()!=='qa.rc74.coach@iberfit.cl'

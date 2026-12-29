@@ -162,7 +162,7 @@ export function assertProductionSnapshot(snapshot) {
     else qaStage('rc64-state-wire-refs-absent');
   }
   if(wireBytes>MAX_BOOTSTRAP_BYTES)throw new Error('M26_BOOTSTRAP_TOO_LARGE');
-  if (containsSyntheticData(snapshot)&&!syntheticCanaryAllowed(snapshot)) throw new Error('M26_SYNTHETIC_DATA_REJECTED');
+  if (!syntheticCanaryAllowed(snapshot)&&containsSyntheticData(snapshot)) throw new Error('M26_SYNTHETIC_DATA_REJECTED');
   const role=normalizeRole(snapshot.user?.role);
   if (!safeId(snapshot.user?.id) || !role) throw new Error('M26_IDENTITY_REQUIRED');
   if(role==='client'&&!safeId(snapshot.user?.clientId||snapshot.user?.client_id))throw new Error('M26_CLIENT_IDENTITY_REQUIRED');
