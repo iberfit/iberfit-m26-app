@@ -114,10 +114,10 @@ export function resolveIriPhotogrammetryContext(state={}){
   const clients=Array.isArray(state?.collections?.clients)?state.collections.clients:[];
   const selectedClientId=cleanText(state?.selectedClientId,80);
   const ownClientId=cleanText(state?.identity?.clientId||state?.identity?.client_id,80);
-  const clientId=role==='client'?ownClientId:selectedClientId||(clients.length===1?cleanText(clients[0]?.id,80):'');
+  const clientId=role==='client'?ownClientId:selectedClientId;
   if(!UUID_PATTERN.test(clientId))return Object.freeze({role,clientId:null,assessmentId:null,canManage:false});
   if(!['admin','coach'].includes(role))return Object.freeze({role,clientId,assessmentId:null,canManage:false});
-  if(clients.length&&clients.every((client)=>cleanText(client?.id,80)!==clientId)){
+  if(clients.every((client)=>cleanText(client?.id,80)!==clientId)){
     return Object.freeze({role,clientId:null,assessmentId:null,canManage:false});
   }
   const assessments=(Array.isArray(state?.collections?.iriAssessments)?state.collections.iriAssessments:[])
@@ -127,7 +127,10 @@ export function resolveIriPhotogrammetryContext(state={}){
       return !type||type==='inicial';
     })
     .sort((a,b)=>recordDate(b).localeCompare(recordDate(a)));
-  const selected=assessments.find((record)=>recordId(record)===state?.selectedIriAssessmentId)||assessments[0]||null;
+  const requestedAssessmentId=cleanText(state?.selectedIriAssessmentId,80);
+  const selected=requestedAssessmentId
+    ?assessments.find((record)=>recordId(record)===requestedAssessmentId)||null
+    :assessments[0]||null;
   return Object.freeze({
     role,
     clientId,

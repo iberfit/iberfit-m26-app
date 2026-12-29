@@ -49,11 +49,42 @@ export function createVerificationController({root,commandBus,repository,store})
     try{
       if(action==='refresh'){await refreshVerificationState({repository,store,isCurrent});return;}
       if(action==='retry')await commandBus.retry(operationId);
-      else if(action==='discard_local')await repository.remove(operationId);
+      else if(action==='discard_local'){
+        const record=(await repository.list()).find(
+          (item)=>item.operationId===operationId
+        );
+        if(!isCurrent())return;
+        if(!record||!['conflict','rejected'].includes(record.status)){
+          await refreshVerificationState({repository,store,isCurrent});
+          return;
+        }
+        if(typeof globalThis.confirm!=='function')return;
+        const accepted=globalThis.confirm(
+          'Descartar este cambio local? No se eliminan los datos confirmados del servidor. El cambio local pendiente de resolver se perdera.'
+        );
+        if(!accepted||!isCurrent())return;
+        const latest=(await repository.list()).find(
+          (item)=>item.operationId===operationId
+        );
+        if(!isCurrent())return;
+        if(!latest||latest.status!==record.status||
+          latest.updatedAt!==record.updatedAt||
+          latest.attempts!==record.attempts){
+          await refreshVerificationState({repository,store,isCurrent});
+          return;
+        }
+        if(typeof repository.removeIfEqual!=='function')
+          throw new Error('M26_VERIFICATION_ATOMIC_DISCARD_REQUIRED');
+        if(!isCurrent())return;
+        const removed=await repository.removeIfEqual(record);
+        if(!isCurrent())return;
+        if(removed!==true)
+          throw new Error('M26_VERIFICATION_OPERATION_CHANGED');
+      }
       else if(action==='inspect'){const record=(await repository.list()).find((item)=>item.operationId===operationId)||null;if(!isCurrent())return;root.dispatchEvent(new CustomEvent('m26:inspect-operation',{bubbles:true,detail:{operation:clone(record)}}));return;}
       await refreshVerificationState({repository,store,isCurrent});
     }catch(error){if(!isCurrent())return;root.dispatchEvent(new CustomEvent('m26:verification-error',{bubbles:true,detail:{operationId,action,code:error.message}}));}
-    finally{button.disabled=false;button.removeAttribute('aria-busy');}
+    finally{if(isCurrent()){button.disabled=false;button.removeAttribute('aria-busy');}}
   }
   return Object.freeze({mount(){if(mounted)return;root.addEventListener('click',onClick);mounted=true;generation++;},destroy(){if(!mounted)return;root.removeEventListener('click',onClick);mounted=false;generation++;}});
 }

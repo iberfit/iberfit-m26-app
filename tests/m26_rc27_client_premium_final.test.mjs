@@ -25,7 +25,7 @@ function collections(){return {
   appointments:[{id:'APT-27',clientId,sessionId:'SESSION-27-A',status:'confirmado',title:'Sesión guiada',startAt:'2026-07-21T10:00:00Z',internalNote:'NO-COMPARTIR-CITA'}],
   checkins:[],habits:[],habitLogs:[],privateNotes:[{id:'PRIVATE',clientId,body:'NO-COMPARTIR-NOTA'}],intelligenceRuns:[{id:'AI',clientId,prompt:'NO-COMPARTIR-IA'}],domainEvents:[],coachAvailability:[],wearableConnections:[],wearableDailySummaries:[],wearableSyncRuns:[],m26Entities:[],
 };}
-function stateFor(user,area){return stateFromBootstrap({user,canary:{active:true},data:collections()},createProductionState({activeArea:area,selectedClientId:clientId}));}
+function stateFor(user,area){return stateFromBootstrap({user,canary:{active:true},data:collections()},createProductionState({identity:user,activeArea:area,selectedClientId:clientId}));}
 function routeHtml(user,area){const state=stateFor(user,area);const vm=createRouteViewModel(createShellViewModel(state),state);return area==='planificacion'?renderPlanningRoute(vm):area==='sesion'?renderSessionsRoute(vm):renderReportsRoute(vm);}
 
 test('proyección visible usa una lista explícita y elimina campos internos en todas las capas',()=>{

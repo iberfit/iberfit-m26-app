@@ -56,7 +56,7 @@ test('RC64.2B zero-operation UI is conservative and manual verification remains 
   assert.match(conflict,/action!=='refresh'&&!operationId/u);
   assert.match(
     conflict,
-    /if\(action==='refresh'\)\{await refreshVerificationState\(\{repository,store\}\);return;\}/u,
+    /if\(action==='refresh'\)\{await refreshVerificationState\(\{repository,store,isCurrent\}\);return;\}/u,
   );
   assert.match(
     audit,

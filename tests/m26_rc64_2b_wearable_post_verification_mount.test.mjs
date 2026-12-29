@@ -48,7 +48,7 @@ test('RC64.2B authenticated shell arms silent peripherals and one explicit initi
   assert.match(telemetry,/start\(\{target=globalThis,flushInitial=true\}=\{\}\)/u);
 
   assert.match(conflict,/action==='refresh'/u);
-  assert.match(conflict,/await refreshVerificationState\(\{repository,store\}\)/u);
+  assert.match(conflict,/await refreshVerificationState\(\{repository,store,isCurrent\}\)/u);
   assert.match(conflict,/const record=\(await repository\.list\(\)\)\.find/u);
 
   assert.doesNotMatch(setup,/setTimeout|sleep|delay|20_000|20_500|90_000|AUTH_TIMEOUT/u);

@@ -303,11 +303,11 @@ export function stateFromBootstrap(rawSnapshot, previous = createProductionState
   const ownClientId = identity.clientId || null;
   const selectedClientId = identity.role==='admin'
     ? null
-    : visibleClientIds.has(requestedSelection)
-      ? requestedSelection
-      : visibleClientIds.has(ownClientId)
-        ? ownClientId
-        : collections.clients[0]?.id || null;
+    : identity.role==='client'
+      ? (visibleClientIds.has(ownClientId) ? ownClientId : null)
+      : sameIdentity && visibleClientIds.has(requestedSelection)
+        ? requestedSelection
+        : null;
 
   qaStage('rc64-state-ready');
   return {
