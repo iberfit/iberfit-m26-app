@@ -1,4 +1,4 @@
-import {confirmedScheduledCompletion} from '../engagement/progress-continuity.js';
+import {confirmedScheduledCompletion,adherenceDecisionContext} from '../engagement/progress-continuity.js';
 import {evidenceNumber,currentWearableEvidence} from '../domain/evidence-signal.js';
 
 const PRIORITY=Object.freeze({
@@ -96,11 +96,13 @@ export function buildIberfitDecisionBrief({
   const scheduled=confirmedScheduledCompletion(safeSummary);
   if(scheduled){
     const {planned,completed,adherence}=scheduled;
-    signals.push(
-      `Adherencia confirmada: ${Math.round(adherence*100)}% (${completed} de ${planned} sesiones).`
-    );
-
-    evidenceCount+=1;
+    if(adherenceDecisionContext(safeSummary).ready){
+      signals.push(`Adherencia confirmada: ${Math.round(adherence*100)}% (${completed} de ${planned} sesiones).`);
+      evidenceCount+=1;
+    }else{
+      signals.push(`Citas cumplidas registradas: ${completed} de ${planned}.`);
+      limitations.push('Existen citas sin cierre o evidencia por verificar; no se concluye una tendencia de adherencia.');
+    }
   }else{
     limitations.push(
       'Adherencia no calculable con los datos actuales.'

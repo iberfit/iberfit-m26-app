@@ -70,7 +70,7 @@ test('ca√≠da reciente genera alerta accionable de Coach sin sustituir su decisi√
         {id:'a-old-1',clientId,startAt:'2026-08-30T10:00:00Z',status:'completed'},
         {id:'a-old-2',clientId,startAt:'2026-09-06T10:00:00Z',status:'completed'},
         {id:'a-old-3',clientId,startAt:'2026-09-13T10:00:00Z',status:'completed'},
-        {id:'a-recent',clientId,startAt:'2026-09-22T10:00:00Z',status:'confirmed'},
+        {id:'a-recent',clientId,startAt:'2026-09-22T10:00:00Z',status:'ausencia_cliente'},
       ],
       sessionExecutions:[],
       checkins:[],

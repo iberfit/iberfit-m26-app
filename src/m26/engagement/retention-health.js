@@ -3,7 +3,7 @@ import {parseDateValue} from '../domain/civil-date.js';
 import {deriveAdherenceAlerts} from './adherence-engine.js';
 import {computeProgressSummary,progressWindow} from './progress-engine.js';
 import {buildProgressHub} from './progress-hub.js';
-import {confirmedScheduledCompletion,reusableConfirmedSummary} from './progress-continuity.js';
+import {confirmedScheduledCompletion,reusableConfirmedSummary,adherenceDecisionContext} from './progress-continuity.js';
 import {buildCrmRenewalSummary} from './crm-renewals.js';
 import {reconcileAdherenceAppointments} from './confirmed-adherence.js';
 import {evidenceNumber,currentWearableEvidence} from '../domain/evidence-signal.js';
@@ -24,19 +24,21 @@ function adherenceFactor(summary){
     return factor('adherence','Adherencia','insufficient','Se necesitan al menos 3 sesiones planificadas comparables en 28 días.','appointments+sessionExecutions','limitada');
   }
   const {planned,completed,adherence}=scheduled;
-  const evidence=summary?.adherenceEvidence;
-  const uncertain=(count(evidence?.unresolvedAppointments)??0)+(count(evidence?.coachAbsenceAppointments)??0)+(count(evidence?.conflictingAppointments)??0);
+  const decision=adherenceDecisionContext(summary,{allowLegacy:true});
+  const uncertain=decision.uncertain;
   const rawStatus=completed===0||adherence<0.4?'red':adherence<0.7?'yellow':'green';
-  const status=uncertain&&rawStatus==='red'&&(completed+uncertain)/planned>=0.4?'yellow':rawStatus;
-  return factor(
+  // An incomplete closure is an operational review, not a client risk verdict.
+  const status=uncertain?'yellow':rawStatus;
+  const result=factor(
     'adherence',
     'Adherencia',
     status,
     `${completed} de ${planned} sesiones confirmadas · ${percent(adherence)}%`,
     'appointments+sessionExecutions',
-    summary?.dataQuality||'media',
+    uncertain?'limitada':summary?.dataQuality||'media',
     uncertain?'Existen citas sin cierre, ausencias del Coach o registros contradictorios. Revisar antes de atribuir la falta de continuidad al cliente.':status==='green'?'Continuidad dentro del rango de seguimiento.':'La señal describe continuidad observada; no explica por sí sola la causa.',
   );
+  return uncertain?Object.freeze({...result,requiresVerification:true}):result;
 }
 
 function cancellationFactor(state,clientId,{now}){
@@ -179,7 +181,8 @@ function renewalFactor(crm){
 
 function bandFor(factors){
   const byId=new Map(factors.map((item)=>[item.id,item]));
-  const adherence=byId.get('adherence')?.status;
+  const adherenceFactor=byId.get('adherence');
+  const adherence=adherenceFactor?.requiresVerification?'insufficient':adherenceFactor?.status;
   const cancellations=byId.get('cancellations')?.status;
   if(adherence==='red'||cancellations==='red'||(adherence==='yellow'&&cancellations==='yellow'))return 'red';
   if(factors.some((item)=>item.status==='yellow'))return 'yellow';
@@ -191,11 +194,13 @@ function actionFor(band,factors){
   const risky=factors.filter((item)=>['red','yellow'].includes(item.status));
   const ids=new Set(risky.map((item)=>item.id));
   if(band==='red')return Object.freeze({title:'Recuperar continuidad',detail:'Contactar al cliente y revisar barreras de agenda, asistencia y continuidad antes de modificar el plan.',primaryArea:'agenda',primaryLabel:'Revisar agenda y contacto'});
-  if(ids.has('adherence')||ids.has('cancellations'))return Object.freeze({title:'Intervenir antes de perder continuidad',detail:'Revisar barreras reales y acordar el siguiente paso con el cliente.',primaryArea:'agenda',primaryLabel:'Revisar continuidad'});
+  const verifyAdherence=risky.some(item=>item.id==='adherence'&&item.requiresVerification===true);
+  if((ids.has('adherence')&&!verifyAdherence)||ids.has('cancellations'))return Object.freeze({title:'Intervenir antes de perder continuidad',detail:'Revisar barreras reales y acordar el siguiente paso con el cliente.',primaryArea:'agenda',primaryLabel:'Revisar continuidad'});
   if(ids.has('renewal'))return Object.freeze({title:'Revisar renovación pendiente',detail:'Confirmar continuidad comercial con el cliente. Una fecha vencida no implica impago ni abandono.',primaryArea:'clientes',primaryLabel:'Abrir clientes'});
   if(ids.has('feedback'))return Object.freeze({title:'Revisar feedback reciente',detail:'Dar contexto humano al feedback antes de decidir cualquier ajuste.',primaryArea:'progreso',primaryLabel:'Abrir Cliente 360'});
   if(ids.has('evolution'))return Object.freeze({title:'Revisar evolución y objetivos',detail:'Contrastar la señal con el cliente y la planificación vigente.',primaryArea:'progreso',primaryLabel:'Revisar progreso'});
   if(ids.has('activity'))return Object.freeze({title:'Comprobar actividad y sincronización',detail:'Verificar si el dato atrasado corresponde a falta de sincronización antes de interpretarlo.',primaryArea:'actividad',primaryLabel:'Revisar actividad'});
+  if(verifyAdherence)return Object.freeze({title:'Verificar registros de agenda',detail:'Resolver citas pendientes o evidencia contradictoria antes de valorar la continuidad del cliente.',primaryArea:'agenda',primaryLabel:'Revisar agenda'});
   if(band==='green')return Object.freeze({title:'Mantener seguimiento',detail:'No hay señales de riesgo confirmadas con la evidencia disponible. Mantener la cadencia de seguimiento.',primaryArea:'progreso',primaryLabel:'Ver progreso'});
   return Object.freeze({title:'Completar evidencia',detail:'Registrar más sesiones, feedback o actividad antes de clasificar riesgo.',primaryArea:'progreso',primaryLabel:'Completar seguimiento'});
 }

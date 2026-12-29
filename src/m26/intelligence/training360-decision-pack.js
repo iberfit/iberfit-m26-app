@@ -1,6 +1,7 @@
 // IBERFIT U60 · decision-only projection of ALREADY authorized records.
 // Never grants access or substitutes a server-side occurrence execution API.
 // Session = prescription; occurrence = scheduled date; execution = one result.
+import {unambiguousTrainingRecordOwner} from '../domain/training-operational-truth.js';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const DATE=/^\d{4}-\d{2}-\d{2}$/u;
 const STATUS=new Set(['planificada','confirmada','en_curso','completada','cancelada']);
@@ -36,7 +37,7 @@ function localToday(at){
 function normalizedOccurrence(row,clientId){
   if(!row||typeof row!=='object'||Array.isArray(row))return null;
   const id=cleanId(field(row,'id','entityId','entity_id'));
-  const owner=cleanId(field(row,'clientId','client_id'));
+  const owner=cleanId(unambiguousTrainingRecordOwner(row));
   const sessionId=cleanId(field(row,'sessionId','session_id'));
   const localDate=cleanDate(field(row,'localDate','local_date'));
   const status=lower(field(row,'status'));
@@ -52,7 +53,7 @@ function normalizedOccurrence(row,clientId){
 }
 function authorizedPrescription(row,clientId,role){
   const id=cleanId(field(row,'id','entityId','entity_id'));
-  if(!id||cleanId(field(row,'clientId','client_id'))!==clientId)return null;
+  if(!id||cleanId(unambiguousTrainingRecordOwner(row))!==clientId)return null;
   if(['client','cliente'].includes(lower(role))&&(
     lower(field(row,'status'))!=='disponible'||
     !['true','1'].includes(lower(field(row,'visibleToClient','visible_to_client')))||
@@ -87,7 +88,7 @@ function executionEvidenceHealth(row){
 function verifiedExecution(row,clientId,occurrence){
   if(!row||!occurrence)return null;
   const id=cleanId(field(row,'id','entityId','entity_id','executionId','execution_id'));
-  const owner=cleanId(field(row,'clientId','client_id'));
+  const owner=cleanId(unambiguousTrainingRecordOwner(row));
   const sid=cleanId(field(row,'sessionId','session_id'));
   const oid=cleanId(field(row,'occurrenceId','occurrence_id'));
   const revision=Number(field(row,'revision')??-1);
@@ -121,7 +122,7 @@ function evidenceIndex(records,idOf,signatureOf){
     ambiguous};
 }
 const appointmentEvidence=row=>JSON.stringify([
-  cleanId(field(row,'clientId','client_id')),
+  cleanId(unambiguousTrainingRecordOwner(row)),
   cleanId(field(row,'sessionId','session_id')),
   lower(field(row,'status')),
   String(field(row,'startAt','start_at','scheduledAt','scheduled_at')??''),
@@ -130,7 +131,7 @@ const appointmentEvidence=row=>JSON.stringify([
 const executionEvidence=row=>{
   const health=executionEvidenceHealth(row);
   return JSON.stringify([
-    cleanId(field(row,'clientId','client_id')),
+    cleanId(unambiguousTrainingRecordOwner(row)),
     cleanId(field(row,'sessionId','session_id')),
     cleanId(field(row,'occurrenceId','occurrence_id')),
     health.status,field(row,'revision'),
@@ -163,7 +164,7 @@ export function buildTraining360DecisionPack({
   // Resolve duplicates BEFORE applying Client visibility. A hidden and a
   // published row with the same ID must not leave a visible source behind.
   const {byId:sourcePrescriptions,ambiguous:conflictedPrescriptions}=evidenceIndex(
-    sessions.filter(row=>cleanId(field(row,'clientId','client_id'))===owner),
+    sessions.filter(row=>cleanId(unambiguousTrainingRecordOwner(row))===owner),
     row=>cleanId(field(row,'id','entityId','entity_id')),
     row=>JSON.stringify([
       lower(field(row,'status')),
@@ -177,7 +178,7 @@ export function buildTraining360DecisionPack({
     .map(([id,row])=>[id,authorizedPrescription(row,owner,role)])
     .filter(([,value])=>Boolean(value)));
   const {byId:appointmentById,ambiguous:conflictedAppointments}=evidenceIndex(
-    appointments.filter(row=>cleanId(field(row,'clientId','client_id'))===owner),
+    appointments.filter(row=>cleanId(unambiguousTrainingRecordOwner(row))===owner),
     row=>cleanId(field(row,'id','entityId','entity_id')),appointmentEvidence);
   const rows=new Map();
   const ambiguousOccurrenceIds=new Set();
@@ -304,7 +305,7 @@ export function buildTraining360DecisionPack({
   const visibleIds=new Set(items.map(item=>item.id));
   // Unrelated invalid records must not trigger alerts about this client's dates.
   const relevantConflict=occurrences.some(row=>
-    cleanId(field(row,'clientId','client_id'))===owner
+    cleanId(unambiguousTrainingRecordOwner(row))===owner
       &&conflictedPrescriptions.has(cleanId(field(row,'sessionId','session_id'))))
     ||dates.some(row=>Boolean(
       (row.appointmentId&&conflictedAppointments.has(row.appointmentId))

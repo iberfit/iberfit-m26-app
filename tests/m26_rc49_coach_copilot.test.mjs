@@ -36,16 +36,17 @@ const catalogItems=[
 const byId=new Map(catalogItems.map((x)=>[x.id,x]));
 const catalog={count:367,list:()=>catalogItems,get:(id)=>byId.get(id)||null};
 
+const comparisonContext={variantId:'goblet',equipmentId:'db-a',side:'bilateral',loadBasis:'total',loadUnit:'kg'};
 function input(overrides={}){
   return {
     clientId:'C1',goal:'fuerza',durationMinutes:60,experience:'intermedio',modality:'presencial',
     equipment:['mancuerna'],restrictions:[],painAreas:[],contraindications:[],
     recentExerciseIds:['sq'],previousLoads:{sq:22.5},
     performanceHistory:{sq:[
-      {exerciseId:'sq',loadKg:22.5,averageRpe:7,averageRir:3,completedAt:'2026-08-09'},
-      {exerciseId:'sq',loadKg:22.5,averageRpe:7.5,averageRir:2,completedAt:'2026-08-05'},
+      {exerciseId:'sq',loadKg:22.5,averageRpe:7,averageRir:3,completedAt:'2026-08-09',setCount:2,totalReps:16,comparisonContext},
+      {exerciseId:'sq',loadKg:22.5,averageRpe:7.5,averageRir:2,completedAt:'2026-08-05',setCount:2,totalReps:16,comparisonContext},
     ]},
-    adaptiveContext:{decision:{level:'normal',reason:'stable_progression',progressionAllowed:true,patternLimit:6},evidence:{adherence:.9,historyExerciseCount:1,historyExposureCount:2,iriAvailable:true}},
+    adaptiveContext:{generatedAt:'2026-08-10T12:00:00Z',decision:{level:'normal',reason:'stable_progression',progressionAllowed:true,patternLimit:6},evidence:{adherence:.9,historyExerciseCount:1,historyExposureCount:2,iriAvailable:true}},
     ...overrides,
   };
 }

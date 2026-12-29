@@ -6,7 +6,7 @@ import {coachCapacityEvidence,coachLoadDisplayEvidence} from './command-center.j
 import {buildCoachWeeklyCapacity,coachCapacityWeek} from './coach-capacity.js';
 import {parseCivilDate} from '../domain/civil-date.js';
 import {deriveAdminOperationsTriage} from './operation-triage.js';
-import {trainingServiceStatusFrom} from '../domain/training-service.js';
+import {trainingServiceEvidence} from '../domain/training-service.js';
 const count=v=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:null;
 const esc=v=>String(v??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
 const row=(label,value,note='')=>Object.freeze({label,value:count(value),note});
@@ -54,11 +54,17 @@ export function buildBusinessReport(state,clients=[]){
    if(byId.has(id)){conflicts.add(id);continue;}byId.set(id,c);
   }
   const visible=[...byId].filter(([id])=>!conflicts.has(id)).map(([,c])=>c);
-  const active=visible.filter(c=>trainingServiceStatusFrom(c)==='active'),paused=visible.filter(c=>trainingServiceStatusFrom(c)==='paused');
-  const noTraining=visible.filter(c=>['none','ended'].includes(trainingServiceStatusFrom(c)));
+  const serviceRecords=visible.map(client=>({client,status:trainingServiceEvidence(client)}));
+  const active=serviceRecords.filter(row=>row.status==='active').map(row=>row.client);
+  const paused=serviceRecords.filter(row=>row.status==='paused').map(row=>row.client);
+  const noTraining=serviceRecords.filter(row=>['none','ended'].includes(row.status)).map(row=>row.client);
+  const unknown=serviceRecords.filter(row=>row.status===null).length;
   overview.evaluatedWithoutTraining=noTraining.filter(c=>c.experience?.readiness?.iriConfirmed===true).length;
-  const rs=[row('Expedientes visibles sin duplicados',visible.length),row('En entrenamiento activo',active.length),row('En pausa',paused.length),row('Evaluados sin entrenamiento activo',overview.evaluatedWithoutTraining),row('Duplicados excluidos',conflicts.size)];
-  if(adminCan(admin,C.ASSIGNMENT_READ))rs.push(row('Activos sin Coach en registros visibles',active.filter(c=>Array.isArray(c.assignments)&&!c.assignments.length).length));
+  const rs=[row('Expedientes visibles sin duplicados',visible.length),row('En entrenamiento activo',active.length),row('En pausa',paused.length),row('Evaluados sin entrenamiento activo',overview.evaluatedWithoutTraining),row('Duplicados excluidos',conflicts.size),row('Estado de servicio sin verificar',unknown,'No se presume entrenamiento activo cuando el estado falta o es contradictorio.')];
+  if(adminCan(admin,C.ASSIGNMENT_READ))rs.push(
+    row('Activos sin Coach en registros visibles',active.filter(c=>Array.isArray(c.assignments)&&!c.assignments.length).length),
+    row('Activos con asignación sin verificar',active.filter(c=>!Array.isArray(c.assignments)).length)
+  );
   for(const [stage,label] of [['onboarding','Altas en incorporación'],['evaluation','En etapa de evaluación'],['planning','En etapa de planificación'],['scheduling','En etapa de programación']])rs.push(row(label,active.filter(c=>c.experience?.stage===stage).length));
   rs.push(row('Activos sin etapa informada',active.filter(c=>!c.experience?.stage).length));
   groups.push({title:'Recorrido y cobertura · expedientes visibles',rows:rs});

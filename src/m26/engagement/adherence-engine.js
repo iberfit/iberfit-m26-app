@@ -1,5 +1,5 @@
 import { computeProgressSummary, progressWindow } from './progress-engine.js';
-import {reusableConfirmedSummary,confirmedScheduledCompletion} from './progress-continuity.js';
+import {reusableConfirmedSummary,confirmedScheduledCompletion,adherenceDecisionContext} from './progress-continuity.js';
 import {
   confirmedSessionExecutionsForClient,
   sessionExecutionCompletionDate,
@@ -59,7 +59,7 @@ function trajectoryWindow(summary,days){
     plannedSessions:Number.isSafeInteger(planned)&&planned>=0?planned:0,
     completedSessions:scheduled?.completed??0,
     dataQuality:summary?.dataQuality||null,
-    evidence:Boolean(scheduled&&scheduled.planned>=ADHERENCE_TRAJECTORY_EVIDENCE[`d${days}`]),
+    evidence:Boolean(scheduled&&adherenceDecisionContext(summary,{allowLegacy:true}).ready&&scheduled.planned>=ADHERENCE_TRAJECTORY_EVIDENCE[`d${days}`]),
   });
 }
 function trajectoryCopy(status){
@@ -187,14 +187,23 @@ export function deriveAdherenceAlerts(state,clientId,{now=new Date(),summary:pro
   if(postSession)alerts.push(postSession);
   if(trajectory.status==='slipping')alerts.push(makeSignal('adherence-slipping','warning','Caída reciente de continuidad',`${trajectory.summary}. La referencia de 7 días está al menos 15 puntos porcentuales por debajo de la de 28 días; las ventanas se solapan y se usa como señal temprana, no como explicación causal.`,trajectory.coachAction,'sessions'));
   const scheduled=confirmedScheduledCompletion(summary,{allowLegacy:true});
-  if(scheduled&&scheduled.planned>=3&&scheduled.adherence<0.6)alerts.push(makeSignal('adherence-low','warning','Adherencia por debajo de lo previsto',`Se completó el ${Math.round(scheduled.adherence*100)}% de las sesiones planificadas en 28 días.`,'Revisar barreras de agenda, comprensión o tolerancia.','sessions'));
+  const decision=adherenceDecisionContext(summary,{allowLegacy:true});
+  if(scheduled&&scheduled.planned>=3&&scheduled.adherence<0.6&&decision.ready)alerts.push(makeSignal('adherence-low','warning','Adherencia por debajo de lo previsto',`Se completó el ${Math.round(scheduled.adherence*100)}% de las sesiones planificadas en 28 días.`,'Revisar barreras de agenda, comprensión o tolerancia.','sessions'));
+  if(scheduled&&scheduled.planned>=3&&scheduled.adherence<0.6&&decision.uncertain)
+    alerts.push(makeSignal('adherence-low','warning','Revisar el cierre de las citas',
+      `Citas cumplidas registradas: ${scheduled.completed} de ${scheduled.planned}. Existen citas sin cierre, ausencias del Coach o evidencia por verificar.`,
+      'Verificar agenda y registros antes de atribuir la continuidad al cliente.','data-quality'));
   // A single booking that is only just due is insufficient evidence to
   // replace "Próxima sesión" with a high-priority continuity alarm.
   // Keep the original >=3 booked commitments threshold used by adherence.
   if(scheduled&&scheduled.planned>=3&&scheduled.completed===0)
-    alerts.push(makeSignal('no-completions','critical','Sin citas de entrenamiento cumplidas en el periodo',
-      'Hay al menos tres citas planificadas en la ventana, pero ninguna se ha cumplido. Un entrenamiento autónomo no equivale a asistencia a una cita.',
-      'Contactar y verificar continuidad del plan.','sessions'));
+    alerts.push(decision.uncertain
+      ?makeSignal('no-completions','warning','Citas sin cumplimiento acreditado',
+        'No consta ninguna cita cumplida y la evidencia no está resuelta. No acredita ausencia del cliente.',
+        'Comprobar el cierre y estado de las citas.','data-quality')
+      :makeSignal('no-completions','critical','Sin citas de entrenamiento cumplidas en el periodo',
+        'Hay al menos tres citas planificadas en la ventana, pero ninguna se ha cumplido. Un entrenamiento autónomo no equivale a asistencia a una cita.',
+        'Contactar y verificar continuidad del plan.','sessions'));
   if(!summary.lastExecutionAt)alerts.push(makeSignal('execution-missing','info','Sin historial suficiente de ejecución','Todavía no hay una ejecución confirmada para interpretar progreso o carga.','Mantener el dato como ausente; no convertirlo en cero.','data-quality'));
   const cycles=arr(state?.collections?.trainingCycles).filter((item)=>clientIdOf(item)===clientId&&!['archivado','archived','cancelado','cancelled'].includes(statusOf(item)));
   for(const cycle of cycles){const end=safeDate(endDateOf(cycle));if(!end)continue;const remaining=daysBetween(now,end);if(remaining>=0&&remaining<=7){alerts.push(makeSignal(`cycle-ending-${first(cycle,'id')||remaining}`,'info','Ciclo próximo a finalizar',`El ciclo activo termina en ${remaining} día${remaining===1?'':'s'}.`,'Preparar revisión, informe o siguiente ciclo.','planning'));break;}}
@@ -254,6 +263,17 @@ function followUpActionFor(alert){
       primaryLabel:'Ver registros',
       secondaryArea:'sesion',
       secondaryLabel:'Revisar sesión',
+    });
+  }
+
+  if(source==='data-quality'&&['adherence-low','no-completions'].includes(id)){
+    return Object.freeze({
+      title:'Verificar registros de agenda',
+      detail:'Completar o corregir el cierre de las citas antes de valorar la continuidad del cliente.',
+      primaryArea:'agenda',
+      primaryLabel:'Revisar agenda',
+      secondaryArea:'progreso',
+      secondaryLabel:'Ver adherencia',
     });
   }
 

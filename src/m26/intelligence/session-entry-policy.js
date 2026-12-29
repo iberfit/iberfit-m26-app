@@ -5,7 +5,8 @@ export function buildSessionEntryDecision(adaptiveContext) {
   const rawLevel = String(decision?.level || '').trim().toLowerCase();
   const known = rawLevel === 'normal' || REVIEW_LEVELS.has(rawLevel);
   const level = known ? rawLevel : 'unknown';
-  const directStartAllowed = level === 'normal';
+  // A neutral prescription can still require reviewing uncertain evidence.
+  const directStartAllowed = level === 'normal' && decision?.reviewRequired !== true;
 
   return Object.freeze({
     level,

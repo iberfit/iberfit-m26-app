@@ -1,4 +1,4 @@
-import {canonicalTrainingRecordsForClient} from './training-operational-truth.js';
+import {canonicalTrainingRecordsForClient,unambiguousTrainingRecordOwner} from './training-operational-truth.js';
 import {stableEvidenceJson,observedSet,evidenceNumber,observedLoadKg,observedLoadBasisLabel} from './evidence-signal.js';
 
 const COMPLETE_STATUSES=new Set([
@@ -356,7 +356,7 @@ export function reconcileSessionExecutionsForClient(state,clientId){
   const selected=new Map();
   let withoutIdentity=0;
   for(const record of canonicalTrainingRecordsForClient(state,'executions',expected)){
-    if(sessionExecutionClientId(record)!==expected)continue;
+    if(unambiguousTrainingRecordOwner(record)!==expected)continue;
     const id=sessionExecutionId(record);
     if(!id){withoutIdentity++;continue;}
     const revision=executionRevision(record);
