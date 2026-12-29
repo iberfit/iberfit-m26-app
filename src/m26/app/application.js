@@ -1213,7 +1213,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       exerciseMemoryFor,
     });
     qaStage('rc64-route-vm-start');
-    const routeVm=createRouteViewModel(shellVm,state,new Date(),{catalog:catalog?.list?.()||[],mediaMap});
+    const routeVm=createRouteViewModel(shellVm,state,new Date(),{catalog:catalog?.list?.()||[],mediaMap,renderOnly:true});
     if(String(shellVm?.identity?.role||'')==='coach'&&String(shellVm?.activeArea||'')==='hoy')
       coachCockpitForCurrentFrame=routeVm?.coachCockpit??null;
     qaStage('rc64-route-vm-ready');

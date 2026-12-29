@@ -1442,7 +1442,7 @@ export function createRouteViewModel(shellVm,state,now=new Date(),options={}){
     effectiveShellVm,
     state,
     now,
-    {clientScopeIndex},
+    {clientScopeIndex,renderOnly:options.renderOnly===true},
   );
   const communication=createCommunicationRouteViewModel(rc39,effectiveShellVm,state);
   if(adminContextBase){
