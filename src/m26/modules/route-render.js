@@ -295,6 +295,13 @@ export function coachHomePortfolioEvidence(cockpit){
     hasDetails:Array.isArray(items)&&items.some(item=>['critical','warning','process'].includes(item?.kind))});
 }
 
+// Administrative evidence gaps are follow-up tasks, not physical risk.
+function isAgendaEvidenceReview(item){
+  return item?.kind==='warning'&&item?.source==='adaptive-experience'
+    &&item?.nextAction?.key==='review_adherence_session'
+    &&item?.reason==='Revisar registros de agenda';
+}
+
 function renderCoachHoyRoute(vm) {
   const cockpit=vm.coachCockpit||null;
   const proposalCount=vm.proposals?.length||0;
@@ -302,7 +309,9 @@ function renderCoachHoyRoute(vm) {
   const upcoming=Array.isArray(vm.upcoming)?vm.upcoming:[];
   const clients=Array.isArray(vm.clients)?vm.clients:[];
   const allAttentionItems=Array.isArray(cockpit?.items)?cockpit.items:[];
-  const riskFocus=cockpit?.riskFocus||null;
+  const riskFocus=isAgendaEvidenceReview(cockpit?.riskFocus)
+    ?allAttentionItems.find(item=>['critical','warning'].includes(item?.kind)&&!isAgendaEvidenceReview(item))||null
+    :cockpit?.riskFocus||null;
   const processFocus=(cockpit?.items||[]).find((item)=>item?.kind==='process')||null;
   const fallbackClientAction=!cockpit
     ?clients.find((item)=>item?.nextAction?.label)||null
@@ -2989,17 +2998,18 @@ export function renderExpedienteRoute(vm) {
     focus?.source==='experience-core';
 
   const contextualPulseAction=
+    isAgendaEvidenceReview(focus)?pulseSourceAction['data-quality']:
     focus
       ?pulseSourceAction[focus.source]||null
       :null;
 
   const rawPulseActionArea=
-    structuralPulseAction
+    structuralPulseAction&&!isAgendaEvidenceReview(focus)
       ?focus?.nextAction?.area||data.nextAction?.area||'progreso'
       :contextualPulseAction?.area||data.nextAction?.area||'progreso';
 
   const rawPulseActionLabel=
-    structuralPulseAction
+    structuralPulseAction&&!isAgendaEvidenceReview(focus)
       ?focus?.nextAction?.label||data.nextAction?.label||'Revisar seguimiento'
       :contextualPulseAction?.label||data.nextAction?.label||'Revisar progreso';
 
