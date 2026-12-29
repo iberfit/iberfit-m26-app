@@ -8,6 +8,11 @@ import {verifySourceQaGates} from '../release/verify_source_qa_gates.mjs';
 import {evaluateM44OffsiteRecovery} from '../data-safety/check_m44_offsite_recovery_readiness.mjs';
 import {verifySignatureReportLive} from '../release/verify_signature_report_edges.mjs';
 import {SQL,ACCOUNT_SQL,certifyAlreadyActiveBackend} from '../release/verify_backend_preactivated.mjs';
+import {
+ accountV5ReadbackSql,
+ classifyAccountV5,
+ buildAccountV5Install
+} from './account-lifecycle-v5-activation.mjs';
 import {runLiveM1PostuseGate} from '../release/m1_postuse_recovery_gate.mjs';
 const REPO='iberfit/iberfit-m26-app',BRANCH='canary/rc74-4',QA='gjztkdwfmunnzhtvxrsu',PROD='pjhmrhejsoofmouedavw';
 const EDGE='iberfit-admin-user-decommission-v1',EDGE_BLOB='6d23f595acd18bfbe8acf3d711159791bb508a32';
@@ -73,7 +78,82 @@ async function stableBackend(state){
  certifyAlreadyActiveBackend(sql,edge,{signatureReportProof:proof});
  await runLiveM1PostuseGate({token:process.env.SUPABASE_ACCESS_TOKEN});
 }
+async function accountV5State(ref){
+ return classifyAccountV5(
+  await read(ref,accountV5ReadbackSql()),
+  ref===PROD?'PRODUCTION':'QA'
+ );
+}
+
+async function activateV5(m){
+ if(!process.env.SUPABASE_ACCESS_TOKEN)fail('MANAGEMENT_TOKEN');
+
+ await live(m.sourceSha);
+ await freshProof(m.sourceSha);
+
+ const state=await accountV5State(PROD);
+ await stableBackend('candidate');
+
+ if(state==='v5'){
+  console.log('ACCOUNT_V5_ALREADY_ACTIVE_VERIFIED');
+  return;
+ }
+
+ if(state!=='v4')fail('V5_PRODUCTION_BASELINE');
+
+ // QA must be independently certified. Never assume it matches PROD.
+ if(await accountV5State(QA)!=='v4')
+  fail('V5_QA_BASELINE_NOT_EXACT');
+
+ await unchangedEdge(QA);
+
+ assertCertificate(
+  await run(QA,buildAccountV5Install({
+   projectRef:QA,dryRun:true
+  })),
+  'ACCOUNT_V5_DRYRUN_PASS'
+ );
+
+ if(await accountV5State(QA)!=='v4')
+  fail('V5_QA_RESTORE');
+
+ await live(m.sourceSha);
+ await freshProof(m.sourceSha);
+
+ assertCertificate(
+  await run(PROD,buildAccountV5Install({
+   projectRef:PROD,dryRun:true
+  })),
+  'ACCOUNT_V5_DRYRUN_PASS'
+ );
+
+ if(await accountV5State(PROD)!=='v4')
+  fail('V5_PRODUCTION_RESTORE');
+
+ await live(m.sourceSha);
+ await freshProof(m.sourceSha);
+
+ let error;
+ try{
+  await run(PROD,buildAccountV5Install({
+   projectRef:PROD,dryRun:false
+  }));
+ }catch(e){error=e;}
+
+ // Ambiguous responses require exact readback, never blind retry.
+ if(await accountV5State(PROD)!=='v5'){
+  if(error)throw error;
+  fail('V5_COMMIT_UNVERIFIED');
+ }
+
+ await stableBackend('candidate');
+ await live(m.sourceSha);
+
+ console.log('ACCOUNT_V5_PROD_BACKEND_CERTIFIED:catalog=9:ledger=6:edge_unchanged=true:auth_writes=0:historical_reconciliation=0');
+}
+
 async function activate(m){
+ if(m.accountLifecycleGeneration===5)return activateV5(m);
  if(!process.env.SUPABASE_ACCESS_TOKEN)fail('MANAGEMENT_TOKEN');
  await live(m.sourceSha);await freshProof(m.sourceSha);
  const state=await accountState(PROD);

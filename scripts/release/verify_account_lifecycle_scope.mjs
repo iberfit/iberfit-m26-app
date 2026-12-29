@@ -10,12 +10,31 @@ export const ACCOUNT_BLOBS=Object.freeze({
  'supabase/migrations/20261225235959_account_decommission_exact_capture_v3.sql':'3ffb573a4791a626447587bd79797eeec3b332d8',
  'supabase/migrations/20261226033746_account_invitation_decommission_guard_v4.sql':'c3a649ee29d5815c3cbc8becfe869f0f7c1c01b9',
 });
+
+export const ACCOUNT_V5_BLOBS=Object.freeze({
+ ...ACCOUNT_BLOBS,
+ 'supabase/migrations/20261229223335_account_decommission_assignment_integrity_v5.sql':'e3c8682537795ce512c3344b910a34996d304093',
+});
+
+export function verifyAccountV5Delta(paths,blobAtSource){
+ if(!Array.isArray(paths)||new Set(paths).size!==paths.length||
+    typeof blobAtSource!=='function')fail('V5_DELTA_SHAPE');
+ const protectedPaths=paths.filter(protectedPath);
+ const pins=Object.keys(ACCOUNT_V5_BLOBS);
+ if(protectedPaths.length!==pins.length||
+    pins.some(p=>!protectedPaths.includes(p)||
+    blobAtSource(p)!==ACCOUNT_V5_BLOBS[p]))
+    fail('V5_BACKEND_SCOPE_DRIFT');
+ return Object.freeze(pins);
+}
+
 const SHA=/^[a-f0-9]{40}$/u;
 const fail=c=>{throw Error('ACCOUNT_RELEASE_'+c);};
 const protectedPath=p=>/^(?:supabase|backend|scripts\/auth|security)(?:\/|$)/u.test(p)||p==='src/m26/workflows/report-trend-contract.js';
 export function validateAccountMarker(m,{sourceSha,expectedPreviousLiveSha}={}){
  if(m?.accountLifecycleActivation===undefined&&m?.accountLifecycleContinuation===undefined)return null;
  const activation=m.accountLifecycleActivation===true,continuation=m.accountLifecycleContinuation===true;
+ if(m.accountLifecycleGeneration!==undefined&&m.accountLifecycleGeneration!==5)fail('GENERATION');
  if(activation===continuation||m.accountLifecycleActivation!==undefined&&m.accountLifecycleActivation!==true||
  m.accountLifecycleContinuation!==undefined&&m.accountLifecycleContinuation!==true||
  m.schema!=='iberfit.production.release.v1'||m.promote!==true||m.target!=='iberfit-m26-production'||m.domain!=='app.iberfit.cl'||
@@ -40,7 +59,11 @@ export function verifyAccountReleaseScope(m,ctx,gitRun=git){
  gitRun(['merge-base','--is-ancestor',ACCOUNT_PREVIOUS,ACCOUNT_CERTIFIED]);
  gitRun(['merge-base','--is-ancestor',ACCOUNT_CERTIFIED,sourceSha]);
  gitRun(['merge-base','--is-ancestor',expectedPreviousLiveSha,sourceSha]);
- const check=sha=>verifyAccountDelta(gitRun(['diff','--name-only','--no-renames',ACCOUNT_PREVIOUS,sha]).split(/\r?\n/u).filter(Boolean),p=>gitRun(['rev-parse',sha+':'+p]));
- if(mode==='continuation'){gitRun(['merge-base','--is-ancestor',ACCOUNT_CERTIFIED,expectedPreviousLiveSha]);check(expectedPreviousLiveSha);}
+ const verifyDelta=m.accountLifecycleGeneration===5?verifyAccountV5Delta:verifyAccountDelta;
+ const check=sha=>verifyDelta(gitRun(['diff','--name-only','--no-renames',ACCOUNT_PREVIOUS,sha]).split(/\r?\n/u).filter(Boolean),p=>gitRun(['rev-parse',sha+':'+p]));
+ if(mode==='continuation'){
+  gitRun(['merge-base','--is-ancestor',ACCOUNT_CERTIFIED,expectedPreviousLiveSha]);
+  check(expectedPreviousLiveSha);
+ }
  return Object.freeze({paths:check(sourceSha),sourceSha,ultimate360:true,continuation:true,accountLifecycle:true,backendMutationsAuthorized:false});
 }
