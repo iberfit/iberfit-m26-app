@@ -313,6 +313,19 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
   function selectClient(clientId){return commitClientSelection(clientId,true);}
   function selectClientFast(clientId){return commitClientSelection(clientId,false);}
 
+  // A single authorized shell intent must not publish an intermediate workspace.
+  function selectClientAndNavigateFast(clientId,activeArea){
+    const exists=state.collections.clients.some(client=>client.id===clientId);
+    if(!exists)throw new Error('M26_CLIENT_NOT_VISIBLE');
+    const role=String(state.identity?.role||'').toLowerCase();
+    if(['client','cliente'].includes(role)&&clientId!==state.identity?.clientId)throw new Error('M26_CLIENT_SCOPE_FORBIDDEN');
+    const next=String(activeArea||'hoy');
+    if(state.selectedClientId===clientId&&state.activeArea===next)return false;
+    state={...state,selectedClientId:clientId,activeArea:next};
+    emit();
+    return true;
+  }
+
   function selectIriAssessment(assessmentId) {
     const id=String(assessmentId||'').trim();
     const role=String(state.identity?.role||'').toLowerCase();
@@ -365,5 +378,5 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
     return ()=>selectionListeners.delete(listener);
   }
 
-  return Object.freeze({ setHydrationFast, hydrateFast, getState, getCommunicationSnapshot, getAdminSnapshot, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getClientHistoryDemandSnapshot, getWorkspaceScopeSnapshot, getDatedTrainingSnapshot, getSessionReviewScopeSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectClientFast, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
+  return Object.freeze({ setHydrationFast, hydrateFast, getState, getCommunicationSnapshot, getAdminSnapshot, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getClientHistoryDemandSnapshot, getWorkspaceScopeSnapshot, getDatedTrainingSnapshot, getSessionReviewScopeSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectClientFast, selectClientAndNavigateFast, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
 }

@@ -971,10 +971,14 @@ export function createShellController({ root, store, renderRoute = () => '', get
         return false;
       }
       markClientSwitchBusy(source);
-      if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(clientId);
-      else if(!sameClient)store.selectClient(clientId);
-      if(openExpediente&&!alreadyOpen&&typeof store.navigateFast==='function')store.navigateFast('expediente');
-      else if(openExpediente&&!alreadyOpen)store.navigate('expediente');
+      if(!sameClient&&openExpediente&&!alreadyOpen&&typeof store.selectClientAndNavigateFast==='function'){
+        store.selectClientAndNavigateFast(clientId,'expediente');
+      }else{
+        if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(clientId);
+        else if(!sameClient)store.selectClient(clientId);
+        if(openExpediente&&!alreadyOpen&&typeof store.navigateFast==='function')store.navigateFast('expediente');
+        else if(openExpediente&&!alreadyOpen)store.navigate('expediente');
+      }
       if(preserveSourceFocus&&source)rerenderPreservingControl(source);
       else focusMain();
       return true;
@@ -1004,10 +1008,14 @@ export function createShellController({ root, store, renderRoute = () => '', get
       }
       markClientSwitchBusy(source);
       cancelTargetFocus=targetFocus?scheduleCoachActionTargetFocus(targetFocus):null;
-      if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(decision.clientId);
-      else if(!sameClient)store.selectClient(decision.clientId);
-      if(!sameArea&&typeof store.navigateFast==='function')store.navigateFast(decision.area);
-      else if(!sameArea)store.navigate(decision.area);
+      if(!sameClient&&!sameArea&&typeof store.selectClientAndNavigateFast==='function'){
+        store.selectClientAndNavigateFast(decision.clientId,decision.area);
+      }else{
+        if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(decision.clientId);
+        else if(!sameClient)store.selectClient(decision.clientId);
+        if(!sameArea&&typeof store.navigateFast==='function')store.navigateFast(decision.area);
+        else if(!sameArea)store.navigate(decision.area);
+      }
       if(!targetFocus)focusMain();
       return true;
     }catch(error){
@@ -1036,10 +1044,14 @@ export function createShellController({ root, store, renderRoute = () => '', get
         return false;
       }
       markClientSwitchBusy(source);
-      if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(clientId);
-      else if(!sameClient)store.selectClient(clientId);
-      if(!sameArea&&typeof store.navigateFast==='function')store.navigateFast(decision.area);
-      else if(!sameArea)store.navigate(decision.area);
+      if(!sameClient&&!sameArea&&typeof store.selectClientAndNavigateFast==='function'){
+        store.selectClientAndNavigateFast(clientId,decision.area);
+      }else{
+        if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(clientId);
+        else if(!sameClient)store.selectClient(clientId);
+        if(!sameArea&&typeof store.navigateFast==='function')store.navigateFast(decision.area);
+        else if(!sameArea)store.navigate(decision.area);
+      }
       focusMain();
       return true;
     }catch(error){
