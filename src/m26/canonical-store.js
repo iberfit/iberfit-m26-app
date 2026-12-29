@@ -134,6 +134,10 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
   // The demand controller only compares the current owner, hydration and
   // last ACK. Never clone the completed training archive for this decision.
   // Exact defensive ACK copy preserves the existing freshness fingerprint.
+  function getHistoryConcurrencySnapshot(){
+    return Object.freeze({remoteRevisions:clone(state.remoteRevisions||{}),lastAck:clone(state.lastAck??null)});
+  }
+
   function getClientHistoryDemandSnapshot(){
     return Object.freeze({
       ...getSessionActorSnapshot(),
@@ -301,17 +305,30 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
 
   // Same validation and notification order for both APIs. The fast path
   // avoids a full defensive archive copy when the caller needs no snapshot.
-  function commitClientSelection(clientId,returnSnapshot) {
+  function assertVisibleClientSelection(clientId) {
     const exists = state.collections.clients.some((client) => client.id === clientId);
     if (!exists) throw new Error('M26_CLIENT_NOT_VISIBLE');
     const role=String(state.identity?.role||'').toLowerCase();
     if(['client','cliente'].includes(role)&&clientId!==state.identity?.clientId)throw new Error('M26_CLIENT_SCOPE_FORBIDDEN');
+  }
+  function commitClientSelection(clientId,returnSnapshot) {
+    assertVisibleClientSelection(clientId);
     if(state.selectedClientId===clientId)return returnSnapshot?getState():false;
     state = { ...state, selectedClientId: clientId };
     emit();return returnSnapshot?getState():true;
   }
   function selectClient(clientId){return commitClientSelection(clientId,true);}
   function selectClientFast(clientId){return commitClientSelection(clientId,false);}
+
+  // A single authorized shell intent must not publish an intermediate workspace.
+  function selectClientAndNavigateFast(clientId,activeArea){
+    assertVisibleClientSelection(clientId);
+    const next=String(activeArea||'hoy');
+    if(state.selectedClientId===clientId&&state.activeArea===next)return false;
+    state={...state,selectedClientId:clientId,activeArea:next};
+    emit();
+    return true;
+  }
 
   function selectIriAssessment(assessmentId) {
     const id=String(assessmentId||'').trim();
@@ -365,5 +382,5 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
     return ()=>selectionListeners.delete(listener);
   }
 
-  return Object.freeze({ setHydrationFast, hydrateFast, getState, getCommunicationSnapshot, getAdminSnapshot, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getClientHistoryDemandSnapshot, getWorkspaceScopeSnapshot, getDatedTrainingSnapshot, getSessionReviewScopeSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectClientFast, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
+  return Object.freeze({ setHydrationFast, hydrateFast, getState, getCommunicationSnapshot, getAdminSnapshot, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getClientHistoryDemandSnapshot, getHistoryConcurrencySnapshot, getWorkspaceScopeSnapshot, getDatedTrainingSnapshot, getSessionReviewScopeSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectClientFast, selectClientAndNavigateFast, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
 }

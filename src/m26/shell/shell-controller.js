@@ -971,10 +971,14 @@ export function createShellController({ root, store, renderRoute = () => '', get
         return false;
       }
       markClientSwitchBusy(source);
-      if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(clientId);
-      else if(!sameClient)store.selectClient(clientId);
-      if(openExpediente&&!alreadyOpen&&typeof store.navigateFast==='function')store.navigateFast('expediente');
-      else if(openExpediente&&!alreadyOpen)store.navigate('expediente');
+      if(!sameClient&&openExpediente&&!alreadyOpen&&typeof store.selectClientAndNavigateFast==='function'){
+        store.selectClientAndNavigateFast(clientId,'expediente');
+      }else{
+        if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(clientId);
+        else if(!sameClient)store.selectClient(clientId);
+        if(openExpediente&&!alreadyOpen&&typeof store.navigateFast==='function')store.navigateFast('expediente');
+        else if(openExpediente&&!alreadyOpen)store.navigate('expediente');
+      }
       if(preserveSourceFocus&&source)rerenderPreservingControl(source);
       else focusMain();
       return true;
@@ -1004,10 +1008,14 @@ export function createShellController({ root, store, renderRoute = () => '', get
       }
       markClientSwitchBusy(source);
       cancelTargetFocus=targetFocus?scheduleCoachActionTargetFocus(targetFocus):null;
-      if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(decision.clientId);
-      else if(!sameClient)store.selectClient(decision.clientId);
-      if(!sameArea&&typeof store.navigateFast==='function')store.navigateFast(decision.area);
-      else if(!sameArea)store.navigate(decision.area);
+      if(!sameClient&&!sameArea&&typeof store.selectClientAndNavigateFast==='function'){
+        store.selectClientAndNavigateFast(decision.clientId,decision.area);
+      }else{
+        if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(decision.clientId);
+        else if(!sameClient)store.selectClient(decision.clientId);
+        if(!sameArea&&typeof store.navigateFast==='function')store.navigateFast(decision.area);
+        else if(!sameArea)store.navigate(decision.area);
+      }
       if(!targetFocus)focusMain();
       return true;
     }catch(error){
@@ -1036,10 +1044,14 @@ export function createShellController({ root, store, renderRoute = () => '', get
         return false;
       }
       markClientSwitchBusy(source);
-      if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(clientId);
-      else if(!sameClient)store.selectClient(clientId);
-      if(!sameArea&&typeof store.navigateFast==='function')store.navigateFast(decision.area);
-      else if(!sameArea)store.navigate(decision.area);
+      if(!sameClient&&!sameArea&&typeof store.selectClientAndNavigateFast==='function'){
+        store.selectClientAndNavigateFast(clientId,decision.area);
+      }else{
+        if(!sameClient&&typeof store.selectClientFast==='function')store.selectClientFast(clientId);
+        else if(!sameClient)store.selectClient(clientId);
+        if(!sameArea&&typeof store.navigateFast==='function')store.navigateFast(decision.area);
+        else if(!sameArea)store.navigate(decision.area);
+      }
       focusMain();
       return true;
     }catch(error){
@@ -1364,7 +1376,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
     // RC71_2_PREFERENCES_CHANGE_BEGIN — stable regression marker; behavior remains fail-closed.
     const preferenceControl=event.target.closest?.('[data-m26-preference]');
     if(preferenceControl){
-      const state=store.getState();
+      const state=store.getSessionActorSnapshot?.()??store.getState();
       const scope=String(state?.identity?.id||'').trim();
       const path=String(preferenceControl.getAttribute('data-m26-preference')||'').trim();
       const value=preferenceControl.type==='checkbox'?Boolean(preferenceControl.checked):String(preferenceControl.value||'').trim();

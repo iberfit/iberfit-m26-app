@@ -275,11 +275,18 @@ function projectRecordForClient(key,record){
   }
   return projected;
 }
-function assertNoSensitiveKeys(value,path='root',depth=0){
+// The same canonical field names recur across thousands of historical rows.
+// Cache only successfully checked names for this validation pass, never the
+// records, values, owner checks or decisions across users or hydrations.
+function assertNoSensitiveKeys(value,path='root',depth=0,checkedKeys=new Set()){
   if(value===null||value===undefined||typeof value!=='object')return true;if(depth>MAX_NESTED_DEPTH)throw new Error(`M26_CLIENT_NESTED_DEPTH_EXCEEDED:${path}`);
   for(const [key,child] of Object.entries(value)){
-    if(sensitiveKey(key))throw new Error(`M26_CLIENT_SENSITIVE_FIELD_EXPOSED:${path}.${key}`);
-    assertNoSensitiveKeys(child,`${path}.${key}`,depth+1);
+    if(!checkedKeys.has(key)){
+      if(sensitiveKey(key))throw new Error(`M26_CLIENT_SENSITIVE_FIELD_EXPOSED:${path}.${key}`);
+      if(checkedKeys.size<512)checkedKeys.add(key);
+    }
+    // Scalars cannot contain a sensitive key or exceed the object-depth limit.
+    if(child!==null&&typeof child==='object')assertNoSensitiveKeys(child,`${path}.${key}`,depth+1,checkedKeys);
   }
   return true;
 }
@@ -318,7 +325,8 @@ export function assertClientProjectionSafe(collections,user){
   if(roleOf(user)!=='client')return true;
   const own=safeId(user?.clientId||user?.client_id);if(!own)throw new Error('M26_CLIENT_IDENTITY_REQUIRED');
   for(const key of ALWAYS_PRIVATE_FOR_CLIENT){if((collections?.[key]||[]).length)throw new Error(`M26_CLIENT_PRIVATE_COLLECTION_EXPOSED:${key}`);}
-  for(const [key,records] of Object.entries(collections||{}))for(const record of records||[]){if(clientIdOf(record,key)!==own)throw new Error(`M26_CLIENT_CROSS_SCOPE_EXPOSED:${key}`);if(PUBLICATION_SCOPED.has(key)&&!isVisiblePublication(record))throw new Error(`M26_CLIENT_UNPUBLISHED_EXPOSED:${key}`);if(key==='sessions'&&sessionVisibilityLevel(record)==='hidden')throw new Error('M26_CLIENT_HIDDEN_SESSION_EXPOSED');if(key==='appointments'&&!isClientVisibleAppointment(record))throw new Error('M26_CLIENT_UNCONFIRMED_APPOINTMENT_EXPOSED');assertNoSensitiveKeys(record,key);}
+  const checkedKeys=new Set();
+  for(const [key,records] of Object.entries(collections||{}))for(const record of records||[]){if(clientIdOf(record,key)!==own)throw new Error(`M26_CLIENT_CROSS_SCOPE_EXPOSED:${key}`);if(PUBLICATION_SCOPED.has(key)&&!isVisiblePublication(record))throw new Error(`M26_CLIENT_UNPUBLISHED_EXPOSED:${key}`);if(key==='sessions'&&sessionVisibilityLevel(record)==='hidden')throw new Error('M26_CLIENT_HIDDEN_SESSION_EXPOSED');if(key==='appointments'&&!isClientVisibleAppointment(record))throw new Error('M26_CLIENT_UNCONFIRMED_APPOINTMENT_EXPOSED');assertNoSensitiveKeys(record,key,0,checkedKeys);}
   return true;
 }
 export const M26_CLIENT_PRIVATE_COLLECTIONS=Object.freeze([...ALWAYS_PRIVATE_FOR_CLIENT]);
