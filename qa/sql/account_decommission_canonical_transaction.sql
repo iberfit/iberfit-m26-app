@@ -76,6 +76,7 @@ begin
    if result->>'kind' is distinct from 'ack' or result->>'authSoftDeleteRequired' is distinct from 'true'
        or result->>'targetUserId' is distinct from target::text then raise exception 'QA_DECOMMISSION_ACK_FAILED'; end if;
    if (result->>'clientAccessRevoked')::integer is distinct from (case when scenario='already_revoked' then 0 else 1 end) then raise exception 'QA_EXACT_REVOCATION_FAILED'; end if;
+   if scenario in ('active','paused','ended') and (exists(select 1 from public.client_assignments where client_id=person and active) or exists(select 1 from public.iberfit_coach_client_assignments where client_id::text=person::text and organization_id=org and status='active')) then raise exception 'QA_DECOMMISSION_RESIDUAL_ASSIGNMENT: %',scenario; end if;
    expected:=case when scenario='iri_only' then null when scenario='already_revoked' then 'active' else 'ended' end;
    select status into actual from public.iberfit_training_service_events_v1 where person_id=person and organization_id=org order by effective_at desc,created_at desc,id desc limit 1;
    if actual is distinct from expected then raise exception 'QA_SERVICE_POSTCONDITION: %',scenario; end if;
