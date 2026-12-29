@@ -218,12 +218,25 @@ function ownAgendaCapacity(vm,shellVm,state,now){
     slots:Object.freeze(result.capacityMinutes===null?[]:day.slots.map(({startMinute,endMinute,mode})=>Object.freeze({startMinute,endMinute,mode})))
   })))});
 }
-export function augmentRc39ViewModel(vm,shellVm,state,now=new Date(),{clientScopeIndex=null}={}){
+export function augmentRc39ViewModel(vm,shellVm,state,now=new Date(),{clientScopeIndex=null,renderOnly=false}={}){
   if(!vm||!shellVm||!state)return vm;
   const role=String(shellVm.identity?.role||state.identity?.role||'');
   const sessions=state.collections?.sessions||[];
   const appointments=state.collections?.appointments||[];
   const routeClientId=role==='client'?state.identity?.clientId:state.selectedClientId;
+  // Coach directory/dossier renderers never consume the RC39 calendar or
+  // prescription cards. Keep all decision and retention evidence, but do not
+  // build hundreds of off-route session previews on every physical click.
+  // The full view-model contract remains the default for non-render callers.
+  if(renderOnly===true&&role==='coach'&&vm.kind===shellVm.activeArea&&
+    ['clientes','expediente'].includes(vm.kind)){
+    const retentionVm=enrichClientsRetention(vm,role,state,now,clientScopeIndex);
+    const decisionVm=enrichExpedienteDecision(retentionVm,role,now);
+    const enrichedVm=enrichExpedienteRetention(decisionVm,role,state,routeClientId,now);
+    return Object.freeze({...enrichedVm,rc39:Object.freeze({
+      role,clientId:routeClientId||null,generatedAt:new Date(now).toISOString(),
+    })});
+  }
   const relevantSessions=sessions.filter((item)=>!routeClientId||clientId(item)===String(routeClientId));
   const relevantAppointments=appointments.filter((item)=>!routeClientId||clientId(item)===String(routeClientId));
   // Never expose the Coach's private proposals or withdrawn bookings to

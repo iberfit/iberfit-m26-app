@@ -970,6 +970,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
         clearClientSwitchBusy();
         return false;
       }
+      if(openExpediente)markQaShellStage('client-switch-commit','expediente');
       markClientSwitchBusy(source);
       if(!sameClient&&openExpediente&&!alreadyOpen&&typeof store.selectClientAndNavigateFast==='function'){
         store.selectClientAndNavigateFast(clientId,'expediente');
@@ -979,6 +980,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
         if(openExpediente&&!alreadyOpen&&typeof store.navigateFast==='function')store.navigateFast('expediente');
         else if(openExpediente&&!alreadyOpen)store.navigate('expediente');
       }
+      if(openExpediente)markQaShellStage('client-switch-store-updated','expediente');
       if(preserveSourceFocus&&source)rerenderPreservingControl(source);
       else focusMain();
       return true;

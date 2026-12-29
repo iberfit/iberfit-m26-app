@@ -756,3 +756,27 @@ test('Cliente 360 v2 no expone el criterio operativo del Coach al rol cliente', 
   assert.match(html, /(Tu entrenamiento|Sesiones publicadas|Tu próxima sesión con Coach)/);
   assert.doesNotMatch(html, /Siguiente acción del Coach/);
 });
+
+test('Coach render-only directory and dossier omit off-route calendar cards with exact HTML parity',()=>{
+  for(const area of ['clientes','expediente']){
+    const state=ready('coach',{activeArea:area});
+    const shell=createShellViewModel(state);
+    const full=createRouteViewModel(shell,state,now);
+    const lean=createRouteViewModel(shell,state,now,{renderOnly:true});
+    assert.equal(renderRouteView(lean),renderRouteView(full),area);
+    assert.ok(Array.isArray(full.rc39.sessionProjections));
+    assert.equal(Object.hasOwn(lean.rc39,'sessionProjections'),false);
+    assert.equal(Object.hasOwn(lean.rc39,'appointments'),false);
+    const {rc39:fullRc39,...fullRest}=full;
+    const {rc39:leanRc39,...leanRest}=lean;
+    assert.deepEqual(leanRest,fullRest);
+  }
+});
+
+test('Render-only retains complete RC39 execution and scheduling projections on active routes and client role',()=>{
+  for(const [role,area] of [['coach','sesion'],['coach','agenda'],['coach','hoy'],['client','planificacion'],['client','sesion']]){
+    const state=ready(role,{activeArea:area});
+    const shell=createShellViewModel(state);
+    assert.deepEqual(createRouteViewModel(shell,state,now,{renderOnly:true}),createRouteViewModel(shell,state,now),role+'/'+area);
+  }
+});

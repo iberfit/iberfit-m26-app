@@ -147,12 +147,16 @@ test('UNIVERSAL one single directory index feeds follow-up AND retention, no his
   const wrapper=source.slice(source.indexOf('export function createRouteViewModel('));
   assert.match(wrapper,/const professionalOverview=\['clientes','hoy'\]/u);
   assert.match(wrapper,/const clientScopeIndex=professionalOverview&&/u);
-  assert.match(wrapper,/\{clientScopeIndex\}/u);
+  assert.match(wrapper,/\{clientScopeIndex,renderOnly:options\.renderOnly===true\}/u);
   const vm=readFileSync(new URL('../src/m26/rc39/view-model.js',import.meta.url),'utf8');
   assert.match(vm,/enrichClientRetention\(client,scopes\.get\(String\(client\?\.id/u);
   const result=createRouteViewModel(shell,state,now);
   assert.equal(result.kind,'clientes');
   assert.equal(result.clients.length,3);
+  const renderOnly=createRouteViewModel(shell,state,now,{renderOnly:true});
+  assert.deepEqual(renderOnly.clients,result.clients,'render path retains the same owner-scoped follow-up and retention');
+  assert.equal(Object.hasOwn(renderOnly.rc39,'sessionProjections'),false);
+  assert.ok(Array.isArray(result.rc39.sessionProjections));
   // Direct RC39 consumers must preserve both role and same history semantics.
   const direct=augmentRc39ViewModel({kind:'clientes',clients:result.clients},shell,state,now);
   assert.equal(direct.clients.length,3);
