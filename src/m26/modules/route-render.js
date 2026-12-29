@@ -4218,13 +4218,20 @@ export function renderPrivateNotesRoute(vm){
 }
 
 function operationCard(item){
+  const selection=['conflict','rejected'].includes(item.status)
+    ?`<label class="m26-verification-selection"><input type="checkbox" data-verification-select="${escapeHtml(item.operationId)}"> Seleccionar incidencia</label>`
+    :'';
   const actions=item.actions.map((action)=>`<button type="button" data-verification-action="${escapeHtml(action)}" data-operation-id="${escapeHtml(item.operationId)}">${action==='retry'?'Reintentar ahora':action==='discard_local'?'Descartar copia local':'Inspeccionar'}</button>`).join('');
   const retry=item.status==='pending'&&item.attempts?`<small>Intentos: ${escapeHtml(item.attempts)}${item.nextRetryAt?` · reintento automático desde ${escapeHtml(safeDateLabel(item.nextRetryAt))}`:''}</small>`:'';
-  return `<article class="m26-list-card"><div><p class="m26-eyebrow">${escapeHtml(castilianStatusLabel(item.status))}</p><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(castilianOperationDetail(item.errorCode,item.entityType))}</p>${retry}${item.createdAt?`<small>Registrada: ${escapeHtml(safeDateLabel(item.createdAt))}</small>`:''}</div><div class="m26-inline-actions">${actions}</div></article>`;
+  return `<article class="m26-list-card"><div><p class="m26-eyebrow">${escapeHtml(castilianStatusLabel(item.status))}</p><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(castilianOperationDetail(item.errorCode,item.entityType))}</p>${retry}${item.createdAt?`<small>Registrada: ${escapeHtml(safeDateLabel(item.createdAt))}</small>`:''}</div><div class="m26-inline-actions">${selection}${actions}</div></article>`;
 }
 export function renderVerificationRoute(vm){
   const center=vm.center;
   const hasItems=center.items.length>0;
+  const reviewCount=center.summary.conflicts+center.summary.rejected;
+  const bulkControls=reviewCount>0
+    ?`<div class="m26-inline-actions"><button type="button" data-verification-action="select_all">Seleccionar o desmarcar todas</button><button type="button" data-verification-action="discard_selected">Descartar seleccionadas</button></div><p>Selecciona solo los cambios locales que hayas comprobado y ya no necesites.</p>`
+    :'';
   const content=hasItems
     ?center.items.map(operationCard).join('')
     :emptyState(
@@ -4234,7 +4241,7 @@ export function renderVerificationRoute(vm){
   const stateBadge=hasItems
     ?badge(center.deploymentBlocked?'Bloqueo activo':'Operaciones cargadas',center.deploymentBlocked?'danger':'neutral')
     :badge('Estado local no comprobado','neutral');
-  return `<div class="m26-route"><section class="m26-route-intro"><div><p class="m26-eyebrow">Sincronización</p><h2>Estado de cambios</h2><p>Revisa cambios pendientes, conflictos o rechazos de este dispositivo. Puedes actualizar, reintentar o descartar un cambio local sin ocultar conflictos.</p></div><div class="m26-inline-actions">${stateBadge}<button type="button" data-verification-action="refresh">Actualizar estado local</button></div></section>${hasItems?`<section class="m26-stat-grid">${stat('Pendientes',center.summary.pending)}${stat('Conflictos',center.summary.conflicts)}${stat('Rechazadas',center.summary.rejected)}${stat('Total',center.summary.total)}</section>`:''}<section class="m26-panel"><div class="m26-stack">${content}</div></section></div>`;
+  return `<div class="m26-route"><section class="m26-route-intro"><div><p class="m26-eyebrow">Sincronización</p><h2>Estado de cambios</h2><p>Revisa cambios pendientes, conflictos o rechazos de este dispositivo. Puedes actualizar, reintentar o descartar un cambio local sin ocultar conflictos.</p></div><div class="m26-inline-actions">${stateBadge}<button type="button" data-verification-action="refresh">Actualizar estado local</button></div></section>${hasItems?`<section class="m26-stat-grid">${stat('Pendientes',center.summary.pending)}${stat('Conflictos',center.summary.conflicts)}${stat('Rechazadas',center.summary.rejected)}${stat('Total',center.summary.total)}</section>`:''}<section class="m26-panel">${bulkControls}<p class="m26-form-status" data-verification-result role="status" aria-live="polite"></p><div class="m26-stack">${content}</div></section></div>`;
 }
 
 

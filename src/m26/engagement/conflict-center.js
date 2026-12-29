@@ -1,4 +1,5 @@
 import {castilianOperationTitle} from '../ui/castellano.js';
+import {discardSelectedOperations} from './bulk-operation-resolution.js';
 function clone(value){return value==null?value:structuredClone(value);}
 function qaStage(stage){
   try{
@@ -7,7 +8,7 @@ function qaStage(stage){
   }catch{}
 }
 function list(value){return Array.isArray(value)?value:[];}
-function compact(item,status){return Object.freeze({operationId:item.operationId,type:item.type,entityType:item.entityType,entityId:item.entityId,clientId:item.clientId,status,createdAt:item.createdAt||null,updatedAt:item.updatedAt||null,errorCode:item.errorCode||null,retryable:item.retryable!==false,attempts:Math.max(0,Math.trunc(Number(item.attempts)||0)),nextRetryAt:item.nextRetryAt||null,title:castilianOperationTitle(item.type,item.entityType),actions:Object.freeze(status==='pending'&&item.retryable!==false?['retry','inspect']:status==='conflict'?['inspect','discard_local']:['inspect','discard_local'])});}
+function compact(item,status){return Object.freeze({operationId:item.operationId,type:item.type,entityType:item.entityType,entityId:item.entityId,clientId:item.clientId,status,createdAt:item.createdAt||null,updatedAt:item.updatedAt||null,errorCode:item.errorCode||null,retryable:item.retryable!==false,attempts:Math.max(0,Math.trunc(Number(item.attempts)||0)),nextRetryAt:item.nextRetryAt||null,title:castilianOperationTitle(item.type,item.entityType),actions:Object.freeze(status==='pending'?(item.retryable!==false?['retry','inspect']:['inspect']):['inspect','discard_local'])});}
 export function buildVerificationCenter(state){
   const pending=list(state?.pendingOperations).map((item)=>compact(item,'pending'));
   const conflicts=list(state?.conflicts).map((item)=>compact(item,'conflict'));
@@ -37,17 +38,78 @@ export function createVerificationController({root,commandBus,repository,store})
   if(!root?.addEventListener||!repository?.remove||!commandBus?.retry)throw new Error('M26_VERIFICATION_CONTROLLER_REQUIRED');
   let mounted=false;
   let generation=0;
+  let activeAction=null;
   async function onClick(event){
     const button=event.target.closest?.('[data-verification-action]');if(!button)return;
     const action=button.getAttribute('data-verification-action');
     const operationId=button.getAttribute('data-operation-id');
-    if(action!=='refresh'&&!operationId)return;
-    if(!mounted)return;
+    const collectiveAction=action==='discard_selected'||action==='select_all';
+    if(action!=='refresh'&&!operationId&&!collectiveAction)return;
+    if(!['refresh','retry','inspect','discard_local','discard_selected','select_all'].includes(action))return;
+    if(!mounted||activeAction)return;
+
+    if(action==='select_all'){
+      const controls=Array.from(
+        root.querySelectorAll('[data-verification-select]')
+      );
+      const checked=controls.some(control=>!control.checked);
+      for(const control of controls)control.checked=checked;
+      return;
+    }
+
     const currentGeneration=generation;
     const isCurrent=()=>mounted&&generation===currentGeneration;
+    const actionLease=Symbol('verification-action');
+    activeAction=actionLease;
     button.disabled=true;button.setAttribute('aria-busy','true');
     try{
       if(action==='refresh'){await refreshVerificationState({repository,store,isCurrent});return;}
+      if(action==='discard_selected'){
+        const selectedIds=Array.from(
+          root.querySelectorAll('[data-verification-select]:checked'),
+          control=>control.getAttribute('data-verification-select')
+        );
+
+        if(!selectedIds.length){
+          const status=root.querySelector('[data-verification-result]');
+          if(status)status.textContent='Selecciona al menos una incidencia.';
+          return;
+        }
+
+        const result=await discardSelectedOperations({
+          repository,
+          selectedIds,
+          isCurrent,
+          confirmSelection:({eligible,excluded})=>{
+            if(typeof globalThis.confirm!=='function')return false;
+            return globalThis.confirm(
+              `Descartar ${eligible} cambios locales seleccionados? `+
+              `${excluded} registros quedan excluidos. `+
+              'No se eliminan datos confirmados del servidor. '+
+              'Los cambios locales descartados se perderan. '+
+              'Confirma solo si ya has comprobado que no los necesitas.'
+            );
+          }
+        });
+
+        if(!isCurrent())return;
+        if(result.cancelled)return;
+
+        await refreshVerificationState({repository,store,isCurrent});
+
+        if(!isCurrent())return;
+
+        const status=root.querySelector('[data-verification-result]');
+        if(status){
+          status.textContent=
+            `Descartadas: ${result.discarded}. `+
+            `No descartadas: ${result.preserved}. `+
+            `Errores de almacenamiento: ${result.failed}.`;
+        }
+
+        return;
+      }
+
       if(action==='retry')await commandBus.retry(operationId);
       else if(action==='discard_local'){
         const record=(await repository.list()).find(
@@ -84,7 +146,13 @@ export function createVerificationController({root,commandBus,repository,store})
       else if(action==='inspect'){const record=(await repository.list()).find((item)=>item.operationId===operationId)||null;if(!isCurrent())return;root.dispatchEvent(new CustomEvent('m26:inspect-operation',{bubbles:true,detail:{operation:clone(record)}}));return;}
       await refreshVerificationState({repository,store,isCurrent});
     }catch(error){if(!isCurrent())return;root.dispatchEvent(new CustomEvent('m26:verification-error',{bubbles:true,detail:{operationId,action,code:error.message}}));}
-    finally{if(isCurrent()){button.disabled=false;button.removeAttribute('aria-busy');}}
+    finally{
+      if(activeAction===actionLease)activeAction=null;
+      if(isCurrent()){
+        button.disabled=false;
+        button.removeAttribute('aria-busy');
+      }
+    }
   }
   return Object.freeze({mount(){if(mounted)return;root.addEventListener('click',onClick);mounted=true;generation++;},destroy(){if(!mounted)return;root.removeEventListener('click',onClick);mounted=false;generation++;}});
 }
