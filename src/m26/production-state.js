@@ -132,8 +132,12 @@ export function containsSyntheticData(value) {
     if (!current || typeof current !== 'object') continue;
     if (seen.has(current)) continue;
     seen.add(current);
-    if (Array.isArray(current)) stack.push(...current);
-    else stack.push(...Object.values(current));
+    // A valid compact QA archive can contain hundreds of thousands of DAG
+    // nodes in one array. JS spread into push() has an engine argument limit
+    // far below that authorized structural budget. Visit each value without
+    // changing the synthetic-data predicate or bypassing any wire/role guard.
+    const children=Array.isArray(current)?current:Object.values(current);
+    for(const child of children)stack.push(child);
   }
   return false;
 }

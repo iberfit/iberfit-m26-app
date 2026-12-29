@@ -167,3 +167,30 @@ test('Client activity section navigation is local, preserves native modified cli
     assert.ok(!calls.some(([kind])=>['prevent','focus','scroll'].includes(kind)));
   }
 });
+
+test('large valid QA Coach archive survives the synthetic-data scan without weakening wire or role guards',async()=>{
+  const {compactQaCoachArchive,__qaCoachArchiveInternals}=await import('../src/m26/domain/qa-coach-archive-compact.js');
+  const {assertProductionSnapshot,containsSyntheticData}=await import('../src/m26/production-state.js');
+  // A compact archive may contain a much wider node array than the JS engine
+  // allows as arguments to Array.push. The archive itself is well below 20 MB.
+  const reports=Array.from({length:1800},(_,i)=>({
+    id:'report-'+i,client_id:'client-own',
+    body:{repeat:'x'.repeat(6000),...Object.fromEntries(Array.from({length:85},(_,j)=>['datum'+j,'v-'+i+'-'+j]))},
+  }));
+  const raw={user:{id:'coach-archive',role:'coach'},canary:{active:true,scope:'allowlist'},
+    environment:{mode:'QA'},data:{clients:[{id:'client-own',name:'Cliente'}],reports}};
+  const packed=compactQaCoachArchive(raw);
+  assert.ok(packed.data[__qaCoachArchiveInternals.MARK].nodes.length>150_000);
+  assert.ok(new TextEncoder().encode(JSON.stringify(packed)).length<20_000_000);
+  assert.equal(assertProductionSnapshot(packed),packed);
+  const reconstructed=stateFromBootstrap(packed);
+  assert.equal(reconstructed.collections.reports.length,reports.length);
+  assert.deepEqual(reconstructed.collections.reports.at(-1),reports.at(-1));
+  // The scanner must still detect disallowed markers buried in a wide array,
+  // including at the end, without throwing an engine-specific RangeError.
+  const wide=Array.from({length:160_000},(_,i)=>'value-'+i);
+  wide[0]='CLI-DEMO';
+  assert.equal(containsSyntheticData(wide),true);
+  assert.throws(()=>assertProductionSnapshot({...raw,environment:{mode:'PRODUCTION'},data:{clients:[],payload:{wide}}}),/M26_SYNTHETIC_DATA_REJECTED/);
+  assert.throws(()=>stateFromBootstrap({...packed,environment:{mode:'PRODUCTION'}}),/QA_COACH_ARCHIVE_DAG_INVALID/);
+});
