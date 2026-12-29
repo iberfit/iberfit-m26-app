@@ -305,11 +305,14 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
 
   // Same validation and notification order for both APIs. The fast path
   // avoids a full defensive archive copy when the caller needs no snapshot.
-  function commitClientSelection(clientId,returnSnapshot) {
+  function assertVisibleClientSelection(clientId) {
     const exists = state.collections.clients.some((client) => client.id === clientId);
     if (!exists) throw new Error('M26_CLIENT_NOT_VISIBLE');
     const role=String(state.identity?.role||'').toLowerCase();
     if(['client','cliente'].includes(role)&&clientId!==state.identity?.clientId)throw new Error('M26_CLIENT_SCOPE_FORBIDDEN');
+  }
+  function commitClientSelection(clientId,returnSnapshot) {
+    assertVisibleClientSelection(clientId);
     if(state.selectedClientId===clientId)return returnSnapshot?getState():false;
     state = { ...state, selectedClientId: clientId };
     emit();return returnSnapshot?getState():true;
@@ -319,10 +322,7 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
 
   // A single authorized shell intent must not publish an intermediate workspace.
   function selectClientAndNavigateFast(clientId,activeArea){
-    const exists=state.collections.clients.some(client=>client.id===clientId);
-    if(!exists)throw new Error('M26_CLIENT_NOT_VISIBLE');
-    const role=String(state.identity?.role||'').toLowerCase();
-    if(['client','cliente'].includes(role)&&clientId!==state.identity?.clientId)throw new Error('M26_CLIENT_SCOPE_FORBIDDEN');
+    assertVisibleClientSelection(clientId);
     const next=String(activeArea||'hoy');
     if(state.selectedClientId===clientId&&state.activeArea===next)return false;
     state={...state,selectedClientId:clientId,activeArea:next};
