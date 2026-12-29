@@ -36,20 +36,24 @@ export async function refreshVerificationState({repository,store,isCurrent=()=>t
 export function createVerificationController({root,commandBus,repository,store}){
   if(!root?.addEventListener||!repository?.remove||!commandBus?.retry)throw new Error('M26_VERIFICATION_CONTROLLER_REQUIRED');
   let mounted=false;
+  let generation=0;
   async function onClick(event){
     const button=event.target.closest?.('[data-verification-action]');if(!button)return;
     const action=button.getAttribute('data-verification-action');
     const operationId=button.getAttribute('data-operation-id');
     if(action!=='refresh'&&!operationId)return;
+    if(!mounted)return;
+    const currentGeneration=generation;
+    const isCurrent=()=>mounted&&generation===currentGeneration;
     button.disabled=true;button.setAttribute('aria-busy','true');
     try{
-      if(action==='refresh'){await refreshVerificationState({repository,store});return;}
+      if(action==='refresh'){await refreshVerificationState({repository,store,isCurrent});return;}
       if(action==='retry')await commandBus.retry(operationId);
       else if(action==='discard_local')await repository.remove(operationId);
-      else if(action==='inspect'){const record=(await repository.list()).find((item)=>item.operationId===operationId)||null;root.dispatchEvent(new CustomEvent('m26:inspect-operation',{bubbles:true,detail:{operation:clone(record)}}));return;}
-      await refreshVerificationState({repository,store});
-    }catch(error){root.dispatchEvent(new CustomEvent('m26:verification-error',{bubbles:true,detail:{operationId,action,code:error.message}}));}
+      else if(action==='inspect'){const record=(await repository.list()).find((item)=>item.operationId===operationId)||null;if(!isCurrent())return;root.dispatchEvent(new CustomEvent('m26:inspect-operation',{bubbles:true,detail:{operation:clone(record)}}));return;}
+      await refreshVerificationState({repository,store,isCurrent});
+    }catch(error){if(!isCurrent())return;root.dispatchEvent(new CustomEvent('m26:verification-error',{bubbles:true,detail:{operationId,action,code:error.message}}));}
     finally{button.disabled=false;button.removeAttribute('aria-busy');}
   }
-  return Object.freeze({mount(){if(mounted)return;root.addEventListener('click',onClick);mounted=true;},destroy(){if(!mounted)return;root.removeEventListener('click',onClick);mounted=false;}});
+  return Object.freeze({mount(){if(mounted)return;root.addEventListener('click',onClick);mounted=true;generation++;},destroy(){if(!mounted)return;root.removeEventListener('click',onClick);mounted=false;generation++;}});
 }
