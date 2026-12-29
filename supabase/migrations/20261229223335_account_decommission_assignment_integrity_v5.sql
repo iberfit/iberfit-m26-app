@@ -1,3 +1,5 @@
+begin;
+
 -- Account Lifecycle Integrity V5.
 -- Preserve existing privileged command and organization scope.
 -- Close residual assignments without deleting people or IRI history.
@@ -168,3 +170,5 @@ begin
   return v_result;
 end
 $function$;
+
+commit;
