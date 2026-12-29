@@ -1,6 +1,6 @@
 import {unambiguousTrainingRecordOwner} from '../domain/training-operational-truth.js';
 import {computeProgressSummary,confirmedCheckinRecordsForClient,confirmedCheckinDate,checkinValues} from '../engagement/progress-engine.js';
-import {confirmedScheduledCompletion,reusableConfirmedSummary} from '../engagement/progress-continuity.js';
+import {confirmedScheduledCompletion,reusableConfirmedSummary,adherenceDecisionContext} from '../engagement/progress-continuity.js';
 import {normalizeAppointmentRecord} from '../domain/appointment.js';
 import {reportCivilDate,isWithinCivilPeriod} from '../domain/civil-date.js';
 import {listExercisePerformanceMemories} from '../engagement/exercise-performance-engine.js';
@@ -394,6 +394,7 @@ function reviewReasons({progress,outcomes,feedback,session,wellbeingTrend}={}){
   if(Number.isFinite(checkinPain)&&checkinPain>0)reasons.push(Object.freeze({kind:'wellbeing',label:'El último check-in incluye dolor informado por el cliente.'}));
   for(const signal of (wellbeingTrend?.signals||[]).slice(0,2))reasons.push(Object.freeze({kind:'wellbeing-shift',label:signal.label}));
   if(Number(progress?.unconfirmedExecutions||0)>0)reasons.push(Object.freeze({kind:'data',label:'Hay ejecuciones sin confirmación que no se usan para decidir.'}));
+  if(adherenceDecisionContext(progress).uncertain)reasons.push(Object.freeze({kind:'data',label:'Hay citas sin resolver, ausencias del entrenador o evidencia de agenda pendiente. No atribuirlas a falta de adherencia del cliente.'}));
   if(progress?.dataQuality==='limitada')reasons.push(Object.freeze({kind:'data',label:'La ventana reciente tiene evidencia limitada; evita inferencias amplias.'}));
   // Review safety and integrity before routine administrative tasks. The
   // original ordering remains stable within each priority.
@@ -471,7 +472,7 @@ export function preparationAdherenceDetail(progress){
   return Object.freeze({fulfilled:scheduled.completed,missed:evidence.missedAppointments,
     unresolved:evidence.unresolvedAppointments,coachAbsence:evidence.coachAbsenceAppointments,
     standalone:evidence.standaloneExecutions,
-    needsVerification:keys.slice(4).some(key=>evidence[key]>0)||Number(progress.unconfirmedExecutions||0)>0});
+    needsVerification:evidence.unresolvedAppointments>0||keys.slice(4).some(key=>evidence[key]>0)||Number(progress.unconfirmedExecutions||0)>0});
 }
 // Only use the reconciled, loaded Coach records. Dates are civil dates in
 // Santiago; due dates never imply a specific review time or causal effect.

@@ -21,7 +21,12 @@ export function confirmedScheduledCompletion(summary,{allowLegacy=false}={}){
 // Legacy summaries without a breakdown keep their existing display contract.
 export function adherenceDecisionContext(summary,{allowLegacy=false}={}){
   const scheduled=confirmedScheduledCompletion(summary,{allowLegacy});
-  if(!scheduled)return Object.freeze({ready:false,uncertain:false,unresolved:0,coachAbsences:0,excluded:0});
+  if(!scheduled){
+    const evidence=summary?.adherenceEvidence;
+    const keys=['unresolvedAppointments','coachAbsenceAppointments','conflictingAppointments','unverifiedAppointments','contradictoryAppointmentLinks'];
+    const uncertain=evidence!=null&&(typeof evidence!=='object'||Array.isArray(evidence)||keys.some(key=>evidence[key]!==undefined&&evidence[key]!==0));
+    return Object.freeze({ready:false,uncertain,unresolved:0,coachAbsences:0,excluded:0});
+  }
   const evidence=summary?.adherenceEvidence;
   if(evidence==null)return Object.freeze({ready:true,uncertain:false,unresolved:0,coachAbsences:0,excluded:0});
   const keys=['unresolvedAppointments','coachAbsenceAppointments','conflictingAppointments','unverifiedAppointments','contradictoryAppointmentLinks'];

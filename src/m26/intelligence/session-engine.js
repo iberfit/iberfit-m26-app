@@ -22,15 +22,21 @@ function minimumSets(item){return ['endurance','intervals'].includes(item.measur
 function alternativeCompatible(source,target){return source.id!==target.id&&n(source.pattern)===n(target.pattern)&&exerciseAlternativeCompatibility(source,target);}
 
 function historyContinuity(ex,input){const index=(input.recentExerciseIds||[]).indexOf(ex.id);if(index<0)return 0;return Math.max(2,8-index);}
-function adaptive(input){const d=input.adaptiveContext?.decision||{};return {level:d.level||'normal',reason:d.reason||'not_provided',progressionAllowed:d.progressionAllowed===true,setAdjustment:Number(d.setAdjustment||0),rpeAdjustment:Number(d.rpeAdjustment||0),restAdjustment:Number(d.restAdjustment||0),durationFactor:Number(d.durationFactor||1),patternLimit:Math.max(3,Math.min(6,Number(d.patternLimit||6))),structure:d.structure||null};}
+function adaptive(input){const d=input.adaptiveContext?.decision||{};return {level:d.level||'normal',reason:d.reason||'not_provided',progressionAllowed:d.progressionAllowed===true,reviewRequired:d.reviewRequired===true,generatedAt:input.adaptiveContext?.generatedAt,setAdjustment:Number(d.setAdjustment||0),rpeAdjustment:Number(d.rpeAdjustment||0),restAdjustment:Number(d.restAdjustment||0),durationFactor:Number(d.durationFactor||1),patternLimit:Math.max(3,Math.min(6,Number(d.patternLimit||6))),structure:d.structure||null};}
 function assertAdaptive(input){const a=adaptive(input);if(a.level==='hold'&&input.coachOverride!==true)throw proposalError('M26_SESSION_SAFETY_REVIEW_REQUIRED','El contexto actual requiere una revisión profesional antes de proponer otra sesión. Revisa las señales del expediente.');if(![a.setAdjustment,a.rpeAdjustment,a.restAdjustment,a.durationFactor,a.patternLimit].every(Number.isFinite)||a.durationFactor<=0||!Number.isInteger(a.setAdjustment)||Math.abs(a.setAdjustment)>3||!Number.isInteger(a.patternLimit))throw proposalError('M26_SESSION_ADAPTIVE_INVALID','No se pudo verificar el contexto de adaptación. Actualiza el expediente y vuelve a intentarlo.');return a;}
 function score(ex,input,pattern){let s=0;if(patternMatches(ex.pattern,pattern))s+=45;if(hasAny(ex.intent,[input.goal]))s+=24;if(equipmentAllowed(ex,input.equipment))s+=14;s-=Math.abs(rank(ex.difficulty)-rank(input.experience))*9;s+=historyContinuity(ex,input);if(ex.review_status==='validado_nucleo')s+=5;if(ex.media_status==='validado')s+=4;if((input.preferredExerciseIds||[]).includes(ex.id))s+=10;return s;}
 function historyFor(input,exerciseId){return Array.isArray(input.performanceHistory?.[exerciseId])?input.performanceHistory[exerciseId]:[];}
 import {evidenceNumber} from '../domain/evidence-signal.js';
 import {exerciseMeasurementProfile,exerciseAlternativeCompatibility,hasCardioPrescription,metricValueValid,EXERCISE_METRIC_KEYS} from '../exercises/measurement-profiles.js';
-function progressionEvidence(history=[],previous){
+function progressionEvidence(history=[],previous,generatedAt){
   const recent=history.slice(0,2);
   if(recent.length<2)return {ready:false,reason:'menos de dos exposiciones recientes comparables'};
+  const contexts=recent.map(x=>x?.comparisonContext);
+  const fields=['variantId','equipmentId','side','loadBasis','loadUnit'];
+  const a=contexts[0],b=contexts[1];
+  if(!a||!b||!fields.every(key=>typeof a[key]==='string'&&a[key].length>0&&a[key]===b[key])||a.side!=='bilateral'||a.loadBasis!=='total'||a.loadUnit!=='kg')return {ready:false,reason:'no consta la misma variante, material y base de carga'};
+  const [newer,older]=recent.map(x=>Date.parse(x?.completedAt)),now=Date.parse(generatedAt);
+  if(!Number.isFinite(now)||!Number.isFinite(newer)||!Number.isFinite(older)||newer>now||now-older>28*86400000||newer<=older||!Number.isInteger(recent[0].setCount)||recent[0].setCount<=0||recent[0].setCount!==recent[1].setCount||!Number.isInteger(recent[0].totalReps)||recent[0].totalReps<=0||recent[0].totalReps!==recent[1].totalReps)return {ready:false,reason:'faltan exposiciones distintas con igual trabajo medido'};
   const rpes=recent.map(x=>evidenceNumber(x?.averageRpe,{min:1,max:10}));
   const rirs=recent.map(x=>evidenceNumber(x?.averageRir,{min:0,max:20}));
   const loads=recent.map(x=>evidenceNumber(x?.loadKg,{min:0,max:10000}));
@@ -43,11 +49,11 @@ function progressionEvidence(history=[],previous){
 }
 function loadInstruction(previous,a,history){
   if(previous===null||previous===undefined)return 'Seleccionar carga que permita completar el rango con técnica estable; el entrenador decide la carga final';
-  if(!a.progressionAllowed)return `Partir desde ${previous} kg y ajustar para mantener el RPE objetivo; el contexto actual no autoriza proponer progresión; el entrenador decide`;
-  const evidence=progressionEvidence(history,previous);
-  if(!evidence.ready)return `Mantener como referencia ${previous} kg; no se propone progresión automática porque ${evidence.reason}; el entrenador decide`;
+  if(!a.progressionAllowed)return `Referencia histórica: ${previous} kg; confirmar variante, material y base antes de ajustar para mantener el RPE objetivo; el contexto actual no autoriza proponer progresión; el entrenador decide`;
+  const evidence=progressionEvidence(history,previous,a.generatedAt);
+  if(!evidence.ready)return `Referencia histórica: ${previous} kg; confirmar variante, material y base; no se propone progresión automática porque ${evidence.reason}; el entrenador decide`;
   const low=Math.round(previous*1.025*10)/10,high=Math.round(previous*1.05*10)/10;
-  return `Valorar ${low}–${high} kg solo si técnica y RPE se mantienen; ${evidence.reason}; el entrenador decide`;
+  return `Valorar ${low}–${high} kg solo tras confirmar misma variante, material y base, y si técnica y RPE se mantienen; ${evidence.reason}; el entrenador decide`;
 }
 function prescription(ex,input,index,a){
   const exp=n(input.experience),goal=n(input.goal),conditioning=hasAny(goal,['cardio','resistencia','acondicionamiento']),strength=hasAny(goal,['fuerza','hipertrofia','rendimiento']);
@@ -110,7 +116,7 @@ export function generateSessionProposal(input,catalog){
   const contextPlan=Object.freeze({requestedMinutes,budgetMinutes,estimatedSeconds:seconds,space,equipmentScope:input.equipmentScope==='session'?'session':'profile',omittedPatterns:Object.freeze(omittedPatterns.map(Object.freeze)),reducedVolume:exercises.some(x=>x.sets<selected.find(y=>y.exerciseId===x.exerciseId).sets),estimateMethod:'60s per non-cardio set; explicit endurance/interval time; rest between sets; 30s transition per exercise; warmup and cooldown'});
   const contextEvidence=input.adaptiveContext?.evidence||null;
   return Object.freeze({
-    proposalId:createM26Id(),clientId:input.clientId,status:'proposal',requiresCoachApproval:true,coachApproved:false,requiresManualReview:a.level==='hold'||a.level==='reduced'||omittedPatterns.length>0||contextPlan.reducedVolume||space==='limited',
+    proposalId:createM26Id(),clientId:input.clientId,status:'proposal',requiresCoachApproval:true,coachApproved:false,requiresManualReview:a.reviewRequired||a.level==='hold'||a.level==='reduced'||omittedPatterns.length>0||contextPlan.reducedVolume||space==='limited',
     rationale:{goal:input.goal,experience:input.experience,modality:input.modality,ageYears:optionalAge(input.ageYears),sexForNorms:input.sexForNorms||null,restrictions:restrictionTokens(input),equipment:[...(input.equipment||[])],catalogCount:catalog.count,progressionBasis:Object.keys(input.performanceHistory||{}).length?'historial confirmado por ejercicio':input.previousLoads?'historial de carga':'inicio conservador',adaptiveLevel:a.level,adaptiveReason:a.reason,adaptiveEvidence:contextEvidence,contextEvidence,contextPlan},
     warmup:{minutes:warmupMinutes,focus:['movilidad específica','activación','ensayo técnico']},
     structure,
