@@ -18,3 +18,11 @@ test('combined intent preserves client isolation',()=>{
  assert.throws(()=>store.selectClientAndNavigateFast('b','expediente'),/M26_CLIENT_SCOPE_FORBIDDEN/);
  assert.equal(store.getWorkspaceScopeSnapshot().selectedClientId,'a');
 });
+
+test('history concurrency snapshot preserves defensive revision and ACK evidence',()=>{
+ const store=createCanonicalStore({remoteRevisions:{session:3},lastAck:{revision:2},collections:{clients:[]}});
+ const lease=store.getHistoryConcurrencySnapshot();
+ lease.remoteRevisions.session=99;
+ lease.lastAck.revision=99;
+ assert.deepEqual(store.getHistoryConcurrencySnapshot(),{remoteRevisions:{session:3},lastAck:{revision:2}});
+});

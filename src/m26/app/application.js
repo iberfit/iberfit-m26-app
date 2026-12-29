@@ -821,10 +821,9 @@ export async function createM26Application({root=document.querySelector('#app'),
     const coachHistoryDemand=reason==='coach-history-demand';
     const requestedHistoryClient=coachHistoryDemand
       ?String(store.getWorkspaceScopeSnapshot().selectedClientId||'').trim():null;
-    const revisionLease=coachHistoryDemand
-      ?JSON.stringify(store.getState().remoteRevisions||{}):null;
-    const ackLease=coachHistoryDemand
-      ?JSON.stringify(store.getState().lastAck??null):null;
+    const historyLease=coachHistoryDemand?store.getHistoryConcurrencySnapshot():null;
+    const revisionLease=coachHistoryDemand?JSON.stringify(historyLease.remoteRevisions):null;
+    const ackLease=coachHistoryDemand?JSON.stringify(historyLease.lastAck):null;
     if(typeof store.setHydrationFast==='function')store.setHydrationFast('loading');
     else store.setHydration('loading');
     try{
@@ -843,7 +842,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       // U80 only in the exact QA Coach fixture: authenticated core first.
       // All roles on PROD and all other QA accounts retain existing behavior.
       if(coachHistoryDemand&&(!qaAtomicCoach||!requestedHistoryClient||
-        !store.getState().collections.clients.some(client=>String(client.id)===requestedHistoryClient)))
+        !store.getRouteAuthorizationSnapshot().collections.clients.some(client=>String(client.id)===requestedHistoryClient)))
         throw new Error('M26_COACH_HISTORY_SCOPE_FORBIDDEN');
       const assertHistoryLease=()=>{
         requireOwner();
@@ -1030,7 +1029,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       requireOwner(); // No stale account may write to the shared canonical store.
       if(coachHistoryDemand){
         assertHistoryLease();
-        const latest=store.getState();
+        const latest=store.getHistoryConcurrencySnapshot();
         if(JSON.stringify(latest.remoteRevisions||{})!==revisionLease
           ||JSON.stringify(latest.lastAck??null)!==ackLease)
           throw new Error('M26_COACH_HISTORY_CONCURRENT_CHANGE');

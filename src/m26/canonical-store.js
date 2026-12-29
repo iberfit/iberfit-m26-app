@@ -134,6 +134,10 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
   // The demand controller only compares the current owner, hydration and
   // last ACK. Never clone the completed training archive for this decision.
   // Exact defensive ACK copy preserves the existing freshness fingerprint.
+  function getHistoryConcurrencySnapshot(){
+    return Object.freeze({remoteRevisions:clone(state.remoteRevisions||{}),lastAck:clone(state.lastAck??null)});
+  }
+
   function getClientHistoryDemandSnapshot(){
     return Object.freeze({
       ...getSessionActorSnapshot(),
@@ -378,5 +382,5 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
     return ()=>selectionListeners.delete(listener);
   }
 
-  return Object.freeze({ setHydrationFast, hydrateFast, getState, getCommunicationSnapshot, getAdminSnapshot, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getClientHistoryDemandSnapshot, getWorkspaceScopeSnapshot, getDatedTrainingSnapshot, getSessionReviewScopeSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectClientFast, selectClientAndNavigateFast, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
+  return Object.freeze({ setHydrationFast, hydrateFast, getState, getCommunicationSnapshot, getAdminSnapshot, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getClientHistoryDemandSnapshot, getHistoryConcurrencySnapshot, getWorkspaceScopeSnapshot, getDatedTrainingSnapshot, getSessionReviewScopeSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectClientFast, selectClientAndNavigateFast, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
 }
