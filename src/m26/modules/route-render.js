@@ -299,7 +299,7 @@ export function coachHomePortfolioEvidence(cockpit){
 function isAgendaEvidenceReview(item){
   return item?.kind==='warning'&&item?.source==='adaptive-experience'
     &&item?.nextAction?.key==='review_adherence_session'
-    &&item?.reason==='Revisar registros de agenda';
+    &&item?.decisionType==='adherence_evidence_pending';
 }
 
 function renderCoachHoyRoute(vm) {

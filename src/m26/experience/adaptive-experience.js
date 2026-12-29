@@ -54,7 +54,7 @@ export function deriveAdaptiveExperience({experience={},baseAction={},adaptiveCo
     const reason=agenda
       ?'Hay registros de asistencia pendientes de resolver. No se atribuyen al cliente ni modifican la sesión.'
       :'El bienestar informado necesita actualización antes de valorar ajustes.';
-    const common={level,kind:'warning',coachReviewRequired:true,source:'adaptive-context',dataQuality:txt(evidence?.dataQuality,'limitada')};
+    const common={level,reviewReason:agenda?'adherence_evidence_pending':'wellbeing_review_pending',kind:'warning',coachReviewRequired:true,source:'adaptive-context',dataQuality:txt(evidence?.dataQuality,'limitada')};
     if(normalizedRole==='client'){
       const clientReason=agenda?'Tu seguimiento contiene registros pendientes de confirmar. El plan no cambia automáticamente.':'Confirma cómo estás hoy antes de valorar cambios con tu Coach.';
       return Object.freeze({...common,label:'Seguimiento a revisar',reason:clientReason,action:frozenAction(baseAction,{reason:clientReason})});

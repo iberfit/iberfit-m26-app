@@ -290,7 +290,7 @@ function itemFromEntry(entry={}){
     selectedAlert?.decision?.type,
     selectedAlert?.id||(
       adaptiveRisk
-        ?'adaptive-review'
+        ?(adaptiveRisk.reviewReason||'adaptive-review')
         :processPending
           ?`journey-${stage}`
           :'followup'
