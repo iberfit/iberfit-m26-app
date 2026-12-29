@@ -101,7 +101,50 @@ begin
     end if;
     if exists(select 1 from public.iberfit_coach_client_assignments x where x.client_id::text=v_client::text and x.organization_id<>v_org) then raise exception 'IBERFIT_DECOMMISSION_ASSIGNMENT_MULTI_ORG' using errcode='42501'; end if;
     update public.iberfit_coach_client_assignments set status='ended',ends_at=greatest(current_date,starts_at),ended_by=v_actor,reason='Account decommission',revision=revision+1,updated_at=now() where client_id::text=v_client::text and organization_id=v_org and status='active';
-    update public.client_assignments set active=false where client_id=v_client and active;
+
+    -- Fail closed when a legacy assignment has ambiguous scope.
+    if exists(
+      select 1
+      from public.client_assignments a
+      where a.client_id=v_client
+        and a.active
+        and (
+          not exists(
+            select 1
+            from public.iberfit_organization_memberships m
+            where m.user_id=a.coach_user_id
+              and m.organization_id=v_org
+          )
+          or exists(
+            select 1
+            from public.iberfit_organization_memberships m
+            where m.user_id=a.coach_user_id
+              and m.organization_id<>v_org
+          )
+        )
+    ) then
+      raise exception 'IBERFIT_LEGACY_ASSIGNMENT_SCOPE_AMBIGUOUS'
+        using errcode='42501';
+    end if;
+
+    if exists(
+      select 1 from public.iberfit_conversation_threads t
+      where t.client_id=v_client::text
+        and t.organization_id<>v_org
+      union all
+      select 1 from public.iberfit_client_lifecycle_events e
+      where e.client_id=v_client::text
+        and e.organization_id<>v_org
+      union all
+      select 1 from public.iberfit_operational_tasks o
+      where o.client_id=v_client::text
+        and o.organization_id<>v_org
+    ) then
+      raise exception 'IBERFIT_CLIENT_MULTI_ORG_REVIEW_REQUIRED'
+        using errcode='42501';
+    end if;
+
+update public.client_assignments set active=false where client_id=v_client and active;
     v_archived:=v_archived+1;
   end loop;
   v_result:=(v_result-'_revokedClientIds')||jsonb_build_object('clientServicesEnded',v_count,'clientLifecyclesArchived',v_archived);

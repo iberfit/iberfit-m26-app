@@ -19,7 +19,50 @@ begin
  if exists(select 1 from public.iberfit_coach_client_assignments x where x.client_id::text=r.id::text and x.organization_id<>r.organization_id) then raise exception 'MULTI_ORG_REVIEW_REQUIRED'; end if;
  update public.iberfit_coach_client_assignments set status='ended',ends_at=greatest(current_date,starts_at),ended_by=r.actor_user_id,reason='Confirmed account decommission reconciliation',revision=revision+1,updated_at=now() where client_id::text=r.id::text and organization_id=r.organization_id and status='active';
  get diagnostics n=row_count;
- update public.client_assignments set active=false where client_id=r.id and active;
+
+    -- Fail closed when a legacy assignment has ambiguous scope.
+    if exists(
+      select 1
+      from public.client_assignments a
+      where a.client_id=r.id
+        and a.active
+        and (
+          not exists(
+            select 1
+            from public.iberfit_organization_memberships m
+            where m.user_id=a.coach_user_id
+              and m.organization_id=r.organization_id
+          )
+          or exists(
+            select 1
+            from public.iberfit_organization_memberships m
+            where m.user_id=a.coach_user_id
+              and m.organization_id<>r.organization_id
+          )
+        )
+    ) then
+      raise exception 'IBERFIT_LEGACY_ASSIGNMENT_SCOPE_AMBIGUOUS'
+        using errcode='42501';
+    end if;
+
+    if exists(
+      select 1 from public.iberfit_conversation_threads t
+      where t.client_id=r.id::text
+        and t.organization_id<>r.organization_id
+      union all
+      select 1 from public.iberfit_client_lifecycle_events e
+      where e.client_id=r.id::text
+        and e.organization_id<>r.organization_id
+      union all
+      select 1 from public.iberfit_operational_tasks o
+      where o.client_id=r.id::text
+        and o.organization_id<>r.organization_id
+    ) then
+      raise exception 'IBERFIT_CLIENT_MULTI_ORG_REVIEW_REQUIRED'
+        using errcode='42501';
+    end if;
+
+update public.client_assignments set active=false where client_id=r.id and active;
  get diagnostics m=row_count;
  raise notice 'candidate current=% legacy=%',n,m;
  end loop;
