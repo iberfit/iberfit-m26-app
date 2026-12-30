@@ -246,7 +246,9 @@ export function createIriPhotogrammetryController({
   let mounted=false,observer=null,loadScheduled=false,loadInFlight=null,loadInFlightKey='',loadInFlightHost=null,busy=false;
   let contextKey='',remote=null,loadError='',signedUrls={},landmarks={},calibrationByView={},activeMarker=null,calibrationMarker=null,activeView='front';
 
-  function context(){return resolveIriPhotogrammetryContext(store.getState());}
+  function assessmentSnapshot(){return typeof store.getIriAssessmentSnapshot==='function'
+    ?store.getIriAssessmentSnapshot():store.getState();}
+  function context(){return resolveIriPhotogrammetryContext(assessmentSnapshot());}
   function host(){return root.querySelector?.('[data-iri-photogrammetry-host]')||null;}
   function status(message,kind='info'){
     const node=host()?.querySelector?.('[data-iri-photo-status]');if(!node)return;
@@ -270,8 +272,8 @@ export function createIriPhotogrammetryController({
     });
   }
   function currentAssessmentDraft(){
-    const state=store.getState()||{};
-    const assessmentId=context().assessmentId;
+    const state=assessmentSnapshot()||{};
+    const assessmentId=resolveIriPhotogrammetryContext(state).assessmentId;
     const record=(state?.collections?.iriAssessments||[]).find((item)=>String(item?.id||item?.body?.id||'')===String(assessmentId||''))||{};
     const body=record?.body&&typeof record.body==='object'?record.body:record;
     return body?.firstSessionDraft||body?.first_session_draft||body?.firstSession||body;
