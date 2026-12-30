@@ -164,7 +164,7 @@ function appointmentDetail(appointment){
     .join(' · ');
 }
 
-function trainingTodaySnapshot(state,clientId,{now=new Date()}={}){
+function trainingTodaySnapshot(state,clientId,{now=new Date(),summary=null,alerts=null}={}){
   const today=civilDateInTimeZone(now);
   if(!today)return null;
   const candidates=recordsForClient(state,'appointments',clientId)
@@ -177,7 +177,7 @@ function trainingTodaySnapshot(state,clientId,{now=new Date()}={}){
   if(!appointment)return null;
   const ready=Boolean(appointment.sessionId);
   const entry=ready
-    ?buildSessionEntryDecision(buildAdaptiveSessionContext(state,clientId,{now}))
+    ?buildSessionEntryDecision(buildAdaptiveSessionContext(state,clientId,{now,summary,alerts}))
     :null;
   const date=formatIberfitDate(appointment.startAt,{locale:'es-CL',includeTime:true})||'Hoy';
   const readinessCopy=ready
@@ -304,9 +304,15 @@ function deviceSnapshot(state,clientId,{now=new Date()}={}){
 export function buildClientHomeSnapshot(state,clientId,{now=new Date()}={}){
   const id=String(clientId||'').trim();
   if(!id)return null;
-  const windows=buildAdherenceWindows(state,id,{now});
+  // One synchronous render, one owner, one clock: reuse the same canonical
+  // 7/28/90 evidence for Constancia, alerts and the session-entry decision.
+  // Never cache client data across renders, routes or hydration changes.
+  const summaries=Object.fromEntries([7,28,90].map(days=>[
+    `d${days}`,computeProgressSummary(state,id,{now,days}),
+  ]));
+  const progress=summaries.d28;
+  const windows=buildAdherenceWindows(state,id,{now,summaries});
   const constancy=windows.find((item)=>item.days===28)||windows[0]||null;
-  const progress=computeProgressSummary(state,id,{now,days:28});
   const nextRecord=upcomingAppointments(state,{
     clientId:id,
     now,
@@ -315,7 +321,7 @@ export function buildClientHomeSnapshot(state,clientId,{now=new Date()}={}){
     confirmedOnly:true,
   })[0]||null;
   const nextAppointment=nextRecord?normalizeAppointmentRecord(nextRecord):null;
-  const alerts=deriveAdherenceAlerts(state,id,{now});
+  const alerts=deriveAdherenceAlerts(state,id,{now,summary:progress,summaries});
   const signal=adherenceSignal(alerts);
   const topAlert=alerts[0]||null;
   const wellbeing=progress?.latestCheckin
@@ -324,7 +330,7 @@ export function buildClientHomeSnapshot(state,clientId,{now=new Date()}={}){
 
   return Object.freeze({
     clientId:id,
-    todayTraining:trainingTodaySnapshot(state,id,{now}),
+    todayTraining:trainingTodaySnapshot(state,id,{now,summary:progress,alerts}),
     constancy,
     nextAppointment,
     wellbeing,
