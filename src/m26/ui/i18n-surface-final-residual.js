@@ -193,4 +193,6 @@ export const FINAL_RESIDUAL_SURFACE_ROWS=Object.freeze([
 ["No hay clientes con estos filtros","No clients match these filters","Aucun client ne correspond à ces filtres","Nenhum cliente corresponde a estes filtros"],
 ["Prueba otra búsqueda o elimina los filtros.","Try another search or clear the filters.","Essayez une autre recherche ou effacez les filtres.","Tenta outra pesquisa ou limpa os filtros."],
 ["Vistas y recientes","Saved views and recent clients","Vues enregistrées et clients récents","Vistas guardadas e clientes recentes"],
+["Selecciona un cliente","Select a client","Sélectionnez un client","Seleciona um cliente"],
+["Elige un expediente activo para consultar su historial.","Choose an active client record to view its history.","Choisissez un dossier client actif pour consulter son historique.","Escolhe um processo de cliente ativo para consultar o seu histórico."],
 ]);
