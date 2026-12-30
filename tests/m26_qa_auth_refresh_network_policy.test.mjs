@@ -76,7 +76,7 @@ const cases=[
   },'deny'],
   ['Password login preserved',{
     path:'/auth/v1/token?grant_type=password',
-    body:{email:'synthetic@example.com',password:'synthetic'}
+    body:{email:'synthetic@example.com',password:'qa'}
   },'allow'],
   ['Logout preserved',{
     path:'/auth/v1/logout',body:{}
