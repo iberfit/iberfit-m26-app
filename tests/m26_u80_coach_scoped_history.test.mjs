@@ -82,3 +82,30 @@ test('U80 initial IRI issuance fails closed on unconfirmed core data',()=>{
   assert.doesNotMatch(html,/data-workflow-action="issue-client-iri-report"/u);
   assert.doesNotMatch(html,/m26-report-editor/u);
 });
+
+
+test('P149 all Coach history surfaces share authorized selection state',()=>{
+  const app=fs.readFileSync('src/m26/app/application.js','utf8');
+  assert.equal(
+    (app.match(/const status=resolveQaCoachHistoryGateStatus\(state,selected\);/gu)||[]).length,
+    3
+  );
+  assert.match(app,/if\(!authorized\)return 'unselected'/u);
+  const start=app.indexOf("if(status==='unselected')");
+  const end=app.indexOf("const loading=status==='loading'",start);
+  assert.ok(start>=0&&end>start);
+  const emptyState=app.slice(start,end);
+  assert.match(emptyState,/data-status="unselected"/u);
+  assert.doesNotMatch(emptyState,/data-m26-qa-coach-history-load/u);
+});
+
+test('P149 recurring WebAuthn selects the client before requesting private history',()=>{
+  const spec=fs.readFileSync('qa/coach-webauthn-recurring/coach-webauthn-recurring.spec.mjs','utf8');
+  const second=spec.indexOf('const secondStart=evidence.webauthnActions.length;');
+  const selection=spec.indexOf('await clientSelector.selectOption',second);
+  const verified=spec.indexOf("await expect(clientSelector).not.toHaveValue('')",selection);
+  const demand=spec.indexOf("await gate.locator('[data-m26-qa-coach-history-load]').click()",second);
+  assert.ok(second>=0&&selection>second&&verified>selection&&demand>verified);
+  assert.match(spec,/Client selection alone must not preload U38/u);
+  assert.match(spec,/Explicit Coach history must use real U38 RLS reads/u);
+});

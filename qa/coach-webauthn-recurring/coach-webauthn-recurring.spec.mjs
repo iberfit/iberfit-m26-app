@@ -582,6 +582,22 @@ async function certifyOfflineCoachAuthoring(page,context,cdp,evidence,pageErrors
 
     const secondStart=evidence.webauthnActions.length;
     await loginAndCompleteWebAuthn(page,process.env.M26_QA_COACH_EMAIL,process.env.M26_QA_COACH_PASSWORD);
+
+    // P149: explicit authorized QA context before scoped history demand.
+    if(coreSmokeEnabled){
+      expect(u38HistoryRequests,'Second MFA must not preload all Coach archives').toBe(0);
+    }
+    // The real Coach needs an explicit synthetic client context for the
+    // planning and session routes. Never select a production identity.
+    const clientSelector=page.locator('[data-m26-client-select]');
+    await expect(clientSelector,'Coach client context selector').toHaveCount(1);
+    expect(await clientSelector.locator('option:not([value=""])').count(),
+      'QA Coach must have a synthetic client to plan for').toBeGreaterThan(0);
+    if(!await clientSelector.inputValue())await clientSelector.selectOption({index:1});
+    await expect(clientSelector).not.toHaveValue('');
+    if(coreSmokeEnabled){
+      expect(u38HistoryRequests,'Client selection alone must not preload U38').toBe(0);
+    }
     if(coreSmokeEnabled){
       // The real Coach planning/archival test starts ONLY after a complete
       // second WebAuthn login. This check must fail if mode leaked across logout.
@@ -606,13 +622,6 @@ async function certifyOfflineCoachAuthoring(page,context,cdp,evidence,pageErrors
     expect(secondActions,'Second ceremony must not silently re-enrol').not.toContain('registration-options');
     evidence.authenticationVerified=true;evidence.mfaCompleted=true;
 
-    // The real Coach needs an explicit synthetic client context for the
-    // planning and session routes. Never select a production identity.
-    const clientSelector=page.locator('[data-m26-client-select]');
-    await expect(clientSelector,'Coach client context selector').toHaveCount(1);
-    expect(await clientSelector.locator('option:not([value=""])').count(),
-      'QA Coach must have a synthetic client to plan for').toBeGreaterThan(0);
-    if(!await clientSelector.inputValue())await clientSelector.selectOption({index:1});
     await mkdir(OUT_DIR,{recursive:true});
 
     for(const device of [
