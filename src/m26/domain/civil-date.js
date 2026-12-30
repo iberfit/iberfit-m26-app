@@ -3,6 +3,24 @@ export const IBERFIT_TIME_ZONE='America/Santiago';
 const CIVIL_DATE_PATTERN=/^(\d{4})-(\d{2})-(\d{2})$/;
 const defaultCivilFormatter=new Intl.DateTimeFormat('en-US',{timeZone:IBERFIT_TIME_ZONE,year:'numeric',month:'2-digit',day:'2-digit'});
 
+const DATE_FORMATTER_CACHE_LIMIT=32;
+const dateFormatterCache=new Map();
+
+function reusableDateFormatter(locale,options){
+  const key=JSON.stringify([locale,options]);
+  const existing=dateFormatterCache.get(key);
+  if(existing)return existing;
+
+  const formatter=new Intl.DateTimeFormat(locale,options);
+  if(dateFormatterCache.size>=DATE_FORMATTER_CACHE_LIMIT){
+    dateFormatterCache.delete(
+      dateFormatterCache.keys().next().value
+    );
+  }
+  dateFormatterCache.set(key,formatter);
+  return formatter;
+}
+
 export function parseCivilDate(value){
   const match=CIVIL_DATE_PATTERN.exec(String(value??'').trim());
   if(!match)return null;
@@ -107,7 +125,7 @@ export function formatIberfitDate(
             timeZone:'UTC',
           };
 
-    return new Intl.DateTimeFormat(locale,options).format(
+    return reusableDateFormatter(locale,options).format(
       new Date(Date.UTC(civil.year,civil.month-1,civil.day))
     );
   }
@@ -118,7 +136,7 @@ export function formatIberfitDate(
   const options={dateStyle,timeZone};
   if(includeTime===true||includeTime==='auto')options.timeStyle='short';
 
-  return new Intl.DateTimeFormat(locale,options).format(date);
+  return reusableDateFormatter(locale,options).format(date);
 }
 
 

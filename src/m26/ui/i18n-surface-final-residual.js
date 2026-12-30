@@ -1,4 +1,5 @@
 export const FINAL_RESIDUAL_SURFACE_ROWS=Object.freeze([
+["Selecciona solo los cambios locales que hayas comprobado y ya no necesites.", "Select only local changes you have reviewed and no longer need.", "Sélectionnez uniquement les modifications locales que vous avez vérifiées et dont vous n'avez plus besoin.", "Selecione apenas as alterações locais que verificou e de que já não precisa."],
 ["Revisar otro horario", "Review another time", "Examiner un autre horaire", "Rever outro horário"],
 ["Solo una vista previa. La cita original y el entrenamiento no se modifican.", "Preview only. The original appointment and workout are unchanged.", "Aperçu uniquement. Le rendez-vous et la séance d’origine restent inchangés.", "Apenas pré-visualização. A marcação original e o treino não são alterados."],
 ["Horario actual", "Current time", "Horaire actuel", "Horário atual"],

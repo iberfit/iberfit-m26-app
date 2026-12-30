@@ -3,11 +3,17 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {buildAccountActivationEvidence,buildProtectedAccountInstall,accountCatalogReadbackSql,classifyAccountCatalog} from './account-lifecycle-activation-evidence.mjs';
-import {ACCOUNT_PREVIOUS,validateAccountMarker,verifyAccountReleaseScope} from '../release/verify_account_lifecycle_scope.mjs';
+import {ACCOUNT_PREVIOUS,ACCOUNT_V5_PREVIOUS,validateAccountMarker,verifyAccountReleaseScope} from '../release/verify_account_lifecycle_scope.mjs';
 import {verifySourceQaGates} from '../release/verify_source_qa_gates.mjs';
 import {evaluateM44OffsiteRecovery} from '../data-safety/check_m44_offsite_recovery_readiness.mjs';
 import {verifySignatureReportLive} from '../release/verify_signature_report_edges.mjs';
 import {SQL,ACCOUNT_SQL,certifyAlreadyActiveBackend} from '../release/verify_backend_preactivated.mjs';
+import {
+ accountV5ReadbackSql,
+ classifyAccountV5,
+ buildAccountV5Install,
+ buildAccountV5CombinedQa
+} from './account-lifecycle-v5-activation.mjs';
 import {runLiveM1PostuseGate} from '../release/m1_postuse_recovery_gate.mjs';
 const REPO='iberfit/iberfit-m26-app',BRANCH='canary/rc74-4',QA='gjztkdwfmunnzhtvxrsu',PROD='pjhmrhejsoofmouedavw';
 const EDGE='iberfit-admin-user-decommission-v1',EDGE_BLOB='6d23f595acd18bfbe8acf3d711159791bb508a32';
@@ -38,10 +44,10 @@ const gh=p=>json('https://api.github.com/repos/'+REPO+p,process.env.GH_ACTIONS_T
 function mg(ref,path,body){if(![QA,PROD].includes(ref))fail('PROJECT');return json('https://api.supabase.com/v1/projects/'+ref+path,process.env.SUPABASE_ACCESS_TOKEN,body);}
 const read=(ref,query)=>mg(ref,'/database/query/read-only',{query});
 const run=(ref,query)=>mg(ref,'/database/query',{query});
-async function live(source){
+async function live(source,previous=ACCOUNT_PREVIOUS){
  const [ref,canary,prod]=await Promise.all([gh('/git/ref/heads/canary/rc74-4'),json('https://m26-canary.iberfit.cl/m26/version.json?account='+Date.now()),json('https://app.iberfit.cl/m26/version.json?account='+Date.now())]);
  if(ref.object?.sha!==source||canary.sourceSha!==source||canary.sourceBranch!==BRANCH||canary.projectRef!==QA||canary.environment!=='QA'||canary.qaOnly!==true||canary.production!==false)fail('CANARY_DRIFT');
- if(prod.sourceSha!==ACCOUNT_PREVIOUS||prod.projectRef!==PROD||prod.environment!=='PRODUCTION'||prod.qaOnly!==false||prod.production!==true)fail('PROD_LIVE_DRIFT');
+ if(prod.sourceSha!==previous||prod.projectRef!==PROD||prod.environment!=='PRODUCTION'||prod.qaOnly!==false||prod.production!==true)fail('PROD_LIVE_DRIFT');
 }
 async function freshProof(source){
  const inventory=await gh('/actions/runs?head_sha='+source+'&per_page=100');
@@ -73,7 +79,73 @@ async function stableBackend(state){
  certifyAlreadyActiveBackend(sql,edge,{signatureReportProof:proof});
  await runLiveM1PostuseGate({token:process.env.SUPABASE_ACCESS_TOKEN});
 }
+async function accountV5State(ref){
+ return classifyAccountV5(
+  await read(ref,accountV5ReadbackSql()),
+  ref===PROD?'PRODUCTION':'QA'
+ );
+}
+
+async function activateV5(m){
+ if(!process.env.SUPABASE_ACCESS_TOKEN)fail('MANAGEMENT_TOKEN');
+
+ await live(m.sourceSha,ACCOUNT_V5_PREVIOUS);
+ await freshProof(m.sourceSha);
+
+ const state=await accountV5State(PROD);
+ await stableBackend('candidate');
+
+ if(state==='v5'){
+  console.log('ACCOUNT_V5_ALREADY_ACTIVE_VERIFIED');
+  return;
+ }
+
+ if(state!=='v4')fail('V5_PRODUCTION_BASELINE');
+
+ // QA retains its exact prior catalog. Certify both generations atomically.
+ if(await accountState(QA)!=='prior')fail('V5_QA_BASELINE_NOT_EXACT');
+ await unchangedEdge(QA);
+ assertCertificate(await run(QA,buildAccountV5CombinedQa({projectRef:QA})),
+  'ACCOUNT_QA_V4_V5_COMBINED_PASS');
+ if(await accountState(QA)!=='prior')fail('V5_QA_RESTORE');
+
+ await live(m.sourceSha,ACCOUNT_V5_PREVIOUS);
+ await freshProof(m.sourceSha);
+
+ assertCertificate(
+  await run(PROD,buildAccountV5Install({
+   projectRef:PROD,dryRun:true
+  })),
+  'ACCOUNT_V5_DRYRUN_PASS'
+ );
+
+ if(await accountV5State(PROD)!=='v4')
+  fail('V5_PRODUCTION_RESTORE');
+
+ await live(m.sourceSha,ACCOUNT_V5_PREVIOUS);
+ await freshProof(m.sourceSha);
+
+ let error;
+ try{
+  await run(PROD,buildAccountV5Install({
+   projectRef:PROD,dryRun:false
+  }));
+ }catch(e){error=e;}
+
+ // Ambiguous responses require exact readback, never blind retry.
+ if(await accountV5State(PROD)!=='v5'){
+  if(error)throw error;
+  fail('V5_COMMIT_UNVERIFIED');
+ }
+
+ await stableBackend('candidate');
+ await live(m.sourceSha,ACCOUNT_V5_PREVIOUS);
+
+ console.log('ACCOUNT_V5_PROD_BACKEND_CERTIFIED:catalog=9:ledger=6:edge_unchanged=true:auth_writes=0:historical_reconciliation=0');
+}
+
 async function activate(m){
+ if(m.accountLifecycleGeneration===5)return activateV5(m);
  if(!process.env.SUPABASE_ACCESS_TOKEN)fail('MANAGEMENT_TOKEN');
  await live(m.sourceSha);await freshProof(m.sourceSha);
  const state=await accountState(PROD);
@@ -100,7 +172,7 @@ async function waitPages(m){
  for(let i=0;i<180;i++){
   const data=await gh('/actions/runs?head_sha='+process.env.GITHUB_SHA+'&per_page=100');
   const job=data.workflow_runs?.filter(r=>r.name==='IBERFIT Account Lifecycle Independent Activation'&&r.event==='push'&&r.head_sha===process.env.GITHUB_SHA&&r.head_branch===process.env.GITHUB_REF_NAME).sort((a,b)=>Date.parse(b.updated_at)-Date.parse(a.updated_at))[0];
-  if(job?.status==='completed'){if(job.conclusion!=='success')fail('INDEPENDENT_RUN_'+job.conclusion);await live(m.sourceSha);console.log('ACCOUNT_RELEASE_INDEPENDENT_RUN_OK:'+job.id);return;}
+  if(job?.status==='completed'){if(job.conclusion!=='success')fail('INDEPENDENT_RUN_'+job.conclusion);await live(m.sourceSha,m.accountLifecycleGeneration===5?ACCOUNT_V5_PREVIOUS:ACCOUNT_PREVIOUS);console.log('ACCOUNT_RELEASE_INDEPENDENT_RUN_OK:'+job.id);return;}
   await pause(15000);
  }
  fail('INDEPENDENT_RUN_TIMEOUT');

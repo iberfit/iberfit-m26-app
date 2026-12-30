@@ -525,6 +525,7 @@ export function createProgressiveOnboardingController({
     scope,
   });
   let tourObserver=null;
+  let navigationObserver=null;
   let releaseCompactStyle=null;
   let mounted=false;
   let scheduled=false;
@@ -865,6 +866,22 @@ export function createProgressiveOnboardingController({
         tourObserver=new scope.MutationObserver(syncTourOpenState);
         tourObserver.observe(documentLike.body,{childList:true});
       }
+      if(typeof scope?.MutationObserver==='function'){
+        navigationObserver=new scope.MutationObserver((mutations)=>{
+          if(!mounted)return;
+          const navigationChanged=mutations.some((mutation)=>
+            mutation.type==='attributes'&&
+            mutation.attributeName==='aria-current'&&
+            mutation.target?.matches?.('[data-m26-area]')
+          );
+          if(navigationChanged)scheduleAfterPaint();
+        });
+        navigationObserver.observe(root,{
+          subtree:true,
+          attributes:true,
+          attributeFilter:['aria-current'],
+        });
+      }
       syncClientContextualGuideMode();
       guidedTour.mount?.();
       clientGuidedWelcome.mount?.();
@@ -893,6 +910,8 @@ export function createProgressiveOnboardingController({
       root.removeEventListener?.('m26:shell-rendered',onShellRendered);
       tourObserver?.disconnect?.();
       tourObserver=null;
+      navigationObserver?.disconnect?.();
+      navigationObserver=null;
       guidedTour.destroy?.();
       clientGuidedWelcome.destroy?.();
       connected360Invitation.destroy?.();

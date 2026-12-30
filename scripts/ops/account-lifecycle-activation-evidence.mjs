@@ -87,14 +87,14 @@ export function buildAccountActivationEvidence({mode,projectRef,read=readDefault
 // The installer never executes historical reconciliation or account deletion.
 // Record each exact immutable source in the existing Supabase ledger atomically.
 const versions=Object.keys(migrations).map(p=>p.slice(0,14));
-function ledgerCandidatePredicate(){
+export function ledgerCandidatePredicate(){
  const values=Object.entries(migrations).map(([p,h])=>'('+[p.slice(0,14),p.slice(15,-4),h].map(quote).join(',')+')').join(',');
  return `(SELECT count(*)=5 FROM (VALUES ${values}) e(version,name,digest)
  JOIN supabase_migrations.schema_migrations m ON m.version=e.version
  WHERE m.name=e.name AND cardinality(m.statements)=1
  AND pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(m.statements[1],'UTF8')),'hex')=e.digest)`;
 }
-function catalogPredicate(candidate){
+export function catalogPredicate(candidate){
  const values=signatures.map(([sig,prior,after,definer,authenticated,service,volatility])=>
   '('+['public.'+sig,candidate?after:prior].map(x=>x===null?'NULL':quote(x)).join(',')+','+
   [definer,authenticated,service].map(String).join(',')+','+quote(volatility)+')').join(',');

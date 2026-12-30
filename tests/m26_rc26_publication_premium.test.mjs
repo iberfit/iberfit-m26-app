@@ -21,7 +21,7 @@ function data(){return {
   reports:[record('aprobado',{id:'REPORT-APPROVED'}),record('publicado',{id:'REPORT-PUBLISHED'})],
   appointments:[],sessionExecutions:[],clientAccess:[],checkins:[],habits:[],habitLogs:[],privateNotes:[],intelligenceRuns:[],domainEvents:[],coachAvailability:[],wearableConnections:[],wearableDailySummaries:[],wearableSyncRuns:[],m26Entities:[],
 };}
-function stateFor(user,activeArea){return stateFromBootstrap({user,canary:{active:true},data:data()},createProductionState({activeArea,selectedClientId:clientId}));}
+function stateFor(user,activeArea){return stateFromBootstrap({user,canary:{active:true},data:data()},createProductionState({identity:user,activeArea,selectedClientId:clientId}));}
 
 // Máquina de estados y contrato.
 test('normaliza estados editoriales sin traducir la lógica de dominio',()=>{

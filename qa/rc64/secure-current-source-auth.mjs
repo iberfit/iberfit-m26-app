@@ -212,6 +212,17 @@ function allowedQaRequest(request,readOnlyRpcs,allowQaSyntheticWrite){
   if(url.origin!==SUPABASE_ORIGIN)return false;
   if(isQaPrivateAvatarRead(request))return true;
   if(method==='POST'&&url.pathname==='/auth/v1/token'&&url.searchParams.get('grant_type')==='password')return true;
+  if(method==='POST'&&url.pathname==='/auth/v1/token'&&
+    url.searchParams.size===1&&
+    url.searchParams.get('grant_type')==='refresh_token'&&!url.hash){
+    try{
+      const body=request.postDataJSON();
+      return Boolean(body&&typeof body==='object'&&
+        !Array.isArray(body)&&Object.keys(body).length===1&&
+        typeof body.refresh_token==='string'&&
+        body.refresh_token.trim().length>0);
+    }catch{return false;}
+  }
   if(method==='POST'&&url.pathname==='/auth/v1/logout')return true;
   if(method==='GET'&&url.pathname==='/auth/v1/user')return true;
   if(method==='GET'&&url.pathname==='/rest/v1/domain_command_registry_v26')return true;

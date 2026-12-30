@@ -289,7 +289,7 @@ export function resolveIriExternalReportContext(state = {}, requestedAssessmentI
   const selectedClientId = cleanText(state?.selectedClientId, 80);
   const clientId = role === 'client'
     ? ownClientId
-    : selectedClientId || (clients.length === 1 ? cleanText(clients[0]?.id, 80) : '');
+    : selectedClientId;
   if (!UUID_PATTERN.test(clientId)) {
     return Object.freeze({ role, clientId: null, assessmentId: null, canManage: false });
   }
@@ -300,7 +300,7 @@ export function resolveIriExternalReportContext(state = {}, requestedAssessmentI
     .filter(item=>UUID_PATTERN.test(recordId(item))&&(role!=='client'||iriVisibleToClient(item)))
     .sort((a,b)=>assessmentSortValue(b).localeCompare(assessmentSortValue(a)));
   const requested = cleanText(requestedAssessmentId, 80);
-  const selectedAssessment = requested && UUID_PATTERN.test(requested)
+  const selectedAssessment = requested
     ? assessments.find((item) => recordId(item) === requested)
     : assessments[0];
   return Object.freeze({

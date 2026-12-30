@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: '22'
       - name: Verify exact activation contracts
-        run: node --test tests/m26_account_lifecycle_activation_evidence.test.mjs tests/m26_account_lifecycle_protected_release.test.mjs
+        run: node --test tests/m26_account_lifecycle_activation_evidence.test.mjs tests/m26_account_lifecycle_protected_release.test.mjs tests/account-integrity-v5-activation.test.mjs tests/account-integrity-v5-release-scope.test.mjs tests/account-integrity-v5-release-marker.test.mjs
       - name: Independently activate exact account schema only
         env:
           GH_ACTIONS_TOKEN: ${{ github.token }}

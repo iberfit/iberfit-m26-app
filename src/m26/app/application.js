@@ -13,7 +13,8 @@ import {createRc39Transport,mergeRc39ChangeRequests} from '../rc39/transport.js'
 import {createRc39Controller} from '../rc39/controller.js';
 import {actorCanExecuteSession,sessionRequiresConfirmedAppointment,sessionReadyToStart,normalizePublishedSessionForExecution,legacyStartNeedsOccurrence} from '../rc39/session-policy.js';
 import {confirmedAppointmentForSession,APPOINTMENT_EARLY_WINDOW_MS,APPOINTMENT_LATE_WINDOW_MS} from './confirmed-session-appointment.js';
-import {castilianStatusLabel} from '../ui/castellano.js';
+import {castilianStatusLabel,castilianOperationTitle,castilianOperationDetail} from '../ui/castellano.js';
+import {classifyOperationResolution} from '../engagement/operation-resolution.js';
 import {resolveM26Runtime,createM26Transport,isFutureIssuedJwtClockSkew} from '../supabase-transport.js';
 import {createCanonicalStore} from '../canonical-store.js';
 import {prepareQaClientEnvelopeForApplicationRole} from '../production-state.js';
@@ -2615,7 +2616,131 @@ export async function createM26Application({root=document.querySelector('#app'),
       }
     }
   }
-  function onInspectOperation(event){const operation=event.detail?.operation;const message=operation?`Operación ${castilianStatusLabel(operation.status).toLowerCase()}. ${operation.errorCode?'Requiere revisión.':'Sin incidencias registradas.'}`:'Operación no encontrada';globalThis.dispatchEvent(new CustomEvent('m26:toast',{detail:{message}}));}
+  let operationInspectionDialog=null;
+
+  function closeOperationInspection(){
+    const dialog=operationInspectionDialog;
+    operationInspectionDialog=null;
+    if(!dialog)return;
+    if(dialog.open)dialog.close();
+    dialog.remove();
+  }
+
+  function onInspectOperation(event){
+    closeOperationInspection();
+
+    const operation=event.detail?.operation;
+    const doc=root.ownerDocument;
+
+    if(!doc?.createElement)return;
+
+    const dialog=doc.createElement('dialog');
+    dialog.className='m26-operation-inspection';
+    dialog.setAttribute('aria-label','Detalle de sincronización');
+
+
+
+    const heading=doc.createElement('h2');
+    heading.textContent='Detalle de sincronización';
+    dialog.append(heading);
+
+    function addField(label,value){
+      const row=doc.createElement('div');
+      row.className='m26-operation-inspection-field';
+      const title=doc.createElement('strong');
+      title.textContent=label;
+      const content=doc.createElement('p');
+      content.className='m26-operation-inspection-value';
+      content.textContent=String(value??'No disponible');
+      row.append(title,content);
+      dialog.append(row);
+    }
+
+    function dateLabel(value){
+      if(!value)return 'No disponible';
+      const date=new Date(value);
+      return Number.isNaN(date.getTime())
+        ?'No disponible'
+        :date.toLocaleString('es-CL');
+    }
+
+    if(operation){
+      const status=operation.status;
+      const code=String(operation.errorCode||'');
+      const safeCode=/^[A-Za-z0-9_.:-]{1,100}$/.test(code)
+        ?code
+        :'No disponible';
+
+      addField('Operación',
+        castilianOperationTitle(operation.type,operation.entityType));
+
+      addField('Estado',castilianStatusLabel(status));
+      addField('Registrada',dateLabel(operation.createdAt));
+      addField('Última actualización',dateLabel(operation.updatedAt));
+      addField('Intentos',Math.max(0,Math.trunc(Number(operation.attempts)||0)));
+      addField('Motivo',
+        castilianOperationDetail(operation.errorCode,operation.entityType));
+      addField('Código de diagnóstico',safeCode);
+
+      const resolution=classifyOperationResolution({
+        status:operation.status,
+        errorCode:operation.errorCode,
+        retryable:operation.retryable
+      });
+
+      addField('Diagnóstico',resolution.title);
+      addField('Interpretación',resolution.detail);
+      addField('Acción recomendada',resolution.recommendation);
+
+      if(resolution.obsoleteCandidate){
+        addField('Comprobación necesaria',
+          'Verifica que la sesión finalizada esté registrada correctamente. Este diagnóstico no autoriza por sí solo a eliminar el cambio.');
+      }
+
+      if(resolution.reviewable){
+        addField('Protección de datos',
+          'Descartar una copia local no elimina información del servidor. Comprueba antes si el cambio sigue siendo necesario.');
+      }
+
+      if(status==='pending'&&!resolution.retryAllowed){
+        addField('Reintento',
+          'No disponible para esta operación.');
+      }
+    }else{
+      addField('Estado',
+        'La operación ya no está disponible en este dispositivo.');
+    }
+
+    const close=doc.createElement('button');
+    close.type='button';
+    close.className='m26-primary-action';
+    close.textContent='Cerrar';
+    close.classList.add('m26-operation-inspection-close');
+    close.addEventListener('click',closeOperationInspection);
+    dialog.append(close);
+
+    dialog.addEventListener('close',()=>{
+      if(operationInspectionDialog===dialog){
+        operationInspectionDialog=null;
+      }
+      dialog.remove();
+    },{once:true});
+
+    root.append(dialog);
+    operationInspectionDialog=dialog;
+
+    try{
+      if(typeof dialog.showModal==='function'){
+        dialog.showModal();
+      }else{
+        dialog.setAttribute('open','');
+        close.focus();
+      }
+    }catch{
+      dialog.setAttribute('open','');
+      close.focus();
+    }
+  }
   function finishLogout({token,scope='local',message='',noticeKind='status',preserveWorkflowDrafts=true}={}){hydrationCoordinator.cancel();invalidateAuthAttempt();loginBusy=false;const vaultCleared=vault.clear();session=null;activeApplicationRole=null;refreshInFlight=null;refreshInFlightOwnerSession=null;mfaState=null;sessionRetryAvailable=false;authMode='login';destroyControllers({preserveWorkflowDrafts});store.reset();authMessage(vaultCleared?message:'Sesión cerrada. No se pudo confirmar el borrado completo de los datos locales. Antes de compartir este dispositivo, elimina los datos del sitio desde el navegador.',vaultCleared?noticeKind:'error');void transport?.logout?.(token,{scope}).catch(()=>{});}
   function onLogout(){const token=currentToken();finishLogout({token,scope:'local'});}
   function onLogoutAllSessions(){
@@ -2685,7 +2810,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       deviceClearBusy=false;
     }
   }
-  function destroyControllers({preserveWorkflowDrafts=true}={}){roleSwitchGeneration++;roleSwitchBusy=false;invalidateSessionPdfExport();freeActivityPanel?.destroy();freeActivityPanel=null;freeActivitySharing?.destroy();freeActivitySharing=null;wearProductionNativeHost?.destroy();wearProductionNativeHost=null;protectedRecoveryReviewUi?.destroy();protectedRecoveryReviewUi=null;commandBus?.dispose?.();firstSessionEntryReplay.cancel();datedUi?.destroy?.();datedUi=null;clientHistoryDemand?.destroy?.();clientHistoryDemand=null;workspaceEntryGate.cancel();cancelProgressiveControllerMounts();if(preserveWorkflowDrafts)void workflow?.flushLocalDrafts?.();if(root?.dataset){delete root.dataset.m26Interactive;delete root.dataset.m26SessionEntryReady;}telemetrySyncStop?.();telemetrySyncStop=null;templateConnectivityStop?.();templateConnectivityStop=null;connectivityStop?.();connectivityStop=null;iriExternalReports?.destroy?.();iriPhotogrammetry?.destroy?.();sessionController?.destroy?.();admin?.destroy?.();communication?.destroy?.();rc39?.destroy?.();verification?.destroy?.();engagement?.destroy?.();wearables?.destroy?.();mediaExperience?.destroy?.();avatarController?.destroy?.();onboarding?.destroy?.();guidance?.destroy?.();motion?.destroy?.();productivity?.destroy?.();workflow?.destroy?.();shell?.destroy?.();iriExternalReports=null;iriPhotogrammetry=null;iriReportGovernance=null;admin=null;adminService=null;communication=null;communicationService=null;rc39=null;sessionController=verification=wearables=engagement=workflow=mediaExperience=avatarController=onboarding=guidance=motion=productivity=shell=null;sessionUi=null;operationRepository=draftRepository=sessionTemplateRepository=commandBus=recoveryStore=recoveryCoordinator=null;telemetryRemoteSync=telemetryOutbox=null;root.removeEventListener('click',guardSessionNavigation,true);root.removeEventListener('m26:logout',onLogout);root.removeEventListener('m26:logout-all-sessions',onLogoutAllSessions);root.removeEventListener('m26:logout-and-clear-device',onLogoutAndClearDevice);root.removeEventListener('m26:account-password-recovery',onAccountPasswordRecoveryEvent);root.removeEventListener('m26:switch-role',onSwitchRole);root.removeEventListener('m26:open-session-builder',onOpenBuilderEvent);root.removeEventListener('m26:proposal-draft',onProposalDraftEvent);root.removeEventListener('m26:start-session',onStartSessionEvent);root.removeEventListener('m26:inspect-operation',onInspectOperation);}
+  function destroyControllers({preserveWorkflowDrafts=true}={}){roleSwitchGeneration++;roleSwitchBusy=false;invalidateSessionPdfExport();closeOperationInspection();freeActivityPanel?.destroy();freeActivityPanel=null;freeActivitySharing?.destroy();freeActivitySharing=null;wearProductionNativeHost?.destroy();wearProductionNativeHost=null;protectedRecoveryReviewUi?.destroy();protectedRecoveryReviewUi=null;commandBus?.dispose?.();firstSessionEntryReplay.cancel();datedUi?.destroy?.();datedUi=null;clientHistoryDemand?.destroy?.();clientHistoryDemand=null;workspaceEntryGate.cancel();cancelProgressiveControllerMounts();if(preserveWorkflowDrafts)void workflow?.flushLocalDrafts?.();if(root?.dataset){delete root.dataset.m26Interactive;delete root.dataset.m26SessionEntryReady;}telemetrySyncStop?.();telemetrySyncStop=null;templateConnectivityStop?.();templateConnectivityStop=null;connectivityStop?.();connectivityStop=null;iriExternalReports?.destroy?.();iriPhotogrammetry?.destroy?.();sessionController?.destroy?.();admin?.destroy?.();communication?.destroy?.();rc39?.destroy?.();verification?.destroy?.();engagement?.destroy?.();wearables?.destroy?.();mediaExperience?.destroy?.();avatarController?.destroy?.();onboarding?.destroy?.();guidance?.destroy?.();motion?.destroy?.();productivity?.destroy?.();workflow?.destroy?.();shell?.destroy?.();iriExternalReports=null;iriPhotogrammetry=null;iriReportGovernance=null;admin=null;adminService=null;communication=null;communicationService=null;rc39=null;sessionController=verification=wearables=engagement=workflow=mediaExperience=avatarController=onboarding=guidance=motion=productivity=shell=null;sessionUi=null;operationRepository=draftRepository=sessionTemplateRepository=commandBus=recoveryStore=recoveryCoordinator=null;telemetryRemoteSync=telemetryOutbox=null;root.removeEventListener('click',guardSessionNavigation,true);root.removeEventListener('m26:logout',onLogout);root.removeEventListener('m26:logout-all-sessions',onLogoutAllSessions);root.removeEventListener('m26:logout-and-clear-device',onLogoutAndClearDevice);root.removeEventListener('m26:account-password-recovery',onAccountPasswordRecoveryEvent);root.removeEventListener('m26:switch-role',onSwitchRole);root.removeEventListener('m26:open-session-builder',onOpenBuilderEvent);root.removeEventListener('m26:proposal-draft',onProposalDraftEvent);root.removeEventListener('m26:start-session',onStartSessionEvent);root.removeEventListener('m26:inspect-operation',onInspectOperation);}
 async function onAccountPasswordRecovery(){
   if(accountSecurityBusy||!session?.user?.email||!runtime.enabled)return false;
   accountSecurityBusy=true;

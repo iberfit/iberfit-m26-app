@@ -3,6 +3,12 @@
 import {resolve} from 'node:path';
 import {accountCatalogReadbackSql,accountInvitationBodyHashes,classifyAccountCatalog} from '../ops/account-lifecycle-activation-evidence.mjs';
 import {pathToFileURL} from 'node:url';
+import {
+ accountV5ReadbackSql,
+ classifyAccountV5
+} from '../ops/account-lifecycle-v5-activation.mjs';
+import {readFileSync as readReleaseMarker} from 'node:fs';
+
 import {gx350SourceScope,verifyGx350Catalog,verifyGx350Edges,CATALOG_SQL,RLS_SQL,GX350_INVITE_DIGEST,verifyGx350ProdEdges,assertGx350ProdProof} from './verify_gx350_preactivated.mjs';
 
 import {verifyPostGx350StableScope,verifyStableEdgeMetadata,LIVE_EDGES} from './verify_post_gx350_stable_scope.mjs';
@@ -115,8 +121,33 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
  }else{
   try{
    const signature=verifySignatureReportScope({sourceSha:process.env.SOURCE_SHA,expectedPreviousLiveSha:process.env.EXPECTED_PREVIOUS_LIVE_SHA});
-   const catalog=await management('https://api.supabase.com/v1/projects/'+PROJECT+'/database/query/read-only',token,'POST',{query:accountCatalogReadbackSql()});
-   const activeSql=selectAccountContract(catalog,{activation:signature?.accountLifecycle===true});
+   const marker=JSON.parse(readReleaseMarker('.iberfit/production-release.json','utf8'));
+   const generation=marker.accountLifecycleGeneration;
+   if(generation!==undefined&&generation!==5)
+    throw Error('ACCOUNT_RELEASE_GENERATION_UNKNOWN');
+
+   const v5=generation===5;
+   if(v5&&marker.accountLifecycleActivation!==true&&
+      marker.accountLifecycleContinuation!==true)
+    throw Error('ACCOUNT_RELEASE_V5_MARKER_REQUIRED');
+
+   const catalog=await management(
+    'https://api.supabase.com/v1/projects/'+PROJECT+'/database/query/read-only',
+    token,'POST',{
+     query:v5?accountV5ReadbackSql():accountCatalogReadbackSql()
+    }
+   );
+
+   let activeSql;
+   if(v5){
+    if(classifyAccountV5(catalog)!=='v5')
+     throw Error('ACCOUNT_RELEASE_V5_NOT_ACTIVE');
+    activeSql=ACCOUNT_SQL;
+   }else{
+    activeSql=selectAccountContract(catalog,{
+     activation:signature?.accountLifecycle===true
+    });
+   }
    const [sql,edge]=await Promise.all([
     management('https://api.supabase.com/v1/projects/'+PROJECT+'/database/query/read-only',
       token,'POST',{query:activeSql}),
