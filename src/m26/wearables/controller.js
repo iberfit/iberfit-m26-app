@@ -94,7 +94,10 @@ function emitDiagnostic(stage,error){
 }
 
 function context(store){
-  const state=store.getState();
+  // Identity and selected workspace only. This runs on every DOM mutation;
+  // cloning the entire authenticated archive blocks physical route paint.
+  const state=typeof store.getWorkspaceScopeSnapshot==='function'
+    ?store.getWorkspaceScopeSnapshot():store.getState();
   const role=String(state.identity?.role||'').toLowerCase();
 
   return {
@@ -1038,7 +1041,8 @@ export function createWearableController({
   // This isolated debug-only channel cannot mark devices as linked,
   // persist health data, issue consent or bypass productionAllowed=false.
   const qaClientIdentity=()=>{
-    const identity=store.getState().identity||{};
+    const identity=(typeof store.getSessionActorSnapshot==='function'
+      ?store.getSessionActorSnapshot():store.getState()).identity||{};
     return {
       role:identity.role,
       clientId:identity.role==='client'?identity.clientId:null,
@@ -2542,15 +2546,13 @@ export function createWearableController({
     enhanceDocumentConsent();
     for(const item of coachSharingPanels){if(!item.active()){item.retire();coachSharingPanels.delete(item);}}
     enhanceCoachActivity();
-    const {
-      role,
-    }=context(store);
+    const archiveOwner=context(store);
+    const {role}=archiveOwner;
 
     const archiveHost=root.querySelector?.('[data-confirmed-training-archive-host]');
     if(confirmedArchive&&(!confirmedArchive.active()||confirmedArchive.panel.parentNode!==archiveHost)){
       confirmedArchive.retire();confirmedArchive=null;
     }
-    const archiveOwner=context(store);
     if(!confirmedArchive&&archiveHost&&mounted&&!productionHistoryRetired&&role==='client'&&archiveOwner.clientId&&
       archiveOwner.ownerId&&String(archiveOwner.ownerId)===String(ownerId)){
       const archiveEpoch=nativeIdentityEpoch;

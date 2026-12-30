@@ -51,8 +51,8 @@ test('All state-changing engagement actions retain their private fresh context a
  const s=readFileSync(new URL('../src/m26/engagement/engagement-controller.js',import.meta.url),'utf8');
  assert.match(s,/function context\(\)\{const state=store\.getState\(\)/u);
  assert.match(s,/function presentationContext\(\)\{[\s\S]*getRenderSnapshot/u);
- assert.match(s,/function ensureCommercialRenewalManagers\(\)\{\s*const \{state,role\}=presentationContext\(\)/u);
- assert.match(s,/function ensureActionOutcomeManagers\(\)\{\s*const \{state,role\}=presentationContext\(\)/u);
+ assert.match(s,/function ensureCommercialRenewalManagers\(\)\{[\s\S]*?if\(!cards\.length\)return canRunPresentationManagers\(\);\s*const \{state,role\}=presentationContext\(\)/u);
+ assert.match(s,/function ensureActionOutcomeManagers\(\)\{[\s\S]*?if\(!targets\.length\)return canRunPresentationManagers\(\);\s*const \{state,role\}=presentationContext\(\)/u);
  assert.match(s,/async function privateNote\(\)\{const \{clientId,role,state\}=context\(\)/u);
  assert.match(s,/function requireClient\(\)\{const \{clientId\}=context\(\)/u);
 });

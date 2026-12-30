@@ -749,7 +749,8 @@ export function createIriExternalReportController({
       80
     );
     return resolveIriExternalReportContext(
-      store.getState(),
+      typeof store.getIriAssessmentSnapshot==='function'
+        ?store.getIriAssessmentSnapshot():store.getState(),
       pinnedAssessmentId || hostAssessmentId
     );
   }
@@ -1245,6 +1246,15 @@ export function createIriExternalReportController({
 
   function scan() {
     scanQueued = false;
+    if (!mounted) return;
+    // Unrelated DOM updates (including the full Coach archive) must never
+    // traverse or clone private IRI state. The real visible route is still
+    // checked again against the current authenticated context below.
+    if (!root.querySelector?.('[data-iri-external-report-host]') &&
+        !iriRoute(root, {canManage: true})) {
+      currentCard()?.remove?.();
+      return;
+    }
     const context = currentContext();
     const route = iriRoute(root, context);
     if (!route) {

@@ -238,12 +238,20 @@ export function createEngagementController({root,store,draftRepository,service,s
     return {state,role,clientId};
   }
   function requireClient(){const {clientId}=context();if(!clientId)throw new Error('M26_CLIENT_CONTEXT_REQUIRED');return clientId;}
+  function canRunPresentationManagers(){
+    const state=typeof store.getSessionActorSnapshot==='function'
+      ?store.getSessionActorSnapshot():store.getState();
+    return ['admin','coach'].includes(String(state.identity?.role||'').toLowerCase())
+      &&Boolean((root.ownerDocument||globalThis.document)?.createElement);
+  }
   function ensureCommercialRenewalManagers(){
+    const cards=root.querySelectorAll?.('.m26-client-card')||[];
+    if(!cards.length)return canRunPresentationManagers();
     const {state,role}=presentationContext();
     if(!['admin','coach'].includes(role))return false;
     const documentLike=root.ownerDocument||globalThis.document;
     if(!documentLike?.createElement)return false;
-    for(const card of root.querySelectorAll?.('.m26-client-card')||[]){
+    for(const card of cards){
       const select=card.querySelector?.('[data-m26-select-client]');
       const clientId=String(select?.getAttribute?.('data-m26-select-client')||'').trim();
       const meta=card.querySelector?.('.m26-client-meta');
@@ -276,12 +284,14 @@ export function createEngagementController({root,store,draftRepository,service,s
   }
   function scheduleCommercialRenewalManagers(){if(renewalUiScheduled)return;renewalUiScheduled=true;const run=()=>{renewalUiScheduled=false;ensureCommercialRenewalManagers();};if(typeof globalThis.queueMicrotask==='function')globalThis.queueMicrotask(run);else Promise.resolve().then(run);}
   function ensureActionOutcomeManagers(){
+    if(service?.capabilities?.actionOutcomeTracking?.ready!==true)return false;
+    const targets=actionOutcomeTargets(root);
+    if(!targets.length)return canRunPresentationManagers();
     const {state,role}=presentationContext();
     if(!['admin','coach'].includes(role))return false;
-    if(service?.capabilities?.actionOutcomeTracking?.ready!==true)return false;
     const documentLike=root.ownerDocument||globalThis.document;
     if(!documentLike?.createElement)return false;
-    for(const target of actionOutcomeTargets(root)){
+    for(const target of targets){
       const {clientId,mount,mode}=target;
       const workspaceMode=mode==='workspace';
       const workspacePriority=workspaceMode&&mount.getAttribute?.('data-action-outcome-priority')==='review'?'review':'normal';
@@ -742,7 +752,30 @@ export function createEngagementController({root,store,draftRepository,service,s
   async function onClick(event){if(handleClientActivitySectionNavigation(event))return;const button=event.target.closest?.('[data-engagement-action]');if(!button)return;const action=button.getAttribute('data-engagement-action');if(button.closest?.('form')&&['submit-checkin','define-habit','save-commercial-renewal','save-action-tracking','save-action-outcome'].includes(action))return;event.preventDefault?.();await executeAction(action,button);}
   async function onSubmit(event){const form=event.target.closest?.('[data-engagement-form]');if(!form)return;event.preventDefault?.();const scope=form.getAttribute('data-engagement-form');const action=scope==='checkin'?'submit-checkin':scope==='habit-definition'?'define-habit':scope==='commercial-renewal'?'save-commercial-renewal':scope==='action-tracking'?'save-action-tracking':scope==='action-outcome'?'save-action-outcome':null;if(!action)return;const button=event.submitter?.matches?.(`[data-engagement-action="${action}"]`)?event.submitter:form.querySelector?.(`[data-engagement-action="${action}"]`);await executeAction(action,button);}
   function scheduleRestore(event){if(event?.target?.closest?.('.m26-activity-section-nav a[href]'))return;const area=event?.target?.closest?.('[data-m26-area]')?.getAttribute?.('data-m26-area');if(area&&area!=='actividad'&&area!=='clientes')return;if(!area||area==='clientes')scheduleClientManagers();if(area==='clientes')return;if(restoreScheduled)return;restoreScheduled=true;queueMicrotask(()=>{restoreScheduled=false;void restore();});}
-  async function restoreScope(scope,formSelector){const {clientId}=context();if(!clientId)return;const record=await draftRepository.load(clientId,scope);const form=root.querySelector?.(formSelector);if(!record?.value||!form)return;for(const [key,value] of Object.entries(record.value)){const field=form.elements?.namedItem?.(key);if(!field||value===null||value===undefined)continue;if(field.type==='checkbox'||field.type==='radio')field.checked=Boolean(value);else field.value=String(value);}setStatus(root,scope==='checkin'?'checkin':'habit','Borrador local recuperado. Aún no está confirmado.','pending');}
+  function draftRestoreScope(){
+    const state=typeof store.getWorkspaceScopeSnapshot==='function'
+      ?store.getWorkspaceScopeSnapshot():store.getState();
+    const role=String(state.identity?.role||'').toLowerCase();
+    return {actorId:state.identity?.id||null,role,clientId:['client','cliente'].includes(role)
+      ?state.identity?.clientId:state.selectedClientId,revision:state.workspaceRevision};
+  }
+  async function restoreScope(scope,formSelector){
+    const form=root.querySelector?.(formSelector);
+    if(!form)return; // Never read a private draft on an unrelated route.
+    const owner=draftRestoreScope();
+    if(!owner.clientId)return;
+    const record=await draftRepository.load(owner.clientId,scope);
+    const current=draftRestoreScope();
+    if(!mounted||!record?.value||root.querySelector?.(formSelector)!==form
+      ||current.actorId!==owner.actorId||current.role!==owner.role
+      ||current.clientId!==owner.clientId||current.revision!==owner.revision)return;
+    for(const [key,value] of Object.entries(record.value)){
+      const field=form.elements?.namedItem?.(key);
+      if(!field||value===null||value===undefined)continue;
+      if(field.type==='checkbox'||field.type==='radio')field.checked=Boolean(value);else field.value=String(value);
+    }
+    setStatus(root,scope==='checkin'?'checkin':'habit','Borrador local recuperado. Aún no está confirmado.','pending');
+  }
   async function restore(){await restoreScope('checkin','[data-engagement-form="checkin"]');await restoreScope('habit-definition','[data-engagement-form="habit-definition"]');}
   return Object.freeze({mount(){if(mounted)return;root.addEventListener('click',onClick);root.addEventListener('click',scheduleRestore);root.addEventListener('submit',onSubmit);mounted=true;scheduleClientManagers();if(typeof globalThis.MutationObserver==='function'){renewalObserver=new globalThis.MutationObserver(scheduleClientManagers);renewalObserver.observe(root,{childList:true,subtree:true});}void restore();},destroy(){actionTrackingRetries.clear();actionOutcomeRetries.clear();if(!mounted)return;root.removeEventListener('click',onClick);root.removeEventListener('click',scheduleRestore);root.removeEventListener('submit',onSubmit);renewalObserver?.disconnect?.();renewalObserver=null;mounted=false;},restore,saveCheckinDraft,saveHabitDraft,ensureCommercialRenewalManagers,ensureActionOutcomeManagers});
 }

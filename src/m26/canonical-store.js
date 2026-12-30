@@ -161,6 +161,16 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
     });
   }
 
+  // IRI context resolution needs the verified actor, selected assessment,
+  // authorized directory and IRI records only. Never read training history,
+  // wearables, or execution details to locate a private assessment panel.
+  function getIriAssessmentSnapshot(){
+    return {identity:clone(state.identity),selectedClientId:state.selectedClientId||null,
+      selectedIriAssessmentId:state.selectedIriAssessmentId||null,
+      collections:{clients:clone(state.collections?.clients||[]),
+        iriAssessments:clone(state.collections?.iriAssessments||[])}};
+  }
+
   // Dated training requires only an actor and, for Coach, the selected
   // client's planning records. Do not clone completed executions, events,
   // health records or other clients merely to mount the date controls.
@@ -382,5 +392,5 @@ export function createCanonicalStore(initial = createProductionState(),{onListen
     return ()=>selectionListeners.delete(listener);
   }
 
-  return Object.freeze({ setHydrationFast, hydrateFast, getState, getCommunicationSnapshot, getAdminSnapshot, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getClientHistoryDemandSnapshot, getHistoryConcurrencySnapshot, getWorkspaceScopeSnapshot, getDatedTrainingSnapshot, getSessionReviewScopeSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectClientFast, selectClientAndNavigateFast, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
+  return Object.freeze({ setHydrationFast, hydrateFast, getState, getCommunicationSnapshot, getAdminSnapshot, getRenderSnapshot, getNavigationSnapshot, getSessionActorSnapshot, getClientHistoryDemandSnapshot, getHistoryConcurrencySnapshot, getWorkspaceScopeSnapshot, getIriAssessmentSnapshot, getDatedTrainingSnapshot, getSessionReviewScopeSnapshot, getRouteAuthorizationSnapshot, setHydration, hydrate, incorporateClientCompletedHistory, reset, selectClient, selectClientFast, selectClientAndNavigateFast, selectIriAssessment, navigate, navigateFast, projectOperations, acknowledge, subscribe, subscribeInvalidation, subscribeSelection, getOnboardingAccessSnapshot, getCoachLaunchJourney });
 }

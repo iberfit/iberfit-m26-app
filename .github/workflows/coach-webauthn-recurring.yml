@@ -22,6 +22,10 @@ on:
       - 'src/m26/communication/**'
       # Coach Clientes manager rendering must satisfy the REAL 5s touch-to-paint browser SLA.
       - 'src/m26/engagement/engagement-controller.js'
+      - 'src/m26/canonical-store.js'
+      - 'src/m26/wearables/controller.js'
+      - 'src/m26/workflows/iri-external-report-controller.js'
+      - 'tests/m26_p155_route_observer_scope.test.mjs'
       - 'src/m26/modules/**'
       - 'src/m26/intelligence/**'
       - 'src/m26/design/role-surfaces.css'
@@ -83,6 +87,10 @@ on:
       - 'src/m26/communication/**'
       # Coach Clientes manager rendering must satisfy the REAL 5s touch-to-paint browser SLA.
       - 'src/m26/engagement/engagement-controller.js'
+      - 'src/m26/canonical-store.js'
+      - 'src/m26/wearables/controller.js'
+      - 'src/m26/workflows/iri-external-report-controller.js'
+      - 'tests/m26_p155_route_observer_scope.test.mjs'
       - 'src/m26/modules/**'
       - 'src/m26/intelligence/**'
       - 'src/m26/design/role-surfaces.css'
