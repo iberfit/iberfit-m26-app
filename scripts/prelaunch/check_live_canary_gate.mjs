@@ -307,16 +307,23 @@ async function certifyViewport(browser,viewport){
 
 await mkdir(EVIDENCE_DIR,{recursive:true});
 
-const versionRaw=await fetchJson(`${CANARY_ORIGIN}/version.json?prelaunch=${Date.now()}`);
-const version=sanitizeVersion(versionRaw);
-invariant(version.sourceSha,'PRELAUNCH_LIVE_VERSION_SHA_INVALID');
-invariant(version.sourceBranch===BASE_BRANCH,'PRELAUNCH_LIVE_VERSION_BRANCH_MISMATCH');
-invariant(version.qaOnly===true,'PRELAUNCH_LIVE_VERSION_NOT_QA');
-invariant(version.projectRef===QA_REF,'PRELAUNCH_LIVE_VERSION_PROJECT_MISMATCH');
-if(expectedSha){
-  invariant(canonicalSha(expectedSha)===expectedSha,'PRELAUNCH_EXPECTED_SHA_INVALID');
-  invariant(version.sourceSha===expectedSha,'PRELAUNCH_LIVE_DEPLOY_SHA_MISMATCH');
+async function readCertifiedVersion(){
+  const version=sanitizeVersion(await fetchJson(`${CANARY_ORIGIN}/version.json?prelaunch=${Date.now()}`));
+  invariant(version.sourceSha,'PRELAUNCH_LIVE_VERSION_SHA_INVALID');
+  invariant(version.sourceBranch===BASE_BRANCH,'PRELAUNCH_LIVE_VERSION_BRANCH_MISMATCH');
+  invariant(version.qaOnly===true,'PRELAUNCH_LIVE_VERSION_NOT_QA');
+  invariant(version.projectRef===QA_REF,'PRELAUNCH_LIVE_VERSION_PROJECT_MISMATCH');
+  return version;
 }
+if(expectedSha)invariant(canonicalSha(expectedSha)===expectedSha,'PRELAUNCH_EXPECTED_SHA_INVALID');
+let version;
+for(let attempt=1;attempt<=6;attempt+=1){
+  version=await readCertifiedVersion();
+  if(!expectedSha||version.sourceSha===expectedSha)break;
+  console.log(`PRELAUNCH_CANARY_VERSION_PROPAGATION=${attempt}:${version.sourceSha}`);
+  if(attempt<6)await new Promise(resolve=>setTimeout(resolve,4000));
+}
+if(expectedSha)invariant(version.sourceSha===expectedSha,'PRELAUNCH_LIVE_DEPLOY_SHA_MISMATCH');
 
 const browser=await chromium.launch({headless:true});
 let viewports;
@@ -327,6 +334,9 @@ try{
 }finally{
   await browser.close().catch(()=>{});
 }
+
+const finalVersion=await readCertifiedVersion();
+invariant(finalVersion.sourceSha===version.sourceSha,'PRELAUNCH_LIVE_DEPLOY_SHA_MISMATCH');
 
 const evidence=Object.freeze({
   schema:'iberfit.prelaunch.live-canary-gate.v1',
