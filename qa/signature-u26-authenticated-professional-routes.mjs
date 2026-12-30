@@ -321,6 +321,14 @@ export function installCoachExpedienteProbe(clientId){
   const nav=()=>globalThis.__IBERFIT_M26_APP__?.getNavigationSnapshot?.();
   const now=()=>performance.now();
   let pending=null,proof=null,frame=0,stopped=false;
+  const phases=[];
+  const mark=phase=>{if(phases.length<24)phases.push({phase,atMs:Math.round(now())});};
+  const longTasks=[];
+  let observerTasks=null;
+  if(globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')){
+    observerTasks=new PerformanceObserver(list=>{for(const entry of list.getEntries()){if(longTasks.length>=100)longTasks.shift();longTasks.push({startMs:Math.round(entry.startTime),durationMs:Math.round(entry.duration)});}});
+    observerTasks.observe({type:'longtask',buffered:false});
+  }
   function cancel(){
     pending=null;proof=null;
     if(frame)cancelAnimationFrame(frame);
@@ -357,14 +365,17 @@ export function installCoachExpedienteProbe(clientId){
   function check(){
     if(stopped||!pending||frame||!candidate())return;
     const ticket=pending;
+    mark('candidate-eligible');
     frame=requestAnimationFrame(()=>{
       frame=0;
       if(pending!==ticket)return;
+      mark('first-frame');
       const first=candidate();
       if(!first||!visible(first.root)||!visible(first.control))return;
       frame=requestAnimationFrame(()=>{
         frame=0;
         if(pending!==ticket)return;
+        mark('second-frame');
         const last=candidate();
         if(!last||last.kind!==first.kind||last.root!==first.root||last.control!==first.control||
           !visible(last.root)||!visible(last.control)){check();return;}
@@ -383,16 +394,23 @@ export function installCoachExpedienteProbe(clientId){
       !state.identity.id||state.activeArea!=='clientes'||
       target?.getAttribute('data-m26-select-client')!==clientId||
       !target.closest('.m26-shell[data-m26-role="coach"] #m26-main')||!available(target))return;
-    pending={actor:state.identity.id,at:now()};check();
+    phases.length=0;
+    pending={actor:state.identity.id,at:now()};mark('pointerdown');check();
   }
+  function onClick(event){if(pending&&event.isTrusted&&event.target?.closest?.('[data-m26-select-client]')?.getAttribute('data-m26-select-client')===clientId)mark('click-capture');}
+  function onRelease(event){if(pending&&event.isTrusted)mark('pointerup');}
+  document.addEventListener('click',onClick,true);
+  document.addEventListener('pointerup',onRelease,true);
   const observer=new MutationObserver(check);
   observer.observe(document.documentElement,{childList:true,subtree:true,attributes:true,
     attributeFilter:['class','style','hidden','inert','disabled','aria-disabled','aria-busy','aria-hidden','data-status','data-client-id']});
   document.addEventListener('pointerdown',onPointer,true);
   document.addEventListener('visibilitychange',cancel);
   globalThis.addEventListener('pagehide',cancel);
-  globalThis[key]=Object.freeze({read:()=>proof,stop(){
-    stopped=true;cancel();observer.disconnect();
+  globalThis[key]=Object.freeze({read:()=>proof,diagnostics:()=>({phases:[...phases],longTasks:[...longTasks]}),stop(){
+    stopped=true;cancel();observer.disconnect();observerTasks?.disconnect();
+    document.removeEventListener('click',onClick,true);
+    document.removeEventListener('pointerup',onRelease,true);
     document.removeEventListener('pointerdown',onPointer,true);
     document.removeEventListener('visibilitychange',cancel);
     globalThis.removeEventListener('pagehide',cancel);
@@ -432,6 +450,8 @@ async function auditCoachExpediente(page){
       }).catch(()=>[]);
       // Timing only, never the selected owner, history, body or credentials.
       console.log('WC01H_SLOW_REAL_PAINT '+Math.round(receipt.proof.elapsedMs)+'ms '+JSON.stringify(timing));
+      const diagnostics=await page.evaluate(()=>globalThis.__IBERFIT_QA_WC01H_EXPEDIENTE__?.diagnostics?.()||null).catch(()=>null);
+      console.log('WC01H_INTERACTION_DIAGNOSTICS '+JSON.stringify(diagnostics));
     }
     expect(receipt.proof?.elapsedMs,'WC01H available content or explicit history gate within 5s').toBeLessThanOrEqual(5000);
     return Object.freeze(receipt.proof);
