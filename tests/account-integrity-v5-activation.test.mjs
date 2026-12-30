@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {
   buildAccountV5Install,
+  buildAccountV5CombinedQa,
   classifyAccountV5,
   accountV5ReadbackSql,
   V5_SOURCE
@@ -109,4 +111,12 @@ test('readback checks both generations and immutable ledger',()=>{
     'v4_catalog','v5_catalog','v4_ledger',
     'v5_absent','v5_ledger','cardinality'
   ])assert.ok(sql.includes(token));
+});
+
+test('combined QA reproduces the remotely certified SQL byte for byte',()=>{
+  const sql=buildAccountV5CombinedQa({projectRef:QA});
+  assert.equal(createHash('sha256').update(sql).digest('hex'),'d6c7d2ec848bba906bf3aeecd9d8a6c6b18a1caf420376e706496dd557fb1c63');
+});
+test('combined QA refuses production and unknown targets',()=>{
+  for(const projectRef of [PROD,'unknown'])assert.throws(()=>buildAccountV5CombinedQa({projectRef}),/COMBINED_QA_CONTEXT/);
 });

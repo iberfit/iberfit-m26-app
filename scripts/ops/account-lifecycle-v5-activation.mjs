@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {
+  buildProtectedAccountInstall,
   catalogPredicate,
   ledgerCandidatePredicate
 } from './account-lifecycle-activation-evidence.mjs';
@@ -166,4 +167,29 @@ export function buildAccountV5Install({
     dryRun?'ROLLBACK;':'COMMIT;',
     ''
   ].join('\n');
+}
+
+// Exact QA prior-to-V5 rehearsal; never commits or targets production.
+export function buildAccountV5CombinedQa({projectRef,read=readDefault}={}){
+  if(projectRef!==QA)fail('COMBINED_QA_CONTEXT');
+  const v4=buildProtectedAccountInstall({projectRef:PROD,dryRun:false,read});
+  const v5=buildAccountV5Install({projectRef:QA,dryRun:true,read});
+  const env=/DO \$account_environment\$ BEGIN[\s\S]*?END \$account_environment\$;/gu;
+  if([...v4.matchAll(env)].length!==1||!v4.endsWith('COMMIT;\n')||!v5.startsWith('BEGIN;\n')||!v5.endsWith('ROLLBACK;\n'))fail('COMBINED_BOUNDARY');
+  const qaGuard=`DO $account_environment$ BEGIN
+ IF (SELECT value#>>'{}'
+     FROM public.iberfit_system_settings
+     WHERE key='environment') IS DISTINCT FROM 'QA'
+ OR (SELECT value#>>'{}'
+     FROM public.iberfit_system_settings
+     WHERE key='real_data_allowed') IS DISTINCT FROM 'false'
+ OR (SELECT value#>>'{}'
+     FROM public.iberfit_system_settings
+     WHERE key='production_blocked') IS DISTINCT FROM 'true'
+ THEN RAISE EXCEPTION 'ACCOUNT_QA_ENVIRONMENT_DRIFT';
+ END IF;
+END $account_environment$;`;
+  return v4.replace(env,()=>'\n'+qaGuard+'\n').slice(0,-'COMMIT;\n'.length)+'\n'+
+    v5.slice('BEGIN;\n'.length,-'ROLLBACK;\n'.length)+'\n'+
+    "SELECT 'ACCOUNT_QA_V4_V5_COMBINED_PASS' AS certification;\nROLLBACK;\n";
 }

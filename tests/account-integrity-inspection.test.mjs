@@ -10,7 +10,9 @@ const source=fs.readFileSync(
 const start=source.indexOf('  let operationInspectionDialog=null;');
 const end=source.indexOf('close.focus();\n    }\n  }',start);
 
-assert.ok(start>=0 && end>start);
+test('Inspector source boundaries are valid',()=>{
+  assert.ok(start>=0 && end>start);
+});
 
 const inspector=source.slice(start,end+40);
 

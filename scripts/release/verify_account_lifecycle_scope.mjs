@@ -2,6 +2,7 @@
 // No general Supabase permission, no historical data reconciliation, no Edge change.
 import {execFileSync} from 'node:child_process';
 export const ACCOUNT_PREVIOUS='a4dabe580040fa5c5fe5420e72fad24fa6c7cc76';
+export const ACCOUNT_V5_PREVIOUS='6c0cdeeabcf0c53321a8fe1f4cdfcbda5b4a4231';
 export const ACCOUNT_CERTIFIED='4e15b9229346bcfb055aab012844d1f6c1a50fd3';
 export const ACCOUNT_BLOBS=Object.freeze({
  'supabase/migrations/20261224040000_account_decommission_service_lifecycle_v1.sql':'b3148b03be001db6208e714ba8b31ba39cbd8e58',
@@ -42,7 +43,7 @@ export function validateAccountMarker(m,{sourceSha,expectedPreviousLiveSha}={}){
  m.ultimate360ReportContinuation!==true||!SHA.test(sourceSha||'')||!SHA.test(expectedPreviousLiveSha||'')||
  sourceSha===expectedPreviousLiveSha||m.sourceSha!==sourceSha||m.expectedPreviousLiveSha!==expectedPreviousLiveSha||
  ['signatureReportEdgeActivation','ultimate360ReportEdgeActivation','brand2027ReportEdgeActivation','brand2027ReportContinuation','gx350BackendActivation','postGx350StableFrontend','postGx350Continuation','wear360DormantSource','cl360QaDormantSource'].some(k=>m[k]!==undefined&&m[k]!==false)||
- (activation?expectedPreviousLiveSha!==ACCOUNT_PREVIOUS:expectedPreviousLiveSha===ACCOUNT_PREVIOUS))fail('MARKER');
+ (activation?expectedPreviousLiveSha!==(m.accountLifecycleGeneration===5?ACCOUNT_V5_PREVIOUS:ACCOUNT_PREVIOUS):expectedPreviousLiveSha===(m.accountLifecycleGeneration===5?ACCOUNT_V5_PREVIOUS:ACCOUNT_PREVIOUS)))fail('MARKER');
  return activation?'activation':'continuation';
 }
 export function verifyAccountDelta(paths,blobAtSource){
@@ -59,7 +60,28 @@ export function verifyAccountReleaseScope(m,ctx,gitRun=git){
  gitRun(['merge-base','--is-ancestor',ACCOUNT_PREVIOUS,ACCOUNT_CERTIFIED]);
  gitRun(['merge-base','--is-ancestor',ACCOUNT_CERTIFIED,sourceSha]);
  gitRun(['merge-base','--is-ancestor',expectedPreviousLiveSha,sourceSha]);
- const verifyDelta=m.accountLifecycleGeneration===5?verifyAccountV5Delta:verifyAccountDelta;
+ if(m.accountLifecycleGeneration===5){
+  gitRun(['merge-base','--is-ancestor',ACCOUNT_V5_PREVIOUS,sourceSha]);
+  const paths=Object.keys(ACCOUNT_V5_BLOBS);
+  const incremental=paths.filter(p=>!Object.hasOwn(ACCOUNT_BLOBS,p));
+  const diff=(from,to)=>gitRun(['diff','--name-only','--no-renames',from,to]).split(/\r?\n/u).filter(Boolean).filter(protectedPath);
+  const verifyPins=(sha,pins)=>{
+   for(const [p,blob] of Object.entries(pins)){
+    if(gitRun(['rev-parse',sha+':'+p])!==blob)fail('V5_PIN_DRIFT');
+   }
+  };
+  verifyPins(ACCOUNT_V5_PREVIOUS,ACCOUNT_BLOBS);
+  verifyPins(sourceSha,ACCOUNT_V5_BLOBS);
+  const changed=diff(ACCOUNT_V5_PREVIOUS,sourceSha);
+  if(changed.length!==incremental.length||incremental.some(p=>!changed.includes(p)))fail('V5_INCREMENTAL_SCOPE_DRIFT');
+  if(mode==='continuation'){
+   gitRun(['merge-base','--is-ancestor',ACCOUNT_V5_PREVIOUS,expectedPreviousLiveSha]);
+   verifyPins(expectedPreviousLiveSha,ACCOUNT_V5_BLOBS);
+   if(diff(expectedPreviousLiveSha,sourceSha).length!==0)fail('V5_CONTINUATION_DRIFT');
+  }
+  return Object.freeze({paths:Object.freeze(paths),sourceSha,ultimate360:true,continuation:true,accountLifecycle:true,backendMutationsAuthorized:false});
+ }
+ const verifyDelta=verifyAccountDelta;
  const check=sha=>verifyDelta(gitRun(['diff','--name-only','--no-renames',ACCOUNT_PREVIOUS,sha]).split(/\r?\n/u).filter(Boolean),p=>gitRun(['rev-parse',sha+':'+p]));
  if(mode==='continuation'){
   gitRun(['merge-base','--is-ancestor',ACCOUNT_CERTIFIED,expectedPreviousLiveSha]);
