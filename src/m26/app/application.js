@@ -1083,7 +1083,22 @@ export async function createM26Application({root=document.querySelector('#app'),
   function hydrate(options={}){
     return hydrationCoordinator.request(options);
   }
+  function resolveQaCoachHistoryGateStatus(state,selected){
+    const authorized=Boolean(selected)&&
+      (state?.collections?.clients||[]).some(client=>String(client.id)===selected);
+    if(!authorized)return 'unselected';
+    return qaCoachHistory.clientId===selected
+      &&['loading','error'].includes(qaCoachHistory.status)
+      ?qaCoachHistory.status:'idle';
+  }
   function renderQaCoachHistoryGate(status){
+    if(status==='unselected'){
+      return '<section class="m26-panel" data-m26-coach-history-gate data-status="unselected">'+
+        '<div class="m26-panel-heading"><div>'+
+        '<h2>Selecciona un cliente</h2>'+
+        '<p role="status">Elige un expediente activo para consultar su historial.</p>'+
+        '</div></div></section>';
+    }
     const loading=status==='loading',failed=status==='error';
     const message=loading
       ?'Consultando el expediente completo del cliente seleccionado. La navegación seguirá disponible al terminar.'
@@ -1140,9 +1155,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     const historyReady=isQaCoach&&qaCoachHistory.status==='ready'
       &&qaCoachHistory.clientId===selected;
     if(isQaCoach&&!historyReady&&!sessionUi?.draft&&!sessionUi?.execution){
-      const status=qaCoachHistory.clientId===selected
-        &&['loading','error'].includes(qaCoachHistory.status)
-        ?qaCoachHistory.status:'idle';
+      const status=resolveQaCoachHistoryGateStatus(state,selected);
       const gate=renderQaCoachHistoryGate(status);
       const area=String(shellVm?.activeArea||'');
       // An initial IRI is a baseline evaluation available in the verified
@@ -1222,9 +1235,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     // Render only its verified documents until history is loaded; no
     // longitudinal totals, approval editor, or inferred empty states.
     if(isQaCoach&&!historyReady&&String(shellVm?.activeArea||'')==='informes'){
-      const status=qaCoachHistory.clientId===selected
-        &&['loading','error'].includes(qaCoachHistory.status)
-        ?qaCoachHistory.status:'idle';
+      const status=resolveQaCoachHistoryGateStatus(state,selected);
       return renderRouteView(Object.freeze({...routeVm,initialIriOnly:true}))
         +renderQaCoachHistoryGate(status);
     }
@@ -1245,9 +1256,7 @@ export async function createM26Application({root=document.querySelector('#app'),
       ...(role==='client'&&datedPanel?{qaDatedPanel:datedPanel}:{})});
     qaStage('rc64-route-html-ready');
     if(isQaCoach&&!historyReady&&['clientes','ajustes'].includes(String(shellVm?.activeArea||''))){
-      const status=qaCoachHistory.clientId===selected
-        &&['loading','error'].includes(qaCoachHistory.status)
-        ?qaCoachHistory.status:'idle';
+      const status=resolveQaCoachHistoryGateStatus(state,selected);
       return renderQaCoachHistoryGate(status)+markup;
     }
     // The U60 date workspace is isolated from the legacy session builder.
