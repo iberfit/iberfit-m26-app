@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
+import {copyFileSync,existsSync,mkdirSync,mkdtempSync,rmSync,appendFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {dirname,join} from 'node:path';
 
 const composer = fileURLToPath(
   new URL('../scripts/ops/compose-account-integrity-sql.mjs',import.meta.url)
@@ -47,4 +50,45 @@ test('SQL composer rejects unknown contracts',()=>{
     [composer,'../../unknown.sql'],
     {stdio:'pipe'}
   ));
+});
+
+const migration = 'supabase/migrations/20261229223335_account_decommission_assignment_integrity_v5.sql';
+const historical = 'qa/sql/account_decommission_historical_v6_candidate.sql';
+const composerPath = 'scripts/ops/compose-account-integrity-sql.mjs';
+const repo = fileURLToPath(new URL('../',import.meta.url));
+
+test('retired QA candidates are composed, not maintained as duplicate SQL files',()=>{
+  for (const file of [
+    'qa/sql/account_decommission_assignment_forward_candidate.sql',
+    'qa/sql/account_decommission_assignment_repair_candidate.sql'
+  ]) {
+    assert.equal(existsSync(join(repo,file)),false);
+    assert.throws(()=>execFileSync(process.execPath,[composer,file],{stdio:'pipe'}));
+  }
+});
+
+function assertDriftRejected(t, changed, contract) {
+  const isolated = mkdtempSync(join(tmpdir(),'iberfit-composer-'));
+  t.after(()=>rmSync(isolated,{recursive:true,force:true}));
+  for (const file of [composerPath,migration,historical,contract+'.in']) {
+    const target = join(isolated,file);
+    mkdirSync(dirname(target),{recursive:true});
+    copyFileSync(join(repo,file),target);
+  }
+  appendFileSync(join(isolated,changed),'\n-- intentional test drift\n');
+  assert.throws(
+    ()=>execFileSync(process.execPath,[join(isolated,composerPath),contract],{stdio:'pipe'}),
+    error => error.status !== 0 && error.stdout.length === 0 &&
+      /SQL (source drift|contract changed)/.test(error.stderr.toString())
+  );
+}
+
+test('V5 byte drift fails closed before any SQL output',t=>{
+  assertDriftRejected(t,migration,contracts[4].file);
+});
+test('historical V6 byte drift fails closed before any SQL output',t=>{
+  assertDriftRejected(t,historical,contracts[2].file);
+});
+test('template drift fails closed before any SQL output',t=>{
+  assertDriftRejected(t,contracts[3].file+'.in',contracts[3].file);
 });
