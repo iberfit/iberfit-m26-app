@@ -79,7 +79,9 @@ export function confirmedAdherenceEvidence({appointments=[],executions=[],client
     if(!id){executionsWithoutIdentity++;continue;}
     const value={
       row,revision:revision(row),verified:verifiedExecution(row),
-      signature:sessionExecutionEvidenceSignature(row),
+      // A unique/latest revision cannot conflict with itself. Serialize full
+      // evidence only when an equal-revision alternative must be compared.
+      signature:null,
       appointmentId:stableId(field(row,'appointmentId','appointment_id')),
       sessionId:stableId(field(row,'sessionId','session_id')),
     };
@@ -88,7 +90,8 @@ export function confirmedAdherenceEvidence({appointments=[],executions=[],client
     else if(value.revision===previous.revision&&(
       previous.conflict||value.appointmentId!==previous.appointmentId||
       value.sessionId!==previous.sessionId||value.verified!==previous.verified||
-      value.signature!==previous.signature
+      (value.signature??=sessionExecutionEvidenceSignature(value.row))!==
+        (previous.signature??=sessionExecutionEvidenceSignature(previous.row))
     ))executionsById.set(id,{...value,conflict:true});
   }
   const uniqueExecutions=[...executionsById.values()]
