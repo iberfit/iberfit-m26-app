@@ -1,6 +1,6 @@
 // IBERFIT REAL TRAINING 360 · catalog-only ACTIVE PROD evidence, never a rollout grant.
-// Exact ledger refreshed after certified 2026-12-26 Account Lifecycle V4 activation.
-// The historical 228-entry ledger remains intact; five authorized entries added.
+// Exact ledger refreshed after verified 2026-12-29 Account Lifecycle V5 activation.
+// The historical 228-entry ledger remains intact; six authorized entries added.
 // Independent activation evidence confirmed candidate_ok and ledger_candidate.
 // This catalog evidence does not authorize backend promotion.
 // This read-only job rejects a missing active backend or widened ACL;
@@ -12,16 +12,16 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {HASHES as ACTIVE_BACKEND_HASHES} from '../release/verify_backend_preactivated.mjs';
 export const PROD_REF='pjhmrhejsoofmouedavw';
-export const EXACT_LEDGER_SHA256='5fa4da2cf9e4133e3e453255d52a996f7cbc78e10827066e2509486fec481495';
-export const EXACT_LEDGER_TOTAL=233;
-export const EXACT_LEDGER_LATEST='20261226033746';
+export const EXACT_LEDGER_SHA256='732355832f0e088c769fc174501a4a27bfc09ad34427d44d456a8d544c42ed49';
+export const EXACT_LEDGER_TOTAL=234;
+export const EXACT_LEDGER_LATEST='20261229223335';
 export const REQUIRED_VERSIONS=Object.freeze([
  '20260831163404','20260831164756','20260831164829','20260831170443',
  '20260901012307','20261017003320','20261025182000','20261025194000',
  '20261025203500','20261025210500','20261025223000','20261025231500',
  '20261025235500','20261104150000',
  '20261224040000','20261225150000','20261225190000',
- '20261225235959','20261226033746',
+ '20261225235959','20261226033746','20261229223335',
 ]);
 // No CTE, no RLS-protected table rows, no direct user-record query, no
 // application function calls (including public.iberfit_environment()).
