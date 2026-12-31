@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
+import {validateBaseline as validateAccessBaseline,buildLegacyDdlPlan,expectedLegacyDdlRemoval} from './foundation_data_access_inventory.mjs';
 const local=name=>readFileSync(new URL('./'+name,import.meta.url),'utf8');
 const canonicalMigration=()=>readFileSync(new URL('../../supabase/migrations/20261005235000_canary_enabled_rpc_scoped_disclosure_v1.sql',import.meta.url),'utf8');
 const sha=s=>createHash('sha256').update(s).digest('hex');
@@ -168,6 +169,48 @@ export function buildIdentityRehearsal(baseline,sql,migration,policyFixture,setu
   'SET LOCAL ROLE postgres;\n',rollback,assertSnapshot(baseline.production,'ROLLBACK'),policyGuard,
   "SELECT 'FOUNDATION_IDENTITY_EXACT_SOURCE_POLICY_MATRIX_PASS';\nRESET ROLE;\nROLLBACK;\n"].join('\n');
 }
+// Full-restored-catalog rehearsal only. No credentials, no hosted execution,
+// no COMMIT, and no canonical migration notification (the exact QA bodies
+// are already verified against the canonical migration by validateIdentityBaseline).
+export function buildFullRestoredRehearsal(baseline,sql,migration,accessBaseline,accessSql){
+ validateIdentityBaseline(baseline,sql,migration);
+ const access=validateAccessBaseline(accessBaseline,accessSql,'production');
+ const plan=buildLegacyDdlPlan(access),expected=expectedLegacyDdlRemoval(access);
+ const ident=s=>'"'+s.replaceAll('"','""')+'"';
+ const assertAccess=(snapshot,label)=>{
+   const encoded=Buffer.from(JSON.stringify(snapshot),'utf8').toString('hex');
+   return `DO $access_guard$
+DECLARE actual jsonb;
+BEGIN
+ SELECT result.inventory INTO STRICT actual FROM (
+ ${accessSql.trim().replace(/;$/u,'')}
+ ) AS result;
+ IF actual IS DISTINCT FROM pg_catalog.convert_from(pg_catalog.decode('${encoded}','hex'),'UTF8')::jsonb THEN
+   RAISE EXCEPTION 'FOUNDATION_RESTORE_ACCESS_${label}_DIVERGED';
+ END IF;
+END $access_guard$;
+`;
+ };
+ const guard=`DO $isolated_guard$
+BEGIN
+ IF current_database() IS DISTINCT FROM 'iberfit_foundation_full_rehearsal'
+    OR current_user IS DISTINCT FROM 'postgres'
+    OR pg_catalog.inet_server_addr() IS NOT NULL
+    OR current_setting('iberfit.foundation_isolated_restore',true) IS DISTINCT FROM 'true'
+    OR current_setting('server_version_num')::integer NOT BETWEEN 170000 AND 179999
+    OR (SELECT value#>>'{}' FROM public.iberfit_system_settings WHERE key='environment') IS DISTINCT FROM 'PRODUCTION'
+ THEN RAISE EXCEPTION 'FOUNDATION_FULL_RESTORE_ISOLATION_REQUIRED'; END IF;
+END $isolated_guard$;
+`;
+ const target=baseline.sources.filter(s=>changed.has(key(s))).map(s=>createSource(s,'qa')).join('\n');
+ const revokes=plan.map(p=>`REVOKE ${p.privileges.join(', ')} ON TABLE ${ident(p.schema)}.${ident(p.table)} FROM ${ident(p.role)} RESTRICT;`).join('\n');
+ return ['\\set ON_ERROR_STOP on','BEGIN ISOLATION LEVEL REPEATABLE READ;',
+   "SET LOCAL lock_timeout='5s'; SET LOCAL statement_timeout='120s';",
+   guard,assertSnapshot(baseline.production,'PROD_BASELINE'),assertAccess(access,'BASELINE'),
+   target,revokes,assertSnapshot(baseline.qa,'QA_TARGET'),assertAccess(expected,'TARGET'),
+   'ROLLBACK;', 'BEGIN TRANSACTION READ ONLY;',guard,assertSnapshot(baseline.production,'ROLLBACK'),assertAccess(access,'ROLLBACK'),
+   'ROLLBACK;', "SELECT 'FOUNDATION_FULL_RESTORED_CATALOG_ROLLBACK_PASS';"].join('\n')+'\n';
+}
 export function readIdentityBundle(){
  const baseline=JSON.parse(local('foundation_identity_authority_baseline.json')),sql=local('foundation_identity_authority_inventory.sql'),migration=canonicalMigration();
  validateIdentityBaseline(baseline,sql,migration);
@@ -175,9 +218,11 @@ export function readIdentityBundle(){
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
-   must(process.argv.length===3&&process.argv[2]==='--generate-isolated-fixture','USAGE');
+   must(process.argv.length===3&&['--generate-isolated-fixture','--generate-full-restored-rehearsal'].includes(process.argv[2]),'USAGE');
    const {baseline,sql,migration}=readIdentityBundle();
-   process.stdout.write(buildIdentityRehearsal(baseline,sql,migration,JSON.parse(local('foundation_identity_policy_fixture.json')),
+   if(process.argv[2]==='--generate-full-restored-rehearsal'){
+     process.stdout.write(buildFullRestoredRehearsal(baseline,sql,migration,JSON.parse(local('foundation_data_access_production.json')),local('foundation_data_access_inventory.sql')));
+   }else process.stdout.write(buildIdentityRehearsal(baseline,sql,migration,JSON.parse(local('foundation_identity_policy_fixture.json')),
      local('foundation_identity_fixture_setup.sql'),local('foundation_identity_fixture_before.sql'),local('foundation_identity_fixture_after.sql')));
  }catch(error){console.error(/^FOUNDATION_IDENTITY_[A-Z_]+$/u.test(error.message)?error.message:'FOUNDATION_IDENTITY_FAILED');process.exitCode=1;}
 }

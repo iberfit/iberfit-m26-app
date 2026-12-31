@@ -84,3 +84,60 @@ test('synthetic workflow reuses isolated PG17 with fresh database, no credential
  const live=read('.github/workflows/foundation-live-authority-readonly.yml');
  assert.match(live,/github\.ref_protected/u);assert.match(live,/foundation_identity_authority_contract.test.mjs/u);
 });
+
+test('QA runtime evidence is bound to exact read-only probe and dependency inventory, without overstating scope',async()=>{
+ const {readRuntimeObservation}=await import('../scripts/ops/foundation_identity_runtime_contract.mjs');
+ const r=readRuntimeObservation();
+ assert.equal(r.qaReadOnlyPass,true);
+ assert.equal(r.qaPositiveDocumentCases,1);
+ assert.equal(r.qaHttpVerified,false);
+ assert.equal(r.qaWritesVerified,false);
+ assert.equal(r.policyEdgesMatch,true);
+ assert.equal(r.completeCallGraph,false);
+ assert.equal(r.releaseCertified,false);
+ assert.equal(r.prodOnly.length,0);
+ assert.equal(r.qaOnly.length,39);
+ assert.equal(r.changed.length,21);
+});
+test('runtime evidence rejects changes, missing candidates, unsafe assertions and changed query',async()=>{
+ const {validateRuntimeObservation}=await import('../scripts/ops/foundation_identity_runtime_contract.mjs');
+ const obs=JSON.parse(read('scripts/ops/foundation_identity_runtime_observation.json'));
+ const probe=read('scripts/ops/foundation_identity_qa_readonly_probe.sql');
+ const deps=read('scripts/ops/foundation_identity_dependency_inventory.sql');
+ for(const mutate of [
+   x=>{x.qa_probe.write_verified=true;},
+   x=>{x.qa_probe.document_positive_cases=0;},
+   x=>{x.qa_probe.read_only=false;},
+   x=>{x.production_candidates[0].sha='a'.repeat(64);},
+   x=>{x.qa_candidates.pop();},
+   x=>{x.qa_dependencies.candidate_service_role=0;},
+   x=>{x.qa_dependencies.candidate_digest='a'.repeat(64);},
+ ]){
+   const copy=structuredClone(obs);mutate(copy);
+   assert.throws(()=>validateRuntimeObservation(copy,probe,deps),/FOUNDATION_RUNTIME_/);
+ }
+ assert.throws(()=>validateRuntimeObservation(obs,probe+'\n',deps),/FOUNDATION_RUNTIME_OBSERVATION/);
+ assert.throws(()=>validateRuntimeObservation(obs,probe,deps+'\n'),/FOUNDATION_RUNTIME_OBSERVATION/);
+});
+test('full catalog rehearsal is local-only, rollback-only, removes exactly 309 privileges without changing other ACLs',async()=>{
+ const {buildFullRestoredRehearsal}=await import('../scripts/ops/foundation_identity_authority_contract.mjs');
+ const access=JSON.parse(read('scripts/ops/foundation_data_access_production.json'));
+ const accessSql=read('scripts/ops/foundation_data_access_inventory.sql');
+ const generated=buildFullRestoredRehearsal(baseline,sql,migration,access,accessSql);
+ assert.match(generated,/^\\set ON_ERROR_STOP on\nBEGIN ISOLATION LEVEL REPEATABLE READ;/);
+ assert.match(generated,/current_database\(\) IS DISTINCT FROM 'iberfit_foundation_full_rehearsal'/);
+ assert.match(generated,/pg_catalog.inet_server_addr\(\) IS NOT NULL/);
+ assert.match(generated,/current_setting\('iberfit.foundation_isolated_restore',true\) IS DISTINCT FROM 'true'/);
+ assert.match(generated,/FOUNDATION_RESTORE_ACCESS_BASELINE_DIVERGED/);
+ assert.match(generated,/FOUNDATION_RESTORE_ACCESS_TARGET_DIVERGED/);
+ assert.match(generated,/FOUNDATION_RESTORE_ACCESS_ROLLBACK_DIVERGED/);
+ assert.equal((generated.match(/^DO \$restore\$/gm)||[]).length,3);
+ const revokes=[...generated.matchAll(/^REVOKE (.+) ON TABLE "public"\."[^"]+" FROM "(anon|authenticated)" RESTRICT;$/gm)];
+ assert.equal(revokes.length,103);
+ assert.equal(revokes.reduce((n,r)=>n+r[1].split(', ').length,0),309);
+ assert.equal((generated.match(/^ROLLBACK;$/gm)||[]).length,2);
+ assert.doesNotMatch(generated,/^\s*(COMMIT|NOTIFY|DROP|TRUNCATE|GRANT)\b/im);
+ assert.ok(generated.indexOf('FOUNDATION_RESTORE_ACCESS_BASELINE_DIVERGED')<generated.indexOf('DO $restore$'));
+ assert.ok(generated.indexOf('FOUNDATION_FULL_RESTORED_CATALOG_ROLLBACK_PASS')>generated.lastIndexOf('ROLLBACK;'));
+ assert.throws(()=>buildFullRestoredRehearsal(baseline,sql,migration,access,accessSql+'\n'),/DATA_ACCESS_BASELINE/);
+});
