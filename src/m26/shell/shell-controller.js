@@ -5,7 +5,7 @@ import { renderM26Shell } from './shell-render.js';
 import {setIberfitLanguage} from '../ui/i18n.js';
 import {iberfitDomainTranslate} from '../ui/i18n-domain.js';
 import {setIberfitUiLocale} from '../ui/castellano.js';
-import {updateIberfitExperiencePreference} from '../ui/preferences.js';
+import {updateIberfitExperiencePreference,resolveIberfitMotionMode,readIberfitExperiencePreferences} from '../ui/preferences.js';
 import {enhanceNativeWorkspace,openNativeAdminIntake} from '../ui/native-workspace.js';
 import {enhanceCliente360} from '../ui/client-360.js';
 import {enhanceProgressContinuity} from '../ui/progress-continuity.js';
@@ -453,6 +453,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
 
   function continuitySurface(control){
     if(control?.closest?.('.m26-settings-route'))return 'settings-route';
+    if(control?.closest?.('[data-m26-motion-preference-route]'))return 'admin-motion-route';
     if(control?.closest?.('details.m26-settings-menu'))return 'settings-popover';
     return 'shell';
   }
@@ -473,6 +474,8 @@ export function createShellController({ root, store, renderRoute = () => '', get
     const surfaceRoot=
       snapshot.surface==='settings-route'
         ?root.querySelector?.('.m26-settings-route')
+        :snapshot.surface==='admin-motion-route'
+          ?root.querySelector?.('[data-m26-motion-preference-route]')
         :snapshot.surface==='settings-popover'
           ?root.querySelector?.('details.m26-settings-menu')
           :root;
@@ -1274,7 +1277,7 @@ export function createShellController({ root, store, renderRoute = () => '', get
               markQaShellStage('route-microtask-tail',decision.area);
           });
         },
-        {documentLike,windowLike,forceSync:String(current.identity?.role||'')==='coach'},
+        {documentLike,windowLike,forceSync:String(current.identity?.role||'')==='coach'||resolveIberfitMotionMode(current.identity?.role,readIberfitExperiencePreferences(current.identity?.id).motionMode)!=='expressive'},
       );
       // A touch-initiated click must finish dispatching before the shell can
       // replace its own navigation button. A microtask render during click

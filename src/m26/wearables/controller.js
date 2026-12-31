@@ -801,6 +801,44 @@ function renderWorkoutDaysWithOverlap(document,rows,beforeStartedAt,overlaps){
 }
 
 // A local filter of the authorized page; no additional fetch, writes or stored health cache.
+// A second representation of the existing local date filter: it displays
+// counts of visible records (not unique workouts) and never makes a request.
+// All dynamic information is textContent, and controls remain mounted.
+export function renderConnected360PageDayRail(document,rows,dates,onSelect){
+  const element=document.createElement('details');
+  element.className='m26-activity-page-timeline';
+  const summary=document.createElement('summary');
+  summary.textContent='Cronología de esta página';
+  const note=document.createElement('p');
+  note.className='m26-data-footnote';
+  note.textContent='Registros de la página cargada, no un historial completo. Las fuentes no se suman como sesiones únicas.';
+  const group=document.createElement('div');
+  group.className='m26-activity-day-rail';
+  group.setAttribute('role','group');group.setAttribute('aria-label','Fechas en esta página');
+  const buttons=[];
+  const add=(key,label)=>{
+    const button=document.createElement('button');button.type='button';
+    button.dataset.activityPageDay=key;
+    const value=document.createElement('strong');
+    const caption=document.createElement('span');caption.textContent=label;
+    button.append(caption,value);group.append(button);
+    button.addEventListener('click',()=>onSelect(key));
+    buttons.push({button,value,key,label});
+  };
+  add('','Todas');
+  for(const item of dates)add(item.dayKey,item.dayKey.slice(8,10)+'/'+item.dayKey.slice(5,7)+'/'+item.dayKey.slice(0,4));
+  element.append(summary,note,group);
+  return {element,refresh({filter='',source='',day=''}={}){
+    // <=30 source rows due to the existing page contract. Date validation
+    // and source rules are the same functions that render the actual rows.
+    for(const {button,value,key,label} of buttons){
+      const count=connected360FilterActivityRows(rows,filter,source,key).length;
+      value.textContent=String(count);
+      button.setAttribute('aria-pressed',String(key===day));
+      button.setAttribute('aria-label',label+' · '+count+' registros');
+    }
+  }};
+}
 export function renderActivityJournalPage(document,rows,beforeStartedAt=null,{day:fixedDay='',allowDateFilter=true,overlapRows=rows}={}){
   const content=document.createElement('section');
   content.className='m26-activity-journal';
@@ -815,7 +853,7 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null,{da
   if(overlapRows!==rows)for(const row of connected360ActivityOverlapRows(overlapRows))overlaps.add(row);
   const reset=document.createElement('button');
   reset.type='button';reset.className='m26-activity-reset';reset.textContent='Quitar filtros';
-  let originField=null,dateField=null;
+  let originField=null,dateField=null,dayRail=null;
   const filterableRows=fixedDay?connected360FilterActivityRows(rows,'','',fixedDay):rows;
   const sources=[
     ['iberfit','Entrenamiento IBERFIT confirmado'],
@@ -848,6 +886,7 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null,{da
       ?'Registros visibles: '+visible.length+' / '+total
       :total?'No hay registros con estos filtros en esta página.':'No hay registros en esta página.';
     reset.disabled=!source&&!filter&&day===fixedDay;
+    dayRail?.refresh({filter,source,day});
   };
   let activityField=null;
   const refreshActivityOptions=()=>{
@@ -880,6 +919,12 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null,{da
     dateField=createFilter('Fecha en esta página');
     options(dateField.select,dates.map(group=>[group.dayKey,group.dayKey.slice(8,10)+'/'+group.dayKey.slice(5,7)+'/'+group.dayKey.slice(0,4)]),'Todas las fechas de esta página');
     dateField.select.addEventListener('change',()=>{day=dateField.select.value;render();});
+    // Exact dates in the currently loaded owner page only. The native
+    // select stays available; the visual rail adds per-day record counts
+    // and shares the same filter, so it cannot broaden authorization.
+    dayRail=renderConnected360PageDayRail(document,rows,dates,selected=>{
+      day=selected;dateField.select.value=selected;render();
+    });
   }
   if(controls.childNodes.length){
     reset.addEventListener('click',()=>{
@@ -890,6 +935,7 @@ export function renderActivityJournalPage(document,rows,beforeStartedAt=null,{da
     });
     controls.append(reset);content.append(controls);
   }
+  if(dayRail)content.append(dayRail.element);
   if(overlaps.size){
     const notice=document.createElement('p');
     notice.className='m26-notice';notice.dataset.activityOverlapNotice='true';

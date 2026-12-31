@@ -22,7 +22,10 @@ import {clientWearableActivation} from '../wearables/activation-experience.js';
 import {renderClientTodayHealth,renderClientTodayActivity} from '../wearables/client-health-snapshot.js';
 import {renderClientDayContext} from '../experience/client-day-context.js';
 import {buildCoachSessionReviewCues,classifyPreparationCheckin} from '../intelligence/session-adjustment-cues.js';
+import {renderPreparedSessionOutline} from '../intelligence/prepared-session-outline.js';
 import {renderPeriodizationBoard,renderClientCycleGoal} from '../planning/periodization-workbench.js';
+import {renderCoachPlanFinder} from '../planning/coach-plan-finder.js';
+export {hydrateCoachPlanningBatchOnToggle} from '../planning/coach-plan-finder.js';
 import {GOAL_UNITS,goalMeasurementFormFields} from '../planning/goal-measurement.js';
 import {renderExerciseLibraryGroups,renderExerciseMediaCredit} from '../library/exercise-media-ui.js';
 import {iriProtocolsForStep} from '../workflows/iri-protocol-catalog.js';
@@ -36,6 +39,7 @@ import {renderAthleticClientEvidence} from '../design/athletic-client-evidence.j
 import {renderPosthogConsentPanel} from '../analytics/posthog-manual.js';
 import {iberfitSurfaceTranslate} from '../ui/i18n-surface.js';
 import {getIberfitLanguage,getIberfitLocale} from '../ui/i18n.js';
+import {renderMotionPreferenceControl} from '../ui/motion-preference-ui.js';
 import {professionalAccessTone,professionalServiceTone} from '../ui/professional-status-tone.js';
 function escapeHtml(value) {
   return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
@@ -323,9 +327,14 @@ function renderCoachHoyRoute(vm) {
   const todayAppointment=todayAgenda.next;
   const upcomingAppointment=todayAgenda.nextOutsideToday;
 
+  const clientsById=new Map();
+  for(const item of clients){
+    const id=String(item?.id||'').trim();
+    if(!clientsById.has(id))clientsById.set(id,item);
+  }
   const appointmentClient=(appointment)=>{
     const clientId=String(appointment?.clientId||'').trim();
-    return clients.find((item)=>String(item?.id||'').trim()===clientId)||null;
+    return clientsById.get(clientId)||null;
   };
 
   const portfolio=coachHomePortfolioEvidence(cockpit);
@@ -654,11 +663,12 @@ export function renderClientWeekRail(upcoming,now=new Date(),{language=getIberfi
     const key=dateKey(item),current=key===todayKey,confirmed=known.has(key);
     const aria=[current?tx('Hoy'):null,fullDay.format(item),confirmed?tx('Cita confirmada próxima'):null].filter(Boolean).join(', ');
     const dayLabel=language==='es'?initials[i]:shortDay.format(item).replace(/\.$/u,'');
-    return `<li class="m26-client-week-day${current?' is-today':''}${confirmed?' has-confirmed':''}" data-day="${key}" data-date-status="${confirmed?'confirmed':'not-shown'}"${current?' aria-current="date"':''} aria-label="${escapeHtml(aria)}"><span aria-hidden="true">${escapeHtml(dayLabel)}</span><strong><time datetime="${key}">${item.getUTCDate()}</time></strong><i aria-hidden="true"></i></li>`;
+    const detail=[fullDay.format(item),confirmed?tx('Cita confirmada próxima'):tx('No se muestra una cita confirmada para este día.')].join(' · ');
+    return `<li class="m26-client-week-day${current?' is-today':''}${confirmed?' has-confirmed':''}" data-day="${key}" data-date-status="${confirmed?'confirmed':'not-shown'}"${current?' aria-current="date"':''} aria-label="${escapeHtml(aria)}"><button class="m26-client-week-day-control" type="button" data-week-day-select="${key}" data-week-day-summary="${escapeHtml(detail)}" aria-label="${escapeHtml(aria)}" aria-pressed="${current}"><span aria-hidden="true">${escapeHtml(dayLabel)}</span><strong><time datetime="${key}">${item.getUTCDate()}</time></strong><i aria-hidden="true"></i></button></li>`;
   }).join('');
   return `<section class="m26-client-week-rail" data-client-week-rail data-week-confirmed-count="${confirmedDays}" aria-labelledby="m26-client-week-heading">
     <header class="m26-client-week-head"><div><p class="m26-eyebrow">${escapeHtml(tx('TU SEMANA · AGENDA'))}</p><h2 id="m26-client-week-heading">${escapeHtml(tx('Semana del'))} ${escapeHtml(title)}</h2></div><button type="button" data-m26-area="planificacion" aria-label="${escapeHtml(tx('Ver planificación semanal'))}">${escapeHtml(tx('Ver mi plan'))}<span aria-hidden="true">↗</span></button></header>
-    <ol class="m26-client-week-days" aria-label="${escapeHtml(tx('Semana de lunes a domingo'))}">${cells}</ol>
+    <m26-client-week-explorer><ol class="m26-client-week-days" aria-label="${escapeHtml(tx('Semana de lunes a domingo'))}">${cells}</ol><p class="m26-client-week-readout" data-week-day-readout role="status" aria-atomic="true">${escapeHtml([fullDay.format(today),known.has(todayKey)?tx('Cita confirmada próxima'):tx('No se muestra una cita confirmada para este día.')].join(' · '))}</p></m26-client-week-explorer>
     <div class="m26-client-week-note"><span>${confirmedDays?`<i aria-hidden="true"></i>${escapeHtml(tx('Citas confirmadas esta semana'))}`:escapeHtml(tx('No se muestran próximas citas confirmadas esta semana'))}</span><small>${escapeHtml(tx('La planificación completa está en tu plan.'))}</small></div>
   </section>`;
 }
@@ -4315,7 +4325,7 @@ function clientContentCard(item,entity,{canStartSession=true}={}){
     :'';
   return `<article class="m26-client-content-card" ${entity==='report'?'data-m44-pdf-card':''} data-client-content="${escapeHtml(entity)}" data-client-session-executable="${executable?'true':'false'}"><div><p class="m26-eyebrow">${escapeHtml(view.eyebrow||'IBERFIT')}</p><h3>${escapeHtml(view.title||item.title||'Contenido IBERFIT')}</h3>${clientContentBody(view)}</div>${sessionAction}${reportAction}</article>`;
 }
-function publicationCard(item,entity){
+function publicationCard(item,entity,{finder=false}={}){
   const actions=item?.publication?.actions||[];
   const previewLabel=entity==='report'?'Revisar vista previa del informe':'Así lo verá el cliente · ver vista previa';
   const preview=`<details class="m26-publication-preview" data-publication-preview-details><summary>${previewLabel}</summary><div class="m26-publication-preview-content"><p class="m26-eyebrow">Contenido completo que recibirá el cliente</p><h4>${escapeHtml(item.clientContent?.title||item.title||'Contenido IBERFIT')}</h4>${clientContentBody(item.clientContent,{preview:true})}</div></details>`;
@@ -4344,7 +4354,7 @@ function publicationCard(item,entity){
     ?`<section class="m26-pdf-history" aria-label="Versiones de informes emitidos"><button type="button" data-workflow-action="show-issued-evolution-history" data-entity-id="${escapeHtml(item.id||'')}">Consultar versiones PDF</button><div data-m44-pdf-history aria-live="polite"></div></section>`
     :'';
   const reuse=entity==='session'?`<div class="m26-inline-actions"><button type="button" data-workflow-action="reuse-session" data-entity-id="${escapeHtml(item.id||'')}">Reutilizar como borrador</button><small>Crea una copia independiente; la sesión original permanece intacta.</small>${item.publication?.status==='published'&&item.publication.visibleToClient!==false&&Array.isArray(item.body?.blocks)&&item.body.blocks.length&&['published','publicado','publicada'].includes(String(item.statusRaw||'').toLowerCase())?`<button type="button" data-workflow-action="download-session-pdf" data-entity-id="${escapeHtml(item.id||'')}">Descargar sesión en PDF</button><small>Incluye las indicaciones previstas. Revisa el PDF antes de compartirlo.</small>`:''}</div>`:'';
-  return `<article class="m26-publication-card" ${entity==='report'?'data-m44-pdf-card':''} data-publication-card><div class="m26-publication-card-main"><div><p class="m26-eyebrow">${escapeHtml(item.plannedDateLabel||item.dateLabel||'IBERFIT')}</p><h3>${escapeHtml(item.title||'Contenido IBERFIT')}</h3><p>${escapeHtml(publicationVisibilityCopy(item))}</p></div>${badge(item.publication?.statusLabel||item.status||'Sin estado',publicationTone(item.publication?.status))}</div>${preview}${reuse}${issued}${pdfHistory}${controls}${withdrawal}</article>`;
+  return `<article class="m26-publication-card" ${entity==='report'?'data-m44-pdf-card':''} data-publication-card${finder?` data-plan-finder-record data-plan-finder-state="${escapeHtml(item.publication?.status||"unknown")}" data-plan-finder-date="${escapeHtml(item.scheduledDateAt||item.date||item.clientContent?.dateRange||"")}"`:""}><div class="m26-publication-card-main"><div><p class="m26-eyebrow">${escapeHtml(item.plannedDateLabel||item.dateLabel||'IBERFIT')}</p><h3>${escapeHtml(item.title||'Contenido IBERFIT')}</h3><p>${escapeHtml(publicationVisibilityCopy(item))}</p></div>${badge(item.publication?.statusLabel||item.status||'Sin estado',publicationTone(item.publication?.status))}</div>${preview}${reuse}${issued}${pdfHistory}${controls}${withdrawal}</article>`;
 }
 
 /* SIGNATURE Coach · A visible working set, then all previous sessions grouped
@@ -4366,7 +4376,7 @@ export function renderCoachPlanningSessionsProgressive(items=[],entity='session'
     :items;
   const visible=active.slice(0,COACH_PLANNING_VISIBLE_SESSIONS)
     .map((item,index)=>{
-      const card=publicationCard(item,entity);
+      const card=publicationCard(item,entity,{finder:true});
       if(index<COACH_PLANNING_FOCUS_SESSIONS)return card;
       return `<details class="m26-coach-planning-compact" data-coach-planning-compact>
         <summary><span class="m26-coach-planning-compact-title"><small>${escapeHtml(item.plannedDateLabel||item.dateLabel||'IBERFIT')}</small><strong>${escapeHtml(item.title||'Contenido IBERFIT')}</strong></span>
@@ -4375,7 +4385,7 @@ export function renderCoachPlanningSessionsProgressive(items=[],entity='session'
       </details>`;
     }).join('');
   const remaining=active.slice(COACH_PLANNING_VISIBLE_SESSIONS);
-  if(!remaining.length&&!retired.length)return `<div class="m26-stack">${visible}</div>`;
+  if(!remaining.length&&!retired.length)return `<div class="m26-stack" data-plan-finder-scope>${renderCoachPlanFinder(entity,items.length)}${visible}</div>`;
   const groups=[];
   const noun=entity==='planning'?'ciclos':'sesiones';
   const groupNoun=entity==='planning'?'Ciclos':'Sesiones';
@@ -4386,7 +4396,7 @@ export function renderCoachPlanningSessionsProgressive(items=[],entity='session'
     groups.push(`<details class="m26-coach-planning-batch" data-coach-planning-batch data-coach-archive-size="${slice.length}">
       <summary>${groupNoun} ${from}–${to}<span aria-hidden="true">+</span></summary>
       <div class="m26-stack" data-coach-planning-content></div>
-      <template data-coach-planning-template>${slice.map(item=>publicationCard(item,entity)).join('')}</template>
+      <template data-coach-planning-template>${slice.map(item=>publicationCard(item,entity,{finder:true})).join('')}</template>
     </details>`);
   }
   const archive=remaining.length?`<details class="m26-coach-planning-archive" data-coach-planning-archive>
@@ -4401,7 +4411,7 @@ export function renderCoachPlanningSessionsProgressive(items=[],entity='session'
     retiredGroups.push(`<details class="m26-coach-planning-batch" data-coach-planning-batch data-coach-archive-size="${slice.length}">
       <summary>Retirados ${offset+1}–${offset+slice.length}<span aria-hidden="true">+</span></summary>
       <div class="m26-stack" data-coach-planning-content></div>
-      <template data-coach-planning-template>${slice.map(item=>publicationCard(item,entity)).join('')}</template>
+      <template data-coach-planning-template>${slice.map(item=>publicationCard(item,entity,{finder:true})).join('')}</template>
     </details>`);
   }
   const retiredHistory=retired.length?`<details class="m26-coach-planning-archive" data-coach-planning-retired>
@@ -4410,8 +4420,8 @@ export function renderCoachPlanningSessionsProgressive(items=[],entity='session'
       <div class="m26-coach-planning-archive-groups">${retiredGroups.join('')}</div>
     </details>`:'';
   const empty=active.length?'':'<p class="m26-field-help" data-coach-planning-no-active>Sin entrenamientos activos en este plan. Los retirados siguen disponibles en el historial.</p>';
-  return `<div class="m26-stack m26-coach-planning-progressive" data-coach-planning-progressive data-coach-planning-entity="${entity}" data-coach-planning-total="${items.length}">
-    ${visible}${empty}${archive}${retiredHistory}
+  return `<div class="m26-stack m26-coach-planning-progressive" data-coach-planning-progressive data-coach-planning-entity="${entity}" data-coach-planning-total="${items.length}" data-plan-finder-scope>
+    ${renderCoachPlanFinder(entity,items.length)}${visible}${empty}${archive}${retiredHistory}
   </div>`;
 }
 // Inert HTML templates keep hundreds of historical publication controls out of
@@ -4419,17 +4429,6 @@ export function renderCoachPlanningSessionsProgressive(items=[],entity='session'
 // continues to work with keyboard, touch and screen readers; the existing
 // delegated publication actions attach when the exact original cards mount.
 // No history, metadata, authorization or server operation is discarded.
-export function hydrateCoachPlanningBatchOnToggle(event){
-  const batch=event?.target;
-  if(batch?.tagName!=='DETAILS'||batch?.open!==true||
-     !batch.hasAttribute?.('data-coach-planning-batch'))return false;
-  const template=batch.querySelector?.(':scope > template[data-coach-planning-template]');
-  const mount=batch.querySelector?.(':scope > [data-coach-planning-content]');
-  if(!template?.content||!mount)return false;
-  mount.append(template.content);
-  template.remove();
-  return true;
-}
 
 function publicationList(items,entity,emptyTitle,{clientView=false,canStartSession=true,coachPlanning=false}={}){
   if(!items?.length)return emptyState(emptyTitle,clientView
@@ -5020,7 +5019,7 @@ function renderNextSessionPlanEvidence(last){
     ' series · Ejecución: '+escapeHtml(facts.executionSets)+
     ' series. Solo resultados confirmados; los datos ausentes no cuentan como realizados.</small></div>';
 }
-function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',publishedSessions=[],contextOnly=false}={}){
+function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',publishedSessions=[],contextOnly=false,preparedScopeVerified=false}={}){
   if(!prep)return '';
   const appointment=prep.appointment;
   const session=prep.session||{};
@@ -5101,6 +5100,7 @@ function renderNextSessionPreparation(prep,{canStartSession=true,role='coach',pu
       ${prep.reviewRequired?'':'<button type="button" data-m26-area="expediente">Abrir expediente completo</button>'}
       ${!contextOnly&&canStartSession&&canReusePrepared?`<button type="button" data-workflow-action="start-published-session" data-entity-id="${escapeHtml(session.id)}">Comenzar entrenamiento preparado</button>`:''}
     </div>
+    ${isCoach&&preparedScopeVerified?(prep.preparedOutline===null&&session.id?'<p class="m26-field-help" data-coach-outline-unverified>No se pudo verificar la estructura de la sesión preparada. Consulta la prescripción original.</p>':renderPreparedSessionOutline(prep.preparedOutline)):''}
     <div class="m26-next-session-grid">
       <article class="m26-next-session-card">
         <div class="m26-next-session-card-head"><div><p class="m26-eyebrow">Bienestar</p><h3>Último registro de bienestar</h3></div><small>${escapeHtml(nextSessionPrepDate(prep.progress.latestCheckinAt))}</small></div>
@@ -5166,7 +5166,7 @@ export function renderSessionsRoute(vm){
   const primary=vm.canBuild
     ?`<div class="m26-inline-actions"><button type="button" data-workflow-action="open-session-builder">Continuar o crear sesión</button>${directStart}</div>`
     :directStart;
-  const prep=!isClient?renderNextSessionPreparation(vm.nextSessionPreparation,{canStartSession:serviceActive,role:vm.role,publishedSessions:vm.sessions}):'';
+  const prep=!isClient?renderNextSessionPreparation(vm.nextSessionPreparation,{canStartSession:serviceActive,role:vm.role,publishedSessions:vm.sessions,preparedScopeVerified:vm.role==='coach'&&Boolean(vm.clientId)&&vm.clientId===vm.nextSessionPreparation?.clientId}):'';
   const pausedNotice=!serviceActive?'<section class="m26-notice is-warning" role="status"><strong>Entrenamiento en pausa</strong><p>Puedes consultar planificación, historial y contexto. Reanuda el servicio antes de iniciar una nueva sesión.</p></section>':'';
   const coachStartReadiness=!isClient&&serviceActive&&!mayStartDirectly
     ?`<section class="m26-coach-start-readiness" role="status" data-coach-start-readiness>
@@ -5426,8 +5426,8 @@ export function renderSettingsRoute(vm){
         <section class="m26-settings-section" id="m26-settings-experience">
           <header>
             <p class="m26-eyebrow">Experiencia</p>
-            <h3>Idioma y formato</h3>
-            <p>Dos preferencias sencillas para que la interfaz y los formatos se adapten a ti.</p>
+            <h3>Idioma, formato y movimiento</h3>
+            <p>Adapta la interfaz y los formatos a tu forma de usar IBERFIT.</p>
           </header>
           <div class="m26-settings-field-grid">
             <label>
@@ -5440,6 +5440,7 @@ export function renderSettingsRoute(vm){
               <select data-m26-ui-locale data-m26-language>${localeOptions}</select>
               <small>Cambia fechas y números, no el idioma de los textos.</small>
             </label>
+            ${renderMotionPreferenceControl(preferences.motionMode,{language:vm.language})}
           </div>
           ${plannedLanguages?`<div class="m26-settings-coming-soon"><span>Idiomas previstos</span><div>${plannedLanguages}</div></div>`:''}
         </section>
@@ -5627,7 +5628,7 @@ export function renderCoachSessionPreparationContext(vm){
   const owner=String(vm?.clientId||'').trim();
   if(vm?.kind!=='sesion'||vm.role!=='coach'||vm.rc39?.role!=='coach'||!owner||
     String(prep?.clientId||'').trim()!==owner||prep?.kind!=='next-session-preparation')return '';
-  return renderNextSessionPreparation(prep,{role:'coach',canStartSession:false,contextOnly:true});
+  return renderNextSessionPreparation(prep,{role:'coach',canStartSession:false,contextOnly:true,preparedScopeVerified:true});
 }
 function renderRouteContent(vm) {
   const admin=renderAdminRoute(vm);

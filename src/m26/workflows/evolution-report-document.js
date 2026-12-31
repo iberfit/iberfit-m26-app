@@ -426,7 +426,7 @@ export function buildEvolutionReportHtml({report,clientName='Cliente IBERFIT',co
     }
   }
   for(let i=0;i<technicalPages.length;i++){const p=technicalPages[i];pages.push(page(decisionEnd+i+1,total,'ANEXO TÉCNICO PRIVADO',p.title,p.inner));}
-  return '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>Vista previa IBERFIT · '+esc(name)+'</title><link rel="stylesheet" href="'+esc(stylesheetHref)+'" data-m44-report-css></head><body class="'+(clientView?'m44-audience-client':'m44-audience-internal')+'"><nav class="m44-toolbar" aria-label="Acciones de la vista previa"><span data-m44-print-status role="status" aria-live="polite">Verificando diseño A4…</span><button type="button" data-m44-print disabled>Imprimir o guardar como PDF</button><button type="button" data-m44-close>Cerrar</button></nav><main aria-label="Informe de evolución">'+pages.join('')+'</main></body></html>';
+  return '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>Vista previa IBERFIT · '+esc(name)+'</title><link rel="stylesheet" href="'+esc(stylesheetHref)+'" data-m44-report-css></head><body class="'+(clientView?'m44-audience-client':'m44-audience-internal')+'"><nav class="m44-toolbar" aria-label="Acciones de la vista previa"><div class="m44-page-navigation" data-m44-page-navigation hidden><button type="button" data-m44-page-previous aria-label="Página anterior">Anterior</button><label><select data-m44-page-select aria-label="Ir a la página del informe"></select></label><button type="button" data-m44-page-next aria-label="Página siguiente">Siguiente</button></div><span data-m44-print-status role="status" aria-live="polite">Verificando diseño A4…</span><button type="button" data-m44-print disabled>Imprimir o guardar como PDF</button><button type="button" data-m44-close>Cerrar</button></nav><main aria-label="Informe de evolución">'+pages.join('')+'</main></body></html>';
 }
 function pageOverflow(doc){
   const pages=[...doc.querySelectorAll('.m44-sheet')];
@@ -492,6 +492,58 @@ async function verifyA4Layout(doc,popup,scope){
     return hasA4Geometry(target)&&!pageOverflow(target);
   }finally{frame.remove();}
 }
+// A preview-only navigator. It never modifies report evidence, sheets or the A4 print gate.
+export function reportPageAtViewport(count,topAt,threshold){
+  if(!Number.isSafeInteger(count)||count<1||!Number.isFinite(threshold))return 0;
+  let low=0,high=count-1;
+  while(low<high){
+    const mid=Math.ceil((low+high)/2);
+    if(topAt(mid)<=threshold)low=mid;else high=mid-1;
+  }
+  return low;
+}
+export function installEvolutionReportPageNavigation(doc,popup){
+  const wrap=doc.querySelector('[data-m44-page-navigation]');
+  const toolbar=doc.querySelector('.m44-toolbar');
+  const sheets=[...doc.querySelectorAll('.m44-sheet')];
+  if(!wrap||!toolbar||sheets.length<2||typeof popup.requestAnimationFrame!=='function')return false;
+  const select=wrap.querySelector('[data-m44-page-select]');
+  const previous=wrap.querySelector('[data-m44-page-previous]');
+  const next=wrap.querySelector('[data-m44-page-next]');
+  if(!select||!previous||!next)return false;
+  const options=sheets.map((sheet,i)=>{
+    const option=doc.createElement('option');
+    option.value=String(i);
+    const title=i===0?'Portada':sheet.querySelector('.m44-page-head h2')?.textContent?.trim()||'Informe';
+    option.textContent=(i+1)+' / '+sheets.length+' · '+title;
+    return option;
+  });
+  select.replaceChildren(...options);
+  let current=0,frame=null;
+  const sync=index=>{
+    current=index;select.value=String(index);
+    previous.disabled=index===0;next.disabled=index===sheets.length-1;
+  };
+  const measure=()=>{frame=null;sync(reportPageAtViewport(sheets.length,index=>sheets[index].getBoundingClientRect().top,toolbar.getBoundingClientRect().bottom+24));};
+  const schedule=()=>{if(frame===null)frame=popup.requestAnimationFrame(measure);};
+  const go=index=>{
+    if(!Number.isSafeInteger(index)||index<0||index>=sheets.length)return;
+    sync(index);
+    const top=sheets[index].getBoundingClientRect().top+popup.scrollY-toolbar.getBoundingClientRect().height-12;
+    popup.scrollTo({top:Math.max(0,top),behavior:'auto'});
+  };
+  select.addEventListener('change',()=>go(Number(select.value)));
+  previous.addEventListener('click',()=>{go(current-1);if(previous.disabled)select.focus({preventScroll:true});});
+  next.addEventListener('click',()=>{go(current+1);if(next.disabled)select.focus({preventScroll:true});});
+  popup.addEventListener('scroll',schedule,{passive:true});
+  popup.addEventListener('resize',schedule,{passive:true});
+  popup.addEventListener('pagehide',()=>{
+    popup.removeEventListener('scroll',schedule);popup.removeEventListener('resize',schedule);
+    if(frame!==null)popup.cancelAnimationFrame?.(frame);
+  },{once:true});
+  sync(0);wrap.hidden=false;schedule();
+  return true;
+}
 export function openEvolutionReportPreview({report,clientName,coachName,publicationStatus='draft',audience='internal',technicalDetail=null,scope=globalThis}={}){
   const origin=String(scope.location?.origin||'');
   if(!/^https?:\/\/[^/]+$/i.test(origin))throw new Error('M44_REPORT_PREVIEW_ORIGIN_REQUIRED');
@@ -507,6 +559,8 @@ export function openEvolutionReportPreview({report,clientName,coachName,publicat
     const close=doc.querySelector('[data-m44-close]');
     const status=doc.querySelector('[data-m44-print-status]');
     const stylesheet=doc.querySelector('[data-m44-report-css]');
+    // Navigation is optional: failure must not affect reading or printing safeguards.
+    try{installEvolutionReportPageNavigation(doc,popup);}catch{}
     let ready=false;
     const finish=async()=>{
       await Promise.race([doc.fonts?.ready||Promise.resolve(),new Promise((resolve)=>scope.setTimeout(resolve,3000))]);

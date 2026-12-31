@@ -423,6 +423,6 @@ export function createAdminRouteViewModel(base,shellVm,state){const role=String(
     });
     return Object.freeze({...common,kind:'admin-auditoria',events,auditTimeline});
   }
-  if(area==='admin-configuracion')return Object.freeze({...common,kind:'admin-configuracion',canManage:adminCan(state.admin,ADMIN_CAPABILITIES.ORGANIZATION_SETTINGS_MANAGE)});
+  if(area==='admin-configuracion')return Object.freeze({...common,kind:'admin-configuracion',experiencePreferences:readIberfitExperiencePreferences(common.currentUserId),canManage:adminCan(state.admin,ADMIN_CAPABILITIES.ORGANIZATION_SETTINGS_MANAGE)});
   return Object.freeze({...common,kind:'admin-forbidden'});
 }

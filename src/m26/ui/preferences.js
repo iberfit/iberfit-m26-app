@@ -3,9 +3,16 @@ export const IBERFIT_EXPERIENCE_PREFERENCES_VERSION=1;
 
 const STORAGE_PREFIX='iberfit:m26:experience-preferences:v1:';
 const SOCIAL_AUDIENCES=new Set(['private','coach']);
+export const IBERFIT_MOTION_MODES=Object.freeze(['auto','expressive','operational','quiet']);
+
+export function resolveIberfitMotionMode(role,preference='auto'){
+  if(IBERFIT_MOTION_MODES.includes(preference)&&preference!=='auto')return preference;
+  return role==='client'?'expressive':'operational';
+}
 
 const DEFAULTS=Object.freeze({
   version:IBERFIT_EXPERIENCE_PREFERENCES_VERSION,
+  motionMode:'auto',
   social:Object.freeze({
     sharingEnabled:false,
     audience:'private',
@@ -25,6 +32,7 @@ const DEFAULTS=Object.freeze({
 function cloneDefaults(){
   return {
     version:DEFAULTS.version,
+    motionMode:DEFAULTS.motionMode,
     social:{...DEFAULTS.social},
     notifications:{...DEFAULTS.notifications},
   };
@@ -79,6 +87,7 @@ export function normalizeIberfitExperiencePreferences(value){
 
   return Object.freeze({
     version:IBERFIT_EXPERIENCE_PREFERENCES_VERSION,
+    motionMode:IBERFIT_MOTION_MODES.includes(source.motionMode)?source.motionMode:'auto',
     social:Object.freeze({
       sharingEnabled:boolean(social.sharingEnabled),
       audience,
@@ -137,6 +146,7 @@ export function updateIberfitExperiencePreference(
   const current=readIberfitExperiencePreferences(scope);
   const next={
     version:current.version,
+    motionMode:current.motionMode,
     social:{...current.social},
     notifications:{...current.notifications},
   };
@@ -144,6 +154,10 @@ export function updateIberfitExperiencePreference(
   const key=String(path||'').trim();
 
   switch(key){
+    case 'motionMode':
+      if(!IBERFIT_MOTION_MODES.includes(value))throw new Error('M26_MOTION_MODE_UNSUPPORTED');
+      next.motionMode=value;
+      break;
     case 'social.sharingEnabled':
       next.social.sharingEnabled=Boolean(value);
       if(!next.social.sharingEnabled){

@@ -1,3 +1,4 @@
+import {buildPreparedSessionOutline} from './prepared-session-outline.js';
 import {unambiguousTrainingRecordOwner} from '../domain/training-operational-truth.js';
 import {computeProgressSummary,confirmedCheckinRecordsForClient,confirmedCheckinDate,checkinValues} from '../engagement/progress-engine.js';
 import {confirmedScheduledCompletion,reusableConfirmedSummary,adherenceDecisionContext} from '../engagement/progress-continuity.js';
@@ -508,7 +509,7 @@ function preparationDecisionContinuity(outcomes,clientId,appointment,now){
     recentCount,recent:Object.freeze(recent),excludedClosedCount,
     unverifiedCount:outcomes.conflictCount+outcomes.unconfirmedCount});
 }
-export function buildNextSessionPreparation(state,clientId,{now=new Date(),exerciseName=null,summary=null,authorizedCoachDays=null}={}){
+export function buildNextSessionPreparation(state,clientId,{now=new Date(),exerciseName=null,exerciseEquipment=null,summary=null,authorizedCoachDays=null}={}){
   const safeClientId=String(clientId||'').trim();
   if(!safeClientId)return null;
   // Reuse only the same-owner, same-window projection from this render.
@@ -583,6 +584,7 @@ export function buildNextSessionPreparation(state,clientId,{now=new Date(),exerc
       startable:sessionStartable,
       source:sessionSource,
     }),
+    ...(state?.identity?.role==='coach'?{preparedOutline:buildPreparedSessionOutline(session,{clientId:safeClientId,exerciseName,exerciseEquipment})}:{}),
     appointment:appointment?Object.freeze({
       id:idOf(appointment)||null,
       startAt:appointmentStart,

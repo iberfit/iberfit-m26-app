@@ -1,4 +1,5 @@
 // IBERFIT U63 · bounded, owner-scoped daily context; no extra requests or medical scoring.
+import {animateM26Node,cancelM26NodeAnimation} from '../motion/motion-controller.js';
 import {formatSleepDuration} from '../wearables/duration-format.js';
 import {parseCivilDate,parseDateValue,reportCivilDate,isWithinCivilPeriod} from '../domain/civil-date.js';
 import {wearableProviderDefinition} from '../wearables/contracts.js';
@@ -209,3 +210,43 @@ export function renderClientDayContext(snapshot,{heroArea=null}={}){
     +'<p>Bienestar percibido, actividad y entrenamiento son fuentes distintas; no cambian tu plan por sí solas.</p></div>'
     +(actions?'<nav aria-label="Explorar tu día">'+actions+'</nav>':'')+'</footer></section>';
 }
+
+
+export function selectClientWeekDay(root,button,{animate=false}={}){
+  if(!root||!button||!root.contains?.(button)||button.disabled||
+    button.getAttribute?.('data-week-day-select')===null||
+    !/^\d{4}-\d{2}-\d{2}$/u.test(button.getAttribute('data-week-day-select')||''))return false;
+  const controls=[...root.querySelectorAll('[data-week-day-select]')];
+  if(!controls.includes(button))return false;
+  const readout=root.querySelector('[data-week-day-readout]');
+  if(!readout)return false;
+  const summary=button.getAttribute('data-week-day-summary');
+  if(!summary)return false;
+  const changed=button.getAttribute('aria-pressed')!=='true';
+  for(const control of controls)control.setAttribute('aria-pressed',String(control===button));
+  readout.textContent=summary;
+  if(changed&&animate)animateM26Node(readout,'status');
+  return true;
+}
+export function registerClientWeekExplorer(registry=globalThis.customElements,Base=globalThis.HTMLElement){
+  if(!registry||!Base||registry.get('m26-client-week-explorer'))return false;
+  registry.define('m26-client-week-explorer',class extends Base{
+    connectedCallback(){
+      if(this.onWeekClick)return;
+      this.onWeekClick=event=>{
+        const button=event.target?.closest?.('[data-week-day-select]');
+        if(button)selectClientWeekDay(this,button,{animate:true});
+      };
+      this.addEventListener('click',this.onWeekClick);
+      const chosen=this.querySelector('[data-week-day-select][aria-pressed="true"]')||this.querySelector('[data-week-day-select]');
+      if(chosen)selectClientWeekDay(this,chosen);
+    }
+    disconnectedCallback(){
+      this.removeEventListener('click',this.onWeekClick);
+      this.onWeekClick=null;
+      cancelM26NodeAnimation(this.querySelector('[data-week-day-readout]'));
+    }
+  });
+  return true;
+}
+registerClientWeekExplorer();

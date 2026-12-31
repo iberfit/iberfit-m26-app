@@ -31,6 +31,12 @@ export const M26_ACTION_REGISTRY=Object.freeze({
   'move-down':{roles:['admin','coach'],domain:'session'},
   'start':{roles:['coach','client'],domain:'execution'},
   'complete-set':{roles:['coach','client'],domain:'execution'},
+  'rest-target':{roles:['coach','client'],domain:'execution'},
+  'interval-start':{roles:['coach','client'],domain:'local-pacing'},
+  'interval-pause':{roles:['coach','client'],domain:'local-pacing'},
+  'interval-resume':{roles:['coach','client'],domain:'local-pacing'},
+  'interval-recovery':{roles:['coach','client'],domain:'local-pacing'},
+  'interval-stop':{roles:['coach','client'],domain:'local-pacing'},
   'sync-now':{roles:['coach','client'],domain:'execution'},
   'review-protected-copies':{roles:['coach','client'],domain:'execution'},
   'cancel-protected-review':{roles:['coach','client'],domain:'execution'},
@@ -145,7 +151,7 @@ export const M26_ACTION_REGISTRY=Object.freeze({
   'withdraw-issued-evolution-pdf':{roles:['admin','coach'],domain:'report-evolution'},
 });
 
-const ACTION_ATTRIBUTE=/data-(?:session-action|m26-action|engagement-action|verification-action|workflow-action|draft-recovery-action)=["']([^"']+)["']/;
+const ACTION_ATTRIBUTE=/data-(?:session-action|m26-action|engagement-action|verification-action|workflow-action|draft-recovery-action|interval-action)=["']([^"']+)["']/;
 
 function stripTags(value=''){return value.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();}
 function hasAccessibleName(attrs,body){return Boolean(stripTags(body)||/aria-label=["'][^"']+["']/.test(attrs)||/aria-labelledby=["'][^"']+["']/.test(attrs));}

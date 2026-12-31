@@ -26,16 +26,24 @@ export function restRemainingSeconds(execution,at=Date.now()){
 
 // Presentation-only fraction from the same canonical rest deadline as the timer.
 // Old/recovered executions without verifiable start evidence keep numeric seconds.
-export function restCountdownProgress(execution,at=Date.now()){
+const REST_EVIDENCE_BOUNDARIES=new Set([
+  'STEP_ADVANCED','STEP_REWOUND','REST_COMPLETED_AUTO_ADVANCE','SET_COMPLETED',
+  'SET_REPEATED_FROM_PREVIOUS','SET_SKIPPED','EXERCISE_SKIPPED',
+  'SESSION_PAUSED','SESSION_CANCELLED','SESSION_COMPLETED','EXTRA_SET_STARTED','EXTRA_GROUP_ROUND_STARTED',
+]);
+export function restCountdownEvidence(execution,at=Date.now()){
   if(execution?.status!=='active'||!Array.isArray(execution.events))return null;
   const deadline=asMs(execution.restUntil);
   if(deadline===null)return null;
   const current=finiteAt(at);
   const adjustments=[];
-  let start=null,expected=null;
+  let start=null,expected=null,initialSeconds=null;
   // Bound work even if long historical sessions carry many events.
   for(let i=execution.events.length-1;i>=Math.max(0,execution.events.length-128);i--){
     const event=execution.events[i];
+    // A recovered deadline may belong to a different series. Never carry
+    // presentation evidence across a transition that ends/replaces the rest.
+    if(REST_EVIDENCE_BOUNDARIES.has(event?.type))return null;
     if(event?.type==='REST_ADJUSTED'){
       const stamp=asMs(event.at),delta=event.payload?.deltaSeconds;
       if(stamp===null||typeof delta!=='number'||!Number.isFinite(delta))return null;
@@ -44,6 +52,7 @@ export function restCountdownProgress(execution,at=Date.now()){
       const stamp=asMs(event.at),seconds=event.payload?.seconds;
       if(stamp===null||typeof seconds!=='number'||!Number.isFinite(seconds)||seconds<=0||seconds>3600)return null;
       start=stamp;
+      initialSeconds=seconds;
       expected=start+seconds*1000;
       break;
     }
@@ -58,7 +67,26 @@ export function restCountdownProgress(execution,at=Date.now()){
   // Event timestamps can be recorded a few milliseconds after the deadline
   // mutation. Reject non-matching evidence rather than guessing a duration.
   if(Math.abs(expected-deadline)>1000)return null;
-  return Math.round(Math.max(0,Math.min(1,(deadline-current)/(deadline-start)))*100);
+  return Object.freeze({
+    initialSeconds,
+    elapsedSeconds:Math.floor((Math.min(current,deadline)-start)/1000),
+    totalSeconds:Math.ceil((deadline-start)/1000),
+    remainingSeconds:restRemainingSeconds(execution,current),
+    progress:Math.round(Math.max(0,Math.min(1,(deadline-current)/(deadline-start)))*100),
+  });
+}
+export function restCountdownProgress(execution,at=Date.now()){
+  return restCountdownEvidence(execution,at)?.progress??null;
+}
+export const REST_REMAINING_PRESETS=Object.freeze([30,60,90,120]);
+// A preset applies solely to the displayed execution/occurrence/deadline.
+// Do not derive a replacement intent from a newer execution after a delay.
+export function restPresetScope(execution){
+  if(execution?.status!=='active'||execution.reviewingHistory||
+      !['clean','pending'].includes(execution.syncStatus)||asMs(execution.restUntil)===null||
+      !execution.id||!execution.clientId||!Number.isSafeInteger(execution.index)||
+      !Number.isSafeInteger(execution.setIndex)||execution.index<0||execution.setIndex<0)return null;
+  return JSON.stringify([execution.id,execution.clientId,execution.index,execution.setIndex,execution.restUntil]);
 }
 
 export function recoverExecutionTimers(execution,at=Date.now()){

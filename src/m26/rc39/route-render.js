@@ -5,6 +5,7 @@ import {normalizeAppointmentStatus} from '../domain/appointment.js';
 import {appointmentCalendarEvent,googleCalendarUrl} from './calendar.js';
 import {renderCompletedSessionHistory} from './completed-session-history.js';
 import {renderPeriodizationBoard} from '../planning/periodization-workbench.js';
+import {renderCoachPlanFinder} from '../planning/coach-plan-finder.js';
 import {isVisibleClientCycle} from '../security/role-projection.js';
 import {clientModalityLabel,normalizeClientModality,resolveSessionExperience} from '../domain/modality.js';
 import {getIberfitLanguage} from '../ui/i18n.js';
@@ -264,7 +265,7 @@ const clientEditorialSessionFacts=(record)=>{
   return '<dl class="m26-client-session-goals" aria-label="Objetivos previstos de tu sesión">'+
     result.slice(0,4).map(([label,value])=>'<div><dt>'+escape(label)+'</dt><dd>'+escape(value)+'</dd></div>').join('')+'</dl>';
 };
-const sessionCard=(item,role,contractModality=null,{serviceActive=true,catalog=[],mediaMap=null,agendaReplanReview=''}={})=>{
+const sessionCard=(item,role,contractModality=null,{serviceActive=true,catalog=[],mediaMap=null,agendaReplanReview='',finder=false}={})=>{
   const kind=item.ownership==='coach_led'?'coach':item.ownership==='live_online'?'online':'autonomous';
   const visibility=item.visibility==='summary_only'?'Solo resumen':item.visibility==='full'?'Contenido completo':'Oculta';
   const experience=experienceFor(item,role,contractModality);
@@ -294,7 +295,7 @@ const sessionCard=(item,role,contractModality=null,{serviceActive=true,catalog=[
     ?'<details class="m26-client-session-context"><summary>Cómo se realiza esta sesión</summary>'+experienceHtml+'</details>'
     :'';
   const contractLabel=clientModalityLabel(contractModality);
-  return `<article class="m26-rc39-session-card is-${kind}" data-rc39-session="${escape(item.id)}" data-appointment-card="${escape(item.appointmentId||'')}" data-client-modality="${escape(normalizeClientModality(contractModality)||'unknown')}" data-session-experience-card="${escape(experience.kind)}"${role==='client'?` data-client-session-card-state="${supervised?'supervised':inPreviewStart?'ready':'published'}"${clientEditorial?' data-client-session-editorial="true"':''}`:''} tabindex="-1">
+  return `<article class="m26-rc39-session-card is-${kind}" data-rc39-session="${escape(item.id)}"${role==="coach"&&finder?` data-plan-finder-record data-plan-finder-date="${escape(item.startAt||"")}" data-plan-finder-date-label="${escape(formatDate(item.startAt))}" data-plan-finder-label="${escape(ownershipLabel(item.ownership)+" · "+modalityLabel(item.modality))}"`:""} data-appointment-card="${escape(item.appointmentId||'')}" data-client-modality="${escape(normalizeClientModality(contractModality)||'unknown')}" data-session-experience-card="${escape(experience.kind)}"${role==='client'?` data-client-session-card-state="${supervised?'supervised':inPreviewStart?'ready':'published'}"${clientEditorial?' data-client-session-editorial="true"':''}`:''} tabindex="-1">
     <header><div><p class="m26-eyebrow">${escape(clientEditorial?(canResume?'Entrenamiento en curso':String(publishedBody(item.session).status||item.session?.status||'').toLowerCase()==='disponible'?'Disponible para entrenar':'Tu sesión guiada'):ownershipLabel(item.ownership))}</p><h3>${escape(item.title)}</h3>${item.startAt?`<p>${escape(formatDate(item.startAt))}</p>`:clientEditorial?'':`<p>${escape(formatDate(item.startAt))}</p>`}${summaryMeta}</div><div>${clientEditorial?'':`${normalizeClientModality(contractModality)?statusBadge(contractLabel,'neutral'):''}${statusBadge(modalityLabel(item.modality),kind==='autonomous'?'success':'neutral')}${role==='client'&&item.visibility==='full'?'':statusBadge(visibility,'neutral')}`}</div></header>
     ${inPreviewStart}
     ${item.recurringAwaitingActivation
@@ -962,10 +963,11 @@ export function prioritizeCoachSessions(items=[],now=new Date()){
 }
 export function renderCoachSessionsProgressive(items=[],contractModality,options={}){
   const ordered=prioritizeCoachSessions(items);
-  const renderCard=(item)=>sessionCard(item,'coach',contractModality,options);
+  const renderCard=(item)=>sessionCard(item,'coach',contractModality,{...options,finder:true});
+  const finder=renderCoachPlanFinder('session',ordered.length,{publicationFilters:false});
   const first=ordered.slice(0,COACH_SESSIONS_FIRST_PAGE).map(renderCard).join('');
   const remaining=ordered.slice(COACH_SESSIONS_FIRST_PAGE);
-  if(!remaining.length)return first;
+  if(!remaining.length)return finder+first;
   const more=remaining.length<=COACH_SESSIONS_ARCHIVE_BATCH
     ?remaining.map(renderCard).join('')
     :Array.from({length:Math.ceil(remaining.length/COACH_SESSIONS_ARCHIVE_BATCH)},(_,batch)=>{
@@ -977,7 +979,7 @@ export function renderCoachSessionsProgressive(items=[],contractModality,options
         '<summary class="m26-rc39-coach-batch-toggle"><span>Sesiones '+escape(String(from))+'–'+escape(String(to))+'</span><span aria-hidden="true">+</span></summary>'+
         '<div class="m26-rc39-week m26-rc39-coach-batch-body">'+slice.map(renderCard).join('')+'</div></details>';
     }).join('');
-  return `${first}<details class="m26-rc39-coach-more" data-coach-sessions-more>
+  return `${finder}${first}<details class="m26-rc39-coach-more" data-coach-sessions-more>
     <summary class="m26-rc39-coach-more-toggle">
       <span><strong>Ver otras ${escape(String(remaining.length))} sesiones</strong>
       <small>Consulta, reutiliza o prepara entrenamientos anteriores sin perder ninguna sesión.</small></span>
@@ -1037,7 +1039,7 @@ function renderSessions(vm,{renderCoachPreparation=null}={}){
         :items.map((item)=>sessionCard(item,role,contractModality,{serviceActive:vm.serviceActive!==false,...(vm.sessionPreviewAssets||{})})).join('')
     :empty;
   const preparation=role==='coach'&&typeof renderCoachPreparation==='function'?renderCoachPreparation(vm):'';
-  return `<div class="m26-route m26-rc39-sessions" data-m27-session-surface="sessions" data-client-session-state="${client?clientState:'professional'}" data-client-modality="${escape(normalizeClientModality(contractModality)||'unknown')}"><section class="m26-route-intro"><div><p class="m26-eyebrow">${introLabel}</p><h2>${client?'Tu entrenamiento':'Preparación y ejecución'}</h2>${client?'':`<p>${escape(modalityIntro(role,contractModality))}</p>`}</div>${routePrimary}</section>${sessionJourney}${clientBriefMarkup}${preparation}<section class="m26-rc39-week"${role==='coach'?' id="m26-coach-session-cards"':''}>${sessionCards}</section>${client?renderCompletedSessionHistory(vm,{hideEmpty:!items.length}):''}${client&&typeof vm.qaDatedPanel==='string'?vm.qaDatedPanel:''}</div>`;
+  return `<div class="m26-route m26-rc39-sessions" data-m27-session-surface="sessions" data-client-session-state="${client?clientState:'professional'}" data-client-modality="${escape(normalizeClientModality(contractModality)||'unknown')}"><section class="m26-route-intro"><div><p class="m26-eyebrow">${introLabel}</p><h2>${client?'Tu entrenamiento':'Preparación y ejecución'}</h2>${client?'':`<p>${escape(modalityIntro(role,contractModality))}</p>`}</div>${routePrimary}</section>${sessionJourney}${clientBriefMarkup}${preparation}<section class="m26-rc39-week"${role==='coach'?' id="m26-coach-session-cards" data-plan-finder-scope':''}>${sessionCards}</section>${client?renderCompletedSessionHistory(vm,{hideEmpty:!items.length}):''}${client&&typeof vm.qaDatedPanel==='string'?vm.qaDatedPanel:''}</div>`;
 }
 export function renderRc39Route(vm,options={}){
   if(!vm?.rc39)return null;

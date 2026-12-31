@@ -133,6 +133,8 @@ function buildCss(t){
   for(const [key,value] of Object.entries(t.typography.lineHeight))lines.push(cssVar(`line-height-${key}`,numberText(value)));
   for(const [key,value] of Object.entries(t.motion.duration))lines.push(cssVar(`motion-${key.replace(/Ms$/,'').replace(/[A-Z]/g,(m)=>`-${m.toLowerCase()}`)}`,ms(value)));
   for(const [key,value] of Object.entries(t.motion.easing))lines.push(cssVar(`motion-easing-${key}`,value));
+  // Semantic, web-only optical/material tokens; native values stay unchanged.
+  for(const [key,value] of Object.entries(t.light||{}))lines.push(cssVar(`light-${key.replace(/[A-Z]/g,(m)=>`-${m.toLowerCase()}`)}`,value));
   lines.push(cssVar('size-touch-target',px(t.size.touchTargetPx)));
   lines.push(cssVar('size-touch-target-comfortable',px(t.size.touchTargetComfortablePx)));
   lines.push(cssVar('layout-content-max',px(t.layout.contentMaxPx)));
