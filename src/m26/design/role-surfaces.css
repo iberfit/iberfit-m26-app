@@ -6362,7 +6362,7 @@ m26-session-display-mode>[data-session-fullscreen-status]:not(:empty){font-size:
 .m26-time-budget-difference[data-time-budget-over="true"],.m26-time-budget-conflicts{border-inline-start:3px solid var(--iberfit-color-accent);padding-inline-start:.7rem;font-weight:600}
 .m26-time-budget summary,.m26-interval-plan-preview summary{min-block-size:44px;align-content:center;cursor:pointer;font-weight:600}
 .m26-time-budget :is(summary,button):focus-visible,.m26-interval-plan-preview :is(summary,select,input):focus-visible{outline:2px solid var(--iberfit-color-accent);outline-offset:3px}
-.m26-time-budget-rows,.m26-interval-plan-windows{margin:0;padding:0!important;list-style:none;display:grid;gap:0}
+.m26-time-budget .m26-time-budget-rows,.m26-interval-plan-preview .m26-interval-plan-windows{margin:0;padding:0;list-style:none;display:grid;gap:0}
 .m26-time-budget-rows>li,.m26-interval-plan-windows>li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.6rem;align-items:center;border-block-start:1px solid var(--iberfit-color-border);padding:.55rem .15rem;min-inline-size:0}
 .m26-time-budget-rows>li>span,.m26-interval-plan-windows>li>span{display:grid;gap:.1rem;min-inline-size:0;overflow-wrap:anywhere}
 .m26-time-budget-value,.m26-interval-plan-time{font-variant-numeric:tabular-nums;text-align:end}
