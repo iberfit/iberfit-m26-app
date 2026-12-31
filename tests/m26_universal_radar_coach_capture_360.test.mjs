@@ -83,6 +83,6 @@ test('Radar 360 role and stale source identity are guarded in delegated controll
  assert.ok(ctl.includes("captureState.source!==source"));
  assert.ok(ctl.includes('fresh.draft.blocks=staged.blocks'));
  assert.ok(ctl.includes('queueAutosave(fresh)'));
- assert.ok(ctl.includes('captureState=null;mounted=false'));
+ assert.ok(ctl.includes('captureState=null;intervalClock.reset();mounted=false'));
  assert.ok(ui.includes("role==='coach'&&!draft.previewAccepted?renderCoachCaptureSurface():''"));
 });
