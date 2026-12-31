@@ -1,7 +1,7 @@
 {
   "version": 1,
   "observed_on": "2026-12-31",
-  "query_sha256": "fffb5355c54afd1ffbaaa11e9eeb1b7d4b33d18f88b908b85a5adb3a9f54d808",
+  "query_sha256": "d71bd2f5420d853f380c5345c0333150a509eafe863f7d3cd8083e8b406d20a9",
   "environments": {
     "production": {
       "version": 1,

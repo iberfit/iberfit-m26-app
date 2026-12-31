@@ -9,7 +9,7 @@ with inventory as (
     owner.rolbypassrls or owner.rolsuper as owner_bypasses_rls,
     (select c from unnest(p.proconfig) c where c like 'search_path=%') as search_path,
     encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') as definition_sha256
-  from pg_proc p join pg_namespace n on n.oid=p.pronamespace join pg_roles owner on owner.oid=p.proowner
+  from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace join pg_catalog.pg_roles owner on owner.oid=p.proowner
   where n.nspname='public' and p.prosecdef and p.prokind='f'
 )
 select jsonb_build_object('version',1,'count',count(*),

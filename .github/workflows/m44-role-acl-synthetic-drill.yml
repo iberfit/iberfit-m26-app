@@ -7,6 +7,8 @@ on:
       - '.github/workflows/m44-role-acl-synthetic-drill.yml'
       - 'scripts/ops/m44_synthetic_acl_restore_drill.sh'
       - 'tests/m44_synthetic_acl_restore_drill.test.mjs'
+      - 'scripts/ops/foundation_legacy_ddl_rehearsal.sql'
+      - 'tests/foundation_data_access_inventory.test.mjs'
       - 'scripts/ops/m44_fresh_cluster_role_restore_drill.sh'
       - 'tests/m44_fresh_cluster_role_restore_drill.test.mjs'
   push:
@@ -15,6 +17,8 @@ on:
       - '.github/workflows/m44-role-acl-synthetic-drill.yml'
       - 'scripts/ops/m44_synthetic_acl_restore_drill.sh'
       - 'tests/m44_synthetic_acl_restore_drill.test.mjs'
+      - 'scripts/ops/foundation_legacy_ddl_rehearsal.sql'
+      - 'tests/foundation_data_access_inventory.test.mjs'
       - 'scripts/ops/m44_fresh_cluster_role_restore_drill.sh'
       - 'tests/m44_fresh_cluster_role_restore_drill.test.mjs'
   workflow_dispatch:
@@ -39,7 +43,7 @@ jobs:
         with:
           node-version: '22'
       - name: Verify guard and regression contracts without database access
-        run: node --test tests/m44_synthetic_acl_restore_drill.test.mjs
+        run: node --test tests/m44_synthetic_acl_restore_drill.test.mjs tests/foundation_data_access_inventory.test.mjs
       - name: Prove DB restore and tenant RLS inside one networkless container
         shell: bash
         run: |
@@ -62,6 +66,7 @@ jobs:
             -e POSTGRES_DB=postgres \
             -v "$scratch:/work" \
             -v "$PWD/scripts/ops/m44_synthetic_acl_restore_drill.sh:/drill.sh:ro" \
+            -v "$PWD/scripts/ops/foundation_legacy_ddl_rehearsal.sql:/foundation-fixture.sql:ro" \
             supabase/postgres:17.6.1.147 >/dev/null
           test "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$container")" = none
           test -z "$(docker port "$container")"
@@ -87,6 +92,19 @@ jobs:
             -e PGPASSWORD=m44-local-fixture-only \
             -e IBERFIT_M44_DRILL_DIR=/work \
             "$container" sh /drill.sh
+          # Same isolated PG17 container; a fresh synthetic-only database.
+          docker exec -e PGPASSWORD=m44-local-fixture-only "$container" \
+            createdb -h 127.0.0.1 -p 5432 -U supabase_admin iberfit_foundation_acl_rehearsal
+          docker exec -e PGPASSWORD=m44-local-fixture-only \
+            -e PGOPTIONS='-c iberfit.foundation_fixture=true' "$container" \
+            psql -X -qAt -h 127.0.0.1 -p 5432 -U supabase_admin \
+            -d iberfit_foundation_acl_rehearsal -v ON_ERROR_STOP=1 -f /foundation-fixture.sql \
+            | grep -qx 'FOUNDATION_ACL_DML_RLS_EXISTING_TRIGGER_FK_SYNTHETIC_PASS'
+          docker exec -e PGPASSWORD=m44-local-fixture-only "$container" \
+            psql -X -qAt -h 127.0.0.1 -p 5432 -U supabase_admin \
+            -d iberfit_foundation_acl_rehearsal -v ON_ERROR_STOP=1 \
+            -c "SELECT CASE WHEN to_regclass('public.foundation_fixture_sessions') IS NULL AND to_regrole('foundation_fixture_auth') IS NULL THEN 'FOUNDATION_FIXTURE_ROLLBACK_VERIFIED' ELSE 'FAIL' END" \
+            | grep -qx 'FOUNDATION_FIXTURE_ROLLBACK_VERIFIED'
           echo 'IBERFIT_M44_SYNTHETIC_DATABASE_NETWORK_NONE_NO_PORTS_VERIFIED'
 
   postgres17-fresh-cluster-role-recovery:
