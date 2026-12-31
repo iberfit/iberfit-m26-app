@@ -33,6 +33,7 @@ export function recoveryScope(e={}){
   isolatedReauthPurge:supplemental(restore,e.M44_REAUTH_VERIFIED),
   syntheticJwtReissue:supplemental(restore,e.M44_SYNTHETIC_JWT_VERIFIED),
   isolatedHostedAuthSmtp:supplemental(restore,e.M44_AUTH_SMTP_VERIFIED),
+  isolatedArchivedVaultKeyDecryption:restore==='VERIFIED'&&artifact==='VERIFIED'?outcome(e.M44_VAULT_KEY_OUTCOME):'NOT_VERIFIED',
   isolatedGlobalRoles:restore==='VERIFIED'?outcome(e.M44_ROLES_OUTCOME):'NOT_VERIFIED',
   independentCustodyConfigured:configured,
   independentCiphertextCustody:custodyScope,

@@ -240,3 +240,32 @@ for(const order of ['success-first','failure-first','both-success']){
     );
   });
 }
+
+test('real step chronology bounds DB snapshot age; publication is not RPO and restore step is not operational RTO',()=>{
+ const x=fixture();const p=x.jobs.jobs[2];
+ const times=[
+ ['00:22:53','00:22:53'],['00:22:53','00:23:40'],['00:23:40','00:23:42'],
+ ['00:23:42','00:24:40'],['00:24:42','00:24:44'],['00:24:44','00:24:45'],['00:24:45','00:24:47'],
+ ];
+ p.steps=p.steps.map((step,i)=>({...step,started_at:'2026-10-17T'+times[i][0]+'Z',completed_at:'2026-10-17T'+times[i][1]+'Z'}));
+ const measured=evaluateM44OffsiteRecovery(x.run,x.jobs,x.artifacts,{nowMs:NOW}).recoveryTiming;
+ assert.deepEqual(measured,{timingObserved:true,jobDurationSeconds:114,sourceExportDurationSeconds:47,
+  archiveEncryptionDurationSeconds:2,isolatedRestoreAndSubproofsDurationSeconds:58,artifactPublishDurationSeconds:2,
+  databaseSnapshotAgeAtPublicationLowerBoundSeconds:64,databaseSnapshotAgeAtPublicationUpperBoundSeconds:111,
+  databaseSnapshotAgeAtObservationUpperBoundSeconds:2827,operationalRtoCertified:false,
+  operationalRpoCertified:false,atomicDatabaseStorageRecoveryPointCertified:false});
+ for(const mutate of [
+  y=>delete y.jobs.jobs[2].steps[1].started_at,
+  y=>y.jobs.jobs[2].steps[1].completed_at='2026-10-17T00:24:00Z',
+  y=>y.jobs.jobs[2].steps[4].started_at='2026-10-17T00:24:45Z',
+  y=>y.artifacts.artifacts[0].created_at='2026-10-17T00:24:41Z',
+  y=>y.jobs.jobs[2].steps[2].started_at='2026-10-17T00:21:00Z',
+ ]){
+  const y=structuredClone(x);mutate(y);
+  const r=evaluateM44OffsiteRecovery(y.run,y.jobs,y.artifacts,{nowMs:NOW});
+  assert.equal(r.restoreTestVerified,true);assert.equal(r.recoveryTiming.timingObserved,false);
+  assert.equal(r.recoveryTiming.operationalRpoCertified,false);
+ }
+ const previous=fixture();
+ assert.equal(evaluateM44OffsiteRecovery(previous.run,previous.jobs,previous.artifacts,{nowMs:NOW}).recoveryTiming.timingObserved,false);
+});

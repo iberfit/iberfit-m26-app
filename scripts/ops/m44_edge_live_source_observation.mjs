@@ -18,8 +18,15 @@ const digest=(b)=>createHash('sha256').update(b).digest('hex');
 // integrity boundary. Use Git's object-format implementation only after the
 // SHA-256 check succeeds; never substitute this identifier for SHA-256.
 function gitBlobIdentity(bytes){
- const result=spawnSync('git',['hash-object','--stdin'],{
+ // Use fixed system installation paths, never resolve an executable from
+ // caller-controlled PATH. Git receives no surrounding process credentials.
+ const windows=process.platform==='win32';
+ const executable=windows?'C:\\Program Files\\Git\\cmd\\git.exe':'/usr/bin/git';
+ const result=spawnSync(executable,['hash-object','--stdin'],{
   input:bytes,encoding:'utf8',timeout:5000,maxBuffer:1024,windowsHide:true,
+  env:windows?{PATH:'C:\\Windows\\System32;C:\\Program Files\\Git\\cmd',
+   SystemRoot:'C:\\Windows',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'NUL'}:
+   {PATH:'/usr/bin:/bin',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'},
  });
  const id=result.stdout?.trim();
  if(result.error||result.status!==0||!hex(id,40))fail('GIT_BLOB_PROVENANCE');

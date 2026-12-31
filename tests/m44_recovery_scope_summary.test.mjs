@@ -5,11 +5,11 @@ import {recoveryScope,formatRecoveryScope} from '../scripts/ops/m44_recovery_sco
 const good={
  M44_RESTORE_OUTCOME:'success',M44_ARTIFACT_OUTCOME:'success',M44_BACKEND_GATE_OUTCOME:'success',
  M44_SELECTED_ROWS_VERIFIED:'true',M44_REAUTH_VERIFIED:'true',M44_SYNTHETIC_JWT_VERIFIED:'true',M44_AUTH_SMTP_VERIFIED:'true',
- M44_ROLES_OUTCOME:'success',M44_CUSTODY_OUTCOME:'success',M44_CUSTODY_CONFIGURED:'true',M44_CLEANUP_OUTCOME:'success',
+ M44_VAULT_KEY_OUTCOME:'success',M44_ROLES_OUTCOME:'success',M44_CUSTODY_OUTCOME:'success',M44_CUSTODY_CONFIGURED:'true',M44_CLEANUP_OUTCOME:'success',
 };
 test('successful isolated and custody subproofs remain non-authorizing and never certify full platform',()=>{
  const s=recoveryScope(good);
- for(const key of ['databaseStorageRestore','encryptedArtifactPublished','backendRlsRollback','selectedAuthStorageRowsAndVaultCiphertext','isolatedReauthPurge','syntheticJwtReissue','isolatedHostedAuthSmtp','isolatedGlobalRoles','independentCiphertextCustody','runnerCleanup'])assert.equal(s[key],'VERIFIED',key);
+ for(const key of ['databaseStorageRestore','encryptedArtifactPublished','backendRlsRollback','selectedAuthStorageRowsAndVaultCiphertext','isolatedReauthPurge','syntheticJwtReissue','isolatedHostedAuthSmtp','isolatedArchivedVaultKeyDecryption','isolatedGlobalRoles','independentCiphertextCustody','runnerCleanup'])assert.equal(s[key],'VERIFIED',key);
  for(const key of ['hostedAuthProductionRecoveryVerified','vaultDecryptionRecoveryVerified','edgeRuntimeRecoveryVerified','rtoRpoCertified','platformRecoveryVerified'])assert.equal(s[key],false,key);
 });
 test('optional failures are visible; unconfigured or skipped custody is never reported verified',()=>{
@@ -31,6 +31,9 @@ test('failed main restore or mandatory gate cannot elevate a stray success custo
  assert.equal(failed.isolatedHostedAuthSmtp,'NOT_VERIFIED');
  assert.equal(failed.selectedAuthStorageRowsAndVaultCiphertext,'NOT_VERIFIED');
  assert.equal(failed.backendRlsRollback,'NOT_VERIFIED');
+ assert.equal(failed.isolatedArchivedVaultKeyDecryption,'NOT_VERIFIED');
+ assert.equal(recoveryScope({...good,M44_ARTIFACT_OUTCOME:'skipped'}).isolatedArchivedVaultKeyDecryption,'NOT_VERIFIED');
+ assert.equal(recoveryScope({...good,M44_VAULT_KEY_OUTCOME:'failure'}).isolatedArchivedVaultKeyDecryption,'FAILED');
 });
 test('unknown or missing evidence never creates verification and no arbitrary environment value is echoed',()=>{
  const s=recoveryScope({M44_RESTORE_OUTCOME:'success',M44_AUTH_SMTP_VERIFIED:'fixture-secret',M44_CUSTODY_OUTCOME:'fixture-secret',SECRET:'fixture-secret'});

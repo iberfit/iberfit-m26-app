@@ -50,6 +50,54 @@ function writeSummary(summaryPath,summary){
   fs.writeFileSync(summaryPath,JSON.stringify(summary,null,2)+'\n','utf8');
 }
 
+// Non-authorizing observation from the already-validated job/attempt.
+// Artifact publication is not the DB snapshot time. GitHub timestamps bound
+// the snapshot to the export step, not to an atomic DB+Storage instant.
+// Missing or contradictory timestamps do not invent a measurement and do
+// not change the historical readiness/authorization contract.
+export function observeRecoveryTiming(job,artifactCreatedMs,nowMs){
+  const unavailable=Object.freeze({timingObserved:false,
+    operationalRtoCertified:false,operationalRpoCertified:false,
+    atomicDatabaseStorageRecoveryPointCertified:false});
+  const stamp=value=>{
+    if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value))return NaN;
+    const ms=Date.parse(value);
+    return Number.isFinite(ms)?ms:NaN;
+  };
+  if(!success(job)||!Number.isFinite(artifactCreatedMs)||!Number.isFinite(nowMs)||
+    !Array.isArray(job.steps))return unavailable;
+  const started=stamp(job.started_at),completed=stamp(job.completed_at);
+  if(!Number.isFinite(started)||!Number.isFinite(completed)||started>completed||
+    artifactCreatedMs>nowMs||completed>nowMs)return unavailable;
+  const windows=[];
+  for(const name of REQUIRED_PRODUCTION_STEPS){
+    const matches=job.steps.filter(step=>step?.name===name);
+    if(matches.length!==1||!success(matches[0]))return unavailable;
+    const a=stamp(matches[0].started_at),b=stamp(matches[0].completed_at);
+    if(!Number.isFinite(a)||!Number.isFinite(b)||a<started||b>completed||a>b||
+      (windows.length>0&&a<windows.at(-1)[1]))return unavailable;
+    windows.push([a,b]);
+  }
+  const [,exportWindow,encrypt,restore,publish]=windows;
+  // Artifact timestamp belongs to the verified publication window, not a
+  // previous attempt or another step. GitHub's metadata precision is seconds.
+  if(artifactCreatedMs<publish[0]||artifactCreatedMs>publish[1])return unavailable;
+  const seconds=(a,b)=>Math.ceil((b-a)/1000);
+  return Object.freeze({
+    timingObserved:true,
+    jobDurationSeconds:seconds(started,completed),
+    sourceExportDurationSeconds:seconds(...exportWindow),
+    archiveEncryptionDurationSeconds:seconds(...encrypt),
+    isolatedRestoreAndSubproofsDurationSeconds:seconds(...restore),
+    artifactPublishDurationSeconds:seconds(...publish),
+    databaseSnapshotAgeAtPublicationLowerBoundSeconds:Math.floor((artifactCreatedMs-exportWindow[1])/1000),
+    databaseSnapshotAgeAtPublicationUpperBoundSeconds:seconds(exportWindow[0],artifactCreatedMs),
+    databaseSnapshotAgeAtObservationUpperBoundSeconds:seconds(exportWindow[0],nowMs),
+    operationalRtoCertified:false,operationalRpoCertified:false,
+    atomicDatabaseStorageRecoveryPointCertified:false,
+  });
+}
+
 export function evaluateM44OffsiteRecovery(
   run,
   jobsPayload,
@@ -162,6 +210,7 @@ export function evaluateM44OffsiteRecovery(
     artifactDigest:String(artifact.digest),
     latestBackupAt:new Date(artifact.createdMs).toISOString(),
     ageHours:Number(artifactAgeHours.toFixed(2)),
+    recoveryTiming:observeRecoveryTiming(productionJob,artifact.createdMs,nowMs),
     databaseExportVerified:true,
     storageBytesVerified:true,
     encryptedArchiveVerified:true,

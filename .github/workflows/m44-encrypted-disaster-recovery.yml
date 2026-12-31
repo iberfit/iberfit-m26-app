@@ -172,6 +172,11 @@ on:
       - 'tests/m44_edge_live_source_observation.test.mjs'
       - 'scripts/ops/m44_vault_root_key_archive.mjs'
       - 'tests/m44_vault_root_key_archive.test.mjs'
+      - 'scripts/ops/m44_vault_isolated_key_recovery.mjs'
+      - 'scripts/ops/m44_vault_isolated_key_recovery.sh'
+      - 'tests/m44_vault_isolated_key_recovery.test.mjs'
+      - 'scripts/data-safety/check_m44_offsite_recovery_readiness.mjs'
+      - 'tests/m26_m44_offsite_recovery_readiness.test.mjs'
       - 'scripts/ops/m44_hosted_auth_config_archive.mjs'
       - 'scripts/ops/m44_hosted_auth_runtime_restore_drill.sh'
       - 'scripts/ops/m44_smtp_tls_preflight.sh'
@@ -220,6 +225,8 @@ on:
   push:
     branches: ['canary/rc74-4']
     paths:
+      - 'scripts/ops/m44_vault_isolated_key_recovery.mjs'
+      - 'scripts/ops/m44_vault_isolated_key_recovery.sh'
       - 'scripts/ops/m44_auth_storage_row_commitment.sql'
       - 'scripts/ops/m44_auth_storage_row_commitment.mjs'
       - '.github/workflows/m44-encrypted-disaster-recovery.yml'
@@ -320,6 +327,8 @@ jobs:
             tests/m44_recovery_scope_summary.test.mjs \
             tests/m44_edge_live_source_observation.test.mjs \
             tests/m44_vault_root_key_archive.test.mjs \
+            tests/m44_vault_isolated_key_recovery.test.mjs \
+            tests/m26_m44_offsite_recovery_readiness.test.mjs \
             tests/m44_hosted_auth_config_archive.test.mjs \
             tests/m44_hosted_auth_runtime_restore_drill.test.mjs \
             tests/m44_classify_gotrue_missing_column.test.mjs \
@@ -442,6 +451,9 @@ jobs:
       - name: Real PostgreSQL 17 exported MVCC snapshot and 13-category Auth Vault parity
         shell: bash
         run: bash scripts/ops/m44_synthetic_mvcc_auth_restore.sh
+      - name: Prove synthetic Vault decryption with correct and incorrect root keys
+        shell: bash
+        run: node scripts/ops/m44_vault_isolated_key_recovery.mjs synthetic
 
   production-backup:
     name: m44-prod-db-storage-encrypted-backup-and-restore
@@ -773,6 +785,23 @@ jobs:
           path: ${{ runner.temp }}/iberfit-recovery/cipher/*.ibf
           retention-days: 1
           if-no-files-found: error
+      # The genuine encrypted archive is already published. Non-authorizing
+      # trial replays only Vault data using its archived root key, in a fresh
+      # networkless PG17. An optional failure never discards the backup.
+      - name: Rehearse archived Vault key on a fresh networkless PG17
+        id: isolated-vault-key
+        if: ${{ steps.restore.outcome == 'success' && steps.custody-artifact.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          M44_VAULT_LOCAL_DRILL_ENABLED: 'true'
+          WORK: ${{ runner.temp }}/iberfit-recovery
+        shell: bash
+        run: |
+          env -u IBERFIT_PROD_DATABASE_URL -u IBERFIT_PROD_STORAGE_SERVICE_KEY \
+              -u IBERFIT_BACKUP_PASSPHRASE -u SUPABASE_ACCESS_TOKEN \
+              -u IBERFIT_PROD_STORAGE_URL -u SUPABASE_SERVICE_ROLE_KEY \
+              -u SUPABASE_DB_URL -u DATABASE_URL -u GH_TOKEN -u GITHUB_TOKEN \
+              node scripts/ops/m44_vault_isolated_key_recovery.mjs archive "$WORK/isolated"
       # Do not let a green encrypted-backup job conceal a FAILED real
       # owner/ACL/RLS/rollback rehearsal. Publish the genuine ciphertext
       # first; then mark full backend recovery subproof NO-GO if it failed.
@@ -825,6 +854,7 @@ jobs:
           M44_REAUTH_VERIFIED: ${{ steps.restore.outputs.disaster_reauth_verified }}
           M44_SYNTHETIC_JWT_VERIFIED: ${{ steps.restore.outputs.synthetic_jwt_verified }}
           M44_AUTH_SMTP_VERIFIED: ${{ steps.restore.outputs.isolated_auth_smtp_verified }}
+          M44_VAULT_KEY_OUTCOME: ${{ steps.isolated-vault-key.outcome }}
           M44_ROLES_OUTCOME: ${{ steps.real-global-roles.outcome }}
           M44_CUSTODY_OUTCOME: ${{ steps.private-custody.outcome }}
           M44_CUSTODY_CONFIGURED: ${{ vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY }}
