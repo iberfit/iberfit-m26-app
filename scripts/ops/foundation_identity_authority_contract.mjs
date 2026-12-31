@@ -2,6 +2,8 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {validateBaseline as validateAccessBaseline,buildLegacyDdlPlan,expectedLegacyDdlRemoval} from './foundation_data_access_inventory.mjs';
+// Stable UTF-16 order preserves existing canonical evidence across locales.
+const compareCodeUnits=(a,b)=>a===b?0:a<b?-1:1;
 const local=name=>readFileSync(new URL('./'+name,import.meta.url),'utf8');
 const canonicalMigration=()=>readFileSync(new URL('../../supabase/migrations/20261005235000_canary_enabled_rpc_scoped_disclosure_v1.sql',import.meta.url),'utf8');
 const sha=s=>createHash('sha256').update(s).digest('hex');
@@ -15,7 +17,7 @@ const changed=new Set([names[0],names[2],names[4]]);
 const fields=['schema','name','args','sha','owner','definer','volatility','configuration','acl','grants'];
 const exact=(v,keys)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const must=(yes,code)=>{if(!yes)throw new Error('FOUNDATION_IDENTITY_'+code);};
-const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort(compareCodeUnits).map(k=>[k,canonical(v[k])])):v;
 const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 const digest=v=>typeof v==='string'&&/^[a-f0-9]{64}$/u.test(v);
 const roles=['anon','authenticated','service_role'];
@@ -41,7 +43,7 @@ export function validateIdentityBaseline(baseline,sql,migration){
    must(typeof row.production==='string'&&typeof row.qa==='string'&&sha(row.production)===p.sha&&sha(row.qa)===q.sha,'SOURCE_HASH');
    must((p.sha!==q.sha)===changed.has(key(row))&&fields.filter(k=>k!=='sha').every(k=>same(p[k],q[k])),'UNEXPECTED_DIFF');
    must(p.owner==='postgres'&&p.volatility==='s'&&same(p.configuration,['search_path=""'])&&!p.grants.anon&&p.grants.authenticated&&p.grants.service_role===(p.schema==='public')&&
-     same([...p.acl].sort(),['authenticated=X/postgres','postgres=X/postgres',...(p.schema==='public'?['service_role=X/postgres']:[])].sort()),'AUTHORITY_METADATA');
+     same([...p.acl].sort(compareCodeUnits),['authenticated=X/postgres','postgres=X/postgres',...(p.schema==='public'?['service_role=X/postgres']:[])].sort(compareCodeUnits)),'AUTHORITY_METADATA');
  }
  // The repository's already-existing Canary migration must carry the exact
  // same SQL function body as QA (DDL formatting may differ).
@@ -100,7 +102,7 @@ const tableKeys=['public.clients','public.client_app_profiles','public.documents
 const policyRoles={'{authenticated}':'authenticated','{public}':'PUBLIC','{service_role}':'service_role'};
 function policyDigest(p){
  // PostgreSQL jsonb canonical key ordering and display for these three fields.
- const roles=p.roles.slice(1,-1).split(',').map(r=>r==='public'?'PUBLIC':r).sort();
+ const roles=p.roles.slice(1,-1).split(',').map(r=>r==='public'?'PUBLIC':r).sort(compareCodeUnits);
  return sha('{"check": '+JSON.stringify(p.with_check)+', "roles": ['+roles.map(r=>JSON.stringify(r)).join(', ')+'], "using": '+JSON.stringify(p.qual)+'}');
 }
 const commandCode={SELECT:'r',INSERT:'a',UPDATE:'w',DELETE:'d',ALL:'*'};

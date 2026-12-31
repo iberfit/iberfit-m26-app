@@ -143,3 +143,14 @@ test('PG17 fixture guard, RESTRICT revocation, existing FK/trigger, cross-tenant
   assert.match(wf,/FOUNDATION_ACL_DML_RLS_EXISTING_TRIGGER_FK_SYNTHETIC_PASS/u);
   assert.doesNotMatch(wf,/secrets\./u);
 });
+
+test('authority differences retain code-unit order for mixed-case identifiers',()=>{
+  const s=copy();
+  for(const name of ['zz_fixture','AA_fixture','_fixture','aa_fixture']){
+    const r={...structuredClone(row(s)),name};
+    s.relations.push(r);s.counts.relations++;
+  }
+  assert.deepEqual(compareAccess(prod,s).changes.map(x=>x.id),[
+    'public.AA_fixture','public._fixture','public.aa_fixture','public.zz_fixture',
+  ]);
+});

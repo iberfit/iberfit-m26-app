@@ -5,17 +5,35 @@ import {spawnSync} from 'node:child_process';
 const sh=fs.readFileSync('scripts/ops/m44_synthetic_acl_restore_drill.sh','utf8');
 const yaml=fs.readFileSync('.github/workflows/m44-role-acl-synthetic-drill.yml','utf8');
 
-test('synthetic fixture drill refuses any nonlocal or nonliteral password connection',()=>{
- for(const extra of [{},{IBERFIT_M44_SYNTHETIC_ONLY:'true',PGHOST:'db.production.invalid',PGPORT:'5432',
-   PGUSER:'supabase_admin',['PGPASSWORD']:'m44-local-fixture-only'},
-   {IBERFIT_M44_SYNTHETIC_ONLY:'true',PGHOST:'127.0.0.1',PGPORT:'5432',PGUSER:'supabase_admin',
-    ['PGPASSWORD']:'real-not-allowed'}]){
+test('synthetic drill rejects unsafe connection and any absent, legacy or mismatched ephemeral credential',()=>{
+ const nonce='a'.repeat(64), synthetic='m44-fixture-'+nonce;
+ const local={IBERFIT_M44_SYNTHETIC_ONLY:'true',PGHOST:'127.0.0.1',PGPORT:'5432',PGUSER:'supabase_admin'};
+ for(const extra of [{},{...local,PGHOST:'db.production.invalid',PGPASSWORD:synthetic,POSTGRES_PASSWORD:synthetic},
+   {...local,PGPASSWORD:'m44-local-fixture-only',POSTGRES_PASSWORD:'m44-local-fixture-only'},
+   {...local,PGPASSWORD:synthetic},
+   {...local,PGPASSWORD:synthetic,POSTGRES_PASSWORD:'m44-fixture-'+'b'.repeat(64)},
+   {...local,PGPASSWORD:'m44-fixture-short',POSTGRES_PASSWORD:'m44-fixture-short'},
+   {...local,PGPASSWORD:'m44-fixture-'+'z'.repeat(64),POSTGRES_PASSWORD:'m44-fixture-'+'z'.repeat(64)},
+   {...local,PGDATABASE:'other',PGPASSWORD:synthetic,POSTGRES_PASSWORD:synthetic}]){
   const r=spawnSync('sh',['scripts/ops/m44_synthetic_acl_restore_drill.sh'],
    {encoding:'utf8',env:{PATH:process.env.PATH,...extra},timeout:7000});
   assert.equal(r.status,60,JSON.stringify({status:r.status,stderr:r.stderr}));
   assert.match(r.stderr,/IBERFIT_M44_ACL_DRILL_ISOLATION_REQUIRED/);
-  assert.doesNotMatch(r.stderr,/real-not-allowed|db\.production\.invalid/);
+  assert.doesNotMatch(r.stderr,/m44-fixture-|db\.production\.invalid/);
  }
+ // A matching synthetic nonce passes only the first guard; an invalid
+ // workspace then fails BEFORE any PostgreSQL process can be launched.
+ const r=spawnSync('sh',['scripts/ops/m44_synthetic_acl_restore_drill.sh'],
+  {encoding:'utf8',env:{PATH:process.env.PATH,...local,PGPASSWORD:synthetic,POSTGRES_PASSWORD:synthetic,IBERFIT_M44_DRILL_DIR:'/outside'},timeout:7000});
+ assert.equal(r.status,61);
+ assert.match(r.stderr,/IBERFIT_M44_ACL_DRILL_BAD_WORKSPACE/);
+});
+test('workflow generates and masks a unique fixture credential instead of storing it',()=>{
+ assert.match(yaml,/openssl rand -hex 32/);
+ assert.match(yaml,/::add-mask::\$POSTGRES_PASSWORD/);
+ assert.match(yaml,/export PGPASSWORD="\$POSTGRES_PASSWORD"/);
+ assert.doesNotMatch(yaml,/m44-local-fixture-only|(?:POSTGRES_PASSWORD|PGPASSWORD)=m44-/);
+ assert.match(sh,/PGPASSWORD:-}" != "\$\{POSTGRES_PASSWORD:-}/);
 });
 test('workflow can never consume production credentials or call Supabase endpoints',()=>{
  assert.match(yaml,/supabase\/postgres:17\.6\.1\.147/);

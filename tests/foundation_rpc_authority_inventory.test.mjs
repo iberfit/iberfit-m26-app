@@ -89,3 +89,13 @@ test('SQL records effective EXECUTE, default PUBLIC grant, definer owner and has
   assert.doesNotMatch(source,/\b(?:insert into|update |delete from|alter |create |grant |revoke )/iu);
   assert.doesNotMatch(source,/\bp\.prosrc\b/u);
 });
+
+test('overload differences retain code-unit ordering independent of locale',()=>{
+ const s=copy();
+ for(const args of ['z uuid','A uuid','_ uuid','a uuid']){
+  s.functions.push({...nonAnon(s),name:'fixture_order',args});s.count++;
+ }
+ assert.deepEqual(compareInventory(prod,s).changes.map(x=>x.signature),[
+  'fixture_order(A uuid)','fixture_order(_ uuid)','fixture_order(a uuid)','fixture_order(z uuid)',
+ ]);
+});

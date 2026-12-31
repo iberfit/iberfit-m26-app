@@ -6,11 +6,25 @@ if [ "${IBERFIT_M44_SYNTHETIC_ONLY:-}" != "true" ] ||
    [ "${PGHOST:-}" != "127.0.0.1" ] ||
    [ "${PGPORT:-}" != "5432" ] ||
    [ "${PGUSER:-}" != "supabase_admin" ] ||
-   [ "${PGPASSWORD:-}" != "m44-local-fixture-only" ] ||
+   [ "${PGPASSWORD:-}" != "${POSTGRES_PASSWORD:-}" ] ||
    [ "${PGDATABASE:-postgres}" != "postgres" ]; then
   echo 'IBERFIT_M44_ACL_DRILL_ISOLATION_REQUIRED' >&2
   exit 60
 fi
+# Only accept a per-run synthetic credential matching the container's
+# initialization credential; reject absent, old literal, or arbitrary values.
+case "${PGPASSWORD:-}" in
+  m44-fixture-*) fixture_nonce=${PGPASSWORD#m44-fixture-} ;;
+  *) fixture_nonce= ;;
+esac
+case "$fixture_nonce" in
+  *[!0-9a-f]*) fixture_nonce= ;;
+esac
+if [ "${#fixture_nonce}" -ne 64 ]; then
+  echo 'IBERFIT_M44_ACL_DRILL_ISOLATION_REQUIRED' >&2
+  exit 60
+fi
+unset fixture_nonce
 umask 077
 work="${IBERFIT_M44_DRILL_DIR:-/work}"
 case "$work" in /work|/work/*) ;; *) echo 'IBERFIT_M44_ACL_DRILL_BAD_WORKSPACE' >&2; exit 61 ;; esac

@@ -60,9 +60,9 @@ export function observeRecoveryTiming(job,artifactCreatedMs,nowMs){
     operationalRtoCertified:false,operationalRpoCertified:false,
     atomicDatabaseStorageRecoveryPointCertified:false});
   const stamp=value=>{
-    if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value))return NaN;
+    if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value))return Number.NaN;
     const ms=Date.parse(value);
-    return Number.isFinite(ms)?ms:NaN;
+    return Number.isFinite(ms)?ms:Number.NaN;
   };
   if(!success(job)||!Number.isFinite(artifactCreatedMs)||!Number.isFinite(nowMs)||
     !Array.isArray(job.steps))return unavailable;

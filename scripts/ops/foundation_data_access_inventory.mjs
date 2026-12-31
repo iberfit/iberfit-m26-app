@@ -2,6 +2,8 @@ import {readFileSync,lstatSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 
+// Stable UTF-16 order preserves existing canonical evidence across locales.
+const compareCodeUnits=(a,b)=>a===b?0:a<b?-1:1;
 const categories=['relations','policies','roles','buckets'];
 const schemas=['public','auth','storage'];
 const roles=['anon','authenticated','service_role'];
@@ -31,7 +33,7 @@ const broadReadExceptions=new Set([
 ]);
 function canonical(v){
   if(Array.isArray(v))return v.map(canonical);
-  if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])]));
+  if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort(compareCodeUnits).map(k=>[k,canonical(v[k])]));
   return v;
 }
 const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
@@ -112,7 +114,7 @@ export function assessAccess(snapshot){
 export function compareAccess(baseline,observed){
   const before=validateInventory(baseline),after=validateInventory(observed),changes=[];
   for(const category of categories){
-    for(const id of [...new Set([...before[category].keys(),...after[category].keys()])].sort()){
+    for(const id of [...new Set([...before[category].keys(),...after[category].keys()])].sort(compareCodeUnits)){
       const prior=before[category].get(id),next=after[category].get(id);
       if(!prior||!next){changes.push({category,id,kind:prior?'removed':'added'});continue;}
       const changed=fields[category].filter(k=>!same(prior[k],next[k]));

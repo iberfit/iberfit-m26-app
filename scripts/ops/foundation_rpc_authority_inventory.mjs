@@ -2,6 +2,8 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 
+// Stable UTF-16 order preserves existing canonical evidence across locales.
+const compareCodeUnits=(a,b)=>a===b?0:a<b?-1:1;
 const roles=['anon','authenticated','service_role'];
 const flags=[...roles,'public_execute','owner_bypasses_rls'];
 const fields=['name','args','owner','volatility','search_path','definition_sha256',...flags];
@@ -54,7 +56,7 @@ export function assessExposure(snapshot){
 export function compareInventory(expected,observed){
   const before=validateInventory(expected),after=validateInventory(observed);
   const changes=[];
-  for(const key of [...new Set([...before.keys(),...after.keys()])].sort()){
+  for(const key of [...new Set([...before.keys(),...after.keys()])].sort(compareCodeUnits)){
     if(!before.has(key)){changes.push({signature:key,kind:'added'});continue;}
     if(!after.has(key)){changes.push({signature:key,kind:'removed'});continue;}
     const changed=fields.filter(f=>before.get(key)[f]!==after.get(key)[f]);
