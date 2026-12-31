@@ -522,7 +522,7 @@ export async function createM26Application({root=document.querySelector('#app'),
   const communicationTransport=runtime.enabled?createCommunicationTransport({runtime}):null;
   const adminTransport=runtime.enabled?createAdminTransport({runtime}):null;
   let activeApplicationRole=null;
-  let transport=null,session=null,store=createCanonicalStore(),catalog=null,mediaMap=null,shell=null,clientHistoryDemand=null,productivity=null,motion=null,guidance=null,onboarding=null,mediaExperience=null,avatarController=null,workflow=null,engagement=null,wearables=null,verification=null,sessionController=null,iriExternalReports=null,iriPhotogrammetry=null,iriReportGovernance=null,evolutionReportGovernance=null,rc39=null,communication=null,communicationService=null,admin=null,adminService=null,operationRepository=null,draftRepository=null,sessionTemplateRepository=null,telemetryOutbox=null,telemetryRemoteSync=null,telemetrySyncStop=null,commandBus=null,recoveryStore=null,recoveryCoordinator=null,protectedRecoveryReviewUi=null,connectivityStop=null,templateConnectivityStop=null,sessionForegroundRefresh=null,sessionUi=null,datedUi=null,authMode='login',recoverySession=null,loginBusy=false,refreshInFlight=null,refreshInFlightOwnerSession=null,deviceClearBusy=false,mfaState=null,sessionRetryAvailable=false,accountSecurityBusy=false,emailOtpSession=null;
+  let transport=null,session=null,store=createCanonicalStore(),catalog=null,mediaMap=null,shell=null,clientHistoryDemand=null,productivity=null,motion=null,guidance=null,onboarding=null,mediaExperience=null,avatarController=null,workflow=null,engagement=null,wearables=null,verification=null,sessionController=null,iriExternalReports=null,iriPhotogrammetry=null,iriReportGovernance=null,evolutionReportGovernance=null,rc39=null,communication=null,communicationService=null,admin=null,adminService=null,operationRepository=null,draftRepository=null,sessionTemplateRepository=null,telemetryOutbox=null,telemetryRemoteSync=null,telemetrySyncStop=null,commandBus=null,recoveryStore=null,recoveryCoordinator=null,protectedRecoveryReviewUi=null,connectivityStop=null,templateConnectivityStop=null,sessionForegroundRefresh=null,stopSharedSessionWatch=null,sessionUi=null,datedUi=null,authMode='login',recoverySession=null,loginBusy=false,refreshInFlight=null,refreshInFlightOwnerSession=null,deviceClearBusy=false,mfaState=null,sessionRetryAvailable=false,accountSecurityBusy=false,emailOtpSession=null;
   let freeActivityPanel=null,freeActivitySharing=null,wearProductionNativeHost=null;
   // Explicit synthetic QA harness only. Never activated by a production flag.
   const freeActivityPilotAllowed=()=>connectedLive360PilotHarness===true&&runtime.qaOnly===true&&runtime.canary===true&&
@@ -739,27 +739,49 @@ export async function createM26Application({root=document.querySelector('#app'),
   }
   async function refreshSessionIfNeeded(){
     const ownerSession=session;
-    if(!ownerSession||!nextExpiry(ownerSession))return ownerSession;
+    if(!ownerSession)return ownerSession;
+    const sharedAtStart=vault.sharedSessionState?.(ownerSession);
+    if(['retired','replaced'].includes(sharedAtStart?.kind)){
+      retireExternalSession();
+      throw new Error('M26_REFRESH_STALE_SESSION');
+    }
+    if(!nextExpiry(ownerSession))return ownerSession;
     // Concurrent refreshes coalesce only for the SAME session generation.
     // A new account must never inherit an in-flight refresh from a prior login.
     if(refreshInFlight&&refreshInFlightOwnerSession===ownerSession)return refreshInFlight;
-    if(!ownerSession.refreshToken)throw new Error('M26_SESSION_EXPIRED');
+    let refreshSource=sharedAtStart?.kind==='rotated'?sharedAtStart.session:ownerSession;
+    if(!refreshSource.refreshToken)throw new Error('M26_SESSION_EXPIRED');
     const ownerId=ownerSession.user.id;
     const pending=Promise.resolve()
       .then(()=>{
         // Reject a superseded session before dispatching its refresh request.
         if(session!==ownerSession)throw new Error('M26_REFRESH_STALE_SESSION');
-        return transport.refresh(ownerSession.refreshToken);
+        const latest=vault.sharedSessionState?.(ownerSession);
+        if(['retired','replaced'].includes(latest?.kind)){
+          retireExternalSession();
+          throw new Error('M26_REFRESH_STALE_SESSION');
+        }
+        if(latest?.kind==='rotated')refreshSource=latest.session;
+        else if(latest?.kind==='current')refreshSource=ownerSession;
+        return transport.refresh(refreshSource.refreshToken);
       })
       .then((next)=>{
-        if(next?.user?.id!==ownerId)throw new Error('M26_REFRESH_IDENTITY_MISMATCH');
+        if(next?.user?.id!==ownerId||vault.verifiesRefreshLineage?.(ownerSession,next)===false)throw new Error('M26_REFRESH_IDENTITY_MISMATCH');
         // Logout, switching accounts or even a new login for the SAME user
         // retires the old refresh. Its reply must not restore an obsolete JWT.
         if(session!==ownerSession)throw new Error('M26_REFRESH_STALE_SESSION');
         // Unlike a new login, this verified refresh preserves the same owner.
+        const sharedBeforeCommit=vault.sharedSessionState?.(refreshSource);
+        if(['retired','replaced'].includes(sharedBeforeCommit?.kind)){
+          retireExternalSession();
+          throw new Error('M26_REFRESH_STALE_SESSION');
+        }
         hydrationSessionLeases.set(next,hydrationLeaseFor(ownerSession));
         session=next;
-        vault.save(next);
+        // Another tab may already have rotated this same server session.
+        // Keep the server-verified result in memory without overwriting newer
+        // shared credentials. A subsequent refresh reconciles via the server.
+        if(!['rotated','unavailable'].includes(sharedBeforeCommit?.kind))vault.save(next);
         return next;
       })
       .finally(()=>{
@@ -2750,7 +2772,22 @@ export async function createM26Application({root=document.querySelector('#app'),
       close.focus();
     }
   }
-  function finishLogout({token,scope='local',message='',noticeKind='status',preserveWorkflowDrafts=true}={}){hydrationCoordinator.cancel();invalidateAuthAttempt();loginBusy=false;const vaultCleared=vault.clear();session=null;activeApplicationRole=null;refreshInFlight=null;refreshInFlightOwnerSession=null;mfaState=null;sessionRetryAvailable=false;authMode='login';destroyControllers({preserveWorkflowDrafts});store.reset();authMessage(vaultCleared?message:'Sesión cerrada. No se pudo confirmar el borrado completo de los datos locales. Antes de compartir este dispositivo, elimina los datos del sitio desde el navegador.',vaultCleared?noticeKind:'error');void transport?.logout?.(token,{scope}).catch(()=>{});}
+  // Retire only the obsolete workspace. Never revoke or clear the new
+  // shared identity, and never adopt a different user's credentials.
+  function retireExternalSession(){
+    hydrationCoordinator.cancel();invalidateAuthAttempt();loginBusy=false;
+    session=null;activeApplicationRole=null;refreshInFlight=null;refreshInFlightOwnerSession=null;
+    mfaState=null;emailOtpSession=null;sessionRetryAvailable=false;authMode='login';
+    destroyControllers();store.reset();
+    authMessage('La sesión de esta pestaña ha cambiado. Vuelve a entrar para continuar.','status');
+  }
+  function reconcileSharedSession(){
+    if(!session?.token)return false;
+    const state=vault.sharedSessionState(session);
+    if(!['retired','replaced'].includes(state.kind))return false;
+    retireExternalSession();return true;
+  }
+  function finishLogout({token,scope='local',message='',noticeKind='status',preserveWorkflowDrafts=true}={}){if(reconcileSharedSession())return;const shared=vault.sharedSessionState(session);hydrationCoordinator.cancel();invalidateAuthAttempt();loginBusy=false;const vaultCleared=Boolean(session)&&shared.kind!=='unavailable'&&vault.clear();session=null;activeApplicationRole=null;refreshInFlight=null;refreshInFlightOwnerSession=null;mfaState=null;sessionRetryAvailable=false;authMode='login';destroyControllers({preserveWorkflowDrafts});store.reset();authMessage(vaultCleared?message:'Sesión cerrada. No se pudo confirmar el borrado completo de los datos locales. Antes de compartir este dispositivo, elimina los datos del sitio desde el navegador.',vaultCleared?noticeKind:'error');void transport?.logout?.(token,{scope}).catch(()=>{});}
   function onLogout(){const token=currentToken();finishLogout({token,scope:'local'});}
   function onLogoutAllSessions(){
     if(!session)return false;
@@ -2927,11 +2964,12 @@ function onAuthClick(event) {
   }
 
   if(action==='use-another-account'){
+    if(reconcileSharedSession())return;
     hydrationCoordinator.cancel();
     const token=currentToken();
     invalidateAuthAttempt();
     loginBusy=false;
-    vault.clear();
+    if(session&&vault.sharedSessionState(session).kind!=='unavailable')vault.clear();
     session=null;
     mfaState=null;
     sessionRetryAvailable=false;
@@ -3362,6 +3400,8 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
     authMessage(contextMissing?'M26_ROLE_CONTEXT_MISSING':'',contextMissing?'error':'status');
   }
   function discardSessionAfterFailure(error,stage='resume'){
+    const shared=vault.sharedSessionState(session);
+    if(['retired','replaced','rotated','unavailable'].includes(shared.kind)){retireExternalSession();return;}
     hydrationCoordinator.cancel();
     vault.clear();
     session=null;
@@ -3423,7 +3463,8 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
       if(firstFactorAccepted&&session?.token&&!sessionFailureRequiresFreshLogin(error)){
         surfaceRetriableSessionFailure(error,'login-setup');
       }else{
-        vault.clear();
+        // A failed first factor has no authority to clear another tab's login.
+        if(session&&!['retired','replaced','rotated','unavailable'].includes(vault.sharedSessionState(session).kind))vault.clear();
         session=null;
         mfaState=null;
         sessionRetryAvailable=false;
@@ -3536,6 +3577,8 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
   sessionForegroundRefresh?.destroy?.();
   const lifecycleDocument=root.ownerDocument||globalThis.document;
   const lifecycleScope=lifecycleDocument?.defaultView||globalThis.window||globalThis;
+  stopSharedSessionWatch?.();
+  stopSharedSessionWatch=vault.watchSharedSession(lifecycleScope,reconcileSharedSession);
   sessionForegroundRefresh=createSessionForegroundRefreshCoordinator({
     scope:lifecycleScope,
     documentLike:lifecycleDocument,
@@ -3628,6 +3671,7 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
   recoverySession = null;
   sessionForegroundRefresh?.destroy?.();
   sessionForegroundRefresh=null;
+  stopSharedSessionWatch?.();stopSharedSessionWatch=null;
   // Retire in-memory ownership, not the persisted sign-in. An obsolete
   // controller must never adopt or save a late refresh result.
   session=null;

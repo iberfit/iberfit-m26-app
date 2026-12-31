@@ -113,3 +113,50 @@ test('contradictory visibility and publication aliases are denied; historical pu
  assert.deepEqual(p.reports.map(x=>x.id),['published']);assert.deepEqual(p.habits.map(x=>x.id),['visible']);
  assert.equal(assertClientProjectionSafe(p,client),true);
 });
+
+const jwt=(id,serverSession,revision)=>'fixture.'+Buffer.from(JSON.stringify({sub:id,session_id:serverSession,iat:revision})).toString('base64url')+'.fixture';
+const jwtSession=(id,serverSession,revision)=>({...session(id),token:jwt(id,serverSession,revision),refreshToken:'fixture-refresh-'+revision});
+test('shared authority distinguishes a rotation, new login for same user, and logout without trusting event values',()=>{
+ const local=storage(),tabA=storage(),tabB=storage(),a=jwtSession('a','server-a',1);
+ withBrowserStores(local,tabA,tab=>{
+  const first=createSessionVault();first.save(a);
+  assert.equal(first.sharedSessionState(a).kind,'current');
+  tab(tabB);const other=createSessionVault();
+  const rotated=jwtSession('a','server-a',2);
+  other.save(rotated);
+  assert.deepEqual(first.sharedSessionState(a),{kind:'rotated',session:rotated});
+  assert.equal(first.verifiesRefreshLineage(a,rotated),true);
+  const fresh=jwtSession('a','new-server-session',3);other.save(fresh);
+  assert.equal(first.sharedSessionState(a).kind,'replaced');
+  assert.equal(first.verifiesRefreshLineage(a,fresh),false);
+  assert.equal(first.verifiesRefreshLineage(a,session('a')),false);
+  other.clear();assert.equal(first.sharedSessionState(a).kind,'retired');
+ });
+});
+test('storage watcher filters unrelated storage and keys, re-reads authority, and removes listener',()=>{
+ const local=storage(),tabA=storage(),tabB=storage(),a=jwtSession('a','server-a',1),listeners=new Map();
+ const scope={addEventListener:(key,fn)=>listeners.set(key,fn),removeEventListener:(key,fn)=>{if(listeners.get(key)===fn)listeners.delete(key);}};
+ withBrowserStores(local,tabA,tab=>{
+  const first=createSessionVault();first.save(a);
+  const statuses=[];const stop=first.watchSharedSession(scope,()=>statuses.push(first.sharedSessionState(a).kind));
+  const emit=event=>listeners.get('storage')?.(event);
+  tab(tabB);const other=createSessionVault();
+  emit({storageArea:tabA,key:KEY,newValue:null});emit({storageArea:local,key:'theme',newValue:null});
+  assert.deepEqual(statuses,[]);
+  other.save(jwtSession('b','server-b',2));
+  emit({storageArea:local,key:KEY,newValue:JSON.stringify(a)});
+  assert.deepEqual(statuses,['replaced']);
+  other.clear();emit({storageArea:local,key:null});
+  assert.deepEqual(statuses,['replaced','retired']);
+  stop();assert.equal(listeners.size,0);emit({storageArea:local,key:KEY});assert.equal(statuses.length,2);
+ });
+});
+test('temporary shared storage read failure is distinct from confirmed logout',()=>{
+ const local=storage(),tab=storage(),a=jwtSession('a','server-a',1),read=local.getItem;
+ withBrowserStores(local,tab,()=>{
+  const vault=createSessionVault();vault.save(a);
+  local.getItem=key=>{if(key===KEY)throw Error('read denied');return read(key);};
+  assert.deepEqual(vault.sharedSessionState(a),{kind:'unavailable'});
+  local.getItem=read;assert.equal(vault.sharedSessionState(a).kind,'current');
+ });
+});

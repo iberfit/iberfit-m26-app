@@ -36,6 +36,23 @@ function sanitize(session){
   if(expiresAt!==null&&(!Number.isInteger(expiresAt)||expiresAt<0))return null;
   return {token,refreshToken:refreshToken||null,expiresAt,user:{id:userId,email}};
 }
+// JWT claims here ONLY correlate rotations already present in this origin.
+// They are not authorization or proof of signature; only transport verifies.
+function sessionCorrelation(value){
+ try{
+  const pieces=value.token.split('.');
+  if(pieces.length!==3||pieces[1].length>8192)return null;
+  const claims=JSON.parse(globalThis.atob(pieces[1].replace(/-/g,'+').replace(/_/g,'/')));
+  return claims.sub===value.user.id&&typeof claims.session_id==='string'&&SAFE_ID_PATTERN.test(claims.session_id)
+    ?claims.session_id:null;
+ }catch{return null;}
+}
+function sameCredentials(a,b){return a?.user?.id===b?.user?.id&&a?.token===b?.token&&(a?.refreshToken||null)===(b?.refreshToken||null);}
+function sameServerSession(a,b){
+ if(a?.user?.id!==b?.user?.id)return false;
+ const left=sessionCorrelation(a),right=sessionCorrelation(b);
+ return Boolean(left&&right&&left===right);
+}
 function readStored(storage){
   if(!storage)return null;
   let raw;
@@ -70,19 +87,21 @@ export function createSessionVault(options={}){
   const alternateStores=[...new Set([localHandle,sessionHandle].filter(candidate=>candidate&&candidate!==storage))];
   const diagnostic=typeof options.onPersistenceFailure==='function'?options.onPersistenceFailure:()=>{};
   function report(code){try{diagnostic(code);}catch{}}
-  let memory=null;
+  let memory=null,sharedPersisted=false;
   return Object.freeze({
     load(){
       if(!storage)return memory?structuredClone(memory):null;
       if(suppressedStorage.has(storage))return null;
       // Persisted identity is authoritative across vault instances.
       let current=readStored(storage);
+      if(current&&sharedStorage)sharedPersisted=true;
       if(current&&sharedStorage&&!fenceSharedVault(sharedStorage))report('M26_SESSION_PERSISTENCE_UNAVAILABLE');
       if(!current&&legacyStorage&&!suppressedStorage.has(legacyStorage)&&migrationAllowed(sharedStorage)){
         const legacy=readStored(legacyStorage);
         if(legacy){
           current=legacy;
           if(writeStored(storage,legacy)){
+            if(sharedStorage)sharedPersisted=true;
             if(!fenceSharedVault(sharedStorage))report('M26_SESSION_PERSISTENCE_UNAVAILABLE');
             if(!clearStored(legacyStorage))report('M26_SESSION_CLEAR_UNVERIFIED');
           }
@@ -102,14 +121,42 @@ export function createSessionVault(options={}){
         memory=next;
         report('M26_SESSION_PERSISTENCE_UNAVAILABLE');
       }else if(writeStored(storage,next)){
+        if(sharedStorage)sharedPersisted=true;
         suppressedStorage.delete(storage);
       }else{
         const cleared=clearStored(storage);
+        if(sharedStorage&&cleared)sharedPersisted=false;
         report(cleared?'M26_SESSION_PERSISTENCE_UNAVAILABLE':'M26_SESSION_CLEAR_UNVERIFIED');
       }
       if(sharedStorage&&!fenceSharedVault(sharedStorage))report('M26_SESSION_PERSISTENCE_UNAVAILABLE');
       for(const alternate of alternateStores)if(!clearStored(alternate))report('M26_SESSION_CLEAR_UNVERIFIED');
       return structuredClone(next);
+    },
+    sharedSessionState(expected){
+      if(!sharedStorage||!expected?.token)return {kind:'untracked'};
+      let raw;
+      try{raw=sharedStorage.getItem(KEY);}catch{return {kind:'unavailable'};}
+      let current=null;
+      try{current=raw===null?null:sanitize(JSON.parse(raw));}catch{}
+      if(!current)return {kind:sharedPersisted?'retired':'untracked'};
+      if(sameCredentials(current,expected))return {kind:'current'};
+      if(sameServerSession(current,expected))return {kind:'rotated',session:current};
+      return {kind:'replaced'};
+    },
+    verifiesRefreshLineage(expected,next){
+      // A response from the authenticated transport must retain the known
+      // server session ID; never let an unverified stored claim confer access.
+      const id=sessionCorrelation(expected);
+      return !id||sameServerSession(expected,next);
+    },
+    watchSharedSession(scope,callback){
+      if(!sharedStorage||typeof scope?.addEventListener!=='function'||typeof callback!=='function')return ()=>{};
+      // Never consume event.newValue: delayed events are not current authority.
+      const listener=event=>{
+        if(event?.storageArea===sharedStorage&&(event.key===KEY||event.key===null))callback();
+      };
+      scope.addEventListener('storage',listener);
+      return ()=>scope.removeEventListener?.('storage',listener);
     },
     clear(){
       memory=null;
@@ -117,6 +164,7 @@ export function createSessionVault(options={}){
       // Retry after deletion in case storage quota was the first failure.
       const fenceBefore=!sharedStorage||fenceSharedVault(sharedStorage);
       const primaryCleared=clearStored(storage);
+      if(primaryCleared)sharedPersisted=false;
       const alternateCleared=alternateStores.map(clearStored).every(Boolean);
       const fenced=fenceBefore||fenceSharedVault(sharedStorage);
       if(!primaryCleared||!alternateCleared||!fenced)report('M26_SESSION_CLEAR_UNVERIFIED');

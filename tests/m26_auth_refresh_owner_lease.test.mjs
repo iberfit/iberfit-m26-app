@@ -18,6 +18,7 @@ function deferred(){
 }
 function fixture(){
   const calls=[],saved=[],requests=new Map();
+  let shared={kind:'untracked'};let retired=0;
   const hydrationSessionLeases=new WeakMap();
   const hydrationLeaseFor=(value)=>{
     if(!hydrationSessionLeases.has(value))hydrationSessionLeases.set(value,Object.freeze({}));
@@ -35,11 +36,12 @@ function fixture(){
       requests.set(token,deferredResponse);
       return deferredResponse.promise;
     }},
-    vault:{save(session){saved.push(session);}},
+    vault:{save(session){saved.push(session);},sharedSessionState(){return shared;}},
+    retireExternalSession(){retired++;state.session=null;},
     Promise,Error,
   };
   const refresh=runInNewContext(body+'\nrefreshSessionIfNeeded',state);
-  return {refresh,state,calls,saved,requests};
+  return {refresh,state,calls,saved,requests,setShared(value){shared=value;},get retired(){return retired;}};
 }
 const drain=async()=>{await Promise.resolve();await Promise.resolve();};
 
@@ -115,4 +117,57 @@ test('refresh returning a different identity fails closed without saving',async(
   await assert.rejects(old,/M26_REFRESH_IDENTITY_MISMATCH/);
   assert.equal(x.state.session,a);
   assert.deepEqual(x.saved,[]);
+});
+
+test('shared logout retires an active tab even before token expiry',async()=>{
+ const x=fixture();x.state.session=makeSession('A','a');x.state.nextExpiry=()=>false;
+ x.setShared({kind:'retired'});await assert.rejects(x.refresh(),/M26_REFRESH_STALE_SESSION/);
+ assert.equal(x.retired,1);assert.equal(x.state.session,null);assert.deepEqual(x.saved,[]);assert.deepEqual(x.calls,[]);
+});
+test('cross-tab change after network dispatch cannot persist obsolete identity',async()=>{
+ const x=fixture();x.state.session=makeSession('A','a');
+ const pending=x.refresh();await drain();x.setShared({kind:'replaced'});
+ x.requests.get('a-refresh').resolve(makeSession('A','late'));
+ await assert.rejects(pending,/M26_REFRESH_STALE_SESSION/);assert.equal(x.retired,1);assert.deepEqual(x.saved,[]);
+});
+test('same server session rotation renews via server with latest shared refresh token',async()=>{
+ const x=fixture();x.state.session=makeSession('A','a');
+ x.setShared({kind:'rotated',session:makeSession('A','latest')});
+ const pending=x.refresh();await drain();assert.deepEqual(x.calls,['latest-refresh']);
+ x.setShared({kind:'current'});const result=makeSession('A','verified');
+ x.requests.get('latest-refresh').resolve(result);
+ assert.equal(await pending,result);assert.deepEqual(x.saved,[result]);assert.equal(x.retired,0);
+});
+test('newer rotation or unreadable shared state does not get overwritten by late successful refresh',async()=>{
+ for(const kind of ['rotated','unavailable']){
+  const x=fixture();x.state.session=makeSession('A','original');
+  const pending=x.refresh();await drain();x.setShared({kind,session:makeSession('A','newer')});
+  const result=makeSession('A','verified');x.requests.get('original-refresh').resolve(result);
+  assert.equal(await pending,result);assert.deepEqual(x.saved,[]);assert.equal(x.retired,0);
+ }
+});
+test('server response with mismatched session lineage cannot be adopted',async()=>{
+ const x=fixture();x.state.session=makeSession('A','original');x.state.vault.verifiesRefreshLineage=()=>false;
+ const pending=x.refresh();await drain();x.requests.get('original-refresh').resolve(makeSession('A','other'));
+ await assert.rejects(pending,/M26_REFRESH_IDENTITY_MISMATCH/);assert.deepEqual(x.saved,[]);
+});
+
+test('external retirement resets obsolete workspace and cancels hydration without touching the shared vault or remote session',()=>{
+ const a=source.indexOf('  function retireExternalSession(){');
+ const b=source.indexOf('  function finishLogout(',a);
+ assert.ok(a>=0&&b>a);
+ const effects=[];
+ const state={session:makeSession('A','a'),activeApplicationRole:'coach',refreshInFlight:{},refreshInFlightOwnerSession:{},mfaState:{},emailOtpSession:{},
+  sessionRetryAvailable:true,authMode:'workspace',loginBusy:true,
+  hydrationCoordinator:{cancel:()=>effects.push('cancel')},invalidateAuthAttempt:()=>effects.push('invalidate'),
+  destroyControllers:()=>effects.push('destroy'),store:{reset:()=>effects.push('reset')},
+  authMessage:()=>effects.push('message'),vault:{sharedSessionState:()=>({kind:'replaced'}),clear:()=>{throw Error('must not touch shared vault');}},
+  transport:{logout:()=>{throw Error('must not revoke new session');}},
+ };
+ const reconcile=runInNewContext(source.slice(a,b)+'\nreconcileSharedSession',state);
+ assert.equal(reconcile(),true);assert.equal(state.session,null);assert.equal(state.activeApplicationRole,null);
+ assert.equal(state.refreshInFlight,null);assert.equal(state.mfaState,null);assert.equal(state.emailOtpSession,null);
+ assert.equal(state.loginBusy,false);assert.equal(state.authMode,'login');
+ assert.deepEqual(effects,['cancel','invalidate','destroy','reset','message']);
+ assert.equal(reconcile(),false);
 });
