@@ -315,3 +315,6 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
 
 // R50 M44 path-filter convergence 2026-11-04: renew all seven exact-source
 // QA gates after protected M44 backup; no executable promotion behavior changed.
+
+// M44 Account Lifecycle V5 recovery: renew the exact-source release QA gates
+// on the protected Canary merge. No executable release, scope or safety change.
