@@ -1,4 +1,15 @@
 const KEY='iberfit:m26:session:v1';
+// Non-secret one-way migration fence: once this origin has used the shared
+// vault, a legacy record in another tab must never repopulate it after logout.
+const SHARED_FENCE_KEY='iberfit:m26:session-shared:v1';
+function migrationAllowed(storage){
+  try{return storage?.getItem(SHARED_FENCE_KEY)===null;}catch{return false;}
+}
+function fenceSharedVault(storage){
+  try{if(storage.getItem(SHARED_FENCE_KEY)==='1')return true;
+    storage.setItem(SHARED_FENCE_KEY,'1');return storage.getItem(SHARED_FENCE_KEY)==='1';
+  }catch{return false;}
+}
 const SAFE_ID_PATTERN=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 const MAX_TOKEN_CHARS=16_384;
 const MAX_EMAIL_CHARS=254;
@@ -15,7 +26,7 @@ function safeStorage(storage){
   catch{
     // A failed write probe (e.g. quota) does not prove the existing credentials
     // are absent. Keep that readable vault visible for migration or clearing.
-    try{return candidate.getItem(KEY)!==null?candidate:null;}catch{return null;}
+    try{return candidate.getItem(KEY)!==null||candidate.getItem(SHARED_FENCE_KEY)!==null?candidate:null;}catch{return null;}
   }
 }
 function globalStorage(name){try{return storageHandle(globalThis[name]);}catch{return null;}}
@@ -27,14 +38,15 @@ function sanitize(session){
 }
 function readStored(storage){
   if(!storage)return null;
-  try{
-    const value=sanitize(JSON.parse(storage.getItem(KEY)||'null'));
-    if(!value)storage.removeItem(KEY);
-    return value;
-  }catch{
-    try{storage.removeItem(KEY);}catch{}
-    return null;
-  }
+  let raw;
+  // A temporary read error is not evidence that a valid credential became
+  // corrupt. Never erase a record merely because getItem threw.
+  try{raw=storage.getItem(KEY);}catch{return null;}
+  if(raw===null)return null;
+  let value=null;
+  try{value=sanitize(JSON.parse(raw));}catch{}
+  if(!value){try{if(storage.getItem(KEY)===raw)storage.removeItem(KEY);}catch{}}
+  return value;
 }
 function writeStored(storage,value){
   if(!storage)return false;
@@ -53,6 +65,7 @@ export function createSessionVault(options={}){
   const local=safeStorage(localHandle),session=safeStorage(sessionHandle);
   const storage=local||session;
   const legacyStorage=local&&session&&local!==session?session:null;
+  const sharedStorage=!hasExplicitStorage&&storage&&storage===localHandle?storage:null;
   // Even a store that failed the probe may contain older credentials.
   const alternateStores=[...new Set([localHandle,sessionHandle].filter(candidate=>candidate&&candidate!==storage))];
   const diagnostic=typeof options.onPersistenceFailure==='function'?options.onPersistenceFailure:()=>{};
@@ -64,13 +77,21 @@ export function createSessionVault(options={}){
       if(suppressedStorage.has(storage))return null;
       // Persisted identity is authoritative across vault instances.
       let current=readStored(storage);
-      if(!current&&legacyStorage&&!suppressedStorage.has(legacyStorage)){
+      if(current&&sharedStorage&&!fenceSharedVault(sharedStorage))report('M26_SESSION_PERSISTENCE_UNAVAILABLE');
+      if(!current&&legacyStorage&&!suppressedStorage.has(legacyStorage)&&migrationAllowed(sharedStorage)){
         const legacy=readStored(legacyStorage);
         if(legacy){
           current=legacy;
-          if(writeStored(storage,legacy)&&!clearStored(legacyStorage))report('M26_SESSION_CLEAR_UNVERIFIED');
+          if(writeStored(storage,legacy)){
+            if(!fenceSharedVault(sharedStorage))report('M26_SESSION_PERSISTENCE_UNAVAILABLE');
+            if(!clearStored(legacyStorage))report('M26_SESSION_CLEAR_UNVERIFIED');
+          }
         }
       }
+      // Clear any retired legacy record even when it belonged to a prior
+      // account. Do not revive it if the shared identity was explicitly removed.
+      if(legacyStorage&&!migrationAllowed(sharedStorage)&&!clearStored(legacyStorage))
+        report('M26_SESSION_CLEAR_UNVERIFIED');
       return current?structuredClone(current):null;
     },
     save(sessionValue){
@@ -86,15 +107,20 @@ export function createSessionVault(options={}){
         const cleared=clearStored(storage);
         report(cleared?'M26_SESSION_PERSISTENCE_UNAVAILABLE':'M26_SESSION_CLEAR_UNVERIFIED');
       }
+      if(sharedStorage&&!fenceSharedVault(sharedStorage))report('M26_SESSION_PERSISTENCE_UNAVAILABLE');
       for(const alternate of alternateStores)if(!clearStored(alternate))report('M26_SESSION_CLEAR_UNVERIFIED');
       return structuredClone(next);
     },
     clear(){
       memory=null;
+      // Establish the fence before deleting the shared record when possible.
+      // Retry after deletion in case storage quota was the first failure.
+      const fenceBefore=!sharedStorage||fenceSharedVault(sharedStorage);
       const primaryCleared=clearStored(storage);
       const alternateCleared=alternateStores.map(clearStored).every(Boolean);
-      if(!primaryCleared||!alternateCleared)report('M26_SESSION_CLEAR_UNVERIFIED');
-      return primaryCleared&&alternateCleared;
+      const fenced=fenceBefore||fenceSharedVault(sharedStorage);
+      if(!primaryCleared||!alternateCleared||!fenced)report('M26_SESSION_CLEAR_UNVERIFIED');
+      return primaryCleared&&alternateCleared&&fenced;
     },
   });
 }

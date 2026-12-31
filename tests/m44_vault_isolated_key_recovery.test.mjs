@@ -66,6 +66,8 @@ test('Real trial remains optional after published artifact; synthetic correct an
  assert.match(w,/M44_VAULT_KEY_OUTCOME: \$\{\{ steps\.isolated-vault-key\.outcome \}\}/);
  assert.match(s,/IFS= read -r key/);assert.match(s,/unset key/);assert.match(s,/listen_addresses = ''/);
  assert.match(s,/shared_preload_libraries = 'supabase_vault'/);
+ assert.match(s,/pg_dump.*--table=vault\.secrets/);
+ assert.doesNotMatch(s,/pg_dump[^\n]*-t secrets/);
  assert.match(s,/--schema=vault --table=secrets --dbname=postgres/);
  assert.match(s,/count\(decrypted_secret\)/);
  assert.match(s,/EXCEPTION WHEN data_exception THEN/);

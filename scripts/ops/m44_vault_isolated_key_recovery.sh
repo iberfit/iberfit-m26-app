@@ -69,7 +69,7 @@ BEGIN
 END $$;
 SQL
   stage=56
-  "$bindir/pg_dump" -Fc --data-only --no-owner --no-acl -n vault -t secrets 2>/tmp/m44-dump.log
+  "$bindir/pg_dump" -Fc --data-only --no-owner --no-acl --table=vault.secrets 2>/tmp/m44-dump.log
   exit 0
 fi
 # From the already-authenticated archive, replay ONLY one table's DATA.
