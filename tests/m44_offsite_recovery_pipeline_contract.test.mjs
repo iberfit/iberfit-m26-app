@@ -15,9 +15,12 @@ test('offsite production archive cannot run for pull requests and requires prote
  assert.match(w,/IBERFIT_BACKUP_PASSPHRASE_NOT_CONFIGURED/);
 });
 test('cipher archive alone goes to artifacts, restores cannot reach production',()=>{
- const upload=w.split('      - name: Publish verified encrypted archive for immediate private-drive transfer')[1]?.split('      - name: Remove all temporary plaintext')[0];
+ const upload=w.split('      - name: Publish verified encrypted archive for immediate private-drive transfer')[1]?.split(/\n      - name: /)[0];
  assert.ok(upload);
- assert.match(upload,/\/cipher\/\*\.ibf/);
+ assert.match(upload,/uses: actions\/upload-artifact@v4/);
+ const paths=upload.split('\n').filter(line=>/^\s*path:/.test(line));
+ assert.deepEqual(paths,['          path: ${{ runner.temp }}/iberfit-recovery/cipher/*.ibf']);
+ assert.match(upload,/retention-days: 1/);
  assert.doesNotMatch(upload,/pgcustom|storage-inventory|plain\.tar|\/isolated/);
  assert.match(w,/ibf-gcm-v1|IBERFIT_CIPHERTEXT_ONLY_READY/);
  assert.match(w,/pg_restore --exit-on-error/);

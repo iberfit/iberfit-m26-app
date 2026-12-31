@@ -20,6 +20,13 @@ const DOCKER='/usr/bin/docker';
 const HOST=['--host','unix:///var/run/docker.sock'];
 const limit=4096, fixtureLimit=2*1024*1024;
 const timeoutMs=180000;
+const stageNames=Object.freeze({41:'MODE',42:'KEY_INPUT',43:'PG_VERSION',44:'NO_ROWS',50:'SETUP',
+ 51:'INITDB',52:'CONFIG',53:'START',54:'EXTENSION',55:'FIXTURE',56:'DUMP',57:'RESTORE',58:'ROW_COUNT',
+ 59:'COMMITMENT',60:'NEGATIVE',61:'POSITIVE',62:'FIXTURE_PARITY',125:'DOCKER_START',126:'DOCKER_EXEC',127:'DOCKER_COMMAND'});
+export function safeDrillStage(mode,status){
+ if(!MODES.includes(mode)||!Object.hasOwn(stageNames,status))return 'UNKNOWN';
+ return mode.toUpperCase().replace('-','_')+'_'+stageNames[status];
+}
 const dockerEnv=()=>({PATH:'/usr/bin:/bin',HOME:'/nonexistent'});
 
 export function parseEvidence(output,marker){
@@ -105,8 +112,12 @@ async function invoke(mode,key,archive=null){
   await pipeline(Readable.from(input()),child.stdin);
  })();
  try{
-  const [status]=await Promise.all([completion,write]);
-  if(status!==0||tooLarge||timedOut)reject('CONTAINER_FAILED');
+  const [result,inputResult]=await Promise.allSettled([completion,write]);
+  const status=result.status==='fulfilled'?result.value:null;
+  if(timedOut)reject('TIMEOUT');
+  if(tooLarge)reject('OUTPUT_LIMIT');
+  if(status!==0)reject('STAGE_'+safeDrillStage(mode,status));
+  if(inputResult.status!=='fulfilled')reject('INPUT_STREAM');
   return Buffer.concat(chunks);
  }finally{
   clearTimeout(timer);
@@ -154,7 +165,13 @@ if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.m
    await archiveDrill(args[1]);
    console.log(PREFIX+'ARCHIVED_ROWS_AUTHENTICATED_ISOLATED_ONLY');
   }else reject('USAGE_INVALID');
- }catch{
+ }catch(error){
+  // Permit only our fixed stage labels. Never forward a process/SQL error,
+  // exception stack, private path or an arbitrary error message.
+  const stageValues=MODES.flatMap(mode=>Object.keys(stageNames).map(code=>PREFIX+'STAGE_'+safeDrillStage(mode,Number(code))));
+  const fixedValues=['TIMEOUT','OUTPUT_LIMIT','INPUT_STREAM','CLEANUP_NOT_CONFIRMED','FIXTURE_ARCHIVE',
+   'EVIDENCE_INVALID','EMPTY_VAULT_NOT_CERTIFIABLE','FIXTURE_COUNT','STAGE_UNKNOWN'].map(code=>PREFIX+code);
+  if(stageValues.includes(error?.message)||fixedValues.includes(error?.message))console.error(error.message);
   console.error(PREFIX+'NOT_CERTIFIED');process.exitCode=1;
  }
 }

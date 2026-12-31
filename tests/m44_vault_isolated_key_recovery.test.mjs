@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {parseEvidence,compareSyntheticEvidence,compareArchiveEvidence,dockerArguments,archiveTarget} from '../scripts/ops/m44_vault_isolated_key_recovery.mjs';
+import {parseEvidence,compareSyntheticEvidence,compareArchiveEvidence,dockerArguments,archiveTarget,safeDrillStage} from '../scripts/ops/m44_vault_isolated_key_recovery.mjs';
 
 const fixture={schema:'iberfit.m44.vault-ciphertext-commitment.v1',rows:2,sha256:'a'.repeat(64)};
 const pos='M44_VAULT_ALL_ROWS_AUTHENTICATED',neg='M44_VAULT_EXPECTED_WRONG_KEY_REJECTION';
@@ -71,4 +71,13 @@ test('Real trial remains optional after published artifact; synthetic correct an
  assert.match(s,/EXCEPTION WHEN data_exception THEN/);
  assert.match(s,/SQLERRM NOT LIKE '%invalid ciphertext'/);
  assert.doesNotMatch(s,/SELECT \* FROM vault\.decrypted_secrets/i);
+});
+
+test('Failure diagnosis admits only fixed public mode and stage names, never private diagnostics',()=>{
+ assert.equal(safeDrillStage('fixture-source',51),'FIXTURE_SOURCE_INITDB');
+ assert.equal(safeDrillStage('fixture-wrong',60),'FIXTURE_WRONG_NEGATIVE');
+ assert.equal(safeDrillStage('archive-correct',57),'ARCHIVE_CORRECT_RESTORE');
+ for(const [mode,status] of [['private path',51],['fixture-source','private error'],['fixture-source',null],['fixture-source','constructor']]){
+  assert.equal(safeDrillStage(mode,status),'UNKNOWN');
+ }
 });

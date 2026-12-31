@@ -2,8 +2,12 @@
 # Runs ONLY inside the networkless read-only-image disposable PostgreSQL
 # container. Stdin: one hex-key line followed by optional binary PG archive.
 # Stdout: synthetic dump OR strict ciphertext-commitment/status evidence.
-set -euo pipefail
+set -Eeuo pipefail
 set +x
+# Only fixed stage numbers leave the container on failure. Diagnostics remain
+# private even for real archives. Explicit exits retain their existing codes.
+stage=50
+trap 'exit "$stage"' ERR
 umask 077
 mode="${1:-}"
 case "$mode" in
@@ -29,7 +33,9 @@ cleanup(){
   rm -f /tmp/m44-vault-root.key /tmp/m44-vault-getkey
 }
 trap cleanup EXIT
+stage=51
 "$bindir/initdb" -D "$PGDATA" --username=postgres --auth=trust --no-locale --encoding=UTF8 </dev/null >/tmp/m44-init.log 2>&1
+stage=52
 cat >> "$PGDATA/postgresql.conf" <<'CONF'
 listen_addresses = ''
 unix_socket_directories = '/tmp'
@@ -42,12 +48,15 @@ log_statement = 'none'
 log_min_error_statement = 'panic'
 log_error_verbosity = 'terse'
 CONF
+stage=53
 "$bindir/pg_ctl" -D "$PGDATA" -l /tmp/m44-postgres.log -w -t 45 start </dev/null >/dev/null 2>&1
 # The extension implements authenticated encryption and root-key derivation.
 # No custom crypto and no project credentials. Local Unix socket only.
+stage=54
 psql_cmd=("$bindir/psql" -X -q -A -t -v ON_ERROR_STOP=1)
 "${psql_cmd[@]}" -c 'CREATE EXTENSION supabase_vault CASCADE' </dev/null >/dev/null 2>/tmp/m44-extension.log
 if [[ "$mode" == fixture-source ]]; then
+  stage=55
   "${psql_cmd[@]}" >/dev/null 2>/tmp/m44-source.log <<'SQL'
 SELECT vault.create_secret('m44-nonsecret-fixture-a','m44-a');
 SELECT vault.create_secret('m44-nonsecret-fixture-b','m44-b');
@@ -59,18 +68,23 @@ BEGIN
  THEN RAISE EXCEPTION 'M44 fixture source failed'; END IF;
 END $$;
 SQL
+  stage=56
   "$bindir/pg_dump" -Fc --data-only --no-owner --no-acl -n vault -t secrets 2>/tmp/m44-dump.log
   exit 0
 fi
 # From the already-authenticated archive, replay ONLY one table's DATA.
 # A valid archive without the table has zero rows and cannot earn proof.
+stage=57
 "$bindir/pg_restore" --exit-on-error --data-only --no-owner --no-acl \
   --schema=vault --table=secrets --dbname=postgres >/dev/null 2>/tmp/m44-restore.log
+stage=58
 rows="$("${psql_cmd[@]}" -c 'SELECT count(*) FROM vault.secrets' 2>/tmp/m44-count.log)"
 [[ "$rows" =~ ^[1-9][0-9]*$ ]] || exit 44
 # Digest is private stdout captured by controller; never forwarded to CI.
+stage=59
 "${psql_cmd[@]}" -f /m44-commitment.sql 2>/tmp/m44-commitment.log
 if [[ "$mode" == fixture-wrong ]]; then
+  stage=60
   # Negative control is successful ONLY if actual authenticated decryption
   # rejects ciphertext. A generic database error does NOT count.
   "${psql_cmd[@]}" >/dev/null 2>/tmp/m44-negative.log <<'SQL'
@@ -87,6 +101,7 @@ SQL
 fi
 # COUNT(expr), not COUNT(*): each decrypted value must be evaluated and
 # authenticated. No plaintext, name or per-row value is returned or logged.
+stage=61
 "${psql_cmd[@]}" >/dev/null 2>/tmp/m44-positive.log <<'SQL'
 DO $$
 DECLARE expected bigint; verified bigint;
@@ -98,6 +113,7 @@ BEGIN
 END $$;
 SQL
 if [[ "$mode" == fixture-correct ]]; then
+  stage=62
   "${psql_cmd[@]}" >/dev/null 2>/tmp/m44-fixture.log <<'SQL'
 DO $$
 BEGIN
