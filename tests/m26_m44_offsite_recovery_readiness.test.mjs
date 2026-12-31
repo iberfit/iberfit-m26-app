@@ -29,6 +29,7 @@ const requiredSteps=[
   'Encrypt authenticated recovery archive before any upload',
   'Reopen ciphertext and verify restored Storage bytes in isolated workspace',
   'Publish verified encrypted archive for immediate private-drive transfer',
+  'Fail closed on real backend RLS or rollback after preserving backup',
   'Remove all temporary plaintext and ciphertext from runner',
 ].map((name)=>({name,status:'completed',conclusion:'success'}));
 
@@ -208,3 +209,34 @@ test('rejects old mismatched or impossible attempts even when later success exis
     assert.throws(()=>evaluateM44OffsiteRecovery(x.run,x.jobs,x.artifacts,{nowMs:NOW}));
   }
 });
+
+const BACKEND_GATE='Fail closed on real backend RLS or rollback after preserving backup';
+for(const conclusion of ['missing','skipped','cancelled','failure']){
+  test('independent proof rejects backend RLS/rollback gate '+conclusion,()=>{
+    const x=fixture();
+    const prod=x.jobs.jobs.find(j=>j.name==='m44-prod-db-storage-encrypted-backup-and-restore');
+    if(conclusion==='missing'){
+      prod.steps=prod.steps.filter(step=>step.name!==BACKEND_GATE);
+    }else{
+      prod.steps.find(step=>step.name===BACKEND_GATE).conclusion=conclusion;
+    }
+    assert.throws(
+      ()=>evaluateM44OffsiteRecovery(x.run,x.jobs,x.artifacts,{nowMs:NOW}),
+      {message:'M44_OFFSITE_REQUIRED_STEP_NOT_SUCCESS:'+BACKEND_GATE},
+    );
+  });
+}
+for(const order of ['success-first','failure-first','both-success']){
+  test('independent proof rejects duplicate backend RLS/rollback gate '+order,()=>{
+    const x=fixture();
+    const prod=x.jobs.jobs.find(j=>j.name==='m44-prod-db-storage-encrypted-backup-and-restore');
+    const gate=prod.steps.find(step=>step.name===BACKEND_GATE);
+    const duplicate={...gate,conclusion:order==='both-success'?'success':'failure'};
+    if(order==='failure-first')prod.steps.unshift(duplicate);
+    else prod.steps.push(duplicate);
+    assert.throws(
+      ()=>evaluateM44OffsiteRecovery(x.run,x.jobs,x.artifacts,{nowMs:NOW}),
+      {message:'M44_OFFSITE_DUPLICATE_REQUIRED_STEP:'+BACKEND_GATE},
+    );
+  });
+}

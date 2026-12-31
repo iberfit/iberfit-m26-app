@@ -17,6 +17,7 @@ export const REQUIRED_PRODUCTION_STEPS=Object.freeze([
   'Encrypt authenticated recovery archive before any upload',
   'Reopen ciphertext and verify restored Storage bytes in isolated workspace',
   'Publish verified encrypted archive for immediate private-drive transfer',
+  'Fail closed on real backend RLS or rollback after preserving backup',
   'Remove all temporary plaintext and ciphertext from runner',
 ]);
 
@@ -114,10 +115,12 @@ export function evaluateM44OffsiteRecovery(
   if(prodAgeHours > maxAgeHours)throw new Error('M44_OFFSITE_PROD_JOB_TOO_OLD');
 
   const steps=Array.isArray(productionJob.steps)?productionJob.steps:[];
-  const stepMap=new Map(steps.map((step)=>[String(step?.name||''),step]));
+  // Bind readiness to every unique mandatory real recovery step, not just
+  // the overall job status or the presence of an encrypted artifact.
   for(const name of REQUIRED_PRODUCTION_STEPS){
-    const step=stepMap.get(name);
-    if(!step||!success(step))throw new Error('M44_OFFSITE_REQUIRED_STEP_NOT_SUCCESS:'+name);
+    const matchingSteps=steps.filter((step)=>step?.name===name);
+    if(matchingSteps.length>1)throw new Error('M44_OFFSITE_DUPLICATE_REQUIRED_STEP:'+name);
+    if(matchingSteps.length!==1||!success(matchingSteps[0]))throw new Error('M44_OFFSITE_REQUIRED_STEP_NOT_SUCCESS:'+name);
   }
 
   const artifacts=collection(artifactsPayload,'artifacts','M44_OFFSITE_ARTIFACTS');
