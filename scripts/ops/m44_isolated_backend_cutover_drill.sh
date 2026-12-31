@@ -410,31 +410,40 @@ coach_guard_installed="$(db psql -X -t -A -v ON_ERROR_STOP=1 -c \
  2>"$out/coach-install-state.log")" || fail COACH_INSTALL_STATE_UNAVAILABLE
 [[ "$coach_guard_installed" == 0 || "$coach_guard_installed" == 1 ]] ||
  fail COACH_INSTALL_STATE_INVALID
-# Any lifecycle ledger entry or new function requires the complete V4 proof.
+# Any lifecycle ledger entry or new function requires the complete V4/V5 proof.
 # Never send a partial or active lifecycle snapshot through legacy rollback.
 account_present="$(db psql -X -q -t -A -v ON_ERROR_STOP=1 -c "SELECT (
  EXISTS(SELECT 1 FROM supabase_migrations.schema_migrations WHERE version IN
- ('20261224040000','20261225150000','20261225190000','20261225235959','20261226033746'))
+ ('20261224040000','20261225150000','20261225190000','20261225235959','20261226033746','20261229223335'))
  OR to_regprocedure('public.iberfit_admin_decommission_user_v1_pre_lifecycle(jsonb,jsonb)') IS NOT NULL
  OR to_regprocedure('public.iberfit_reconcile_confirmed_account_decommission_v1()') IS NOT NULL
  OR to_regprocedure('public.iberfit_account_invitation_v4_preflight()') IS NOT NULL
  OR to_regprocedure('public.iberfit_account_invitation_identity_retired_v1(uuid)') IS NOT NULL
  )::int;" 2>"$out/account-state-private.log")" || fail ACCOUNT_STATE_READ_FAILED
 [[ "$account_present" == 0 || "$account_present" == 1 ]] || fail ACCOUNT_STATE_INVALID
-verify_account_v4(){
- local query observed
- query="$(node --input-type=module -e "import {accountCatalogReadbackSql} from './scripts/ops/account-lifecycle-activation-evidence.mjs'; process.stdout.write('SELECT row_to_json(r) FROM ('+accountCatalogReadbackSql()+') r;')" 2>"$out/account-query-private.log")" ||
+verify_account_lifecycle(){
+ local query observed generation
+ # The canonical V5 classifier also validates the exact V4 catalog/ledger
+ # when V5 is absent, and rejects every mixed, partial or unknown state.
+ query="$(node --input-type=module -e "import {accountV5ReadbackSql} from './scripts/ops/account-lifecycle-v5-activation.mjs'; process.stdout.write('SELECT row_to_json(r) FROM ('+accountV5ReadbackSql()+') r;')" 2>"$out/account-query-private.log")" ||
   fail ACCOUNT_QUERY_BUILD_FAILED
  observed="$(db psql -X -q -t -A -v ON_ERROR_STOP=1 -c 'BEGIN READ ONLY;' -c "$query" -c 'ROLLBACK;' 2>"$out/account-readback-private.log")" ||
   fail ACCOUNT_READBACK_FAILED
- if ! printf '%s' "$observed" | node --input-type=module -e "import {readFileSync} from 'node:fs'; import {classifyAccountCatalog} from './scripts/ops/account-lifecycle-activation-evidence.mjs'; if(classifyAccountCatalog([JSON.parse(readFileSync(0,'utf8'))])!=='candidate') process.exit(1);" >"$out/account-classification-private.log" 2>&1; then
-  fail ACCOUNT_V4_CATALOG_OR_LEDGER_DRIFT
- fi
+ generation="$(printf '%s' "$observed" | node --input-type=module -e "import {readFileSync} from 'node:fs'; import {classifyAccountV5} from './scripts/ops/account-lifecycle-v5-activation.mjs'; process.stdout.write(classifyAccountV5([JSON.parse(readFileSync(0,'utf8'))],'PRODUCTION'));" 2>"$out/account-classification-private.log")" ||
+  fail ACCOUNT_LIFECYCLE_CATALOG_OR_LEDGER_DRIFT
+ case "$generation" in
+  v4|v5) printf '%s' "$generation" ;;
+  *) fail ACCOUNT_LIFECYCLE_GENERATION_INVALID ;;
+ esac
 }
 if [[ "$account_present" == 1 ]]; then
- [[ "$coach_guard_installed" == 1 ]] || fail ACCOUNT_V4_COACH_GUARD_MISSING
- verify_account_v4
- echo M44_ACCOUNT_V4_ACTIVE_RESTORE_VERIFIED_NO_LEGACY_ROLLBACK_ONLY
+ [[ "$coach_guard_installed" == 1 ]] || fail ACCOUNT_LIFECYCLE_COACH_GUARD_MISSING
+ account_generation="$(verify_account_lifecycle)"
+ case "$account_generation" in
+  v4) echo M44_ACCOUNT_V4_ACTIVE_RESTORE_VERIFIED_NO_LEGACY_ROLLBACK_ONLY ;;
+  v5) echo M44_ACCOUNT_V5_ACTIVE_RESTORE_VERIFIED_NO_LEGACY_ROLLBACK_ONLY ;;
+  *) fail ACCOUNT_LIFECYCLE_GENERATION_INVALID ;;
+ esac
 else
 if [[ "$coach_guard_installed" == 1 ]]; then
  check_sql COACH_PREINSTALLED_SOURCE "SELECT (
@@ -569,8 +578,13 @@ else
   echo 'M44_V48_LEGACY_BASELINE_NOT_APPLICABLE_NO_NEW_PROOF'
 fi
 if [[ "$account_present" == 1 ]]; then
- verify_account_v4
- echo M44_ACCOUNT_V4_FINAL_CATALOG_PRESERVED_ONLY
+ account_final_generation="$(verify_account_lifecycle)"
+ [[ "$account_final_generation" == "$account_generation" ]] || fail ACCOUNT_LIFECYCLE_GENERATION_CHANGED
+ case "$account_final_generation" in
+  v4) echo M44_ACCOUNT_V4_FINAL_CATALOG_PRESERVED_ONLY ;;
+  v5) echo M44_ACCOUNT_V5_FINAL_CATALOG_PRESERVED_ONLY ;;
+  *) fail ACCOUNT_LIFECYCLE_GENERATION_INVALID ;;
+ esac
 fi
 # In the active lane, no U72 schema rollback is claimed; all restored roles,
 # RLS, dated functions and their real grants must match the protected source.
