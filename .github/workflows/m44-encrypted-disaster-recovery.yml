@@ -167,6 +167,9 @@ on:
       - 'tests/m44_drive_recovery_custody.test.mjs'
       - 'scripts/ops/m44_recovery_scope_summary.mjs'
       - 'tests/m44_recovery_scope_summary.test.mjs'
+      - 'scripts/ops/m44_edge_live_source_observation.mjs'
+      - 'scripts/ops/m44_edge_live_source_observation_v2.json'
+      - 'tests/m44_edge_live_source_observation.test.mjs'
       - 'scripts/ops/m44_vault_root_key_archive.mjs'
       - 'tests/m44_vault_root_key_archive.test.mjs'
       - 'scripts/ops/m44_hosted_auth_config_archive.mjs'
@@ -307,6 +310,7 @@ jobs:
           node --test \
             tests/m44_drive_recovery_custody.test.mjs \
             tests/m44_recovery_scope_summary.test.mjs \
+            tests/m44_edge_live_source_observation.test.mjs \
             tests/m44_vault_root_key_archive.test.mjs \
             tests/m44_hosted_auth_config_archive.test.mjs \
             tests/m44_hosted_auth_runtime_restore_drill.test.mjs \

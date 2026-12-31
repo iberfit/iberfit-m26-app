@@ -1,0 +1,476 @@
+{
+  "schema": "iberfit.m44.edge-live-source-observation.v2",
+  "project_ref": "pjhmrhejsoofmouedavw",
+  "observed_date_utc": "2026-12-31",
+  "repository_reference_sha": "6b966f7491855044f12dc64931c5e09fedf3fcd0",
+  "observation": "two matching list reads bracketing per-function source reads; source file coverage only; not proof of deployment or runtime recovery",
+  "functions": [
+    {
+      "slug": "iberfit-admin-client-invite-v1",
+      "version": 12,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "import_map": false,
+      "ezbr_sha256": "3a39e29e5e484fc72a3331b68062a7864412f19aa527e0b063ba3fb151691520",
+      "policy": "recovery_evidence_only",
+      "files": [
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/iberfit-admin-client-invite-v1/index.ts",
+          "kind": "canonical",
+          "sha256": "df974b6b649f47f8afef968f7ce89b93f11f1a10ad2074ee175fad4444581df0",
+          "git_blob_sha1": "dbc7c321e86cfda994e6e485721e9e209455d371"
+        }
+      ],
+      "missing_reported_files": []
+    },
+    {
+      "slug": "iberfit-admin-media-review-v1",
+      "version": 4,
+      "status": "ACTIVE",
+      "verify_jwt": true,
+      "import_map": false,
+      "ezbr_sha256": "be973278cd5ccd107fe124c51863cecd1ccebef384b28a9104c390c68388a0a8",
+      "policy": "recovery_evidence_only",
+      "files": [
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/iberfit-admin-media-review-v1/index.ts",
+          "kind": "canonical",
+          "sha256": "eb6f683b17cde61ea1da54122bcfbbff4b5d4aa4901b979b8657efd884e58e86",
+          "git_blob_sha1": "10d060e8d51e14de5dbe07b26b54a605d12093df"
+        }
+      ],
+      "missing_reported_files": []
+    },
+    {
+      "slug": "iberfit-admin-user-decommission-v1",
+      "version": 5,
+      "status": "ACTIVE",
+      "verify_jwt": true,
+      "import_map": false,
+      "ezbr_sha256": "2f30798cc2b1540ff133ebc65a2feabba3340184409a4d7494afcafc0958908c",
+      "policy": "recovery_evidence_only",
+      "files": [
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/iberfit-admin-user-decommission-v1/index.ts",
+          "kind": "canonical",
+          "sha256": "971b677ede1c2bd9822685aaa194da4290a9be5529fd7879695ece333f47c1b4",
+          "git_blob_sha1": "6d23f595acd18bfbe8acf3d711159791bb508a32"
+        }
+      ],
+      "missing_reported_files": []
+    },
+    {
+      "slug": "iberfit-ai",
+      "version": 6,
+      "status": "ACTIVE",
+      "verify_jwt": true,
+      "import_map": true,
+      "ezbr_sha256": "aeefcf8e1b5a383a1e5082bbdc0cfd879acc8fb88b1994eb21e0f65a48c7fa55",
+      "policy": "recovery_evidence_only",
+      "files": [
+        {
+          "bundle_path": "deno.json",
+          "repository_path": "supabase/functions/iberfit-ai/deno.json",
+          "kind": "canonical",
+          "sha256": "2bcaf0ca3b8172c93b9b7660addd23dd73d3514fd3bbd73644266b044106c851",
+          "git_blob_sha1": "a211ed91bb380141d1703233e097ed54cd413226"
+        },
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/iberfit-ai/index.ts",
+          "kind": "canonical",
+          "sha256": "b57674085a9be8e47705382b9e0e86a0803d0835b521ea9f7a4c0a79fb70678f",
+          "git_blob_sha1": "440f6723cd030b5ae1075e4c41b136db6caa6029"
+        }
+      ],
+      "missing_reported_files": []
+    },
+    {
+      "slug": "iberfit-catalog-admin",
+      "version": 9,
+      "status": "ACTIVE",
+      "verify_jwt": true,
+      "import_map": true,
+      "ezbr_sha256": "0e86310a37959505bc57d99e78daf6aec237a83a7c3387a558ee1c358b14b344",
+      "policy": "recovery_evidence_only",
+      "files": [
+        {
+          "bundle_path": "deno.json",
+          "repository_path": "scripts/ops/m44_legacy_edge_source/iberfit-catalog-admin-prod-20261231/deno.json",
+          "kind": "archived_exact",
+          "sha256": "2bcaf0ca3b8172c93b9b7660addd23dd73d3514fd3bbd73644266b044106c851",
+          "git_blob_sha1": "a211ed91bb380141d1703233e097ed54cd413226"
+        },
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/iberfit-catalog-admin/index.ts",
+          "kind": "canonical",
+          "sha256": "e35b652b8ac6cf24854d98d2e8378dc0d87da1f9afce2fabebf2435fe2203d52",
+          "git_blob_sha1": "a437f8de3b88191f31d9e42578eda8f3ba365bea"
+        }
+      ],
+      "missing_reported_files": []
+    },
+    {
+      "slug": "iberfit-client-onboarding-v1",
+      "version": 4,
+      "status": "ACTIVE",
+      "verify_jwt": true,
+      "import_map": false,
+      "ezbr_sha256": "1ec589a18cf01bd75d716d62ebbbcf0854e57989a1626980afb8b0df1790af81",
+      "policy": "historical_not_deploy",
+      "files": [
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "scripts/ops/m44_legacy_edge_source/iberfit-client-onboarding-v1-prod-20261016.ts",
+          "kind": "historical",
+          "sha256": "8ff74e95b71ee10b5357aaebf4de88200bf104c700785d3a718266dfbfe51032",
+          "git_blob_sha1": "f548cee43998b6753d3cf2fd28766dede0515cd3"
+        }
+      ],
+      "missing_reported_files": []
+    },
+    {
+      "slug": "iberfit-email-assurance-v1",
+      "version": 5,
+      "status": "ACTIVE",
+      "verify_jwt": true,
+      "import_map": false,
+      "ezbr_sha256": "3407cc4b30f5c0f37b79fb0e30698cb1742f46665cebf936e375f4210136faa9",
+      "policy": "recovery_evidence_only",
+      "files": [
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/iberfit-email-assurance-v1/index.ts",
+          "kind": "canonical",
+          "sha256": "2f33933136c5dac25cc70b4f801c3f44a07c64247fc6e1737e63f9478853eb8f",
+          "git_blob_sha1": "6709a38be76efaf04dac3b6b2203b82d6d536407"
+        }
+      ],
+      "missing_reported_files": []
+    },
+    {
+      "slug": "iberfit-evolution-report-emission-v1",
+      "version": 7,
+      "status": "ACTIVE",
+      "verify_jwt": true,
+      "import_map": true,
+      "ezbr_sha256": "5c8ebe8efc317278fcd23bf533778c67c75008d0abe7cfa0cb08dce94de419cd",
+      "policy": "recovery_evidence_only",
+      "files": [
+        {
+          "bundle_path": "artifact-authorization.js",
+          "repository_path": "supabase/functions/iberfit-evolution-report-emission-v1/artifact-authorization.js",
+          "kind": "canonical",
+          "sha256": "0bb4323ec4ff381876a8b63267cb3841865fae782d9347e14d3c64904e1e2eae",
+          "git_blob_sha1": "709ae2444369d06370193ee4da7af255725d6c4f"
+        },
+        {
+          "bundle_path": "deno.json",
+          "repository_path": "supabase/functions/iberfit-evolution-report-emission-v1/deno.json",
+          "kind": "canonical",
+          "sha256": "aec9c8902433a25e9572022bab3a5b572babf44ecab034ba69a706fe98ae7d7b",
+          "git_blob_sha1": "6055b7288147936b40556fe7241d81fba7d9260b"
+        },
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/iberfit-evolution-report-emission-v1/index.ts",
+          "kind": "canonical",
+          "sha256": "e252f44ce5152483ee530ed8056cbfade866d73de93c53669061f4ea817af580",
+          "git_blob_sha1": "5373aba3947966fb006bc299aa1c06fe7e19815e"
+        },
+        {
+          "bundle_path": "norte-signature.js",
+          "repository_path": "supabase/functions/iberfit-evolution-report-emission-v1/norte-signature.js",
+          "kind": "canonical",
+          "sha256": "a438afbc5baa2d1efb5b2a963012419bc83a5161618edc4d7b15809fb1824e99",
+          "git_blob_sha1": "85c3bb241164af6cb9dbe6fb9a46ed3ec7f4ff38"
+        },
+        {
+          "bundle_path": "pdf-renderer.js",
+          "repository_path": "supabase/functions/iberfit-evolution-report-emission-v1/pdf-renderer.js",
+          "kind": "canonical",
+          "sha256": "71c607e0308bbf98e9ed2ba45585b43bf985e26451d96222a010c194e5cf54c8",
+          "git_blob_sha1": "6866ab36674f834ee0675a466483603d937c3d45"
+        },
+        {
+          "bundle_path": "report-trend-contract.js",
+          "repository_path": "src/m26/workflows/report-trend-contract.js",
+          "kind": "materialized",
+          "sha256": "314caea955b16e1f80aa29d87f1ea28c8c676602f764f99200c244688e41e5e1",
+          "git_blob_sha1": "3cbc78e50464b7ffcffa84e158ccf82665069c90"
+        },
+        {
+          "bundle_path": "storage-recovery.js",
+          "repository_path": "supabase/functions/iberfit-evolution-report-emission-v1/storage-recovery.js",
+          "kind": "canonical",
+          "sha256": "19d69a12cfbd9d3a6f6801433a29ccd40f4fb29493cfbd8f2536f1bf071a97e4",
+          "git_blob_sha1": "71bd779a0186c6b30af1b2723a1309c16d8a3309"
+        }
+      ],
+      "missing_reported_files": []
+    },
+    {
+      "slug": "iberfit-exercise-media-auto-factory-v1",
+      "version": 14,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "import_map": true,
+      "ezbr_sha256": "64adc4d5145de54714ddef8d6ff4d81a80c95b9e9aa41af8a28686477307854a",
+      "policy": "recovery_evidence_only",
+      "files": [
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/iberfit-exercise-media-auto-factory-v1/index.ts",
+          "kind": "canonical",
+          "sha256": "eaf2c850f2582237232334a306a2a00fe00418c3a9d79a62cf62ed542a80a87f",
+          "git_blob_sha1": "3b74be941772ec79bff1f411c842e1b11ede14a4"
+        }
+      ],
+      "missing_reported_files": [
+        "deno.json"
+      ]
+    },
+    {
+      "slug": "iberfit-exercise-media-publisher",
+      "version": 5,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "import_map": true,
+      "ezbr_sha256": "836413ecb31f3e102b58126336d616448491e01554711248101947466ac8330c",
+      "policy": "recovery_evidence_only",
+      "files": [
+        {
+          "bundle_path": "deno.json",
+          "repository_path": "supabase/functions/iberfit-exercise-media-publisher/deno.json",
+          "kind": "canonical",
+          "sha256": "a8434457ec099917299cd44b38a2b53c870fb4970e46b92c92bedbc8cb0fb60b",
+          "git_blob_sha1": "d06f5ab6e295dce276e40f113e3aaefc6dd9d525"
+        },
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/iberfit-exercise-media-publisher/index.ts",
+          "kind": "canonical",
+          "sha256": "bcc758ef324f0e9814801586bc30e13c02945fd0b01992d50afc3d49b02e41c9",
+          "git_blob_sha1": "03fbaf9a79a10304d6a25a2e2a93ca19c315c8c9"
+        }
+      ],
+      "missing_reported_files": []
+    },
+    {
+      "slug": "iberfit-iri-report-emission-v1",
+      "version": 9,
+      "status": "ACTIVE",
+      "verify_jwt": false,
+      "import_map": false,
+      "ezbr_sha256": "6eb2d6899a0ceb0dba3d636eb0c597386e79b5418fd6855d4d1e09afe890dd43",
+      "policy": "recovery_evidence_only",
+      "files": [
+        {
+          "bundle_path": "finalized-artifact.js",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/finalized-artifact.js",
+          "kind": "canonical",
+          "sha256": "1d285b799453ef78e13762c4561b373c8c4358e2058db1b88520310abfbbb404",
+          "git_blob_sha1": "15d5f1cbf34646d6cf73d6029a5386020d478407"
+        },
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/index.ts",
+          "kind": "canonical",
+          "sha256": "9e01a35f8b29bbe4ec1592cde0f5f37112874f08d116fce72d3702bc2ddce31e",
+          "git_blob_sha1": "0b8a2bae90e9da1da6f12832fd1e2a3e138466dc"
+        },
+        {
+          "bundle_path": "layout-budget.js",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/layout-budget.js",
+          "kind": "canonical",
+          "sha256": "5363141d1d5a9ba9fd4e40f731bd1411cadaac7855d5ae7da7cf8ec8dc8f60b2",
+          "git_blob_sha1": "805be7e6e3fc009ac704a1f8abe53a6e3c186b6e"
+        },
+        {
+          "bundle_path": "lossless-png.js",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/lossless-png.js",
+          "kind": "canonical",
+          "sha256": "dfb6c661a7119a36e61978b89e950f34bea4bf3954ab8928c27c5a417c46d12b",
+          "git_blob_sha1": "800446ada9843f55f4bdec7a1812657138a6b5c1"
+        },
+        {
+          "bundle_path": "norte-signature.js",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/norte-signature.js",
+          "kind": "canonical",
+          "sha256": "a438afbc5baa2d1efb5b2a963012419bc83a5161618edc4d7b15809fb1824e99",
+          "git_blob_sha1": "85c3bb241164af6cb9dbe6fb9a46ed3ec7f4ff38"
+        },
+        {
+          "bundle_path": "vendor/norms/evidence-registry.js",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/norms/evidence-registry.js",
+          "kind": "canonical",
+          "sha256": "eea87911b8c7ec3a08cd6f8f59b49d22647243f6dbb9c54f5305578bb00715f1",
+          "git_blob_sha1": "68caeb241d9934767fb2519213ca50d75a74d05f"
+        },
+        {
+          "bundle_path": "vendor/norms/iri-scoring.js",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/norms/iri-scoring.js",
+          "kind": "canonical",
+          "sha256": "5555590441b0b448197c63d6a1149b7671c2af9205282346873ec3375d1ae75c",
+          "git_blob_sha1": "7978ebc96837dad2811f5d4f6cc07b8761af52d5"
+        },
+        {
+          "bundle_path": "vendor/norms/norms-engine.js",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/norms/norms-engine.js",
+          "kind": "canonical",
+          "sha256": "7480df5616a2fb7e635e399ee1f2cf3b39be286ff36cc089fbec98a6ed9b3a5f",
+          "git_blob_sha1": "ef77a2f329b91e87ed5d96af1ff798566fc81a72"
+        },
+        {
+          "bundle_path": "vendor/workflows/iri-client-area-ratings.js",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-client-area-ratings.js",
+          "kind": "canonical",
+          "sha256": "d66a36591b7f813b8db6b741608bbc4b3f29ba5c7439d1ca7c21e1d51b87d24d",
+          "git_blob_sha1": "3ee6ad644adc2f87888e9bf1df0d8faf0c36e0ba"
+        },
+        {
+          "bundle_path": "vendor/workflows/iri-evidence-engine.js",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-evidence-engine.js",
+          "kind": "canonical",
+          "sha256": "54ec848a2b24548a93da176a6dcb5df76556a93311592b976566fc2136c96719",
+          "git_blob_sha1": "3d0956876cc39a3c1802128ee89f415b6a5de2f3"
+        },
+        {
+          "bundle_path": "vendor/workflows/iri-first-session.js",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-first-session.js",
+          "kind": "canonical",
+          "sha256": "75590c749fe1862b2956e92257f8d68f57c4102f0d404d7df019f6f420524515",
+          "git_blob_sha1": "14f50a41154800f3b0ffefc06c316e9c7b77feed"
+        },
+        {
+          "bundle_path": "vendor/workflows/iri-photogrammetry-v2.js",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-photogrammetry-v2.js",
+          "kind": "canonical",
+          "sha256": "2586b367e21490453d9787c1fdd062c54da3716dbb5731968ce5edbc716b7a37",
+          "git_blob_sha1": "28680f2d563e5aa66063088121bd8c33eda38a74"
+        },
+        {
+          "bundle_path": "vendor/workflows/iri-photogrammetry.js",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-photogrammetry.js",
+          "kind": "canonical",
+          "sha256": "6f1e66adb9b524e59e9775593b687fa5e4581692c5b8a0dff11812de886f49f7",
+          "git_blob_sha1": "695a0fea068bcff4d0aa3c5bad0ef84cd60e4694"
+        },
+        {
+          "bundle_path": "vendor/workflows/iri-protocol-catalog.js",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-protocol-catalog.js",
+          "kind": "canonical",
+          "sha256": "3470b009092dbb0b54d07c2faa9b9b9c0ed880987ca0ce013c66b2732a356e4c",
+          "git_blob_sha1": "cff463f67e3af41092a57116c07b2cfb08875223"
+        },
+        {
+          "bundle_path": "vendor/workflows/iri-report-measurements.js",
+          "repository_path": "supabase/functions/iberfit-iri-report-emission-v1/vendor/workflows/iri-report-measurements.js",
+          "kind": "canonical",
+          "sha256": "6a169a091d9127cd0f9411e639c646046309a32ade5c60c1c5348aff432239df",
+          "git_blob_sha1": "53e934e594e390e84e420c4faec2290c066ef22e"
+        }
+      ],
+      "missing_reported_files": []
+    },
+    {
+      "slug": "iberfit-one-time-create-juan-v1",
+      "version": 5,
+      "status": "ACTIVE",
+      "verify_jwt": true,
+      "import_map": false,
+      "ezbr_sha256": "8c0615ee417edf37f158832f6f0819322f6ecebcfd35a12e26359e0477aac088",
+      "policy": "retired_not_reactivate",
+      "files": [
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/iberfit-one-time-create-juan-v1/index.ts",
+          "kind": "canonical",
+          "sha256": "17f619167ed22f9d6b2445f026d99819978ba551203ff6c598dfa59e8417848f",
+          "git_blob_sha1": "7e65ccddb869ad28dfb1c107344938f8a0fc4d5e"
+        }
+      ],
+      "missing_reported_files": []
+    },
+    {
+      "slug": "iberfit-p0-email-delivery-probe-20260911",
+      "version": 7,
+      "status": "ACTIVE",
+      "verify_jwt": true,
+      "import_map": false,
+      "ezbr_sha256": "8b1895fb1e447fd18474fb444e9027c34534d86875638a9a39439981745a6185",
+      "policy": "retired_not_reactivate",
+      "files": [
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/iberfit-p0-email-delivery-probe-20260911/index.ts",
+          "kind": "canonical",
+          "sha256": "bcd87ee8b2a6fca463b9e73f444e8adfdd756648fa11e5435b094bcf03e159e0",
+          "git_blob_sha1": "c57ebf753ad3d24a7defd73a49a697e9166d7cd8"
+        }
+      ],
+      "missing_reported_files": []
+    },
+    {
+      "slug": "iberfit-web-push-sender-v1",
+      "version": 6,
+      "status": "ACTIVE",
+      "verify_jwt": true,
+      "import_map": false,
+      "ezbr_sha256": "54a9cea133978dad55a920e93e3442311e8d10affe79304b82d965936b47fb5f",
+      "policy": "recovery_evidence_only",
+      "files": [
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/iberfit-web-push-sender-v1/index.ts",
+          "kind": "canonical",
+          "sha256": "fb043f748c9c8df91b08ba59a45992240b02a1585a41029922c0862b8a4d55b2",
+          "git_blob_sha1": "6d25d3734a2c468ce3ce342e4cf223701c85ced4"
+        }
+      ],
+      "missing_reported_files": []
+    },
+    {
+      "slug": "iberfit-webauthn-v1",
+      "version": 6,
+      "status": "ACTIVE",
+      "verify_jwt": true,
+      "import_map": false,
+      "ezbr_sha256": "05300cf2a65a24fc4476b76f13ffbe7591a00cd235fbf53e4a22e0f63ae6d641",
+      "policy": "recovery_evidence_only",
+      "files": [
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/iberfit-webauthn-v1/index.ts",
+          "kind": "canonical",
+          "sha256": "c68dd04f6d3ad84369dc8323e28be349ea294070b2182fc9ed2d3db6afcab0f7",
+          "git_blob_sha1": "8b5d6561bc171f59346ae68bcb1d3c2467038154"
+        }
+      ],
+      "missing_reported_files": []
+    },
+    {
+      "slug": "noop",
+      "version": 13,
+      "status": "ACTIVE",
+      "verify_jwt": true,
+      "import_map": false,
+      "ezbr_sha256": "72b1b76b28222a2ec8457cb8f4d3d70bb716496a723d06011b5c3883dd6446b9",
+      "policy": "retired_not_reactivate",
+      "files": [
+        {
+          "bundle_path": "index.ts",
+          "repository_path": "supabase/functions/noop/index.ts",
+          "kind": "canonical",
+          "sha256": "644fea57cd3a253a263ef98c880a29f438a73740e779d1dcddf5b5bb1134a5bd",
+          "git_blob_sha1": "36d57c21af734d0ec14ed407cfcdcd8228721d60"
+        }
+      ],
+      "missing_reported_files": []
+    }
+  ]
+}
