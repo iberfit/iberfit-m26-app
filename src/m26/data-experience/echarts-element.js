@@ -569,7 +569,7 @@ if(canRegister()&&!globalThis.customElements.get('m26-echart')){
           this.getAttribute('aria-label')
           ||this.getAttribute('data-label')
           ||'Serie temporal',
-        reducedMotion:reducedMotion(),
+        reducedMotion:reducedMotion()||this.closest?.('[data-m26-motion]')?.dataset?.m26Motion==='quiet',
         tone:
           this.getAttribute('data-tone')
           ||'default',

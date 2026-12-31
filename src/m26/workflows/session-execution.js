@@ -1,4 +1,4 @@
-import { freezeExecutionClock,resumeExecutionClock } from './session-timer.js';
+import { freezeExecutionClock,resumeExecutionClock,REST_REMAINING_PRESETS,restPresetScope } from './session-timer.js';
 import { createM26Id } from '../platform/id.js';
 import {EXERCISE_METRIC_KEYS,exerciseMeasurementProfile,exerciseAlternativeCompatibility} from '../exercises/measurement-profiles.js';
 import {recordPreparationObservation,assertPreparationTransportReady} from './strength-preparation.js';
@@ -235,12 +235,12 @@ function requiresScopedEntry(execution,step,setNumber=step?.setNumber){
 function storageKeyForStep(execution,step,setNumber=step?.setNumber){
   return resultKey(step.exerciseId,setNumber,requiresScopedEntry(execution,step,setNumber)?step.blockId||null:null);
 }
-function storedEntry(store,execution,step,setNumber=step?.setNumber){
+function storedEntry(store,execution,step,setNumber=step?.setNumber,readIndex=null){
   if(!store||!step?.exerciseId||!Number.isInteger(Number(setNumber))||Number(setNumber)<1)return null;
   const scopedKey=resultKey(step.exerciseId,setNumber,step.blockId||null);
   if(Object.hasOwn(store,scopedKey))return {key:scopedKey,value:store[scopedKey],legacy:false};
   const legacyKey=resultKey(step.exerciseId,setNumber);
-  if(scopedKey!==legacyKey&&canUseLegacyEntry(execution,step,setNumber)&&Object.hasOwn(store,legacyKey)){
+  if(scopedKey!==legacyKey&&Object.hasOwn(store,legacyKey)&&(readIndex?readIndex(step,setNumber):canUseLegacyEntry(execution,step,setNumber))){
     return {key:legacyKey,value:store[legacyKey],legacy:true};
   }
   return null;
@@ -250,6 +250,39 @@ export function executionResultForStep(execution,step,setNumber=step?.setNumber)
 }
 export function skippedSetForStep(execution,step,setNumber=step?.setNumber){
   return storedEntry(execution?.skippedSets,execution,step,setNumber)?.value||null;
+}
+// Read-only indexed projection for the live queue review. A legacy result
+// belongs to the first compatible occurrence, exactly as storedEntry does.
+// No cursor advance, writes, plan mutations or completion derivation.
+export function executionOccurrenceOverview(execution){
+  const queue=Array.isArray(execution?.queue)?execution.queue:[];
+  const firstByExercise=new Map(),firstByOccurrence=new Map();
+  for(const [index,item] of queue.entries()){
+    const sets=Number(item?.sets);
+    if(!item?.exerciseId||!item?.blockId||!Number.isSafeInteger(sets)||sets<1||sets>100)return null;
+    let occurrence=firstByOccurrence.get(item.blockId);
+    if(!occurrence)firstByOccurrence.set(item.blockId,occurrence=new Map());
+    // Duplicate occurrence identity is ambiguous, so don't present a
+    // plausible-looking count twice. Operational readers remain untouched.
+    if(occurrence.has(item.exerciseId))return null;
+    occurrence.set(item.exerciseId,index);
+    let first=firstByExercise.get(item.exerciseId);
+    if(!first)firstByExercise.set(item.exerciseId,first=[]);
+    for(let number=1;number<=sets;number++)if(first[number]===undefined)first[number]=index;
+  }
+  const legacyAllowed=(step,number)=>firstByOccurrence.get(step.blockId)?.get(step.exerciseId)===firstByExercise.get(step.exerciseId)?.[number];
+  return queue.map((item,index)=>{
+    let recorded=0,skipped=0,conflicted=0;
+    for(let setNumber=1;setNumber<=Number(item.sets);setNumber++){
+      const result=Boolean(storedEntry(execution.results,execution,item,setNumber,legacyAllowed)?.value);
+      const omission=Boolean(storedEntry(execution.skippedSets,execution,item,setNumber,legacyAllowed)?.value);
+      if(result&&omission)conflicted++;
+      else if(result)recorded++;
+      else if(omission)skipped++;
+    }
+    return Object.freeze({index,blockId:item.blockId,exerciseId:item.exerciseId,groupType:item.groupType||null,total:Number(item.sets),
+      current:index===execution.index,recorded,skipped,conflicted,pending:Number(item.sets)-recorded-skipped-conflicted});
+  });
 }
 export function previousSetDraftValues(execution){
   const item=execution?.queue?.[execution.index];
@@ -295,7 +328,7 @@ export function plannedSetDraftValues(execution,session){
   const planned=step.prescription||{};
   const work=exactPlannedWorkValue(planned.reps);
   const loadRaw=String(planned.plannedLoad??'').trim();
-  const load=/^(?:-|—|seg[uú]n indicaci[oó]n)$/iu.test(loadRaw)?'':loadRaw;
+  const load=/^(?:-|\u2014|seg[u\u00fa]n indicaci[o\u00f3]n)$/iu.test(loadRaw)?'':loadRaw;
   const values={
     reps:work.reps,
     seconds:work.seconds,
@@ -671,6 +704,23 @@ export function adjustRest(execution,deltaSeconds,{actor=null}={}){
   if(!Number.isFinite(current)||!Number.isFinite(delta))throw new Error('M26_EXECUTION_REST_INVALID');
   const next=Math.max(Date.now(),Math.min(Date.now()+3600000,current+delta*1000));execution.restUntil=new Date(next).toISOString();
   event(execution,'REST_ADJUSTED',{deltaSeconds:Number(deltaSeconds||0)},actor);return execution;
+}
+// Preserve the existing REST_ADJUSTED wire/event contract. A preset resets
+// remaining time from the actual instant of dispatch, not the stale UI clock.
+export function setRestRemaining(execution,session,seconds,{actor=null,scope=null}={}){
+  if(!REST_REMAINING_PRESETS.includes(seconds))throw new Error('M26_EXECUTION_REST_PRESET_INVALID');
+  if(!scope||scope!==restPresetScope(execution))throw new Error('M26_EXECUTION_REST_PRESET_STALE');
+  if(String(session?.id||'')!==String(execution.sessionId||'')||
+    (session?.clientId&&String(session.clientId)!==String(execution.clientId)))
+    throw new Error('M43_EXECUTION_CLIENT_SCOPE_CONFLICT');
+  const step=currentStep(execution,session);
+  if(!step||!executionResultForStep(execution,step)||skippedSetForStep(execution,step))
+    throw new Error('M26_EXECUTION_SET_NOT_RECORDED');
+  const before=new Date(execution.restUntil).getTime();
+  const next=Date.now()+seconds*1000;
+  execution.restUntil=new Date(next).toISOString();
+  event(execution,'REST_ADJUSTED',{deltaSeconds:(next-before)/1000},actor);
+  return execution;
 }
 export function advanceExecution(execution,{actor=null}={}){
   if(execution.status!=='active')throw new Error('M26_EXECUTION_ADVANCE_INVALID');

@@ -3,6 +3,8 @@ import {renderNativeExerciseVideo,renderExerciseTechnicalGuidance,stopExerciseVi
 import {exerciseDisplayName,exerciseSearchNames} from '../exercises/names.js';
 import {exerciseMeasurementProfile} from '../exercises/measurement-profiles.js';
 import {iberfitTranslate} from '../ui/i18n.js';
+import {iberfitSurfaceTranslate} from '../ui/i18n-surface.js';
+import {animateM26Node,cancelM26NodeAnimation} from '../motion/motion-controller.js';
 
 function e(value){
   return String(value??'')
@@ -765,6 +767,21 @@ export function exerciseAnatomyViewStates(regions,view='front'){
     secondary:keys.some(key=>!regions.primary.includes(key)&&regions.secondary.includes(key)),
   };
 }
+const ANATOMY_REGION_NAMES=Object.freeze({
+  chest:'Pectoral','shoulder-front':'Deltoides anterior',biceps:'Bíceps',
+  abdomen:'Abdominales',oblique:'Oblicuos',quad:'Cuádriceps',adductor:'Aductores',
+  'shoulder-back':'Deltoides posterior',triceps:'Tríceps',lat:'Dorsal ancho',
+  glute:'Glúteos',hamstring:'Isquiotibiales',calf:'Pantorrilla',
+});
+/** Only identified catalogue groups can be explored; neutral regions never masquerade as evidence. */
+export function exerciseAnatomyRegionOptions(regions,view='front'){
+  const primary=new Set(Array.isArray(regions?.primary)?regions.primary:[]);
+  const secondary=new Set(Array.isArray(regions?.secondary)?regions.secondary:[]);
+  return Object.freeze(Object.keys(ANATOMY_SHAPES[view==='back'?'back':'front'])
+    .flatMap(key=>primary.has(key)||secondary.has(key)?[Object.freeze({
+      key,label:ANATOMY_REGION_NAMES[key],state:primary.has(key)?'primary':'secondary',
+    })]:[]));
+}
 export function renderExerciseAnatomySvg(regions,view='front'){
   const shapes=ANATOMY_SHAPES[view==='back'?'back':'front'];
   const paths=Object.entries(shapes).map(([key,d])=>{
@@ -788,6 +805,7 @@ if(globalThis.customElements&&globalThis.HTMLElement&&!globalThis.customElements
     }
     disconnectedCallback(){
       this.disclosure?.removeEventListener('toggle',this.onToggle);
+      cancelM26NodeAnimation(this.querySelector?.('.m26-anatomy-figure'));
       this.disclosure=null;
     }
     mount(){
@@ -796,17 +814,40 @@ if(globalThis.customElements&&globalThis.HTMLElement&&!globalThis.customElements
       if(!Array.isArray(regions?.primary)||!Array.isArray(regions?.secondary))return;
       const front=Object.keys(ANATOMY_SHAPES.front);
       const initial=[...regions.primary,...regions.secondary].some(key=>front.includes(key))?'front':'back';
-      this.innerHTML='<div class="m26-anatomy-controls"><button type="button" data-anatomy-view="front" aria-pressed="false">Vista anterior</button><button type="button" data-anatomy-view="back" aria-pressed="false">Vista posterior</button></div><div class="m26-anatomy-figure"></div><div class="m26-anatomy-legend" role="status" aria-atomic="true"></div><p class="m26-data-footnote">Esquema orientativo según el catálogo. No mide activación muscular. Consulta también la descripción del ejercicio.</p>';
+      const tx=value=>iberfitSurfaceTranslate(value);
+      this.innerHTML='<div class="m26-anatomy-controls"><button type="button" data-anatomy-view="front" aria-pressed="false">Vista anterior</button><button type="button" data-anatomy-view="back" aria-pressed="false">Vista posterior</button></div><div class="m26-anatomy-explorer"><div class="m26-anatomy-figure"></div><div class="m26-anatomy-regions" role="group" aria-label="'+e(tx('Grupos musculares de esta vista'))+'"></div></div><div class="m26-anatomy-legend" role="status" aria-atomic="true"></div><p class="m26-data-footnote">Esquema orientativo según el catálogo. No mide activación muscular. Consulta también la descripción del ejercicio.</p>';
       const figure=this.querySelector('.m26-anatomy-figure');
       const legend=this.querySelector('.m26-anatomy-legend');
+      const regionControls=this.querySelector('.m26-anatomy-regions');
       const buttons=[...this.querySelectorAll('[data-anatomy-view]')];
+      let currentView=null,selectedRegion=null;
+      const focusRegion=key=>{
+        selectedRegion=selectedRegion===key?null:key;
+        // Retain actual primary/secondary classifications; "focus" is merely an exploration state.
+        for(const node of figure.querySelectorAll('[data-anatomy-region]')){
+          node.setAttribute('data-anatomy-focus',selectedRegion===null?'all':node.dataset.anatomyRegion===selectedRegion?'selected':'other');
+        }
+        for(const button of regionControls.querySelectorAll('[data-anatomy-select-region]')){
+          button.setAttribute('aria-pressed',String(button.dataset.anatomySelectRegion===selectedRegion));
+        }
+      };
       const select=view=>{
+        if(!['front','back'].includes(view)||view===currentView)return;
+        const changed=currentView!==null;
+        currentView=view;selectedRegion=null;
         figure.innerHTML=renderExerciseAnatomySvg(regions,view);
         const visible=exerciseAnatomyViewStates(regions,view);
         legend.innerHTML=(visible.primary?'<span data-anatomy-state="primary">Principal</span>':'')+
           (visible.secondary?'<span data-anatomy-state="secondary">Secundario</span>':'')+
           (!visible.primary&&!visible.secondary?'<p class="m26-anatomy-view-empty">No hay grupos musculares destacados en esta vista.</p>':'');
+        const options=exerciseAnatomyRegionOptions(regions,view);
+        regionControls.hidden=!options.length;
+        regionControls.innerHTML=options.map(option=>'<button type="button" data-anatomy-select-region="'+e(option.key)+'" data-anatomy-state="'+option.state+'" aria-pressed="false"><strong>'+e(tx(option.label))+'</strong><small>'+e(tx(option.state==='primary'?'Principal':'Secundario'))+'</small></button>').join('');
+        for(const button of regionControls.querySelectorAll('[data-anatomy-select-region]')){
+          button.addEventListener('click',()=>focusRegion(button.dataset.anatomySelectRegion));
+        }
         for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.anatomyView===view));
+        if(changed)animateM26Node(figure,'status');
       };
       for(const button of buttons)button.addEventListener('click',()=>select(button.dataset.anatomyView));
       select(initial);

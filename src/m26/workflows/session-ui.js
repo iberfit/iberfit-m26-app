@@ -1,10 +1,12 @@
+import {renderIntervalClock} from './interval-clock-ui.js';
+import {renderSessionTimeBudget,renderIntervalPrescriptionPreview} from './session-time-review-ui.js';
 import {renderProposalContext} from '../intelligence/proposal-ui.js';
-import { currentExerciseSubstitutionScope,executionStructureUndoState,currentStep,nextExecutionStep,executionResultForStep,skippedSetForStep,previousSetDraftValues,plannedSetDraftValues } from './session-execution.js';
+import { currentExerciseSubstitutionScope,executionStructureUndoState,currentStep,nextExecutionStep,executionResultForStep,skippedSetForStep,executionOccurrenceOverview,previousSetDraftValues,plannedSetDraftValues } from './session-execution.js';
 import {exerciseMemoryDraftSuggestion,validateSessionDraft,strengthBulkTargets,STRENGTH_BULK_EFFORT_PAIRS,reviewSessionPrescription} from './session-builder.js';
 import {renderStrengthPlateTool,renderStrengthPreparation,renderStrengthPreparationAuthoring,renderStrengthPreparationRows} from './strength-load-ui.js';
 import {readPrescribedPreparation} from './strength-preparation.js';
 import {coachProgressionReview,bestComparableStrengthExposure,coachStrengthDraftDecision} from './coach-progression-review.js';
-import { executionElapsedMs,formatDuration,restRemainingSeconds,restCountdownProgress } from './session-timer.js';
+import { executionElapsedMs,formatDuration,restRemainingSeconds,restCountdownEvidence,restPresetScope,REST_REMAINING_PRESETS } from './session-timer.js';
 import {renderExerciseMedia,renderExerciseMediaCredit} from '../library/exercise-media-ui.js';
 import {exerciseDisplayName} from '../exercises/names.js';
 import {exerciseMeasurementProfile,metricPrescriptionSummary,exerciseAlternativeCompatibility,strengthWarmupMinutes} from '../exercises/measurement-profiles.js';
@@ -19,6 +21,7 @@ import {renderActionState} from '../ui/action-state.js';
 import {renderCoachCaptureSurface} from './coach-capture-ui.js';
 import {readOriginalExecutionPrescription,sessionCompletionPlanEvidence,sessionExecutionIsCompleted,sessionExecutionIsConfirmed} from '../domain/session-execution-truth.js';
 import {observedSet,evidenceNumber} from '../domain/evidence-signal.js';
+import {iberfitSurfaceTranslate as overviewTranslate} from '../ui/i18n-surface.js';
 function e(v){return String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;');}
 export function previousSetSummary(values){
   return [
@@ -80,6 +83,23 @@ function renderCurrentExerciseSetJourney(execution,step){
   const labels={recorded:'Registrada',skipped:'Omitida',pending:'Pendiente'};
   const marks=journey.entries.map(item=>`<li data-set-journey-state="${item.state}"${item.current?' aria-current="step"':''}><span>${item.number}</span><small>${labels[item.state]}</small></li>`).join('');
   return `<section class="m26-live-set-journey" data-session-set-journey aria-label="Series de este ejercicio"><div class="m26-live-set-journey-heading"><strong>Series de este ejercicio</strong><small>${journey.recorded} / ${journey.total}${journey.skipped?' · '+plural(journey.skipped,'omitida','omitidas'):''}</small></div><ol class="m26-live-set-journey-marks" start="${journey.before+1}">${marks}</ol>${journey.before||journey.after?`<p class="m26-data-footnote">Series visibles: ${journey.entries[0].number} – ${journey.entries.at(-1).number} / ${journey.total}</p>`:''}</section>`;
+}
+// A view-only roadmap of the live queue, including substitutions and
+// structural adaptations. Native disclosure keeps the capture surface clear.
+export function renderLiveExecutionOverview(execution,catalog){
+  const overview=executionOccurrenceOverview(execution);
+  if(!overview?.length)return '';
+  const totals=overview.reduce((acc,item)=>{
+    for(const key of ['recorded','skipped','pending','conflicted','total'])acc[key]+=item[key];
+    return acc;
+  },{recorded:0,skipped:0,pending:0,conflicted:0,total:0});
+  const rows=overview.map(item=>{
+    const exercise=catalog?.get?.(item.exerciseId)||{id:item.exerciseId,name_es:item.exerciseId};
+    const name=exerciseDisplayName(exercise)||item.exerciseId;
+    const copy=[item.groupType?groupName(item.groupType):'',item.recorded+' / '+item.total+' '+overviewTranslate('registradas'),item.skipped?item.skipped+' '+overviewTranslate('omitidas'):'',item.pending?item.pending+' '+overviewTranslate('pendientes'):'',item.conflicted?item.conflicted+' '+overviewTranslate('en conflicto'):''].filter(Boolean).join(' · ');
+    return `<li${item.current?' aria-current="step"':''}><span><strong>${e(name)}</strong><small>${e(copy)}</small></span><span class="m26-live-overview-meter"><meter min="0" max="${item.total}" value="${item.recorded}" aria-label="${e(overviewTranslate('Series registradas')+': '+item.recorded+' / '+item.total)}"></meter>${item.current?'<small>Actual</small>':''}</span></li>`;
+  }).join('');
+  return `<details class="m26-live-overview" data-session-live-overview><summary><span>Consultar el plan actual</span><small>${totals.recorded} / ${totals.total} ${e(overviewTranslate('registradas'))}</small></summary><div class="m26-live-overview-summary"><span>${totals.pending} ${e(overviewTranslate('pendientes'))}</span>${totals.skipped?`<span>${totals.skipped} ${e(overviewTranslate('omitidas'))}</span>`:''}${totals.conflicted?`<span>${totals.conflicted} ${e(overviewTranslate('en conflicto'))}</span>`:''}</div><ol>${rows}</ol><p class="m26-data-footnote">Vista del registro de esta ejecución; no confirma la sincronización ni cambia el orden del entrenamiento.</p></details>`;
 }
 function renderCurrentExerciseHistory(execution,step){
   const totalSets=Number(step?.totalSets||0);
@@ -962,6 +982,8 @@ function previewMarkup(draft,catalog,mediaMap,role){
     <p>${e(draft.durationMinutes)} minutos · ${e(draft.blocks.length)} bloques</p>
     <p class="m26-session-delivery-review" data-session-delivery-review><strong>${draft.deliveryModality==='presencial'?'Presencial con Coach':'Guiada autónoma en la aplicación'}</strong> · ${draft.deliveryModality==='presencial'?'El Coach registra la ejecución; el Cliente recibe cita, resumen y seguimiento.':'El Cliente realiza la sesión paso a paso y registra sus resultados desde IBERFIT.'}</p>
     ${renderSessionPrescriptionReview(draft,catalog,role)}
+    ${['coach','admin'].includes(role)?renderSessionTimeBudget(draft,catalog):''}
+    ${renderIntervalPrescriptionPreview(draft,catalog,role)}
     <ol>${blocks}</ol>
     ${mediaMap?renderExerciseMediaCredit():''}
     ${role==='coach'?'<p class="m26-field-help">El PDF incluye las indicaciones de la sesión. Revisa su contenido antes de entregarlo; el borrador no está publicado.</p><p role="status" data-session-pdf-status></p>':''}
@@ -1917,6 +1939,87 @@ export function renderReadyWorkoutRoadmap({execution,session,catalog,role='clien
     '<p class="m26-ready-roadmap-note">'+e(note)+'</p></section>';
 }
 
+// Optional native immersive display: no command, no session state mutation.
+const sessionFullscreenOwnership=new WeakMap();
+export function sessionFullscreenAvailable(doc){
+  return Boolean(doc?.fullscreenEnabled&&typeof doc.documentElement?.requestFullscreen==='function'&&typeof doc.exitFullscreen==='function');
+}
+export async function toggleSessionFullscreen(doc){
+  if(!sessionFullscreenAvailable(doc))return 'unavailable';
+  if(doc.fullscreenElement){
+    if(!sessionFullscreenOwnership.has(doc)||doc.fullscreenElement!==doc.documentElement)return 'unavailable';
+    try{await doc.exitFullscreen();sessionFullscreenOwnership.delete(doc);return 'exited';}
+    catch{return 'failed';}
+  }
+  if(sessionFullscreenOwnership.has(doc))return 'pending';
+  const token={};sessionFullscreenOwnership.set(doc,token);
+  try{
+    await doc.documentElement.requestFullscreen();
+    if(doc.fullscreenElement!==doc.documentElement){sessionFullscreenOwnership.delete(doc);return 'failed';}
+    // The route may have changed while the browser asked for permission.
+    if(typeof doc.querySelector==='function'&&!doc.querySelector('m26-session-display-mode')){
+      await doc.exitFullscreen();sessionFullscreenOwnership.delete(doc);return 'exited';
+    }
+    return 'entered';
+  }catch{
+    if(sessionFullscreenOwnership.get(doc)===token)sessionFullscreenOwnership.delete(doc);
+    return 'failed';
+  }
+}
+function registerSessionDisplayMode(){
+  const registry=globalThis.customElements,Base=globalThis.HTMLElement;
+  if(!registry||!Base||registry.get('m26-session-display-mode'))return;
+  registry.define('m26-session-display-mode',class extends Base{
+    connectedCallback(){
+      const doc=this.ownerDocument;
+      if(!sessionFullscreenAvailable(doc)){this.hidden=true;return;}
+      if(this.onFullscreenChange)return;
+      this.hidden=false;
+      if(!this.firstElementChild)this.innerHTML='<button type="button" data-session-fullscreen-control aria-pressed="false">Pantalla completa</button><span data-session-fullscreen-status role="status" aria-live="polite"></span>';
+      const button=this.querySelector('[data-session-fullscreen-control]');
+      const status=this.querySelector('[data-session-fullscreen-status]');
+      const sync=()=>{
+        const owned=sessionFullscreenOwnership.has(doc)&&doc.fullscreenElement===doc.documentElement;
+        const label=owned?'Salir de pantalla completa':'Pantalla completa';
+        button.setAttribute('aria-pressed',String(owned));
+        button.textContent=label;
+        button.disabled=Boolean(doc.fullscreenElement&&!owned);
+      };
+      this.onFullscreenChange=()=>{
+        if(!doc.fullscreenElement)sessionFullscreenOwnership.delete(doc);
+        sync();
+      };
+      this.onFullscreenClick=async()=>{
+        if(button.disabled)return;
+        status.textContent='';
+        // Synchronous API invocation within the trusted click before awaiting.
+        const result=await toggleSessionFullscreen(doc);
+        if(!this.isConnected)return;
+        if(result==='failed')status.textContent='No se pudo cambiar la pantalla completa. Puedes seguir entrenando.';
+        sync();
+      };
+      doc.addEventListener('fullscreenchange',this.onFullscreenChange);
+      button.addEventListener('click',this.onFullscreenClick);
+      sync();
+    }
+    disconnectedCallback(){
+      const doc=this.ownerDocument,button=this.querySelector('[data-session-fullscreen-control]');
+      doc?.removeEventListener('fullscreenchange',this.onFullscreenChange);
+      button?.removeEventListener('click',this.onFullscreenClick);
+      this.onFullscreenChange=null;this.onFullscreenClick=null;
+      // Existing session renders replace markup; only exit after the route no
+      // longer contains a live control. Never exit unrelated media fullscreen.
+      queueMicrotask(()=>{
+        if(doc?.querySelector('m26-session-display-mode')||!sessionFullscreenOwnership.has(doc))return;
+        if(doc.fullscreenElement===doc.documentElement){
+          try{Promise.resolve(doc.exitFullscreen()).then(()=>sessionFullscreenOwnership.delete(doc),()=>{});}catch{}
+        }
+      });
+    }
+  });
+}
+registerSessionDisplayMode();
+
 export function renderGuidedExecution({execution,session,catalog,actionState,mediaMap,role='client',clientContext=null,wearableContext=null,exerciseMemoryFor=null,conflictReviewAvailable=false}={}){
   const state=renderActionState(actionState);
   const review=conflictReviewAvailable&&['client','coach'].includes(role)&&execution?.status!=='ready'
@@ -2257,9 +2360,12 @@ const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerci
     ?'Este ejercicio ya no puede sustituirse sin alterar trabajo registrado'
     :(substitutionUnavailable?'No hay alternativas compatibles disponibles':'');
   const substitutionActionLabel=substitutionScope==='remaining'?'Usar alternativa en las series restantes':'Usar alternativa';
-  const restSeconds=restRemainingSeconds(execution);
+  const restClockAt=Date.now();
+  const restSeconds=restRemainingSeconds(execution,restClockAt);
   const restActive=Boolean(recorded&&restSeconds>0);
-  const restProgress=restActive?restCountdownProgress(execution):null;
+  const restEvidence=restActive?restCountdownEvidence(execution,restClockAt):null;
+  const restProgress=restEvidence?.progress??null;
+  const presetScope=restActive&&!omitted?restPresetScope(execution):null;
   const nextCopy=nextExecutionCopy(execution,catalog);
   const nextExercisePreview=restActive
   ?nextSessionPreparation(execution,catalog,mediaMap,role)
@@ -2357,6 +2463,11 @@ const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerci
         </div>
         <p class="m26-session-rest-guidance" data-session-rest-guidance>${e(recordedGuidance)}</p>
         <p class="m26-session-rest-expired" data-session-rest-expired role="status" hidden>Descanso finalizado. Continúa cuando estés preparado.</p>
+        ${restActive?`<dl class="m26-session-rest-evidence" data-session-rest-evidence${restEvidence?'':' hidden'}>
+          <div><dt>Descanso inicial</dt><dd data-session-rest-initial>${restEvidence?e(restEvidence.initialSeconds)+' s':''}</dd></div>
+          <div><dt>Tiempo transcurrido</dt><dd data-session-rest-elapsed>${restEvidence?e(restEvidence.elapsedSeconds)+' s':''}</dd></div>
+          <div><dt>Duración actual</dt><dd data-session-rest-total>${restEvidence?e(restEvidence.totalSeconds)+' s':''}</dd></div>
+        </dl>`:''}
         ${restNextCue}
         ${state}
         <div class="m26-session-live-actions">
@@ -2364,6 +2475,12 @@ const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerci
           ${coachExtraSetReady?'<button type="button" class="m26-session-fast-action m26-session-extra-set-action" data-session-action="extra-set-now" aria-label="Añadir una serie extra y continuar directamente con ella">+ 1 serie y seguir</button>':''}${coachExtraGroupRoundReady?'<button type="button" class="m26-session-fast-action m26-session-extra-set-action" data-session-action="extra-group-round-now" aria-label="Añadir una ronda extra al bloque y continuar directamente con ella">+ 1 ronda y seguir</button>':''}
           <button type="button" class="m26-primary-action" data-session-action="next">${restActive?'Continuar ahora':e(nextCopy.label)}</button>
         </div>
+        ${presetScope?`<details class="m26-session-rest-preset-disclosure" data-session-rest-presets="${e(presetScope)}">
+          <summary>Fijar tiempo restante</summary>
+          <div class="m26-session-rest-preset-buttons" role="group" aria-label="Fijar tiempo restante">
+            ${REST_REMAINING_PRESETS.map(seconds=>`<button type="button" data-session-action="rest-target" data-rest-target-seconds="${seconds}">${seconds} s</button>`).join('')}
+          </div>
+        </details>`:''}
         <details class="m26-session-options" data-session-rest-correction>
           <summary>Corregir esta serie</summary>
           <p>La corrección queda registrada como un evento distinto; no borra silenciosamente el dato anterior.</p>
@@ -2425,16 +2542,19 @@ const exerciseMemory=scopedSessionExerciseMemory(exerciseMemoryFor?.(step.exerci
       <progress class="m26-progress" max="100" value="${progress}" aria-label="Progreso ${progress}%">${progress}%</progress>
       ${goal}
       ${renderCurrentExerciseSetJourney(execution,step)}
+      ${renderLiveExecutionOverview(execution,catalog)}
       <p class="m26-session-up-next" data-session-next-queue-cue><span>Siguiente paso</span><strong>${e(nextStepCue)}</strong></p>
     </header>
 
     <div role="group" class="m26-session-live-quick-actions" data-session-quick-controls ${isCoach?'data-session-coach-quick-controls':'data-session-client-quick-controls'} aria-label="${isCoach?'Acciones rápidas del Coach':'Acciones rápidas del entrenamiento'}">
       <button type="button" class="m26-session-live-quick-pause" data-session-action="pause" aria-label="Pausar el entrenamiento">${isCoach?'Pausar sesión':'Pausar entrenamiento'}</button>
+      <m26-session-display-mode hidden></m26-session-display-mode>
       ${!isCoach?'<div class="m26-session-live-quick-exit"><button type="button" class="m26-session-live-quick-save m26-session-live-exit-action" data-session-action="exit-session">Guardar y salir</button></div>':''}
       ${(Number(execution.index)>0||Number(execution.setIndex)>0)?'<button type="button" data-session-action="previous">Anterior</button>':''}
       ${isCoach?'<button type="button" data-session-open-substitution>Ajustar ejercicio</button>':''}
     </div>
 
+    ${['coach','client','entrenador','cliente'].includes(String(role).toLowerCase())?renderIntervalClock(execution):''}
     ${touchFocus}
     ${renderHistoricalExerciseNotes(exerciseMemory,{clientId:execution.clientId,exerciseId:step.exerciseId,role})}
 

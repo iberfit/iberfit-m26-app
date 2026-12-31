@@ -7,6 +7,7 @@ import {readGoalMeasurement,GOAL_UNITS} from './goal-measurement.js';
 import {buildGoalMeasurementReview,goalReviewText} from './goal-review.js';
 import {buildReportCycleObjective} from '../workflows/report-cycle-objective.js';
 import {cycleCivilDate} from '../workflows/planning-workflow.js';
+import {renderPeriodizationExplorer} from './periodization-explorer.js';
 const unwrap=x=>x?.body&&typeof x.body==='object'&&!Array.isArray(x.body)?{...x,...x.body}:x||{};
 const val=(x,...fields)=>fields.map(k=>x?.[k]).find(v=>v!==null&&v!==undefined&&v!=='')??null;
 const scopes=x=>[x,x?.body].filter(v=>v&&typeof v==='object'&&!Array.isArray(v));
@@ -272,21 +273,7 @@ function renderCycleFrequencyReview(review){
 export function renderPeriodizationBoard(snapshot,{role='coach',compact=false,datedDecision=null}={}){
   if(!snapshot)return '';
   const coach=['coach','admin'].includes(String(role||'').trim().toLowerCase());
-  // Keep the same scale across the entire cycle, but focus the chart on the
-  // current week (or the first/last weeks outside the cycle). Every exact
-  // observation remains available in a native, keyboard-accessible disclosure.
-  const max=Math.max(1,...snapshot.weeks.map(w=>w.completed));
-  const windowSize=8;
-  const focus=snapshot.currentWeek??(snapshot.asOfLocalDate<snapshot.start?1:snapshot.weeks.length);
-  const first=Math.max(0,Math.min(snapshot.weeks.length-windowSize,focus-4));
-  const chartWeeks=snapshot.weeks.slice(first,first+windowSize);
-  const bars=chartWeeks.map(w=>'<li class="m28-week'+(w.phase==='future'?' is-future':w.phase==='current'?' is-current':'')+'" data-m28-chart-week="'+w.index+'"'+(w.phase==='current'?' aria-current="true"':'')+'>'
-    +(w.phase==='future'?'<span class="m28-week-value" data-m28-week-future title="Sin comenzar"><span aria-hidden="true">—</span><span class="m28-week-label">Sin comenzar</span></span>':'<span class="m28-week-value" data-m28-week-value>'+fmt(w.completed)+'</span>')
-    +'<span class="m28-week-bar m28-week-bar-level-'+Math.max(w.completed>0?1:0,Math.min(10,Math.round(10*w.completed/max)))+'" aria-hidden="true"></span>'
-    +'<small><span class="m28-week-label">Semana </span>'+w.index+'</small></li>').join('');
-  const chart='<div class="m28-week-figure"><div class="m28-week-chart-heading"><h3>Sesiones confirmadas por semana</h3><p data-m28-chart-range><span>Semanas mostradas</span> '+chartWeeks[0].index+'–'+chartWeeks.at(-1).index+' / '+snapshot.weeks.length+'</p></div>'
-    +'<ol class="m28-week-chart" aria-label="Sesiones confirmadas por semana">'+bars+'</ol>'
-    +'<p class="m26-data-footnote">Las barras muestran sesiones confirmadas; las semanas futuras no tienen resultados. Las citas son un conteo independiente.</p></div>';
+  const chart=renderPeriodizationExplorer(snapshot,{professional:coach&&!compact});
   const parts=snapshot.blocks.map(b=>'<div class="m28-block"><strong>Bloque '+b.index+'</strong>'
     +'<span>'+escape(b.start)+' — '+escape(b.end)+'</span>'
     +'<small>'+b.completed+' sesiones realizadas · '+b.scheduled+' citas confirmadas</small></div>').join('');

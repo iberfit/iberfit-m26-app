@@ -783,14 +783,12 @@ if (area === 'clientes') {
           options,
         );
 
-    const catalogNames=new Map(
-      (options.catalog||[])
-        .filter((item)=>item?.id)
-        .map((item)=>[
-          String(item.id),
-          exerciseDisplayName(item,getIberfitLanguage()),
-        ]),
+    // Resolve names lazily for the prepared exercises, not the entire catalog.
+    const catalogById=new Map(
+      ['coach','admin'].includes(role)?(options.catalog||[])
+        .filter((item)=>item?.id).map(item=>[String(item.id),item]):[],
     );
+    const catalogLanguage=getIberfitLanguage();
     const nextSessionPreparation=
       exerciseOwnerId&&trainingActive&&['admin','coach'].includes(role)
         ?buildNextSessionPreparation(
@@ -799,9 +797,11 @@ if (area === 'clientes') {
             {
               now,
               summary:progress,
-              exerciseName:(exerciseId)=>
-                catalogNames.get(String(exerciseId))||
-                String(exerciseId||'Ejercicio'),
+              exerciseName:(exerciseId)=>{
+                const item=catalogById.get(String(exerciseId));
+                return (item?exerciseDisplayName(item,catalogLanguage):null)||String(exerciseId||'Ejercicio');
+              },
+              exerciseEquipment:role==='coach'?(exerciseId)=>catalogById.get(String(exerciseId))?.equipment:null,
             },
           )
         :null;
@@ -1043,14 +1043,12 @@ if (area === 'clientes') {
     const sessions = canonicalTrainingRecordsForClient(state,'sessions',clientId);
     const executions = canonicalTrainingRecordsForClient(state,'executions',clientId);
     const role = String(shellVm.identity?.role || '');
-    const catalogNames=new Map(
-      (options.catalog||[])
-        .filter((item)=>item?.id)
-        .map((item)=>[
-          String(item.id),
-          exerciseDisplayName(item,getIberfitLanguage()),
-        ]),
+    // Resolve names lazily for the prepared exercises, not the entire catalog.
+    const catalogById=new Map(
+      ['coach','admin'].includes(role)?(options.catalog||[])
+        .filter((item)=>item?.id).map(item=>[String(item.id),item]):[],
     );
+    const catalogLanguage=getIberfitLanguage();
     const nextSessionPreparation=
       clientId&&trainingActive&&['admin','coach'].includes(role)
         ?buildNextSessionPreparation(
@@ -1058,9 +1056,11 @@ if (area === 'clientes') {
             clientId,
             {
               now,
-              exerciseName:(exerciseId)=>
-                catalogNames.get(String(exerciseId))||
-                String(exerciseId||'Ejercicio'),
+              exerciseName:(exerciseId)=>{
+                const item=catalogById.get(String(exerciseId));
+                return (item?exerciseDisplayName(item,catalogLanguage):null)||String(exerciseId||'Ejercicio');
+              },
+              exerciseEquipment:role==='coach'?(exerciseId)=>catalogById.get(String(exerciseId))?.equipment:null,
             },
           )
         :null;

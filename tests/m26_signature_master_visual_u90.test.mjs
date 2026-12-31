@@ -107,7 +107,7 @@ test('U94 date rail uses Santiago civil dates and confirmed appointments only',(
  assert.match(monday,/data-day="2026-11-02" data-date-status="confirmed" aria-current="date"/);
  assert.match(monday,/<time datetime="2026-11-02">2<\/time>/);
  assert.equal((monday.match(/<time datetime=/g)||[]).length,7);
- assert.match(css,/\.m26-client-week-day>strong>time/);
+ assert.match(css,/\.m26-client-week-day>\.m26-client-week-day-control>strong>time/);
  assert.match(css,/@media\(min-width:768px\) and \(max-width:1150px\)/);
 });
 test('U94 original brand PNG and profile visual resolve in packaged app without fallback imitation',()=>{

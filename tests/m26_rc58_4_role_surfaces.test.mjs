@@ -34,8 +34,13 @@ test('Cliente Coach y Admin tienen superficies explícitas del mismo sistema',()
   assert.equal(IBERFIT_ROLE_SURFACE_CONTRACT.sharedProductLanguage,true);
 });
 
+// Exact semantic hidden-state rules; duplicates and broader selectors remain audited.
+const intervalHiddenRules=[".m26-interval-clock [hidden],.m26-interval-clock[hidden]{display:none!important}",".m26-interval-plan-preview [hidden]{display:none!important}"];
+const stripIntervalHidden=css=>intervalHiddenRules.reduce((value,rule)=>value.replace(rule,''),css);
+
 test('role surfaces no esconden funcionalidad ni se convierten en autorización',()=>{
-  assert.doesNotMatch(css,/display\s*:\s*none\s*!?important?/i);
+  for(const rule of intervalHiddenRules)assert.equal(css.split(rule).length,2);
+  assert.doesNotMatch(stripIntervalHidden(css),/display\s*:\s*none\s*!?important?/i);
   for(const forbidden of [
     /\bfetch\s*\(/,
     /\bsupabase\b/i,

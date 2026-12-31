@@ -1,3 +1,5 @@
+import {IBERFIT_DESIGN_TOKENS} from '../design/tokens.generated.js';
+import {sensoryMotionFrames} from './sensory-physics.js';
 export const M26_MOTION_SCHEMA_VERSION='iberfit.motion.v1';
 
 export const M26_MOTION_PRESETS=Object.freeze({
@@ -52,6 +54,17 @@ export const M26_MOTION_PRESETS=Object.freeze({
   }),
 });
 
+// Explicitly local view controls only. Never reuse this as a receipt for a
+// remote write, completion, permission grant, or preference persistence.
+export const M26_LOCAL_SELECTION_SELECTOR=[
+  '[data-week-day-select][aria-pressed]',
+  '[data-anatomy-select-region][aria-pressed]',
+  '[data-anatomy-view][aria-pressed]',
+  '[data-free-bucket][aria-pressed]',
+  '[data-activity-page-day][aria-pressed]',
+  '[data-m28-week-select][aria-pressed]',
+].join(',');
+
 const SESSION_ACTION_INTENTS=Object.freeze({
   'save-draft':'feedback',
   'save-template':'feedback',
@@ -102,7 +115,8 @@ export function animateM26Node(node,presetName='feedback',{
   if(!node){
     return Object.freeze({animated:false,reason:'target_missing',preset:presetName});
   }
-  if(reduced){
+  const mode=node.closest?.('[data-m26-motion]')?.dataset?.m26Motion;
+  if(reduced||mode==='quiet'){
     cancelM26NodeAnimation(node);
     try{node.dataset.motionState='reduced';}catch{}
     return Object.freeze({animated:false,reason:'reduced_motion',preset:presetName});
@@ -116,9 +130,12 @@ export function animateM26Node(node,presetName='feedback',{
   }
   cancelM26NodeAnimation(node);
   try{
+    // Expressive mode opts into a physically sampled, compositor-friendly
+    // spring. Operational mode remains short; existing preset contracts remain.
+    const physical=mode==='expressive'?sensoryMotionFrames(presetName):null;
     const animation=node.animate(
-      preset.keyframes.map((frame)=>({...frame})),
-      {duration:preset.duration,easing:preset.easing,fill:'none'},
+      (physical||preset.keyframes).map((frame)=>({...frame})),
+      {duration:mode==='operational'?Math.min(preset.duration,IBERFIT_DESIGN_TOKENS.motion.duration.operationalMs):preset.duration,easing:physical?'linear':preset.easing,fill:'none'},
     );
     if(!animation)return Object.freeze({animated:false,reason:'waapi_unavailable',preset:presetName});
     activeNodeAnimations.set(node,animation);
@@ -346,6 +363,14 @@ export function createM26MotionController({
   }
 
   function onClick(event){
+    const local=event.target?.closest?.(M26_LOCAL_SELECTION_SELECTOR);
+    if(local?.matches?.(M26_LOCAL_SELECTION_SELECTOR)&&local.getAttribute('aria-pressed')==='false'&&!local.disabled&&local.getAttribute('aria-disabled')!=='true'){
+      // The synchronous handler first changes genuine UI selection. A queued
+      // frame verifies that state and connectivity before acknowledging it.
+      enqueue(local,()=>{
+        if(local.getAttribute('aria-pressed')==='true')animate(local,'feedback');
+      });
+    }
     const button=event.target?.closest?.('[data-session-action]');
     if(!button)return;
     const action=text(button.getAttribute?.('data-session-action'),80);

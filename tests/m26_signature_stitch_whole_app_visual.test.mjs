@@ -15,13 +15,22 @@ const TODAY_ACTIVITY_HIDDEN=".m26-shell[data-m26-role=\"client\"] .m26-workspace
 // all semantic headings, text, links and controls. Keep the entire CSS tail
 // audited; no general exception for display:none or arbitrary aria-hidden nodes.
 const EMPTY_DECORATION_HIDDEN='.m26-shell[data-m26-role] .m26-workspace :is(.m26-empty,.m26-admin-empty):has(>h3):has(>p):not(:has(> :not(h3,p,.m26-empty-mark))):not(:has(a,button,input,select,textarea,summary,[tabindex],[contenteditable])) > .m26-empty-mark[aria-hidden="true"]{\n  display:none;\n}';
-const withoutActivityFilterHidden=css=>css.replace(ACTIVITY_FILTER_HIDDEN,'').replace(EMPTY_DECORATION_HIDDEN,'');
+// Exact semantic hidden-state rules; duplicates and broader selectors remain audited.
+const intervalHiddenRules=[".m26-interval-clock [hidden],.m26-interval-clock[hidden]{display:none!important}",".m26-interval-plan-preview [hidden]{display:none!important}"];
+const stripIntervalHidden=css=>intervalHiddenRules.reduce((value,rule)=>value.replace(rule,''),css);
+const withoutActivityFilterHidden=css=>stripIntervalHidden(css.replace(ACTIVITY_FILTER_HIDDEN,'').replace(EMPTY_DECORATION_HIDDEN,''));
 const withoutTodayActivityHidden=css=>css.replace(TODAY_ACTIVITY_HIDDEN,'');
 
 test('Hidden-state CSS exceptions are exact semantic filters and a non-interactive decorative mark',()=>{
  const role=read();
  const premium=fs.readFileSync(new URL('../src/m26/design/iberfit-premium-v3.css',import.meta.url),'utf8');
  assert.equal(role.split(ACTIVITY_FILTER_HIDDEN).length,2);
+ for(const rule of intervalHiddenRules){
+  assert.equal(role.split(rule).length,2);
+  assert.equal(stripIntervalHidden(rule),'');
+  assert.match(stripIntervalHidden(rule+rule),/display:none/);
+  assert.match(stripIntervalHidden(rule.replaceAll('[hidden]','')),/display:none/);
+ }
  assert.equal(role.split(EMPTY_DECORATION_HIDDEN).length,2);
  assert.equal(premium.split(TODAY_ACTIVITY_HIDDEN).length,2);
  for(const [strip,rule] of [[withoutActivityFilterHidden,ACTIVITY_FILTER_HIDDEN],[withoutTodayActivityHidden,TODAY_ACTIVITY_HIDDEN]]){

@@ -1,6 +1,9 @@
 const REVIEWABLE_SYNC_STATES=new Set(['conflict','rejected']);
 export const TRAINING_SERVICE_NOT_ACTIVE='TRAINING_SERVICE_NOT_ACTIVE';
 const ACTIONABLE_FAILURE_MESSAGES=Object.freeze({
+  M26_EXECUTION_REST_PRESET_STALE:'El descanso ha cambiado. Comprueba el tiempo de la serie actual antes de volver a ajustarlo.',
+  M26_EXECUTION_REST_PRESET_INVALID:'Selecciona uno de los tiempos de descanso disponibles.',
+
   M26_PROPOSAL_PUBLICATION_OCCUPIED:{message:'Esta sesión ya figura en los registros disponibles. El borrador se conserva. Revisa su estado antes de volver a publicar.',focusSelector:'[data-session-action="preview"]'},
   M26_SESSION_TEMPLATE_APPEND_INVALID:{message:'No se pudieron añadir los bloques. Revisa la selección, cierra el grupo activo y vuelve a intentarlo; el borrador se conserva.',focusSelector:'[data-session-template-blocks] > summary'},
   M26_SESSION_TEMPLATE_APPEND_DUPLICATE:{message:'El borrador ya contiene un bloque idéntico. Si necesitas repetirlo, usa la opción de duplicar bloque.',focusSelector:'[data-session-template-blocks] > summary'},

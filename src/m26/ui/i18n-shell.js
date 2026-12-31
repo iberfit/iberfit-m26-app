@@ -2,6 +2,12 @@ import {getIberfitLanguage,iberfitTranslate} from './i18n.js';
 
 const SHELL_BUNDLES=Object.freeze({
   es:Object.freeze({
+    'settings.motion.title':"Movimiento",
+    'settings.motion.copy':"La reducción de movimiento del sistema siempre prevalece.",
+    'settings.motion.auto':"Adaptado a mi espacio",
+    'settings.motion.expressive':"Expresivo",
+    'settings.motion.operational':"Ágil",
+    'settings.motion.quiet':"Movimiento mínimo",
     'shell.pwa.waiting':"Actualización preparada. Termina y guarda tu trabajo antes de cerrar todas las ventanas de IBERFIT. Vuelve a abrir la aplicación para actualizar.",
     'shell.skipToContent':'Saltar al contenido',
     'shell.accessibility.navigation':'Navegación IBERFIT',
@@ -25,6 +31,12 @@ const SHELL_BUNDLES=Object.freeze({
     'shell.role.client':'Cliente',
   }),
   en:Object.freeze({
+    'settings.motion.title':"Motion",
+    'settings.motion.copy':"The system’s reduced-motion setting always takes precedence.",
+    'settings.motion.auto':"Adapted to my workspace",
+    'settings.motion.expressive':"Expressive",
+    'settings.motion.operational':"Efficient",
+    'settings.motion.quiet':"Minimal motion",
     'shell.pwa.waiting':"Update ready. Finish and save your work before closing all IBERFIT windows. Reopen the app to update.",
     'shell.skipToContent':'Skip to content',
     'shell.accessibility.navigation':'IBERFIT navigation',
@@ -48,6 +60,12 @@ const SHELL_BUNDLES=Object.freeze({
     'shell.role.client':'Client',
   }),
   fr:Object.freeze({
+    'settings.motion.title':"Animations",
+    'settings.motion.copy':"La réduction des animations du système reste prioritaire.",
+    'settings.motion.auto':"Adapté à mon espace",
+    'settings.motion.expressive':"Expressif",
+    'settings.motion.operational':"Rapide",
+    'settings.motion.quiet':"Animations minimales",
     'shell.pwa.waiting':"Mise à jour prête. Terminez et enregistrez votre travail avant de fermer toutes les fenêtres IBERFIT. Rouvrez l’application pour la mettre à jour.",
     'shell.skipToContent':'Aller au contenu',
     'shell.accessibility.navigation':'Navigation IBERFIT',
@@ -71,6 +89,12 @@ const SHELL_BUNDLES=Object.freeze({
     'shell.role.client':'Client',
   }),
   pt:Object.freeze({
+    'settings.motion.title':"Movimento",
+    'settings.motion.copy':"A redução de movimento do sistema tem sempre prioridade.",
+    'settings.motion.auto':"Adaptado ao meu espaço",
+    'settings.motion.expressive':"Expressivo",
+    'settings.motion.operational':"Ágil",
+    'settings.motion.quiet':"Movimento mínimo",
     'shell.pwa.waiting':"Atualização pronta. Termine e guarde o seu trabalho antes de fechar todas as janelas do IBERFIT. Volte a abrir a aplicação para atualizar.",
     'shell.skipToContent':'Saltar para o conteúdo',
     'shell.accessibility.navigation':'Navegação IBERFIT',

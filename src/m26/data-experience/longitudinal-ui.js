@@ -1,4 +1,6 @@
 import './echarts-element.js';
+import {observedMetricPoints,observationAt,observationIndexForDate} from './observation-explorer.js';
+import {iberfitSurfaceTranslate} from '../ui/i18n-surface.js';
 import {longitudinalMetricTrust,renderDataTrustStrip} from './data-trust.js';
 import {renderGuidanceTrigger} from '../guidance/contextual-guidance.js';
 import {finiteOptionalNumber} from '../domain/optional-number.js';
@@ -292,6 +294,51 @@ function periodSeriesForMetric(aggregate,key){
   }));
   return escapeHtml(JSON.stringify(values));
 }
+function observationCopy(reading,unit){
+  return reading?reading.point.date+' · '+valueText(reading.point.value,unit,1):iberfitSurfaceTranslate('Sin observaciones disponibles.');
+}
+function renderObservationExplorer(metric,unit,meta){
+  const points=observedMetricPoints(metric.points,metric);
+  const reading=observationAt(points);
+  const copy=observationCopy(reading,unit);
+  return `<section class="m26-observation-explorer" data-m26-observation-explorer${reading?'':' hidden'}><label><span>${escapeHtml(iberfitSurfaceTranslate('Explorar registros de'))} ${escapeHtml(iberfitSurfaceTranslate(meta.label))}</span><input type="range" min="0" max="${Math.max(0,points.length-1)}" step="1" value="${reading?.index??0}" aria-valuetext="${escapeHtml(copy)}" data-m26-observation-slider${points.length<2?' disabled':''}></label><div class="m26-observation-readout"><strong data-m26-observation-value>${escapeHtml(reading?valueText(reading.point.value,unit,1):'—')}</strong><span><time data-m26-observation-date datetime="${escapeHtml(reading?.point.date||'')}">${escapeHtml(reading?.point.date||'—')}</time><small data-m26-observation-quality>${escapeHtml(reading?.point.quality||'—')}</small></span></div><p class="m26-data-footnote"><span data-m26-observation-position>${reading?reading.index+1+' / '+reading.count:'—'}</span> · ${escapeHtml(iberfitSurfaceTranslate('Solo días con un registro válido. Los días sin datos no se rellenan.'))}</p></section>`;
+}
+const observationCache=new WeakMap();
+function refreshObservationExplorer(card,snapshot,unit){
+  const host=card.querySelector?.('[data-m26-observation-explorer]');
+  const slider=host?.querySelector?.('[data-m26-observation-slider]');
+  if(!slider)return;
+  const points=observedMetricPoints(snapshot.points,snapshot);
+  const preferred=host.querySelector?.('[data-m26-observation-date]')?.getAttribute?.('datetime');
+  observationCache.set(card,{points,unit});
+  host.hidden=!points.length;
+  slider.max=String(Math.max(0,points.length-1));
+  slider.disabled=points.length<2;
+  slider.value=String(observationIndexForDate(points,preferred));
+  updateObservationExplorer(card,slider);
+}
+function updateObservationExplorer(card,slider){
+  let cached=observationCache.get(card);
+  if(!cached){
+    const period=card.dataset?.currentPeriod??card.dataset?.m26CurrentPeriod;
+    let snapshot;
+    try{snapshot=JSON.parse(card.getAttribute('data-m26-period-series')||'{}')[period];}catch{return;}
+    if(!snapshot)return;
+    cached={points:observedMetricPoints(snapshot.points,snapshot),unit:card.querySelector?.('m26-echart')?.getAttribute('data-unit')||''};
+    observationCache.set(card,cached);
+  }
+  const reading=observationAt(cached.points,Number(slider.value));
+  const host=slider.closest?.('[data-m26-observation-explorer]');
+  if(!host)return;
+  const set=(selector,value)=>{const node=host.querySelector(selector);if(node)node.textContent=value;};
+  const date=reading?.point.date||'';
+  set('[data-m26-observation-value]',reading?valueText(reading.point.value,cached.unit,1):'—');
+  set('[data-m26-observation-date]',date||'—');
+  host.querySelector('[data-m26-observation-date]')?.setAttribute('datetime',date);
+  set('[data-m26-observation-quality]',reading?.point.quality||'—');
+  set('[data-m26-observation-position]',reading?reading.index+1+' / '+reading.count:'—');
+  slider.setAttribute('aria-valuetext',observationCopy(reading,cached.unit));
+}
 function metricCard(aggregate,key,role){
   const professional=role!=='client';
   const chartWindow=professional
@@ -343,7 +390,7 @@ function metricCard(aggregate,key,role){
 
   const defaultPeriod=professional?90:28;
   const referenceCompatible=evolutionReferenceCompatible(metric,d28);
-  return `<article class="m26-panel m26-data-metric-card" data-metric="${escapeHtml(key)}" data-m26-period-series="${periodSeriesForMetric(aggregate,key)}" data-m26-current-period="${defaultPeriod}"><div class="m26-panel-heading"><div><p class="m26-eyebrow">${professional?'Comparativa longitudinal':'Evolución'}</p><div class="m26-guidance-inline"><h3>${escapeHtml(meta.label)}</h3>${metricGuidance}</div></div><span class="m26-chip" data-m26-visible-period-chip>${professional?'90 días':'28 días'}</span></div>${renderPeriodReading(metric,defaultPeriod,meta.unit)}<div data-m26-period-trust data-trust-role="${escapeHtml(role)}" data-trust-source="${escapeHtml(aggregate?.dataTrust?.wearableSourceCollection||'longitudinal')}">${trustStrip}</div>${professional?coachSummary:clientSummary}<m26-echart role="group" class="m26-echart" data-label="${escapeHtml(meta.label)}" data-unit="${escapeHtml(meta.unit)}" data-points="${chartPayload(metric.points)}" data-calendar-start="${escapeHtml(metric.startDate)}" data-calendar-end="${escapeHtml(metric.endDate)}"${references}${referenceCompatible?'':' data-reference-suppressed="true"'} aria-label="${escapeHtml(`${meta.label}, evolución de ${professional?'90':'28'} días${referenceCompatible&&finite(d28?.average)!==null?' con media de 28 días':''}${referenceCompatible&&professional&&comparison?.comparable?' y baseline previo':''}`)}"></m26-echart><p class="m26-data-next-step"><small>Los huecos del gráfico representan días sin registro, no valores cero.</small></p><p class="m26-data-next-step" data-m26-visible-period-label role="status">${escapeHtml(evolutionPeriodStatus(metric,defaultPeriod))}</p>${fallbackTable(metric,meta)}</article>`;
+  return `<article class="m26-panel m26-data-metric-card" data-metric="${escapeHtml(key)}" data-m26-period-series="${periodSeriesForMetric(aggregate,key)}" data-m26-current-period="${defaultPeriod}"><div class="m26-panel-heading"><div><p class="m26-eyebrow">${professional?'Comparativa longitudinal':'Evolución'}</p><div class="m26-guidance-inline"><h3>${escapeHtml(meta.label)}</h3>${metricGuidance}</div></div><span class="m26-chip" data-m26-visible-period-chip>${professional?'90 días':'28 días'}</span></div>${renderPeriodReading(metric,defaultPeriod,meta.unit)}<div data-m26-period-trust data-trust-role="${escapeHtml(role)}" data-trust-source="${escapeHtml(aggregate?.dataTrust?.wearableSourceCollection||'longitudinal')}">${trustStrip}</div>${professional?coachSummary:clientSummary}<m26-echart role="group" class="m26-echart" data-label="${escapeHtml(meta.label)}" data-unit="${escapeHtml(meta.unit)}" data-points="${chartPayload(metric.points)}" data-calendar-start="${escapeHtml(metric.startDate)}" data-calendar-end="${escapeHtml(metric.endDate)}"${references}${referenceCompatible?'':' data-reference-suppressed="true"'} aria-label="${escapeHtml(`${meta.label}, evolución de ${professional?'90':'28'} días${referenceCompatible&&finite(d28?.average)!==null?' con media de 28 días':''}${referenceCompatible&&professional&&comparison?.comparable?' y baseline previo':''}`)}"></m26-echart><p class="m26-data-next-step"><small>Los huecos del gráfico representan días sin registro, no valores cero.</small></p><p class="m26-data-next-step" data-m26-visible-period-label role="status">${escapeHtml(evolutionPeriodStatus(metric,defaultPeriod))}</p>${renderObservationExplorer(metric,meta.unit,meta)}${fallbackTable(metric,meta)}</article>`;
 }
 
 function adherencePanel(aggregate,role){
@@ -511,6 +558,7 @@ export function applyEvolutionPeriodSelection(cards,requested){
       status.textContent=evolutionPeriodStatus(snapshot,chosen);
     }
     refreshPeriodReading(card,snapshot,chosen,String(chart.getAttribute('data-unit')||''));
+    refreshObservationExplorer(card,snapshot,String(chart.getAttribute('data-unit')||''));
     const trustHost=card.querySelector?.('[data-m26-period-trust]');
     if(trustHost&&typeof snapshot.key==='string'){
       const role=roleKey(trustHost.dataset?.trustRole);
@@ -573,6 +621,7 @@ function registerEvolutionMetricExplorer(){
     #periodSelect=null;
     #change=null;
     #periodChange=null;
+    #pointInput=null;
     connectedCallback(){
       this.#select=this.querySelector?.('[data-m26-evolution-metric]')||null;
       if(!this.#select)return;
@@ -594,12 +643,20 @@ function registerEvolutionMetricExplorer(){
           this.#periodSelect.value=String(period);
       };
       this.#periodSelect?.addEventListener?.('change',this.#periodChange);
+      this.#pointInput=event=>{
+        const slider=event.target?.closest?.('[data-m26-observation-slider]');
+        const card=slider?.closest?.('[data-metric]');
+        if(card&&this.contains(card))updateObservationExplorer(card,slider);
+      };
+      this.addEventListener('input',this.#pointInput);
       this.#change();
       this.#periodChange();
     }
     disconnectedCallback(){
       if(this.#select&&this.#change)this.#select.removeEventListener?.('change',this.#change);
       this.#periodSelect?.removeEventListener?.('change',this.#periodChange);
+      this.removeEventListener('input',this.#pointInput);
+      this.#pointInput=null;
       this.#periodSelect=null;
       this.#periodChange=null;
       this.#select=null;

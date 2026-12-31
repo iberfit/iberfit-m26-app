@@ -1180,4 +1180,54 @@
     grid-template-columns:1fr;
   }
 }
+/* Tactile feedback for actual controls: press is not an operation receipt. */
+@media(prefers-reduced-motion:no-preference){
+ .m26-shell :is(.m26-primary-action,.m26-nav-item,.m26-session-live-quick-actions>button,.m26-anatomy-controls>button,.m26-anatomy-regions>button,.m26-client-week-day-control):not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]):active{
+   transform:scale(.98);
+ }
+ .m26-shell :is(.m26-primary-action,.m26-session-live-quick-actions>button,.m26-anatomy-controls>button,.m26-anatomy-regions>button){
+   transition-property:transform,background-color,border-color,box-shadow,color;
+   transition-duration:140ms;transition-timing-function:cubic-bezier(.2,.75,.24,1);
+ }
+}
+@media(prefers-reduced-motion:reduce){
+ .m26-shell :is(.m26-primary-action,.m26-nav-item,.m26-session-live-quick-actions>button,.m26-anatomy-controls>button,.m26-anatomy-regions>button,.m26-client-week-day-control){transition:none;transform:none}
+}
 
+/* UPEX · architectural light, one overhead direction.
+   Only genuine controls and meaningful hero surfaces; no backdrop blur,
+   full-screen dimmer, overlay, or pointer interception. */
+.m26-shell :is(.m26-client-home-primary-zone,.m26-session-live-hero,.m26-coach-home-command,.m30-admin-decision-center){
+  border-block-start-color:var(--iberfit-light-upper-edge);
+  box-shadow:var(--iberfit-light-surface-inset),var(--iberfit-light-ambient-shadow);
+}
+.m26-shell :is([data-week-day-select],[data-anatomy-select-region],[data-anatomy-view],[data-free-bucket],[data-activity-page-day],[data-m28-week-select])[aria-pressed="true"]{
+  border-color:var(--iberfit-light-selected-edge);
+  box-shadow:var(--iberfit-light-selection-inset);
+  background-color:var(--iberfit-light-selected-wash);
+}
+.m26-shell :is([data-week-day-select],[data-anatomy-select-region],[data-anatomy-view],[data-free-bucket],[data-activity-page-day],[data-m28-week-select]):focus-visible{
+  outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px;
+}
+@media(prefers-reduced-motion:no-preference){
+  .m26-shell:is([data-m26-motion="expressive"],[data-m26-motion="operational"]) :is(.m26-primary-action,[data-week-day-select],[data-anatomy-select-region],[data-anatomy-view],[data-free-bucket],[data-activity-page-day],[data-m28-week-select]):not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]):active{
+    transform:scale(.985);
+    box-shadow:var(--iberfit-light-press-shadow);
+    transition-property:transform;
+    transition-duration:var(--iberfit-motion-press);
+    transition-timing-function:var(--iberfit-motion-easing-press);
+  }
+  .m26-shell[data-m26-motion="expressive"] :is([data-week-day-select],[data-anatomy-select-region],[data-anatomy-view],[data-free-bucket],[data-activity-page-day],[data-m28-week-select]){
+    transition-property:transform;
+    transition-duration:var(--iberfit-motion-settle);
+    transition-timing-function:var(--iberfit-motion-easing-settle);
+  }
+  .m26-shell[data-m26-motion="operational"] :is([data-week-day-select],[data-anatomy-select-region],[data-anatomy-view],[data-free-bucket],[data-activity-page-day],[data-m28-week-select]){
+    transition-property:transform;
+    transition-duration:var(--iberfit-motion-operational);
+  }
+}
+.m26-shell[data-m26-motion="quiet"] :is(.m26-primary-action,[data-week-day-select],[data-anatomy-select-region],[data-anatomy-view],[data-free-bucket],[data-activity-page-day],[data-m28-week-select]){transition:none;transform:none}
+@media(forced-colors:active){
+  .m26-shell :is([data-week-day-select],[data-anatomy-select-region],[data-anatomy-view],[data-free-bucket],[data-activity-page-day],[data-m28-week-select])[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-2px}
+}

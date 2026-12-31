@@ -26,7 +26,12 @@ function weeklyTeamRows(state,unique,duplicates,validTime){
   buildCoachWeeklyCapacity({coachId,availability,appointments,now:validTime,timeZone:week.timeZone})):null;
  const measured=models?.filter(model=>model?.validSlots===true&&model.capacityMinutes>0)||[];
  const evidence=measured.map(weeklyCapacity=>coachLoadDisplayEvidence({weeklyCapacity}));
- return {title:'Ocupación semanal · agenda visible',rows:[
+ const measuredMinutes=key=>{
+  if(!measured.length||measured.some(m=>!Number.isFinite(m[key])||m[key]<0))return null;
+  const sum=Math.round(measured.reduce((total,m)=>total+m[key],0));
+  return Number.isSafeInteger(sum)?sum:null;
+ };
+ return [{title:'Ocupación semanal · agenda visible',rows:[
   row('Entrenadores con capacidad semanal configurada',models?measured.length:null),
   row('Sin capacidad semanal cuantificable',models?models.length-measured.length:null),
   row('Entre 85% y menos de 100% de ocupación identificada',models?evidence.filter(x=>x.status==='near').length:null),
@@ -35,7 +40,12 @@ function weeklyTeamRows(state,unique,duplicates,validTime){
   row('Entrenadores con citas fuera de tramos configurados',measured.length?measured.filter(m=>m.outsideScheduleMinutes>0).length:null,'Solo agenda visible con horario verificable.'),
   row('Entrenadores con tiempo sin clasificación horaria',measured.length?measured.filter(m=>m.scheduleUnclassifiedMinutes>0).length:null),
   row('Entrenadores con citas coincidentes',models?models.filter(m=>m?.overlapMinutes>0).length:null,'No confirma una doble reserva ni modifica la agenda.')
- ],note:week?'Semana '+week.from+' a '+week.through+' · No certifica huecos libres ni horas trabajadas.':'Sin fecha de corte válida no se calcula la ocupación semanal.'};
+ ],note:week?'Semana '+week.from+' a '+week.through+' · No certifica huecos libres ni horas trabajadas.':'Sin fecha de corte válida no se calcula la ocupación semanal.'},{title:'Tiempo operativo · agenda visible',note:'Perfiles con horario cuantificable; las citas visibles no certifican horas trabajadas.',rows:[
+  row('Capacidad semanal configurada · minutos',measuredMinutes('capacityMinutes'),'Suma de perfiles con horario cuantificable. No son horas trabajadas.'),
+  row('Citas dentro de horario · minutos identificados',measuredMinutes('insideScheduleMinutes'),'Solo tramos clasificados de esos perfiles; no certifica cobertura completa.'),
+  row('Citas fuera de horario · minutos identificados',measuredMinutes('outsideScheduleMinutes')),
+  row('Tiempo de citas sin clasificación horaria · minutos',measuredMinutes('scheduleUnclassifiedMinutes')),
+]}];
 }
 export function buildBusinessReport(state,clients=[]){
  const admin=state?.admin;
@@ -76,7 +86,7 @@ export function buildBusinessReport(state,clients=[]){
   const capacity=[...unique].filter(([id])=>!duplicates.has(id)).map(([,c])=>coachCapacityEvidence(c));
   const known=capacity.filter(c=>c.loadRatio!==null);
   groups.push({title:'Capacidad del equipo · registros anteriores',note:'Horas asignadas de registro anterior; no equivalen a la ocupación semanal.',rows:[row('Perfiles Coach sin duplicados',capacity.length),row('Capacidad cuantificable',known.length),row('Sin capacidad cuantificable',capacity.length-known.length),row('Entre 85% y menos de 100%',known.filter(c=>c.loadRatio>=.85&&c.loadRatio<1).length),row('Al 100% o superior',known.filter(c=>c.loadRatio>=1).length)]});
-  if(adminCan(admin,C.APPOINTMENT_MANAGE_GLOBAL))groups.push(weeklyTeamRows(state,unique,duplicates,validTime));
+  if(adminCan(admin,C.APPOINTMENT_MANAGE_GLOBAL))groups.push(...weeklyTeamRows(state,unique,duplicates,validTime));
  }
  if(adminCan(admin,C.OPERATION_READ)){
   const t=deriveAdminOperationsTriage({tasks:adminCollection(state,'operationalTasks'),now:validTime||new Date(),timeZone:admin.organization?.timezone||'America/Santiago'});

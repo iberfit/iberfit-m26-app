@@ -1,9 +1,10 @@
+import {createIntervalClockSurface} from './interval-clock-ui.js';
 import {buildSessionPdfModel,downloadSessionPdf,sessionPdfErrorMessage} from './session-pdf.js';
 import { addCatalogExercise, addTrainingGroup, closeTrainingGroup,duplicateSessionBlock,removeSessionBlock,sessionBlockRemovalSnapshot,restoreSessionBlock,moveSessionBlock,updateSessionDraft,updateSessionBlock,acceptSessionPreview,invalidateSessionPreview,applyExerciseMemorySuggestion, buildPublishSessionCommand,previewStrengthBulkEdit,applyStrengthBulkEdit } from './session-builder.js';
 import {parseCoachCaptureNotes,renderCoachCapturePreview,buildCoachCaptureDraft,captureFeedbackText} from './coach-capture.js';
 import {
   startExecution,pauseExecution,resumeExecution,cancelExecution,recordSet,correctSet,advanceExecution,retreatExecution,
-  adjustRest,beginRest,substituteExercise,addExecutionSet,addExecutionGroupRound,addExtraGroupRoundAndAdvance,undoLastExecutionStructureChange,skipExecutionSet,skipExecutionExercise,addExecutionExercise,
+  adjustRest,setRestRemaining,beginRest,substituteExercise,addExecutionSet,addExecutionGroupRound,addExtraGroupRoundAndAdvance,undoLastExecutionStructureChange,skipExecutionSet,skipExecutionExercise,addExecutionExercise,
   finishExecution,buildExecutionCommand,buildStartExecutionCommand,
   buildProgressExecutionCommand,buildPauseExecutionCommand,buildResumeExecutionCommand,buildCancelExecutionCommand,
   markExecutionSync,previousSetDraftValues,quickRepeatDraftCompatible,previousSetReviewDraftValues,plannedSetDraftValues,suggestedSetDraftValues,repeatPreviousSet,addExtraSetAndAdvance,getActiveSetDraft,updateActiveSetDraft,getFinalFeedbackDraft,updateFinalFeedbackDraft,
@@ -16,7 +17,7 @@ import {buildAdaptiveSessionContext} from '../intelligence/adaptive-context.js';
 import {buildSessionEntryDecision} from '../intelligence/session-entry-policy.js';
 import {exerciseDisplayName} from '../exercises/names.js';
 import {createM26Id} from '../platform/id.js';
-import {executionElapsedMs,formatDuration,restRemainingSeconds,restCountdownProgress,coachRestTransitionEligible} from './session-timer.js';
+import {executionElapsedMs,formatDuration,restRemainingSeconds,restCountdownEvidence,restPresetScope,coachRestTransitionEligible} from './session-timer.js';
 import {enhanceSessionSyncRecoveryBanner,openSessionRecoveryReview,sessionExitTarget,sessionCommandFailureOutcome,sessionRejectedSyncOutcome} from './session-sync-recovery-ui.js';
 import {fillEmptyControls} from '../ui/guided-input.js';
 import {renderSessionLibraryResults} from './session-ui.js';
@@ -333,7 +334,7 @@ const GUARDED_EXECUTION_ACTIONS=new Set([
   'complete-set','repeat-previous-set','correct-set','add-set',
   'add-group-round','extra-group-round-now','undo-structure-add',
   'extra-set-now','skip-set','skip-exercise','add-live-exercise',
-  'previous','next','rest-expired-auto','rest-minus','rest-plus',
+  'previous','next','rest-expired-auto','rest-minus','rest-plus','rest-target',
   'substitute','pause','resume','cancel','finish',
 ]);
 export function assertSessionExecutionActionBoundary({action,session,execution,actor}={}){
@@ -503,6 +504,10 @@ export function dispatchSessionAction({action,draft,execution,session,catalog,pa
     }
     case 'rest-plus': {
       adjustRest(execution,15,{actor});
+      return progressMutation(execution,commandBus,online,payload.operationId);
+    }
+    case 'rest-target': {
+      setRestRemaining(execution,session,payload.seconds,{actor,scope:payload.restScope});
       return progressMutation(execution,commandBus,online,payload.operationId);
     }
     case 'substitute': {
@@ -814,11 +819,12 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   function syncPendingNextControls(){
     const proxies=[...(root.querySelectorAll?.('[data-session-focus-proxy]')||[])];
     const targets=new Set(root.querySelectorAll?.('[data-session-action="next"]')||[]);
-    // Rest adjustments are remote mutations too. Keep both targets disabled
+    // Rest adjustments are remote mutations too. Keep every target disabled
     // across optimistic rerenders until the preceding action settles.
     for(const action of ['rest-minus','rest-plus']){
       for(const button of root.querySelectorAll?.('[data-session-action="'+action+'"]')||[])targets.add(button);
     }
+    for(const button of root.querySelectorAll?.('[data-session-action="rest-target"]')||[])targets.add(button);
     const pairs=[];
     for(const proxy of proxies){
       const selector=String(proxy.getAttribute?.('data-session-focus-target')||'').trim();
@@ -876,6 +882,26 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   let exitPending=false;
   let sessionClockTimer=null,sessionClockLease=null,previousRestSample=null,pageSuspended=false;
   function clockForeground(){return mounted&&!pageSuspended&&visibilityTarget?.visibilityState!=='hidden';}
+  const intervalClock=createIntervalClockSurface({root,
+    // Identical Client/Coach authorization boundary as live recording; this
+    // is still local pacing only and never calls dispatchSessionAction.
+    authorize:context=>assertSessionExecutionActionBoundary({...context,action:'complete-set'}),
+    translate:value=>iberfitSurfaceTranslate(value,{language:getIberfitLanguage()}),
+    now:()=>clockTarget?.performance?.now?.()??Date.now()});
+  function safeInterval(action){
+    try{return action();}
+    catch(error){
+      // A supplemental clock must never block canonical session rendering,
+      // execution clock, draft persistence or progression if its UI fails.
+      intervalClock.reset();
+      try{const panel=root.querySelector?.('[data-session-interval-panel]');if(panel)panel.hidden=true;}catch{}
+      try{onError(error);}catch{}
+      return false;
+    }
+  }
+  function intervalToggle(event){
+    if(event.target?.matches?.('[data-session-interval-panel]'))safeInterval(()=>intervalClock.toggle(event.target,getContext()));
+  }
   const coachAckTiming=createCoachAckTiming({now:()=>clockTarget?.performance?.now?.(),
     foreground:()=>clockForeground()&&visibilityTarget?.visibilityState==='visible',readContext:getContext,record:onOperationTiming});
   let coachRestTimer=null,coachRestTimerSignature=null,coachRestTimerContext=null,coachRestSuppressedSignature=null,coachRestAdvancePending=false;
@@ -925,6 +951,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     return true;
   }
   function syncSessionClock(context=getContext()){
+    safeInterval(()=>intervalClock.sync(context));
     const execution=context?.execution;
     if(!execution){previousRestSample=null;return false;}
     const elapsedNode=root.querySelector?.('[data-session-elapsed]');
@@ -996,8 +1023,24 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
       if(primary&&primary.getAttribute?.('aria-label')!==phaseText)primary.setAttribute?.('aria-label',phaseText);
     }
     const ring=root.querySelector?.('[data-session-rest-ring]');
+    const evidencePanel=root.querySelector?.('[data-session-rest-evidence]');
+    const evidence=(ring||evidencePanel)?restCountdownEvidence(execution,now):null;
+    if(evidencePanel){
+      evidencePanel.hidden=!evidence;
+      if(evidence){
+        for(const [selector,value] of [
+          ['[data-session-rest-initial]',evidence.initialSeconds],
+          ['[data-session-rest-elapsed]',evidence.elapsedSeconds],
+          ['[data-session-rest-total]',evidence.totalSeconds],
+        ]){
+          const node=evidencePanel.querySelector?.(selector);
+          const text=value+' s';
+          if(node&&node.textContent!==text)node.textContent=text;
+        }
+      }
+    }
     if(ring){
-      const progress=restCountdownProgress(execution,now);
+      const progress=evidence?.progress??null;
       if(progress===null)ring.setAttribute?.('hidden','');
       else{
         ring.removeAttribute?.('hidden');
@@ -1007,7 +1050,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     return true;
   }
   function ensureSessionClockTicker(context=getContext()){
-    if(!clockForeground()){stopSessionClockTicker();return;}
+    if(!clockForeground()){safeInterval(()=>intervalClock.suspend());stopSessionClockTicker();return;}
     const execution=context?.execution;
     const hasClock=syncSessionClock(context);
     if(!hasClock||execution?.status!=='active'||visibilityTarget?.visibilityState==='hidden'){
@@ -1018,7 +1061,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     const lease={};sessionClockLease=lease;
     sessionClockTimer=clockTarget.setInterval(()=>{
       if(sessionClockLease!==lease)return;
-      if(!clockForeground()){stopSessionClockTicker();return;}
+      if(!clockForeground()){safeInterval(()=>intervalClock.suspend());stopSessionClockTicker();return;}
       const latest=getContext();
       if(!syncSessionClock(latest)||latest?.execution?.status!=='active'){
         stopSessionClockTicker();
@@ -1558,7 +1601,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
     }
     void persistContext(context,{recoveryCheckpoint}).catch(onError);
   }
-  function pagehide(){coachAckTiming.invalidate();pageSuspended=true;stopSessionClockTicker();cancelCoachRestAutoAdvance();persistLifecycleContext();}
+  function pagehide(){coachAckTiming.invalidate();pageSuspended=true;stopSessionClockTicker();cancelCoachRestAutoAdvance();safeInterval(()=>intervalClock.suspend());persistLifecycleContext();}
   function pageshow(){
     if(!mounted)return;
     const wasSuspended=pageSuspended;pageSuspended=false;
@@ -1569,6 +1612,7 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
   function visibilitychange(){
     if(visibilityTarget?.visibilityState!=='visible')coachAckTiming.invalidate();
     if(visibilityTarget?.visibilityState==='hidden'){
+      safeInterval(()=>intervalClock.suspend());
       stopSessionClockTicker();
       cancelCoachRestAutoAdvance({suppress:true});
       persistLifecycleContext();
@@ -1761,6 +1805,12 @@ export function createSessionController({root,getContext,render,onError=()=>{},a
       field,value:panel.querySelector(field==='effort'?'[data-strength-bulk-effort]':'[data-strength-bulk-value]')?.value};
   }
 async function click(event){
+  const intervalAction=event.target.closest?.('[data-interval-action]');
+  if(intervalAction){
+    event.preventDefault?.();
+    if(mounted&&clockForeground())safeInterval(()=>intervalClock.activate(intervalAction,getContext()));
+    return;
+  }
   const pdfButton=event.target.closest?.('[data-session-pdf-draft]');
   if(pdfButton){
     event.preventDefault?.();
@@ -2253,7 +2303,7 @@ async function click(event){
     }
     if(sessionActionPending||action==='start'&&startPending){
       if(action==='next'&&sessionActionPending
-        &&['complete-set','correct-set','rest-minus','rest-plus'].includes(pendingSessionAction)
+        &&['complete-set','correct-set','rest-minus','rest-plus','rest-target'].includes(pendingSessionAction)
         &&context?.execution?.status==='active'){
         const step=currentStep(context.execution,context.session);
         if(step&&executionResultForStep(context.execution,step)&&!deferredNextTap){
@@ -2269,6 +2319,12 @@ async function click(event){
     if(action==='repeat-previous-set'&&!quickRepeatDraftCompatible(previousSetDraftValues(context?.execution),fieldValues(root))){
       syncQuickRpeControl();
       return;
+    }
+    const restTargetScope=action==='rest-target'?button.closest?.('[data-session-rest-presets]')?.getAttribute?.('data-session-rest-presets'):null;
+    if(action==='rest-target'){
+      if(!root.contains?.(button)||!restTargetScope||restTargetScope!==restPresetScope(context?.execution))return;
+      if(coachRestAdvancePending)return;
+      cancelCoachRestAutoAdvance();
     }
     // Capture selection before an asynchronous draft flush or shell render.
     const templateSelect=action==='load-template'?root.querySelector?.('[data-session-template-select]'):null;
@@ -2321,6 +2377,10 @@ async function click(event){
       if(!effort.valid)throw new Error('M26_EXECUTION_RPE_OBSERVED_REQUIRED');
       payload.rpe=effort.value;
     }
+    if(action==='rest-target'){
+      payload.seconds=Number(button.getAttribute('data-rest-target-seconds'));
+      payload.restScope=restTargetScope;
+    }
     if(action==='skip-set')payload.reason=root.querySelector?.('[data-session-skip-set-reason]')?.value;
     if(action==='skip-exercise')payload.reason=root.querySelector?.('[data-session-skip-exercise-reason]')?.value;
     if(action==='add-live-exercise'){
@@ -2338,7 +2398,7 @@ async function click(event){
     }
     if(action==='restore-block'){payload.snapshot=context.builderUndo;if(!payload.snapshot)throw new Error('M26_SESSION_BLOCK_UNDO_UNAVAILABLE');}
     if(action==='cancel'){payload.reason=root.querySelector?.('[data-session-cancel-reason]')?.value;}if(action==='finish'){payload.sessionRpe=root.querySelector?.('[data-session-feedback-rpe]')?.value;payload.comment=root.querySelector?.('[data-session-feedback-comment]')?.value;payload.pain=root.querySelector?.('[data-session-feedback-pain]')?.checked;payload.painNotes=root.querySelector?.('[data-session-feedback-pain-notes]')?.value;}if(action==='publish'&&context.localProposalDraft){if(!mounted||!sameSessionExitWorkspace(context,getContext())||!context.assertProposalPublication)throw new Error('M26_PROPOSAL_DRAFT_CONTEXT_CHANGED');context.assertProposalPublication();}const result=dispatchSessionAction({...context,action,payload});if(['start','finish','publish','complete-set','repeat-previous-set'].includes(action))operationalDispatchKind=result.kind;if(['add-exercise','remove-block','restore-block','duplicate-block','move-up','move-down','reuse-exercise-memory','add-group','close-group','apply-client-duration'].includes(action))context.clearTemplateUndo?.();if(builderInsertContext){if(action==='add-exercise')builderFocusBlockId=builderInsertContext.activeGroupId||(context.draft?.blocks||[]).find((item)=>item?.id&&!builderInsertContext.blockIds.has(item.id))?.id||null;else builderFocusBlockId=(context.draft?.blocks||[]).find((item)=>item?.id&&!builderInsertContext.blockIds.has(item.id))?.id||null;if(builderFocusBlockId)builderFocusScroll=true;}if(['move-up','move-down'].includes(action)&&payload.blockId){builderFocusBlockId=payload.blockId;builderFocusAction=action;}if(action==='restore-block'&&payload.snapshot?.block?.id){builderFocusBlockId=payload.snapshot.block.id;builderFocusScroll=true;}if(action==='edit-preview'&&payload.blockId){builderFocusBlockId=payload.blockId;builderFocusAlways=true;}if(action==='remove-block'&&result.undo)context.setBuilderUndo?.(result.undo);if(action==='restore-block')context.setBuilderUndo?.(null);if(action==='add-live-exercise')liveAddDispatched=true;if(action==='finish')finishDispatched=true;
-    if(['complete-set','repeat-previous-set','correct-set','add-set','add-group-round','extra-set-now','extra-group-round-now','skip-set','skip-exercise','previous','next','rest-minus','rest-plus','substitute'].includes(action))return await settleProgressMutation(result,context);
+    if(['complete-set','repeat-previous-set','correct-set','add-set','add-group-round','extra-set-now','extra-group-round-now','skip-set','skip-exercise','previous','next','rest-minus','rest-plus','rest-target','substitute'].includes(action))return await settleProgressMutation(result,context);
     return await result.value;};
     function observeLateFinish(promise){
       if(action!=='finish')return;
@@ -2492,6 +2552,8 @@ async function click(event){
       if(mounted)scheduleCoachRestAutoAdvance(getContext());
     }}
   function input(event){
+    const intervalField=event.target.closest?.('[data-interval-field]');
+    if(intervalField){if(mounted&&clockForeground())safeInterval(()=>intervalClock.updateField(intervalField,getContext()));return;}
     if(event.target.closest?.('[data-session-template-select],[data-session-draft-field],[data-session-block-field]'))clearTemplateReplacementConsent(root);
     const bulk=event.target.closest?.('[data-strength-bulk-target],[data-strength-bulk-field],[data-strength-bulk-value],[data-strength-bulk-effort]');
     if(bulk){
@@ -2590,6 +2652,8 @@ async function click(event){
     button.click?.();
   }
   function change(event){
+    const intervalField=event.target.closest?.('[data-interval-field]');
+    if(intervalField){if(mounted&&clockForeground())safeInterval(()=>intervalClock.updateField(intervalField,getContext()));return;}
     if(event.target.closest?.('[data-session-template-select],[data-session-draft-field],[data-session-block-field]'))clearTemplateReplacementConsent(root);
     if(event.target.closest?.('[data-session-substitute]'))rememberAlternativeDraft(getContext());
     const filter=event.target.closest?.('[data-session-filter]');
@@ -2610,7 +2674,7 @@ async function click(event){
     if(event.target.closest?.('[data-session-feedback-pain]'))syncFeedbackPainControl();
     if(event.target.closest?.('[data-set-field]'))syncQuickRpeControl();
   }
-  return Object.freeze({mount(){if(mounted)return;root.addEventListener('click',captureSessionEntryIntent,true);root.addEventListener('click',click);root.addEventListener('input',input);root.addEventListener('change',change);root.addEventListener('keydown',keydown);root.addEventListener('m26:shell-rendered',onShellRendered);lifecycleTarget?.addEventListener?.('pagehide',pagehide);lifecycleTarget?.addEventListener?.('pageshow',pageshow);visibilityTarget?.addEventListener?.('visibilitychange',visibilitychange);pageSuspended=false;mounted=true;
+  return Object.freeze({mount(){if(mounted)return;root.addEventListener('click',captureSessionEntryIntent,true);root.addEventListener('click',click);root.addEventListener('input',input);root.addEventListener('change',change);root.addEventListener('toggle',intervalToggle,true);root.addEventListener('keydown',keydown);root.addEventListener('m26:shell-rendered',onShellRendered);lifecycleTarget?.addEventListener?.('pagehide',pagehide);lifecycleTarget?.addEventListener?.('pageshow',pageshow);visibilityTarget?.addEventListener?.('visibilitychange',visibilitychange);pageSuspended=false;mounted=true;
       // All delegated click/input/change handlers must exist BEFORE the app
       // advertises its first interactive paint. Avoid a forced full-page layout
       // (sticky topbar measurement) and 8 redundant DOM scans when there is
@@ -2625,5 +2689,5 @@ async function click(event){
         syncFinishControl(active);syncManualSyncControl(active);
         syncQuickRpeControl();syncRecoveryReviewControl(active);
         scheduleCoachRestAutoAdvance(active);ensureSessionClockTicker(active);
-      }},destroy(){if(!mounted)return;coachAckTiming.invalidate();root.removeEventListener('click',captureSessionEntryIntent,true);root.removeEventListener('click',click);root.removeEventListener('input',input);root.removeEventListener('change',change);root.removeEventListener('keydown',keydown);root.removeEventListener('m26:shell-rendered',onShellRendered);lifecycleTarget?.removeEventListener?.('pagehide',pagehide);lifecycleTarget?.removeEventListener?.('pageshow',pageshow);visibilityTarget?.removeEventListener?.('visibilitychange',visibilitychange);clearPendingSessionEntry(root);alternativeDraft=null;captureState=null;mounted=false;unmountSessionStickyTop();stopSessionClockTicker();cancelCoachRestAutoAdvance();clearTimeout(autosaveTimer);clearTimeout(executionDraftTimer);clearTimeout(pendingExecutionSyncTimer);pendingExecutionSyncTimer=null;const context=getContext();void telemetry.stop(context?.execution,{reason:'controller-destroy'});persistLifecycleContext(context);},flushAutosave,start});
+      }},destroy(){if(!mounted)return;coachAckTiming.invalidate();root.removeEventListener('click',captureSessionEntryIntent,true);root.removeEventListener('click',click);root.removeEventListener('input',input);root.removeEventListener('change',change);root.removeEventListener('toggle',intervalToggle,true);root.removeEventListener('keydown',keydown);root.removeEventListener('m26:shell-rendered',onShellRendered);lifecycleTarget?.removeEventListener?.('pagehide',pagehide);lifecycleTarget?.removeEventListener?.('pageshow',pageshow);visibilityTarget?.removeEventListener?.('visibilitychange',visibilitychange);clearPendingSessionEntry(root);alternativeDraft=null;captureState=null;intervalClock.reset();mounted=false;unmountSessionStickyTop();stopSessionClockTicker();cancelCoachRestAutoAdvance();clearTimeout(autosaveTimer);clearTimeout(executionDraftTimer);clearTimeout(pendingExecutionSyncTimer);pendingExecutionSyncTimer=null;const context=getContext();void telemetry.stop(context?.execution,{reason:'controller-destroy'});persistLifecycleContext(context);},flushAutosave,start});
 }

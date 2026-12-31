@@ -3126,17 +3126,17 @@
   background:rgba(10,22,16,.62);border:1px solid rgba(250,247,238,.10);border-radius:.72rem;font-variant-numeric:tabular-nums;
   box-shadow:inset 0 1px 0 rgba(250,247,238,.035);
 }
-.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day>span{
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day>.m26-client-week-day-control>span{
   font-size:.75rem;font-weight:650;color:var(--stitch-muted);max-inline-size:100%;overflow-wrap:anywhere;text-align:center;
 }
-.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day>strong{
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day>.m26-client-week-day-control>strong{
   display:grid;place-items:center;inline-size:clamp(1.55rem,5vw,2.1rem);aspect-ratio:1;
   border-radius:100%;font-size:.85rem;font-weight:650;color:#FAF7EE;
 }
-.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day>strong>time{
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day>.m26-client-week-day-control>strong>time{
   display:grid;place-items:center;inline-size:100%;block-size:100%;font-variant-numeric:tabular-nums;
 }
-.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day>i{
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day>.m26-client-week-day-control>i{
   width:6px;height:6px;border-radius:100%;background:transparent;
 }
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day.has-confirmed:not(.is-today){
@@ -3146,10 +3146,10 @@
   border-color:rgba(214,178,94,.75);background:rgba(214,178,94,.1);
   box-shadow:inset 0 0 0 1px rgba(214,178,94,.16);
 }
-.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day.is-today>strong{
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day.is-today>.m26-client-week-day-control>strong{
   background:#D6B25E;color:#09140E;
 }
-.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day.has-confirmed>i{background:#E5C87E;}
+.m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day.has-confirmed>.m26-client-week-day-control>i{background:#E5C87E;}
 .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-note{
   display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.35rem .8rem;
   color:var(--stitch-muted);font-size:.875rem;line-height:1.45;
@@ -3169,12 +3169,12 @@
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-rail{padding:.85rem .6rem;}
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-days{gap:.16rem;}
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day{padding:.35rem 0;border-radius:.55rem;}
-  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day>strong{inline-size:1.55rem;font-size:.78rem;}
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day>.m26-client-week-day-control>strong{inline-size:1.55rem;font-size:.78rem;}
 }
 @media(forced-colors:active){
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-rail,
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day{background:Canvas;color:CanvasText;border-color:CanvasText;}
-  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day.is-today>strong{background:Highlight;color:HighlightText;}
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day.is-today>.m26-client-week-day-control>strong{background:Highlight;color:HighlightText;}
 }
 
 /* SIGNATURE B6 · Atelier Cliente / one editorial breathing surface.
@@ -3516,10 +3516,10 @@
     padding:.33rem .05rem;
     border-radius:.62rem;
   }
-  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day > span{
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day >.m26-client-week-day-control>span{
     font-size:.75rem;
   }
-  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day > strong{
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day >.m26-client-week-day-control>strong{
     inline-size:clamp(1.45rem,6vw,1.8rem);
     font-size:.81rem;
   }
@@ -3537,7 +3537,7 @@
   .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day{
     padding:.3rem 0;
   }
-  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day > strong{
+  .m26-shell[data-m26-role="client"] .m26-workspace .m26-client-home-stitch-v23 .m26-client-week-day >.m26-client-week-day-control>strong{
     inline-size:1.4rem;
     font-size:.76rem;
   }
@@ -5600,3 +5600,62 @@
   }
 }
 /* END SIGNATURE DESIGN & ERGONOMICS 360 */
+/* Signature: real selection in the existing week rail. Preserve the civil-day status. */
+.m26-client-week-explorer,m26-client-week-explorer{display:block;min-inline-size:0}
+.m26-shell[data-m26-role="client"] .m26-client-week-day{
+  position:relative;
+}
+.m26-shell[data-m26-role="client"] .m26-client-week-day>.m26-client-week-day-control{
+  grid-row:1/-1;display:grid;grid-template-rows:subgrid;align-items:center;justify-items:center;
+  min-inline-size:0;min-block-size:44px;inline-size:100%;padding:0;gap:inherit;
+  border:0;background:none;box-shadow:none;color:inherit;border-radius:.5rem;
+}
+@supports not (grid-template-rows:subgrid){
+  .m26-shell[data-m26-role="client"] .m26-client-week-day>.m26-client-week-day-control{
+    grid-template-rows:minmax(1rem,auto) minmax(1.8rem,auto) .55rem;
+  }
+}
+.m26-shell[data-m26-role="client"] .m26-client-week-day-control[aria-pressed="true"]{
+  background:rgba(214,178,94,.13);
+  box-shadow:inset 0 0 0 1px rgba(229,200,126,.85);
+}
+.m26-shell[data-m26-role="client"] .m26-client-week-day-control:focus-visible{
+  outline:2px solid #E5C87E;outline-offset:2px;
+}
+.m26-client-week-readout{min-inline-size:0;margin:.45rem 0 0;color:var(--stitch-muted,var(--iberfit-color-text-secondary));font-size:.8rem;line-height:1.45;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){
+  .m26-client-week-day-control{transition:background-color 160ms ease,box-shadow 160ms ease}
+}
+@media(forced-colors:active){
+ .m26-shell[data-m26-role="client"] .m26-client-week-day-control[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-2px}
+ .m26-client-week-readout{color:CanvasText}
+}
+
+/* A seven-day strip must keep each target at least 44 CSS px even on narrow phones. */
+.m26-shell[data-m26-role="client"] .m26-client-home-stitch-v23 .m26-client-week-days{
+ grid-template-columns:repeat(7,minmax(46px,1fr));
+ overflow-x:auto;overscroll-behavior-inline:contain;padding:3px;
+}
+.m26-shell[data-m26-role="client"] .m26-client-week-day>.m26-client-week-day-control{min-inline-size:44px}
+
+/* UPEX: distinct motion lane and exact observation focus. No layout changes
+   are conditional on an animation. Prefer system settings over user mode. */
+.m26-shell[data-m26-role][data-m26-motion="quiet"] :is(.m26-route > *, .m26-profile-brand-orb,.m26-panel,.m26-stat,.m26-client-card,.m26-list-card,.m26-primary-action,.m26-action-grid button,.m26-client-week-day-control,.m26-observation-readout,.m26-nav-item,.m26-badge) {
+  animation:none;transition:none;scroll-behavior:auto;
+}
+.m26-shell[data-m26-role][data-m26-motion="quiet"] :is(.m26-panel:hover,.m26-stat:hover,.m26-badge:hover,.m26-primary-action:active,.m26-action-grid button:active){transform:none}
+.m26-shell[data-m26-role][data-m26-motion="operational"] :is(.m26-primary-action,.m26-client-week-day-control,.m26-nav-item,.m26-panel,.m26-stat,.m26-client-card){transition-duration:110ms}
+/* Eliminate the known decorative heading/route entrances in the two fast modes. */
+.m26-shell[data-m26-role]:is([data-m26-motion="quiet"],[data-m26-motion="operational"]) .m26-route > *,
+.m26-shell[data-m26-role]:is([data-m26-motion="quiet"],[data-m26-motion="operational"]) .m26-workspace :is(.m26-client-home-greeting h2,.m26-coach-home-command-copy h2,.m26-admin-hero h2){animation:none;animation-delay:0s}
+.m26-observation-explorer:not([hidden]){
+  display:grid;gap:.65rem;min-inline-size:0;padding:.9rem 0;margin:.4rem 0;border-block:1px solid var(--iberfit-color-border,rgba(197,160,89,.22));
+}
+.m26-observation-explorer label{display:grid;gap:.35rem;min-inline-size:0}
+.m26-observation-explorer input[type="range"]{inline-size:100%;min-inline-size:0;min-block-size:44px;accent-color:#c5a059;margin:0;touch-action:pan-y}
+.m26-observation-explorer input:focus-visible{outline:2px solid #d7ba7c;outline-offset:3px}
+.m26-observation-readout{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.5rem 1rem;min-inline-size:0}
+.m26-observation-readout strong{font-size:clamp(1.35rem,3vw,2rem);font-weight:650;line-height:1.2;letter-spacing:-.035em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.m26-observation-readout span{display:grid;gap:.2rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.m26-observation-explorer p{margin:0}
+@media(forced-colors:active){.m26-observation-explorer input:focus-visible{outline-color:Highlight}}

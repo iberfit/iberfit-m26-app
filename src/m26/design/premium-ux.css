@@ -2553,3 +2553,67 @@ body {
 .m26-next-session-prep .m26-next-session-actions>:is(button,a):focus-visible{outline:3px solid var(--iberfit-color-focus,#C5A059);outline-offset:3px}
 @media(max-width:520px){.m26-next-session-prep .m26-next-session-actions>a{width:100%}.m26-next-session-prep .m26-next-session-loads article>div{flex-basis:auto}}
 @media(forced-colors:active){.m26-next-session-prep .m26-next-session-actions>:is(button,a):focus-visible{outline-color:Highlight}}
+
+/* UPEX periodization instrument. Static chart/detail survives custom-element
+   unavailability. Navigation never changes appointments or training plans. */
+.m28-week-nav:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;min-width:0}
+.m28-week-nav button{min-block-size:44px;flex:1 1 8rem;white-space:normal}
+.m28-week-select{display:grid;grid-template-rows:auto 85px auto;align-items:end;justify-items:center;gap:.3rem;width:100%;min-width:0;min-block-size:44px;padding:.25rem .1rem;background:transparent;border:1px solid transparent;border-radius:.5rem;color:inherit;font:inherit;cursor:pointer}
+.m28-week.is-selectable{display:block;padding:0}
+.m28-week-select[aria-pressed="true"]{border-color:var(--iberfit-light-selected-edge);background:var(--iberfit-light-selected-wash);box-shadow:var(--iberfit-light-selection-inset)}
+.m28-week-select:focus-visible,.m28-week-nav button:focus-visible{outline:2px solid var(--iberfit-color-focus);outline-offset:2px}
+.m28-week-reading:not([hidden]){display:grid;gap:.65rem;border-block-start:1px solid var(--iberfit-color-border);padding:.65rem 0;min-width:0}
+.m28-week-reading header{display:grid;gap:.2rem;min-width:0;overflow-wrap:anywhere}
+.m28-week-reading header>span{font-weight:650;color:var(--iberfit-color-accent-strong)}
+.m28-week-reading header strong,.m28-week-reading dd{font-variant-numeric:tabular-nums}
+.m28-week-reading dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:.65rem 1rem;margin:0}
+.m28-week-reading dt{font-size:.8rem;color:var(--iberfit-color-text-secondary)}
+.m28-week-reading dd{font-size:1.25rem;font-weight:650;margin:.3rem 0 0;overflow-wrap:anywhere}
+.m28-week-reading dd small{display:block;font-size:.75rem;font-weight:400;color:var(--iberfit-color-text-secondary)}
+@media(max-width:520px){m28-periodization-explorer .m28-week-chart.is-interactive{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(forced-colors:active){.m28-week-select[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-2px}}
+
+/* UPEX · Coach's working library. Search does not duplicate cards or actions. */
+.m26-plan-finder{grid-column:1/-1;min-width:0;display:grid;gap:.65rem;padding:.8rem 0;border-block:1px solid var(--iberfit-color-border-subtle,rgba(216,185,111,.18))}
+.m26-plan-finder[hidden],.m26-plan-finder [hidden]{display:none!important}
+.m26-plan-finder-controls{display:flex;flex-wrap:wrap;gap:.65rem;align-items:end;min-width:0}
+.m26-plan-finder-controls>label{display:grid;gap:.3rem;flex:1 1 9rem;min-width:0;font-size:.85rem}
+.m26-plan-finder-controls input,.m26-plan-finder-controls select,.m26-plan-finder-controls button,.m26-plan-finder-pages button{min-block-size:44px;min-inline-size:44px;width:100%;max-width:100%;font:inherit}
+.m26-plan-finder-controls>button,.m26-plan-finder-pages>button{width:auto;flex:0 1 auto;padding:.5rem .75rem}
+.m26-plan-finder-count{font-size:.875rem;line-height:1.4;font-variant-numeric:tabular-nums;color:var(--iberfit-color-text-secondary);margin:0}
+.m26-plan-finder-matches{margin:0;padding:0;list-style:none;display:grid;gap:0}
+.m26-plan-finder-match{display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto;text-align:start;align-items:center;gap:.2rem .6rem;min-height:52px;padding:.65rem;border:0;border-block-end:1px solid var(--iberfit-color-border-subtle,rgba(216,185,111,.18));border-radius:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.m26-plan-finder-match>strong{grid-column:1;overflow-wrap:anywhere;font-size:.95rem}
+.m26-plan-finder-match>small{grid-column:1;font-size:.8rem;overflow-wrap:anywhere;color:var(--iberfit-color-text-secondary)}
+.m26-plan-finder-match>span{grid-column:2;grid-row:1/3;font-size:.8rem;text-align:end;color:var(--iberfit-color-accent-strong)}
+.m26-plan-finder-match:hover{background:var(--iberfit-light-selected-wash)}
+.m26-plan-finder-pages{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding-top:.4rem}
+.m26-plan-finder-pages>span{font-variant-numeric:tabular-nums}
+.m26-plan-finder :is(input,select,button):focus-visible,[data-plan-finder-record] h3:focus-visible{outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px}
+[data-plan-finder-record] h3{scroll-margin-block-start:5rem;overflow-wrap:anywhere}
+.m26-prepared-outline{display:grid;gap:.65rem;min-width:0;padding:1rem 0;border-block:1px solid var(--iberfit-color-border-subtle,rgba(216,185,111,.18))}
+.m26-prepared-outline-head{display:grid;gap:.65rem}
+.m26-prepared-outline-head h3{font-size:1.12rem;margin:0}
+.m26-prepared-outline-head p{font-size:.85rem;margin:.25rem 0 0;line-height:1.5;color:var(--iberfit-color-text-secondary)}
+.m26-prepared-outline-head dl{display:flex;flex-wrap:wrap;gap:.65rem 1.25rem;margin:0}
+.m26-prepared-outline-head dt{font-size:.8rem;color:var(--iberfit-color-text-secondary)}
+.m26-prepared-outline-head dd{font-size:1.25rem;font-weight:650;font-variant-numeric:tabular-nums;margin:.2rem 0 0}
+.m26-prepared-outline-list{display:grid;gap:0;list-style:none;padding:0;margin:0}
+.m26-prepared-outline-list>li{display:grid;grid-template-columns:1.6rem minmax(0,1fr) auto;gap:.45rem;align-items:baseline;padding:.55rem 0;border-block-end:1px solid var(--iberfit-color-border-subtle,rgba(216,185,111,.18))}
+.m26-prepared-outline-list>li>div{min-width:0;overflow-wrap:anywhere}
+.m26-prepared-outline-list>li>small{font-variant-numeric:tabular-nums;text-align:end;white-space:normal;max-width:8rem}
+.m26-prepared-order{font-variant-numeric:tabular-nums;color:var(--iberfit-color-accent-strong)}
+.m26-prepared-outline-list ul{margin:.3rem 0 0;padding-inline-start:1rem;font-size:.85rem;line-height:1.4}
+.m26-prepared-outline>details>summary{min-height:44px;display:list-item;align-content:center;cursor:pointer}
+.m26-prepared-outline>details>summary:focus-visible{outline:2px solid var(--iberfit-color-focus,#D7BA7C);outline-offset:2px}
+.m26-prepared-outline>details:not([open])>.m26-prepared-outline-list{display:none}
+@media(max-width:420px){.m26-plan-finder-controls>label{flex-basis:100%}.m26-plan-finder-match{grid-template-columns:minmax(0,1fr)}.m26-plan-finder-match>span{grid-column:1;grid-row:auto;text-align:start}.m26-prepared-outline-list>li{grid-template-columns:1.3rem minmax(0,1fr)}.m26-prepared-outline-list>li>small{grid-column:2;text-align:start;max-width:none}}
+@media(forced-colors:active){.m26-plan-finder :is(input,select,button):focus-visible,.m26-prepared-outline>details>summary:focus-visible,[data-plan-finder-record] h3:focus-visible{outline-color:Highlight}}
+[data-plan-finder-selected="true"]{outline:2px solid var(--iberfit-light-selected-edge,#C5A059);outline-offset:-2px}
+@media(forced-colors:active){[data-plan-finder-selected="true"]{outline-color:Highlight}}
+.m26-prepared-material{display:grid;gap:.4rem;padding:.65rem 0;min-width:0}
+.m26-prepared-material h4{margin:0;font-size:.95rem}
+.m26-prepared-material ul{display:flex;flex-wrap:wrap;gap:.35rem .85rem;list-style:none;padding:0;margin:0}
+.m26-prepared-material li{display:flex;align-items:baseline;gap:.35rem;min-width:0;max-width:100%;border-block-end:1px solid var(--iberfit-color-border-subtle,rgba(216,185,111,.18));padding:.2rem 0;overflow-wrap:anywhere}
+.m26-prepared-material li small{font-variant-numeric:tabular-nums;color:var(--iberfit-color-text-secondary)}
+.m26-prepared-material p{font-size:.8rem;margin:0;color:var(--iberfit-color-text-secondary)}
