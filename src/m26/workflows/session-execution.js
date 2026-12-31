@@ -328,7 +328,7 @@ export function plannedSetDraftValues(execution,session){
   const planned=step.prescription||{};
   const work=exactPlannedWorkValue(planned.reps);
   const loadRaw=String(planned.plannedLoad??'').trim();
-  const load=/^(?:-|—|seg[uú]n indicaci[oó]n)$/iu.test(loadRaw)?'':loadRaw;
+  const load=/^(?:-|\u2014|seg[u\u00fa]n indicaci[o\u00f3]n)$/iu.test(loadRaw)?'':loadRaw;
   const values={
     reps:work.reps,
     seconds:work.seconds,
