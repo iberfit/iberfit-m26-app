@@ -1,4 +1,6 @@
 export const SESSION_SURFACE_ROWS=Object.freeze([
+["El descanso ha cambiado. Comprueba el tiempo de la serie actual antes de volver a ajustarlo.","The rest period has changed. Check the current set's time before adjusting it again.","Le temps de repos a changé. Vérifiez le temps de la série en cours avant de le modifier à nouveau.","O descanso mudou. Verifique o tempo da série atual antes de voltar a ajustá-lo."],
+["Selecciona uno de los tiempos de descanso disponibles.","Select one of the available rest durations.","Sélectionnez l’une des durées de repos disponibles.","Selecione um dos tempos de descanso disponíveis."],
 ["Serie omitida anteriormente","Previously skipped set","Série précédemment omise","Série anteriormente omitida"],
 ["Conservar omisión y continuar","Keep omission and continue","Conserver l’omission et continuer","Manter a omissão e continuar"],
 ["Conservar omisión y continuar al cierre","Keep omission and continue to wrap-up","Conserver l’omission et passer au bilan","Manter a omissão e avançar para a conclusão"],
