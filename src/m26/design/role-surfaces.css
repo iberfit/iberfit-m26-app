@@ -6367,7 +6367,7 @@ m26-session-display-mode>[data-session-fullscreen-status]:not(:empty){font-size:
 .m26-time-budget-rows>li>span,.m26-interval-plan-windows>li>span{display:grid;gap:.1rem;min-inline-size:0;overflow-wrap:anywhere}
 .m26-time-budget-value,.m26-interval-plan-time{font-variant-numeric:tabular-nums;text-align:end}
 .m26-interval-plan-preview p{font-size:.86rem;line-height:1.45}
-m26-interval-plan-preview{display:block;min-inline-size:0}
+.m26-interval-plan-preview{display:block;min-inline-size:0}
 .m26-interval-plan-preview fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.65rem;margin:.8rem 0;padding:0;border:0;min-inline-size:0}
 .m26-interval-plan-preview fieldset legend{font-weight:600;margin-block-end:.45rem;font-size:.9rem}
 .m26-interval-plan-preview label{display:grid;min-inline-size:0;gap:.3rem}
