@@ -395,19 +395,93 @@ test('M44 local Docker helper forwards rollback SQL stdin instead of returning e
  assert.equal(previous.stdout,'');
 });
 
-test('Account Lifecycle V4 uses canonical catalog and ledger readback and never legacy rollback',()=>{
+test('Account Lifecycle V4/V5 uses canonical catalog and ledger readback and never legacy rollback',()=>{
  const start=s.indexOf('account_present="$(db psql');
  const branch=s.indexOf('if [[ "$account_present" == 1 ]]; then',start);
  const legacy=s.indexOf('if [[ "$coach_guard_installed" == 1 ]]; then',branch);
  const finish=s.indexOf('after_coach=',legacy);
  assert.ok(start>0&&branch>start&&legacy>branch&&finish>legacy);
  const probe=s.slice(start,branch);
- for(const version of ['20261224040000','20261225150000','20261225190000','20261225235959','20261226033746'])assert.ok(probe.includes(version));
- for(const marker of ['accountCatalogReadbackSql','classifyAccountCatalog','BEGIN READ ONLY;','ACCOUNT_V4_CATALOG_OR_LEDGER_DRIFT','ACCOUNT_STATE_READ_FAILED'])assert.ok(probe.includes(marker));
+ for(const version of ['20261224040000','20261225150000','20261225190000','20261225235959','20261226033746','20261229223335'])assert.ok(probe.includes(version));
+ for(const marker of ['accountV5ReadbackSql','classifyAccountV5','BEGIN READ ONLY;','ROLLBACK;','ACCOUNT_LIFECYCLE_CATALOG_OR_LEDGER_DRIFT','ACCOUNT_STATE_READ_FAILED'])assert.ok(probe.includes(marker),marker);
  const active=s.slice(branch,legacy);
- assert.ok(active.includes('verify_account_v4'));
- assert.ok(active.includes('ACCOUNT_V4_COACH_GUARD_MISSING'));
+ assert.ok(active.includes('verify_account_lifecycle'));
+ assert.ok(active.includes('ACCOUNT_LIFECYCLE_COACH_GUARD_MISSING'));
  assert.doesNotMatch(active,/apply COACH_|DROP FUNCTION|DELETE FROM/u);
- assert.ok(s.slice(finish).includes('M44_ACCOUNT_V4_FINAL_CATALOG_PRESERVED_ONLY'));
+ for(const generation of ['V4','V5']){
+  assert.ok(active.includes('M44_ACCOUNT_'+generation+'_ACTIVE_RESTORE_VERIFIED_NO_LEGACY_ROLLBACK_ONLY'));
+  assert.ok(s.slice(finish).includes('M44_ACCOUNT_'+generation+'_FINAL_CATALOG_PRESERVED_ONLY'));
+ }
+ assert.ok(s.slice(finish).includes('ACCOUNT_LIFECYCLE_GENERATION_CHANGED'));
  assert.equal(spawnSync('bash',['-n',file],{encoding:'utf8'}).status,0);
+});
+
+// Exercise the actual Bash readback/branch code and canonical Node classifier
+// with only psql mocked. Never connect to any real database in these tests.
+const accountEnvironment={environment:'PRODUCTION',real_data:'true',production_blocked:'false',v4_ledger:true};
+const accountV4={...accountEnvironment,v4_catalog:true,v5_catalog:false,v5_absent:true,v5_ledger:false};
+const accountV5={...accountEnvironment,v4_catalog:false,v5_catalog:true,v5_absent:false,v5_ledger:true};
+function accountDrill(initial,final=initial,guard='1'){
+ const start=s.indexOf('verify_account_lifecycle(){');
+ const legacy=s.indexOf('\nelse\nif [[ "$coach_guard_installed" == 1 ]]; then',start);
+ const finish=s.lastIndexOf('if [[ "$account_present" == 1 ]]; then');
+ assert.ok(start>0&&legacy>start&&finish>legacy);
+ const shell=[
+  'set -euo pipefail',
+  'fail(){ echo "M44_ISOLATED_BACKEND_DRILL_$1" >&2; exit 71; }',
+  'out="$(mktemp -d)"',
+  "trap 'rm -rf \"$out\"' EXIT",
+  'db(){ [[ "$1" == psql && "$*" == *"BEGIN READ ONLY;"* && "$*" == *"ROLLBACK;"* && "$*" == *"v5_catalog"* && "$*" == *"v5_ledger"* ]] || return 9; printf "%s" "$readback"; }',
+  'account_present=1',
+  'readback="$1"',
+  'coach_guard_installed="$3"',
+  s.slice(start,legacy),
+  'else fail UNEXPECTED_LEGACY_BRANCH; fi',
+  'readback="$2"',
+  s.slice(finish,s.indexOf('\n# In the active lane',finish)),
+ ].join('\n');
+ const raw=value=>typeof value==='string'?value:JSON.stringify(value);
+ return spawnSync('bash',['-c',shell,'m44-account-test',raw(initial),raw(final),guard],{encoding:'utf8',timeout:10000,env:{PATH:process.env.PATH}});
+}
+test('real account drill lane accepts exact V4 and V5 separately and preserves their generation',()=>{
+ for(const [generation,fixture] of [['V4',accountV4],['V5',accountV5]]){
+  const result=accountDrill(fixture);
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(result.stdout,'M44_ACCOUNT_'+generation+'_ACTIVE_RESTORE_VERIFIED_NO_LEGACY_ROLLBACK_ONLY\nM44_ACCOUNT_'+generation+'_FINAL_CATALOG_PRESERVED_ONLY\n');
+ }
+});
+test('account drill fails closed on missing, partial, corrupt or wrong-environment restore evidence',()=>{
+ const invalid=[
+  {...accountV5,v4_ledger:false},
+  {...accountV5,v5_ledger:false},
+  {...accountV5,v5_catalog:false},
+  {...accountV5,v4_catalog:true},
+  {...accountV5,v5_absent:true},
+  {...accountV4,v5_absent:false},
+  {...accountV4,v5_ledger:true},
+  {...accountV5,environment:'QA',real_data:'false',production_blocked:'true'},
+  {...accountV5,production_blocked:'true'},
+  'not-json',
+ ];
+ for(const fixture of invalid){
+  const result=accountDrill(fixture);
+  assert.equal(result.status,71,result.stderr);
+  assert.match(result.stderr,/ACCOUNT_LIFECYCLE_CATALOG_OR_LEDGER_DRIFT/u);
+  assert.equal(result.stdout,'');
+ }
+ const noGuard=accountDrill(accountV5,accountV5,'0');
+ assert.equal(noGuard.status,71,noGuard.stderr);
+ assert.match(noGuard.stderr,/ACCOUNT_LIFECYCLE_COACH_GUARD_MISSING/u);
+});
+test('account drill rejects generation changes and final catalog/ledger drift',()=>{
+ for(const [initial,final] of [[accountV4,accountV5],[accountV5,accountV4]]){
+  const result=accountDrill(initial,final);
+  assert.equal(result.status,71,result.stderr);
+  assert.match(result.stderr,/ACCOUNT_LIFECYCLE_GENERATION_CHANGED/u);
+  assert.doesNotMatch(result.stdout,/FINAL_CATALOG_PRESERVED_ONLY/u);
+ }
+ const drift=accountDrill(accountV5,{...accountV5,v5_ledger:false});
+ assert.equal(drift.status,71,drift.stderr);
+ assert.match(drift.stderr,/ACCOUNT_LIFECYCLE_CATALOG_OR_LEDGER_DRIFT/u);
+ assert.doesNotMatch(drift.stdout,/FINAL_CATALOG_PRESERVED_ONLY/u);
 });
