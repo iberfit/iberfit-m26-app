@@ -11,7 +11,9 @@ if [[ $# -ne 1 || -z "$1" || "$1" != /* || ! -d "$1" ||
 fi
 work="$1"
 sql="$PWD/scripts/ops/m44_auth_vault_census.sql"
-if [[ ! -f "$sql" || -e "$work/database.pgcustom" ||
+vault_sql="$PWD/scripts/ops/m44_vault_ciphertext_commitment.sql"
+if [[ ! -f "$sql" || ! -f "$vault_sql" ||
+      -e "$work/vault-ciphertext-source.json" || -e "$work/source-snapshot.ready" || -e "$work/database.pgcustom" ||
       -e "$work/auth-vault-source.json" || -e "$work/source-snapshot.id" ]]; then
   echo 'IBERFIT_M44_SNAPSHOT_SOURCE_NOT_CLEAN' >&2
   exit 42
@@ -19,16 +21,16 @@ fi
 # Keep this session alive until pg_dump has successfully imported its exact
 # exported MVCC snapshot. Never use two independent READ COMMITTED censuses.
 coproc M44_SOURCE {
-  docker run --rm --network host -i -e IBERFIT_PROD_DATABASE_URL \
-    -v "$work:/work" -v "$sql:/m44-census.sql:ro" \
+  docker run --rm --network host --user "$(id -u):$(id -g)" -i -e IBERFIT_PROD_DATABASE_URL \
+    -v "$work:/work" -v "$sql:/m44-census.sql:ro" -v "$vault_sql:/m44-vault.sql:ro" \
     postgres:17-alpine sh -c \
-    'exec psql -X -q -A -t -v ON_ERROR_STOP=1 --dbname="$IBERFIT_PROD_DATABASE_URL"'
+    'umask 077; exec psql -X -q -A -t -v ON_ERROR_STOP=1 --dbname="$IBERFIT_PROD_DATABASE_URL"'
 } 2>"$work/m44-source-private-errors"
 snapshot_pid=$M44_SOURCE_PID
 cleanup(){
   kill "$snapshot_pid" 2>/dev/null || true
   wait "$snapshot_pid" 2>/dev/null || true
-  rm -f "$work/source-snapshot.id" "$work/m44-source-private-errors" \
+  rm -f "$work/source-snapshot.id" "$work/source-snapshot.ready" "$work/m44-source-private-errors" \
     "$work/m44-dump-private-errors"
 }
 trap cleanup EXIT
@@ -38,12 +40,17 @@ printf '%s\n' \
   'SELECT pg_export_snapshot();' \
   '\o /work/auth-vault-source.json' \
   '\i /m44-census.sql' \
+  '\o /work/vault-ciphertext-source.json' \
+  '\i /m44-vault.sql' \
+  '\o /work/source-snapshot.ready' \
+  "SELECT 'ready';" \
   '\o' >&"${M44_SOURCE[1]}"
 # psql \o closes/flushes files when switching output destinations. Never
 # print the snapshot identifier, counts, DB URI, credentials, or SQL errors.
 ready=false
 for ((i=0;i<100;i++)); do
-  if [[ -s "$work/source-snapshot.id" && -s "$work/auth-vault-source.json" ]]; then
+  if [[ -s "$work/source-snapshot.id" && -s "$work/auth-vault-source.json" &&
+        -s "$work/vault-ciphertext-source.json" && -s "$work/source-snapshot.ready" ]]; then
     ready=true
     break
   fi
@@ -68,6 +75,11 @@ NODE
 then
   echo 'IBERFIT_M44_SOURCE_AUTH_VAULT_CENSUS_INVALID' >&2
   exit 45
+fi
+# The commitment is completed inside this same exported snapshot.
+if ! node scripts/ops/m44_vault_ciphertext_commitment.mjs validate "$work/vault-ciphertext-source.json" >/dev/null 2>&1; then
+  echo 'IBERFIT_M44_SOURCE_VAULT_CIPHERTEXT_INVALID' >&2
+  exit 50
 fi
 # The pg_dump session imports the SAME exported snapshot as the census.
 # Any failure aborts backup; never silently retry without the source lock.

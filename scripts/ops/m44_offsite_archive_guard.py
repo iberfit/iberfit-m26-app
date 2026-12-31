@@ -122,6 +122,8 @@ HOSTED_AUTH_FILE = "hosted-auth-config.json"
 MAX_VAULT_ROOT_BYTES = 1024
 MAX_HOSTED_AUTH_BYTES = 2 * 1024 * 1024
 AUTH_CENSUS_FILE = "auth-vault-source.json"
+VAULT_COMMITMENT_FILE = "vault-ciphertext-source.json"
+MAX_VAULT_COMMITMENT_BYTES = 1024
 AUTH_CENSUS_KEYS = frozenset((
     "auth_users", "auth_identities", "auth_sessions", "auth_refresh_tokens",
     "auth_mfa_factors", "auth_webauthn_credentials", "auth_oauth_clients",
@@ -147,7 +149,7 @@ TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z")
 
 
 def allowed_tar_file(name):
-    return name in EXTRA_FILES or name in (ROLE_FILE, AUTH_CENSUS_FILE, VAULT_ROOT_FILE, HOSTED_AUTH_FILE) or name in ("database.pgcustom", "storage/manifest.json") or (
+    return name in EXTRA_FILES or name in (ROLE_FILE, AUTH_CENSUS_FILE, VAULT_ROOT_FILE, HOSTED_AUTH_FILE, VAULT_COMMITMENT_FILE) or name in ("database.pgcustom", "storage/manifest.json") or (
         re.fullmatch(r"storage/files/[0-9]{6,12}\.bin", name) is not None)
 
 
@@ -278,6 +280,24 @@ def validate_optional_auth_census(path):
             and all(type(n) is int and 0 <= n <= 9007199254740991
                     for n in counts.values()),
             "AUTH_CENSUS_COUNTS_INVALID")
+
+
+def validate_optional_vault_commitment(base):
+    item = base / VAULT_COMMITMENT_FILE
+    require(item.is_file() and not item.is_symlink() and
+            100 <= item.stat().st_size <= MAX_VAULT_COMMITMENT_BYTES,
+            "VAULT_COMMITMENT_FILE_INVALID")
+    require(os.name == "nt" or (item.stat().st_mode & 0o077) == 0,
+            "VAULT_COMMITMENT_NOT_PRIVATE")
+    v = protected_json(item)
+    require(isinstance(v, dict) and set(v) == {"schema", "rows", "sha256"}
+            and v["schema"] == "iberfit.m44.vault-ciphertext-commitment.v1"
+            and type(v["rows"]) is int and 0 <= v["rows"] <= 9007199254740991
+            and isinstance(v["sha256"], str) and re.fullmatch(r"[a-f0-9]{64}", v["sha256"]),
+            "VAULT_COMMITMENT_INVALID")
+    validate_optional_auth_census(base / AUTH_CENSUS_FILE)
+    census = protected_json(base / AUTH_CENSUS_FILE)
+    require(v["rows"] == census["counts"]["vault_secrets"], "VAULT_COMMITMENT_COUNT_MISMATCH")
 
 
 def validate_optional_platform_credentials(base):
@@ -437,6 +457,7 @@ def unpack_tar(archive, directory):
                 limit = (MAX_VAULT_ROOT_BYTES if name == VAULT_ROOT_FILE
                          else MAX_HOSTED_AUTH_BYTES if name == HOSTED_AUTH_FILE
                          else MAX_AUTH_CENSUS_BYTES if name == AUTH_CENSUS_FILE
+                         else MAX_VAULT_COMMITMENT_BYTES if name == VAULT_COMMITMENT_FILE
                          else MAX_JSON_BYTES if name in EXTRA_FILES or name == "storage/manifest.json"
                          else MAX_ROLES_BYTES if name == ROLE_FILE
                          else MAX_STORAGE_OBJECT_BYTES
@@ -492,6 +513,9 @@ def unpack_tar(archive, directory):
                     and AUTH_CENSUS_FILE in present,
                     "PLATFORM_SECRETS_ARCHIVE_PARTIAL")
             validate_optional_platform_credentials(stage)
+        if VAULT_COMMITMENT_FILE in present:
+            require(newer == {VAULT_ROOT_FILE, HOSTED_AUTH_FILE}, "VAULT_COMMITMENT_WITHOUT_PLATFORM_ARCHIVE")
+            validate_optional_vault_commitment(stage)
         # All members, hashes and optional role data must pass before a
         # single publish operation makes them visible.
         publish_verified_archive(stage, base, existed,

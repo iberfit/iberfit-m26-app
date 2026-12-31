@@ -204,6 +204,9 @@ on:
       - 'scripts/ops/m44_consistent_source_dump.sh'
       - 'scripts/ops/m44_synthetic_mvcc_auth_restore.sh'
       - 'scripts/ops/m44_auth_vault_census.sql'
+      - 'scripts/ops/m44_vault_ciphertext_commitment.sql'
+      - 'scripts/ops/m44_vault_ciphertext_commitment.mjs'
+      - 'tests/m44_vault_ciphertext_commitment.test.mjs'
       - 'scripts/ops/m44_auth_vault_cardinality_contract.mjs'
       - 'scripts/ops/m44_offsite_archive_guard.py'
       - 'tests/m44_auth_vault_cardinality_contract.test.mjs'
@@ -327,6 +330,7 @@ jobs:
             tests/m44_pgcustom_acl_archive_contract.test.mjs \
             tests/m44_acl_toc_selector.test.mjs \
             tests/m44_auth_vault_cardinality_contract.test.mjs \
+            tests/m44_vault_ciphertext_commitment.test.mjs \
             tests/m44_consistent_source_dump.test.mjs \
             tests/m44_offsite_archive_guard.test.mjs
 
@@ -535,7 +539,7 @@ jobs:
           tar -C "$WORK/plain" -cf "$WORK/plain.tar" \
             database.pgcustom global-roles.sql storage storage-inventory.json \
             storage-post-inventory.json platform-catalog-source.json \
-            auth-vault-source.json vault-root-key.json hosted-auth-config.json
+            auth-vault-source.json vault-ciphertext-source.json vault-root-key.json hosted-auth-config.json
           echo 'IBERFIT_PROD_DB_AND_STORAGE_PLAINTEXT_STAGED_PRIVATELY'
       - name: Encrypt authenticated recovery archive before any upload
         id: encrypt
@@ -645,6 +649,19 @@ jobs:
             "$WORK/isolated/auth-vault-source.json" \
             "$WORK/isolated/isolated-auth-vault-census.json"
           echo 'IBERFIT_M44_AUTH_VAULT_STORAGE_CARDINALITY_MATCHED_ONLY'
+          # Independently recompute the private ciphertext commitment before
+          # any session invalidation; never query the decrypted Vault view.
+          docker run --rm --network host --user "$(id -u):$(id -g)" -e PGPASSWORD \
+            -v "$WORK/isolated:/work" \
+            -v "$PWD/scripts/ops/m44_vault_ciphertext_commitment.sql:/vault.sql:ro" \
+            postgres:17-alpine sh -c \
+            'umask 077; psql -X -q -A -t -v ON_ERROR_STOP=1 \
+             -h 127.0.0.1 -U supabase_admin -d iberfit_recovery_test \
+             -f /vault.sql > /work/vault-ciphertext-restored.json \
+             2> /work/vault-ciphertext-private-errors'
+          node scripts/ops/m44_vault_ciphertext_commitment.mjs \
+            "$WORK/isolated/vault-ciphertext-source.json" \
+            "$WORK/isolated/vault-ciphertext-restored.json"
           # Counts cannot certify Hosted Auth settings, JWT signing keys,
           # live sessions, Vault decryptability, grants or platform restore.
           # Role SQL is evidence only, never executed in a PROD connection or

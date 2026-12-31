@@ -146,3 +146,9 @@ El job real M44 restringe explícitamente origen a `refs/heads/canary/rc74-4`, p
 - Siguiente acción: CI exacto de este HEAD; conseguir evidencia autorizada de archivo omitido y reconstrucción aislada sin despliegue ni tokens PROD; F02 custodia privada sin configurar sigue abierta, Vault sólo archivo/roundtrip y no decryptability certificada. NO GO para afirmar recuperación integral.
 
 API oficial de metadatos: https://supabase.com/docs/reference/api/v1-list-all-functions . La huella EZBR identifica el bundle observado, no una reconstrucción probada desde los archivos fuente. El catálogo v2 registra autorización de recuperación documental, nunca autorización de deploy.
+
+### Checkpoint 04 · paridad criptográfica privada Vault
+- Checkpoint 03 CI: 10/10 workflows ejecutables verdes; M44 52979502560 contrato y PG17 sintético SUCCESS, PROD SKIPPED; Canary Policy sigue bloqueada por draft. Sin cambios LIVE.
+- M44 captura SHA-256 agregado de filas cifradas de `vault.secrets` (no vista descifrada), orden determinista y misma transacción MVCC que censo y pg_dump. Se conserva solo dentro del archivo cifrado; se recalcula independientemente antes del gate de restauración local. Se rechazan sustituciones con cardinalidad idéntica, datos extra, archivos no privados o no independientes y metadata incompatible con el censo. Guard de extracción admite archivos históricos sin esta extensión, sin atribuirles esa prueba.
+- Local: 30/30 tests PASS (13 contratos y 17 guard de archivo), sintaxis Bash y YAML válidas. PG17 real sintético nuevo pendiente CI; no backup PROD nuevo ni verificación de decryptability, claves, Auth alojado, custodia externa, RTO/RPO o recuperación completa.
+

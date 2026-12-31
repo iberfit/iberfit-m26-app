@@ -26,7 +26,8 @@ CREATE TABLE auth.oauth_clients(id integer PRIMARY KEY);
 CREATE TABLE auth.sso_providers(id integer PRIMARY KEY);
 CREATE TABLE auth.saml_providers(id integer PRIMARY KEY);
 CREATE TABLE auth.custom_oauth_providers(id integer PRIMARY KEY);
-CREATE TABLE vault.secrets(id integer PRIMARY KEY);
+CREATE TABLE vault.secrets(id integer PRIMARY KEY, secret text NOT NULL);
+INSERT INTO vault.secrets VALUES (1,'synthetic-ciphertext-a'),(2,'synthetic-ciphertext-b');
 CREATE TABLE storage.buckets(id integer PRIMARY KEY);
 CREATE TABLE storage.objects(id integer PRIMARY KEY);
 INSERT INTO auth.users VALUES (1),(2);
@@ -54,3 +55,23 @@ docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
 node scripts/ops/m44_auth_vault_cardinality_contract.mjs \
   "$scratch/auth-vault-source.json" "$scratch/auth-vault-restored.json" >/dev/null
 echo 'IBERFIT_M44_REAL_PG17_SYNTHETIC_SOURCE_SNAPSHOT_AND_AUTH_VAULT_PARITY_PASS'
+
+# The same restored row count is not sufficient: exercise a real mutation
+# against disposable PG17 only, then ensure the private comparison rejects it.
+capture_vault(){
+ docker run --rm --network host --user "$(id -u):$(id -g)" -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
+  -v "$scratch:/work" -v "$PWD/scripts/ops/m44_vault_ciphertext_commitment.sql:/vault.sql:ro" \
+  postgres:17-alpine sh -c \
+  'umask 077; psql -X -q -A -t -v ON_ERROR_STOP=1 -d "$1" -f /vault.sql > /work/vault-ciphertext-restored.json' sh "$restored_db"
+}
+capture_vault
+node scripts/ops/m44_vault_ciphertext_commitment.mjs "$scratch/vault-ciphertext-source.json" "$scratch/vault-ciphertext-restored.json"
+docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER postgres:17-alpine \
+ psql -X -q -v ON_ERROR_STOP=1 -d "$restored_db" -c "UPDATE vault.secrets SET secret='synthetic-substitution' WHERE id=1"
+capture_vault
+if node scripts/ops/m44_vault_ciphertext_commitment.mjs "$scratch/vault-ciphertext-source.json" "$scratch/vault-ciphertext-restored.json" >"$scratch/substitution.out" 2>"$scratch/substitution.err"; then
+ echo 'IBERFIT_M44_VAULT_SYNTHETIC_SUBSTITUTION_NOT_REJECTED' >&2
+ exit 1
+fi
+grep -qx 'IBERFIT_M44_VAULT_CIPHERTEXT_MISMATCH' "$scratch/substitution.err"
+echo 'IBERFIT_M44_VAULT_SAME_COUNT_SUBSTITUTION_REJECTED'

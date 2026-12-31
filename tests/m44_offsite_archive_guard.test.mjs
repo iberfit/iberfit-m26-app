@@ -481,3 +481,26 @@ g["validate_optional_auth_census"](pathlib.Path(sys.argv[2]))
   assert.notEqual(runCheck().status,0);
  });
 });
+
+test('Vault ciphertext commitment archive extension stays private, strict and bound to census',async()=>{
+ await sandbox(async dir=>{
+  const {KEYS,SCHEMA}=await import('../scripts/ops/m44_auth_vault_cardinality_contract.mjs');
+  const {writeFile,chmod}=await import('node:fs/promises');
+  const commitment=path.join(dir,'vault-ciphertext-source.json');
+  const good={schema:'iberfit.m44.vault-ciphertext-commitment.v1',rows:0,sha256:'a'.repeat(64)};
+  await writeFile(path.join(dir,'auth-vault-source.json'),JSON.stringify({schema:SCHEMA,
+   captured_at:'2026-11-15T03:31:27.123456Z',counts:Object.fromEntries(KEYS.map(k=>[k,0]))}));
+  const check='import pathlib,runpy,sys\ng=runpy.run_path(sys.argv[1])\nassert g["allowed_tar_file"]("vault-ciphertext-source.json")\ng["validate_optional_vault_commitment"](pathlib.Path(sys.argv[2]))';
+  const go=()=>run('-c',check,guard,dir);
+  await writeFile(commitment,JSON.stringify(good),{mode:0o600});
+  assert.equal(go().status,0,go().output);
+  for(const bad of [{...good,rows:1},{...good,sha256:'invalid'},{...good,extra:'private-data'}]){
+   await writeFile(commitment,JSON.stringify(bad));const r=go();
+   assert.notEqual(r.status,0);assert.doesNotMatch(r.output,/private-data|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/);
+  }
+  if(process.platform!=='win32'){
+   await writeFile(commitment,JSON.stringify(good));await chmod(commitment,0o644);
+   assert.notEqual(go().status,0);
+  }
+ });
+});
