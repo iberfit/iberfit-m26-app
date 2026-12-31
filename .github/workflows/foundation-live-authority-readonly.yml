@@ -5,6 +5,9 @@ on:
     paths:
       - 'scripts/ops/foundation_rpc_authority_*'
       - 'scripts/ops/foundation_data_access_*'
+      - 'scripts/ops/foundation_identity_*'
+      - 'tests/foundation_identity_authority_contract.test.mjs'
+      - 'supabase/migrations/20261005235000_canary_enabled_rpc_scoped_disclosure_v1.sql'
       - 'scripts/ops/foundation_live_authority_readonly.mjs'
       - 'tests/foundation_live_authority_readonly.test.mjs'
       - '.github/workflows/foundation-live-authority-readonly.yml'
@@ -28,7 +31,7 @@ jobs:
         with:
           node-version: '22'
       - name: Verify independent baselines and fail-closed read-only transport
-        run: node --test tests/foundation_rpc_authority_inventory.test.mjs tests/foundation_data_access_inventory.test.mjs tests/foundation_live_authority_readonly.test.mjs
+        run: node --test tests/foundation_rpc_authority_inventory.test.mjs tests/foundation_data_access_inventory.test.mjs tests/foundation_live_authority_readonly.test.mjs tests/foundation_identity_authority_contract.test.mjs
       - name: Compare live metadata from fixed PROD and QA projects
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

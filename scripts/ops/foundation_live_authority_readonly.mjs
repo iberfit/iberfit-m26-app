@@ -3,6 +3,8 @@ import {pathToFileURL} from 'node:url';
 import {validateBaseline as validateRpc,compareInventory as compareRpc} from './foundation_rpc_authority_inventory.mjs';
 import {validateBaseline as validateData,compareAccess} from './foundation_data_access_inventory.mjs';
 
+import {readIdentityBundle,compareIdentityAuthority} from './foundation_identity_authority_contract.mjs';
+
 const trustedRef='refs/heads/canary/rc74-4';
 const projects=Object.freeze({production:'pjhmrhejsoofmouedavw',qa:'gjztkdwfmunnzhtvxrsu'});
 const read=name=>readFileSync(new URL('./'+name,import.meta.url),'utf8');
@@ -35,11 +37,13 @@ export async function auditLiveAuthority({token,ref,protectedRef,fetchImpl=globa
   // Validate all trusted baselines before making a single network request.
   validateRpc(rpc,rpcSql);
   const data=Object.fromEntries(Object.keys(projects).map(env=>[env,validateData(JSON.parse(read('foundation_data_access_'+env+'.json')),dataSql,env)]));
+  const identity=readIdentityBundle();
   const evidence=[];
   for(const [env,project] of Object.entries(projects)){
     for(const [category,query,baseline,compare] of [
       ['rpc',rpcSql,rpc.environments[env],compareRpc],
       ['data',dataSql,data[env],compareAccess],
+      ['identity',identity.sql,identity.baseline,(base,observed)=>compareIdentityAuthority(base,env,observed)],
     ]){
       // Supabase read-only endpoint. No general query API, redirects, arbitrary
       // project, retry with privileged credentials, body logging or write fallback.
@@ -49,7 +53,9 @@ export async function auditLiveAuthority({token,ref,protectedRef,fetchImpl=globa
       });
       const observation=await readInventory(response),result=compare(baseline,observation);
       evidence.push({environment:env,category,ok:result.ok,changes:result.changes.length,
-        critical:category==='rpc'?result.exposure.length:result.critical.length,
+        critical:category==='rpc'?result.exposure.length:category==='data'?result.critical.length:undefined,
+        targetReconciled:category==='identity'?result.targetReconciled:undefined,
+        targetDifferences:category==='identity'?result.targetDifferences.length:undefined,
         legacyDdl:category==='data'?result.legacyDdl.length:undefined,
         leastPrivilegeComplete:category==='data'?result.leastPrivilegeComplete:undefined});
     }

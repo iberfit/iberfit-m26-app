@@ -4,20 +4,22 @@ import {readFileSync} from 'node:fs';
 import {auditLiveAuthority} from '../scripts/ops/foundation_live_authority_readonly.mjs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const rpc=JSON.parse(read('scripts/ops/foundation_rpc_authority_baseline.json')).environments;
+const identity=JSON.parse(read('scripts/ops/foundation_identity_authority_baseline.json'));
 const data=Object.fromEntries(['production','qa'].map(e=>[e,JSON.parse(read('scripts/ops/foundation_data_access_'+e+'.json')).inventory]));
 const args={token:'synthetic-token-not-a-secret',ref:'refs/heads/canary/rc74-4',protectedRef:'true'};
-const fixture=()=>[rpc.production,data.production,rpc.qa,data.qa].map(x=>structuredClone(x));
+const fixture=()=>[rpc.production,data.production,identity.production,rpc.qa,data.qa,identity.qa].map(x=>structuredClone(x));
 const response=x=>new Response(JSON.stringify([{inventory:x}]),{status:201,headers:{'content-type':'application/json'}});
-test('protected fixed-project read-only endpoint, four comparisons, no sensitive output',async()=>{
+test('protected fixed-project read-only endpoint, six comparisons, no sensitive output',async()=>{
   const items=fixture(),calls=[];
   const result=await auditLiveAuthority({...args,fetchImpl:async(url,options)=>{
     calls.push([url,options]);return response(items.shift());
   }});
   assert.equal(result.ok,true);assert.equal(result.runtimeAuthorizationVerified,false);
-  assert.equal(calls.length,4);
+  assert.equal(calls.length,6);
   assert.ok(calls.every(([url,options])=>url.endsWith('/database/query/read-only')&&options.redirect==='error'&&options.method==='POST'&&JSON.parse(options.body).query));
-  assert.deepEqual(calls.map(([url])=>url.split('/')[5]),['pjhmrhejsoofmouedavw','pjhmrhejsoofmouedavw','gjztkdwfmunnzhtvxrsu','gjztkdwfmunnzhtvxrsu']);
+  assert.deepEqual(calls.map(([url])=>url.split('/')[5]),['pjhmrhejsoofmouedavw','pjhmrhejsoofmouedavw','pjhmrhejsoofmouedavw','gjztkdwfmunnzhtvxrsu','gjztkdwfmunnzhtvxrsu','gjztkdwfmunnzhtvxrsu']);
   assert.equal(result.evidence.filter(x=>x.category==='data').every(x=>x.legacyDdl===103&&x.leastPrivilegeComplete===false),true);
+  assert.deepEqual(result.evidence.filter(e=>e.category==='identity').map(e=>[e.targetReconciled,e.targetDifferences]),[[false,3],[true,0]]);
   assert.doesNotMatch(JSON.stringify(result),/synthetic-token|definition_sha256|policy_sha256/u);
 });
 test('branch protection and missing token fail before contacting any project',async()=>{
@@ -37,10 +39,10 @@ test('HTTP denial, wrong shape, oversize response and transport error fail witho
   }
 });
 test('one drift blocks outcome but retains independent evidence for both environments',async()=>{
-  const items=fixture();items[0].functions[0].definition_sha256='a'.repeat(64);items[3].buckets.find(x=>!x.public).public=true;
+  const items=fixture();items[0].functions[0].definition_sha256='a'.repeat(64);items[4].buckets.find(x=>!x.public).public=true;
   const result=await auditLiveAuthority({...args,fetchImpl:async()=>response(items.shift())});
   assert.equal(result.ok,false);
-  assert.deepEqual(result.evidence.map(e=>e.ok),[false,true,true,false]);
+  assert.deepEqual(result.evidence.map(e=>e.ok),[false,true,true,true,false,true]);
 });
 test('workflow never runs live on pull requests or exposes credential to test step',()=>{
   const w=read('.github/workflows/foundation-live-authority-readonly.yml');

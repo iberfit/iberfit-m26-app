@@ -9,6 +9,9 @@ on:
       - 'tests/m44_synthetic_acl_restore_drill.test.mjs'
       - 'scripts/ops/foundation_legacy_ddl_rehearsal.sql'
       - 'tests/foundation_data_access_inventory.test.mjs'
+      - 'scripts/ops/foundation_identity_*'
+      - 'tests/foundation_identity_authority_contract.test.mjs'
+      - 'supabase/migrations/20261005235000_canary_enabled_rpc_scoped_disclosure_v1.sql'
       - 'scripts/ops/m44_fresh_cluster_role_restore_drill.sh'
       - 'tests/m44_fresh_cluster_role_restore_drill.test.mjs'
   push:
@@ -19,6 +22,9 @@ on:
       - 'tests/m44_synthetic_acl_restore_drill.test.mjs'
       - 'scripts/ops/foundation_legacy_ddl_rehearsal.sql'
       - 'tests/foundation_data_access_inventory.test.mjs'
+      - 'scripts/ops/foundation_identity_*'
+      - 'tests/foundation_identity_authority_contract.test.mjs'
+      - 'supabase/migrations/20261005235000_canary_enabled_rpc_scoped_disclosure_v1.sql'
       - 'scripts/ops/m44_fresh_cluster_role_restore_drill.sh'
       - 'tests/m44_fresh_cluster_role_restore_drill.test.mjs'
   workflow_dispatch:
@@ -43,7 +49,7 @@ jobs:
         with:
           node-version: '22'
       - name: Verify guard and regression contracts without database access
-        run: node --test tests/m44_synthetic_acl_restore_drill.test.mjs tests/foundation_data_access_inventory.test.mjs
+        run: node --test tests/m44_synthetic_acl_restore_drill.test.mjs tests/foundation_data_access_inventory.test.mjs tests/foundation_identity_authority_contract.test.mjs
       - name: Prove DB restore and tenant RLS inside one networkless container
         shell: bash
         run: |
@@ -57,6 +63,7 @@ jobs:
             rm -rf "$scratch"
           }
           trap cleanup EXIT
+          node scripts/ops/foundation_identity_authority_contract.mjs --generate-isolated-fixture > "$scratch/identity-rehearsal.sql"
           # The image may be pulled by the Docker daemon beforehand;
           # the running database and pg_dump/pg_restore share ONE container
           # whose network is disabled. No host or runner ports are published.
@@ -105,6 +112,19 @@ jobs:
             -d iberfit_foundation_acl_rehearsal -v ON_ERROR_STOP=1 \
             -c "SELECT CASE WHEN to_regclass('public.foundation_fixture_sessions') IS NULL AND to_regrole('foundation_fixture_auth') IS NULL THEN 'FOUNDATION_FIXTURE_ROLLBACK_VERIFIED' ELSE 'FAIL' END" \
             | grep -qx 'FOUNDATION_FIXTURE_ROLLBACK_VERIFIED'
+          # Exact PROD/QA source and selected policies, synthetic rows only.
+          docker exec -e PGPASSWORD=m44-local-fixture-only "$container" \
+            createdb -h 127.0.0.1 -p 5432 -U supabase_admin -T template0 -O postgres iberfit_foundation_identity_rehearsal
+          docker exec -e PGPASSWORD=m44-local-fixture-only \
+            -e PGOPTIONS='-c iberfit.foundation_fixture=true' "$container" \
+            psql -X -qAt -h 127.0.0.1 -p 5432 -U supabase_admin \
+            -d iberfit_foundation_identity_rehearsal -v ON_ERROR_STOP=1 -f /work/identity-rehearsal.sql \
+            | grep -qx 'FOUNDATION_IDENTITY_EXACT_SOURCE_POLICY_MATRIX_PASS'
+          docker exec -e PGPASSWORD=m44-local-fixture-only "$container" \
+            psql -X -qAt -h 127.0.0.1 -p 5432 -U supabase_admin \
+            -d iberfit_foundation_identity_rehearsal -v ON_ERROR_STOP=1 \
+            -c "SELECT CASE WHEN to_regclass('public.user_profiles') IS NULL AND to_regnamespace('private') IS NULL THEN 'FOUNDATION_IDENTITY_FIXTURE_ROLLBACK_VERIFIED' ELSE 'FAIL' END" \
+            | grep -qx 'FOUNDATION_IDENTITY_FIXTURE_ROLLBACK_VERIFIED'
           echo 'IBERFIT_M44_SYNTHETIC_DATABASE_NETWORK_NONE_NO_PORTS_VERIFIED'
 
   postgres17-fresh-cluster-role-recovery:
