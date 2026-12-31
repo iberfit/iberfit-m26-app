@@ -163,6 +163,10 @@ on:
     paths:
       - '.github/workflows/m44-encrypted-disaster-recovery.yml'
       - 'scripts/ops/m44_encrypted_backup_archive.mjs'
+      - 'scripts/ops/m44_drive_recovery_custody.mjs'
+      - 'tests/m44_drive_recovery_custody.test.mjs'
+      - 'scripts/ops/m44_recovery_scope_summary.mjs'
+      - 'tests/m44_recovery_scope_summary.test.mjs'
       - 'scripts/ops/m44_vault_root_key_archive.mjs'
       - 'tests/m44_vault_root_key_archive.test.mjs'
       - 'scripts/ops/m44_hosted_auth_config_archive.mjs'
@@ -208,6 +212,8 @@ on:
     branches: ['canary/rc74-4']
     paths:
       - '.github/workflows/m44-encrypted-disaster-recovery.yml'
+      - 'scripts/ops/m44_drive_recovery_custody.mjs'
+      - 'scripts/ops/m44_recovery_scope_summary.mjs'
       - 'scripts/ops/m44_vault_root_key_archive.mjs'
       - 'scripts/ops/m44_hosted_auth_config_archive.mjs'
       - 'scripts/ops/m44_hosted_auth_runtime_restore_drill.sh'
@@ -300,6 +306,7 @@ jobs:
         run: |
           node --test \
             tests/m44_drive_recovery_custody.test.mjs \
+            tests/m44_recovery_scope_summary.test.mjs \
             tests/m44_vault_root_key_archive.test.mjs \
             tests/m44_hosted_auth_config_archive.test.mjs \
             tests/m44_hosted_auth_runtime_restore_drill.test.mjs \
@@ -427,7 +434,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.confirmation == 'BACKUP_ENCRYPT_AND_VERIFY_PROD')
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.confirmation == 'BACKUP_ENCRYPT_AND_VERIFY_PROD') && github.ref == 'refs/heads/canary/rc74-4' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [crypto-contract, synthetic-restore]
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -673,10 +680,13 @@ jobs:
               PGDATABASE=iberfit_recovery_test \
               bash scripts/ops/m44_disaster_reauth_isolated_drill.sh "$WORK/isolated"; then
             echo 'M44_ISOLATED_DISASTER_REAUTH_DB_PURGE_REHEARSAL_VERIFIED_ONLY'
+            echo 'disaster_reauth_verified=true' >> "$GITHUB_OUTPUT"
           else
             echo 'M44_ISOLATED_DISASTER_REAUTH_DB_PURGE_NOT_CERTIFIED'
+            echo 'disaster_reauth_verified=false' >> "$GITHUB_OUTPUT"
           fi
           node scripts/ops/m44_disaster_jwt_reissue_drill.mjs
+          echo 'synthetic_jwt_verified=true' >> "$GITHUB_OUTPUT"
           # Actual GoTrue+SMTP on an INTERNAL-ONLY network against a disposable
           # copy of this genuine restored snapshot, using NEW synthetic ES256.
           # This is deliberately non-authorizing and never changes PROD/QA.
@@ -689,8 +699,10 @@ jobs:
               PGDATABASE=iberfit_recovery_test \
               bash scripts/ops/m44_hosted_auth_runtime_restore_drill.sh "$WORK/isolated"; then
             echo 'M44_REAL_ISOLATED_HOSTED_AUTH_SMTP_PROOF_VERIFIED_ONLY'
+            echo 'isolated_auth_smtp_verified=true' >> "$GITHUB_OUTPUT"
           else
             echo 'M44_REAL_ISOLATED_HOSTED_AUTH_SMTP_PROOF_NOT_CERTIFIED'
+            echo 'isolated_auth_smtp_verified=false' >> "$GITHUB_OUTPUT"
           fi
           echo 'M44_HOSTED_AUTH_VAULT_EDGE_RUNTIME_NOT_CERTIFIED'
       # Role recovery is attempted only on the already-restored real archive
@@ -727,6 +739,7 @@ jobs:
       # owner/ACL/RLS/rollback rehearsal. Publish the genuine ciphertext
       # first; then mark full backend recovery subproof NO-GO if it failed.
       - name: Fail closed on real backend RLS or rollback after preserving backup
+        id: backend-gate
         if: ${{ steps.restore.outcome == 'success' }}
         shell: bash
         run: |
@@ -736,6 +749,7 @@ jobs:
           fi
           echo 'M44_REAL_RESTORED_BACKEND_RLS_AND_ROLLBACK_VERIFIED_ONLY'
       - name: Verify private Drive custody and rotate managed recovery copies
+        id: private-custody
         if: ${{ steps.restore.outcome == 'success' && vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY == 'true' && github.ref == 'refs/heads/canary/rc74-4' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -756,6 +770,27 @@ jobs:
         if: ${{ steps.restore.outcome == 'success' && vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY != 'true' }}
         run: echo 'M44_AUTOMATIC_PRIVATE_CUSTODY_NOT_CONFIGURED'
       - name: Remove all temporary plaintext and ciphertext from runner
+        id: recovery-cleanup
         if: always()
         shell: bash
         run: rm -rf "$RUNNER_TEMP/iberfit-recovery" "$RUNNER_TEMP/iberfit-backup-work-path"
+
+      # Recovery coverage is not a single green status. Publish only fixed,
+      # non-authorizing scope categories; no user data, secrets or archive IDs.
+      - name: Report precise recovery scope without platform certification
+        if: always()
+        env:
+          M44_RESTORE_OUTCOME: ${{ steps.restore.outcome }}
+          M44_ARTIFACT_OUTCOME: ${{ steps.custody-artifact.outcome }}
+          M44_BACKEND_GATE_OUTCOME: ${{ steps.backend-gate.outcome }}
+          M44_REAUTH_VERIFIED: ${{ steps.restore.outputs.disaster_reauth_verified }}
+          M44_SYNTHETIC_JWT_VERIFIED: ${{ steps.restore.outputs.synthetic_jwt_verified }}
+          M44_AUTH_SMTP_VERIFIED: ${{ steps.restore.outputs.isolated_auth_smtp_verified }}
+          M44_ROLES_OUTCOME: ${{ steps.real-global-roles.outcome }}
+          M44_CUSTODY_OUTCOME: ${{ steps.private-custody.outcome }}
+          M44_CUSTODY_CONFIGURED: ${{ vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY }}
+          M44_CLEANUP_OUTCOME: ${{ steps.recovery-cleanup.outcome }}
+        run: |
+          env -u IBERFIT_PROD_DATABASE_URL -u IBERFIT_PROD_STORAGE_SERVICE_KEY \
+              -u IBERFIT_BACKUP_PASSPHRASE -u SUPABASE_ACCESS_TOKEN \
+              -u IBERFIT_PROD_STORAGE_URL node scripts/ops/m44_recovery_scope_summary.mjs
