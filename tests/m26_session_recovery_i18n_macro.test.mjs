@@ -17,7 +17,9 @@ function actionableMessages(source){
 
 test('todos los mensajes operativos recuperables están clasificados por i18n',()=>{
   const messages=actionableMessages(recovery());
-  assert.equal(messages.length,52,'52 mensajes efectivos, sin duplicar REVISION_MISMATCH');
+  assert.equal(messages.length,54,'54 mensajes efectivos, sin duplicar REVISION_MISMATCH');
+  assert.ok(messages.includes("El descanso ha cambiado. Comprueba el tiempo de la serie actual antes de volver a ajustarlo."));
+  assert.ok(messages.includes("Selecciona uno de los tiempos de descanso disponibles."));
   assert.ok(messages.includes('Esta sesión ya figura en los registros disponibles. El borrador se conserva. Revisa su estado antes de volver a publicar.'));
   assert.ok(messages.includes('Confirma la sustitución del borrador antes de usar la plantilla.'));
   assert.ok(messages.includes('El borrador ha cambiado durante la carga. Revísalo y vuelve a confirmar; el borrador se conserva.'));
