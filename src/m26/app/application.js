@@ -2787,7 +2787,7 @@ export async function createM26Application({root=document.querySelector('#app'),
     if(!['retired','replaced'].includes(state.kind))return false;
     retireExternalSession();return true;
   }
-  function finishLogout({token,scope='local',message='',noticeKind='status',preserveWorkflowDrafts=true}={}){if(reconcileSharedSession())return;const shared=vault.sharedSessionState(session);hydrationCoordinator.cancel();invalidateAuthAttempt();loginBusy=false;const vaultCleared=Boolean(session)&&shared.kind!=='unavailable'&&vault.clear();session=null;activeApplicationRole=null;refreshInFlight=null;refreshInFlightOwnerSession=null;mfaState=null;sessionRetryAvailable=false;authMode='login';destroyControllers({preserveWorkflowDrafts});store.reset();authMessage(vaultCleared?message:'Sesión cerrada. No se pudo confirmar el borrado completo de los datos locales. Antes de compartir este dispositivo, elimina los datos del sitio desde el navegador.',vaultCleared?noticeKind:'error');void transport?.logout?.(token,{scope}).catch(()=>{});}
+  function finishLogout({token,scope='local',message='',noticeKind='status',preserveWorkflowDrafts=true}={}){hydrationCoordinator.cancel();if(reconcileSharedSession())return;const shared=vault.sharedSessionState(session);invalidateAuthAttempt();loginBusy=false;const vaultCleared=Boolean(session)&&shared.kind!=='unavailable'&&vault.clear();session=null;activeApplicationRole=null;refreshInFlight=null;refreshInFlightOwnerSession=null;mfaState=null;sessionRetryAvailable=false;authMode='login';destroyControllers({preserveWorkflowDrafts});store.reset();authMessage(vaultCleared?message:'Sesión cerrada. No se pudo confirmar el borrado completo de los datos locales. Antes de compartir este dispositivo, elimina los datos del sitio desde el navegador.',vaultCleared?noticeKind:'error');void transport?.logout?.(token,{scope}).catch(()=>{});}
   function onLogout(){const token=currentToken();finishLogout({token,scope:'local'});}
   function onLogoutAllSessions(){
     if(!session)return false;
@@ -2964,8 +2964,8 @@ function onAuthClick(event) {
   }
 
   if(action==='use-another-account'){
-    if(reconcileSharedSession())return;
     hydrationCoordinator.cancel();
+    if(reconcileSharedSession())return;
     const token=currentToken();
     invalidateAuthAttempt();
     loginBusy=false;
@@ -3400,9 +3400,9 @@ async function updateRecoveredPassword(password, passwordConfirmation) {
     authMessage(contextMissing?'M26_ROLE_CONTEXT_MISSING':'',contextMissing?'error':'status');
   }
   function discardSessionAfterFailure(error,stage='resume'){
+    hydrationCoordinator.cancel();
     const shared=vault.sharedSessionState(session);
     if(['retired','replaced','rotated','unavailable'].includes(shared.kind)){retireExternalSession();return;}
-    hydrationCoordinator.cancel();
     vault.clear();
     session=null;
     mfaState=null;
