@@ -18,6 +18,7 @@ done
 if [[ "$source" == 1 ]]; then
  cp "$MOCK_CENSUS_JSON" "$MOCK_M44_WORK/auth-vault-source.json"
  cp "$MOCK_VAULT_JSON" "$MOCK_M44_WORK/vault-ciphertext-source.json"
+ cp "$MOCK_ROWS_JSON" "$MOCK_M44_WORK/auth-storage-rows-source.json"
  printf ready > "$MOCK_M44_WORK/source-snapshot.ready"
  printf '%s\n' "$MOCK_SNAPSHOT" > "$MOCK_M44_WORK/source-snapshot.id"
  while IFS= read -r line; do
@@ -42,11 +43,14 @@ function withMock(config,check){
   fs.writeFileSync(census,JSON.stringify(fixture),{mode:0o600});
   const vault=path.join(root,'vault.json');
   fs.writeFileSync(vault,JSON.stringify({schema:'iberfit.m44.vault-ciphertext-commitment.v1',rows:0,sha256:config?.badVault?'bad':'a'.repeat(64)}),{mode:0o600});
+  const rows=path.join(root,'rows.json');
+  fs.writeFileSync(rows,JSON.stringify({schema:'iberfit.m44.auth-storage-row-commitment.v1',tables:
+    Object.fromEntries(KEYS.filter(k=>k!=='vault_secrets').map(k=>[k,{rows:config?.badRows&&k==='auth_users'?1:0,sha256:'a'.repeat(64)}]))}),{mode:0o600});
   const docker=path.join(bin,'docker');
   fs.writeFileSync(docker,MOCK_DOCKER,{mode:0o700});
   const env={...process.env,PATH:bin+':'+process.env.PATH,
    IBERFIT_PROD_DATABASE_URL:'postgresql://fake:do-not-print@local.test/postgres',
-   MOCK_M44_WORK:work,MOCK_CENSUS_JSON:census,MOCK_VAULT_JSON:vault,
+   MOCK_M44_WORK:work,MOCK_CENSUS_JSON:census,MOCK_VAULT_JSON:vault,MOCK_ROWS_JSON:rows,
    MOCK_SNAPSHOT:config?.snapshot??SNAP,
    MOCK_FAIL_DUMP:config?.dumpFailure?'true':'false'};
   const r=spawnSync('bash',[SCRIPT,work],{env,encoding:'utf8',timeout:15000});
@@ -84,6 +88,7 @@ test('Malformed census, invalid exported snapshot and dump failure all fail clos
  for(const variant of [
   {mutate:x=>{x.counts.auth_sessions=-1;},code:'SOURCE_AUTH_VAULT_CENSUS_INVALID'},
   {badVault:true,code:'SOURCE_VAULT_CIPHERTEXT_INVALID'},
+  {badRows:true,code:'SOURCE_AUTH_STORAGE_ROWS_INVALID'},
   {snapshot:'snapshot-invalid',code:'EXPORTED_SNAPSHOT_ID_INVALID'},
   {dumpFailure:true,code:'MATCHING_SNAPSHOT_DUMP_FAILED'},
  ]){

@@ -1,5 +1,11 @@
 # M44 — Certificación independiente de recuperación y promoción segura
 
+## Checkpoint 05 — candidato Foundation (31-12-2026)
+
+La comprobación de cardinalidad de 13 categorías sigue vigente. El nuevo compromiso privado de las 12 tablas seleccionadas Auth/Storage complementa el compromiso de Vault: se captura en la misma transacción exportada de solo lectura que el censo y el pg_dump; antes de purgar sesiones, se recalcula en el PG17 aislado y se contrastan los recuentos y SHA-256 de filas normalizadas JSONB. Los agregados y censos permanecen exclusivamente en el espacio temporal protegido y en el archivo cifrado. No equivalen a acceso funcional al servicio alojado, integridad byte a byte de tipos JSON originales, recuperación de claves ni restauración de todas las tablas internas de Auth.
+
+La prueba PG17 sintética conserva counts mientras modifica separadamente una fila Auth y una Storage; ambas sustituciones deben fallar y, revertidas, la paridad debe volver a pasar. El guard admite el nuevo componente solo junto con el compromiso Vault y los requisitos de plataforma, sin descalificar formatos históricos autenticados. El informe distingue esta prueba de restauración completa. El caso histórico de ejecución real permanece inalterado. La nueva prueba requiere CI real PG17 y luego un respaldo autorizado en la rama Canary protegida; no se ha ejecutado producción.
+
 ## Estado comprobado (16-10-2026 UTC)
 
 El respaldo cifrado M44 de producción fue exportado y restaurado de manera aislada en el run de GitHub Actions `38833678711`, SHA `e0a89cff70794dbd77624fceb42932fca521bb11`. Se verificaron 126 objetos de Storage y el archivo cifrado se transfirió a Drive privado. El SHA-256 del ZIP verificado fue `e60d46bc0973836449d3e3e6ee16be74a7923b18642fca27689414394fbc1f7a`. **No se guardan IDs privados de Drive, tokens o nombres de usuarios/clientes en el repositorio público.**

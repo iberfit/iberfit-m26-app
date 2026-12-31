@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {loadInventory} from './m44_edge_source_recovery_contract.mjs';
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
@@ -9,10 +10,35 @@ export const MANIFEST='scripts/ops/m44_edge_live_source_observation_v2.json';
 const REF='pjhmrhejsoofmouedavw',SCHEMA='iberfit.m44.edge-live-source-observation.v2';
 const fail=c=>{throw Error('M44_EDGE_LIVE_SOURCE_'+c);};
 const hex=(x,n)=>typeof x==='string'&&x.length===n&&/^[a-f0-9]+$/.test(x);
-const fields=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join('|')===keys.slice().sort().join('|');
+const fields=(x,keys)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&
+ Object.keys(x).length===keys.length&&keys.every(key=>Object.hasOwn(x,key));
 const safePath=x=>typeof x==='string'&&x.length<300&&/^[A-Za-z0-9_./-]+$/.test(x)&&x.split('/').every(p=>p&&p!=='.'&&p!=='..');
 const digest=(b)=>createHash('sha256').update(b).digest('hex');
-const blob=b=>createHash('sha1').update(Buffer.from('blob '+b.length+'\0')).update(b).digest('hex');
+// Git's existing 40-hex object identifier is provenance metadata, NOT the
+// integrity boundary. Use Git's object-format implementation only after the
+// SHA-256 check succeeds; never substitute this identifier for SHA-256.
+function gitBlobIdentity(bytes){
+ const result=spawnSync('git',['hash-object','--stdin'],{
+  input:bytes,encoding:'utf8',timeout:5000,maxBuffer:1024,windowsHide:true,
+ });
+ const id=result.stdout?.trim();
+ if(result.error||result.status!==0||!hex(id,40))fail('GIT_BLOB_PROVENANCE');
+ return id;
+}
+function readObservedFile(file){
+ const initial=fs.lstatSync(file);
+ if(!initial.isFile()||initial.isSymbolicLink()||initial.size<1||initial.size>500000||fs.realpathSync(file)!==file)fail('FILE_UNSAFE');
+ const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+ try{
+  const opened=fs.fstatSync(fd);
+  if(!opened.isFile()||opened.dev!==initial.dev||opened.ino!==initial.ino||
+     opened.size!==initial.size||opened.mtimeMs!==initial.mtimeMs||opened.ctimeMs!==initial.ctimeMs)fail('FILE_UNSAFE');
+  const b=fs.readFileSync(fd);
+  const final=fs.fstatSync(fd);
+  if(final.size!==opened.size||final.mtimeMs!==opened.mtimeMs||final.ctimeMs!==opened.ctimeMs||b.length!==opened.size)fail('FILE_UNSAFE');
+  return b;
+ }finally{fs.closeSync(fd);}
+}
 const retired=new Set(['noop','iberfit-one-time-create-juan-v1','iberfit-p0-email-delivery-probe-20260911']);
 function expectedPath(slug,f){
  if(f.kind==='canonical')return 'supabase/functions/'+slug+'/'+f.bundle_path;
@@ -51,10 +77,9 @@ export function verifyObservedFiles(m,root=ROOT,expected=loadInventory()){
  for(const e of m.functions)for(const f of e.files){
   const p=path.resolve(real,f.repository_path);
   if(!p.startsWith(real+path.sep))fail('PATH');
-  const st=fs.lstatSync(p);
-  if(!st.isFile()||st.isSymbolicLink()||st.size<1||st.size>500000||fs.realpathSync(p)!==p)fail('FILE_UNSAFE');
-  const b=fs.readFileSync(p);
-  if(digest(b)!==f.sha256||blob(b)!==f.git_blob_sha1)fail('FILE_DRIFT');
+  const b=readObservedFile(p);
+  if(digest(b)!==f.sha256)fail('FILE_DRIFT');
+  if(gitBlobIdentity(b)!==f.git_blob_sha1)fail('FILE_DRIFT');
   if(/(?:eyJ[a-zA-Z0-9_-]{70,}|sb_secret_[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----)/.test(b.toString('utf8')))fail('SECRET_PATTERN');
   files++;
  }

@@ -12,7 +12,9 @@ fi
 work="$1"
 sql="$PWD/scripts/ops/m44_auth_vault_census.sql"
 vault_sql="$PWD/scripts/ops/m44_vault_ciphertext_commitment.sql"
-if [[ ! -f "$sql" || ! -f "$vault_sql" ||
+rows_sql="$PWD/scripts/ops/m44_auth_storage_row_commitment.sql"
+if [[ ! -f "$sql" || ! -f "$vault_sql" || ! -f "$rows_sql" ||
+      -e "$work/auth-storage-rows-source.json" ||
       -e "$work/vault-ciphertext-source.json" || -e "$work/source-snapshot.ready" || -e "$work/database.pgcustom" ||
       -e "$work/auth-vault-source.json" || -e "$work/source-snapshot.id" ]]; then
   echo 'IBERFIT_M44_SNAPSHOT_SOURCE_NOT_CLEAN' >&2
@@ -23,6 +25,7 @@ fi
 coproc M44_SOURCE {
   docker run --rm --network host --user "$(id -u):$(id -g)" -i -e IBERFIT_PROD_DATABASE_URL \
     -v "$work:/work" -v "$sql:/m44-census.sql:ro" -v "$vault_sql:/m44-vault.sql:ro" \
+    -v "$rows_sql:/m44-rows.sql:ro" \
     postgres:17-alpine sh -c \
     'umask 077; exec psql -X -q -A -t -v ON_ERROR_STOP=1 --dbname="$IBERFIT_PROD_DATABASE_URL"'
 } 2>"$work/m44-source-private-errors"
@@ -42,15 +45,17 @@ printf '%s\n' \
   '\i /m44-census.sql' \
   '\o /work/vault-ciphertext-source.json' \
   '\i /m44-vault.sql' \
+  '\o /work/auth-storage-rows-source.json' \
+  '\i /m44-rows.sql' \
   '\o /work/source-snapshot.ready' \
   "SELECT 'ready';" \
   '\o' >&"${M44_SOURCE[1]}"
 # psql \o closes/flushes files when switching output destinations. Never
 # print the snapshot identifier, counts, DB URI, credentials, or SQL errors.
 ready=false
-for ((i=0;i<100;i++)); do
+for ((i=0;i<600;i++)); do
   if [[ -s "$work/source-snapshot.id" && -s "$work/auth-vault-source.json" &&
-        -s "$work/vault-ciphertext-source.json" && -s "$work/source-snapshot.ready" ]]; then
+        -s "$work/vault-ciphertext-source.json" && -s "$work/auth-storage-rows-source.json" && -s "$work/source-snapshot.ready" ]]; then
     ready=true
     break
   fi
@@ -80,6 +85,11 @@ fi
 if ! node scripts/ops/m44_vault_ciphertext_commitment.mjs validate "$work/vault-ciphertext-source.json" >/dev/null 2>&1; then
   echo 'IBERFIT_M44_SOURCE_VAULT_CIPHERTEXT_INVALID' >&2
   exit 50
+fi
+# Both independent per-table counts and digests must match the same census.
+if ! node scripts/ops/m44_auth_storage_row_commitment.mjs validate "$work/auth-storage-rows-source.json" "$work/auth-vault-source.json" >/dev/null 2>&1; then
+  echo 'IBERFIT_M44_SOURCE_AUTH_STORAGE_ROWS_INVALID' >&2
+  exit 51
 fi
 # The pg_dump session imports the SAME exported snapshot as the census.
 # Any failure aborts backup; never silently retry without the source lock.

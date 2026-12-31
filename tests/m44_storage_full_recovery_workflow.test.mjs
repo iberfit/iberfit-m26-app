@@ -70,7 +70,19 @@ test('M44 real restore uses random one-time local credentials, localhost-only TC
  assert.match(job,/--health-cmd 'pg_isready -U supabase_admin -d postgres'/u);
  assert.doesNotMatch(job,/PGPASSWORD=isolated-restore-only/u);
  assert.doesNotMatch(job,/POSTGRES_PASSWORD:\s*isolated-restore-only/u);
- assert.equal((job.match(/-e PGPASSWORD\s*\\/gu)||[]).length,4);
+ // Check each credential-bearing invocation, not just an obsolete number.
+ const commands=job.split(/(?=docker run )/u).filter(c=>/^docker run [^\n]*-e PGPASSWORD\s*\\/u.test(c));
+ assert.equal(commands.length,5,'every expected docker invocation must be audited');
+ for(const command of commands){
+  const first=command.split(/\n\s*(?:node |echo |if |# )/u)[0];
+  assert.match(first,/-h 127\.0\.0\.1 -U supabase_admin/u);
+  assert.doesNotMatch(first,/IBERFIT_PROD_DATABASE_URL|SUPABASE_ACCESS_TOKEN/u);
+ }
+ for(const file of ['isolated-db-storage-inventory.json','isolated-auth-vault-census.json','vault-ciphertext-restored.json','auth-storage-rows-restored.json']){
+  const invocation=commands.find(c=>c.includes('/work/'+file));
+  assert.ok(invocation,file);
+  assert.match(invocation,/-h 127\.0\.0\.1 -U supabase_admin -d iberfit_recovery_test/u);
+ }
  const restore=job.indexOf('openssl rand -hex 32');
  const decrypt=job.indexOf('m44_encrypted_backup_archive.mjs decrypt');
  const success=job.indexOf('IBERFIT_PROD_LOCAL_DB_AND_STORAGE_RESTORE_SUCCESS');

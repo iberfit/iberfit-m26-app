@@ -504,3 +504,23 @@ test('Vault ciphertext commitment archive extension stays private, strict and bo
   }
  });
 });
+
+test('Auth and Storage row commitment extension accepts only private, census-bound, explicit tables',async()=>{
+ await sandbox(async dir=>{
+  const {KEYS,SCHEMA}=await import('../scripts/ops/m44_auth_vault_cardinality_contract.mjs');
+  const {TABLES,SCHEMA:ROWS_SCHEMA}=await import('../scripts/ops/m44_auth_storage_row_commitment.mjs');
+  const file=path.join(dir,'auth-storage-rows-source.json');
+  const good={schema:ROWS_SCHEMA,tables:Object.fromEntries(TABLES.map(k=>[k,{rows:0,sha256:'a'.repeat(64)}]))};
+  await writeFile(path.join(dir,'auth-vault-source.json'),JSON.stringify({schema:SCHEMA,
+   captured_at:'2026-11-15T03:31:27.123456Z',counts:Object.fromEntries(KEYS.map(k=>[k,0]))}),{mode:0o600});
+  const py='import pathlib,runpy,sys\ng=runpy.run_path(sys.argv[1])\nassert g["allowed_tar_file"]("auth-storage-rows-source.json")\ng["validate_optional_auth_storage_rows"](pathlib.Path(sys.argv[2]))';
+  const check=()=>run('-c',py,guard,dir);
+  await writeFile(file,JSON.stringify(good),{mode:0o600});assert.equal(check().status,0,check().output);
+  for(const mutate of [x=>delete x.tables.auth_users,x=>x.tables.auth_sessions.rows=1,
+   x=>x.tables.storage_buckets.sha256='wrong',x=>x.tables.auth_users.private='hidden-fixture',
+   x=>x.tables.unknown={rows:0,sha256:'a'.repeat(64)}]){
+   const bad=structuredClone(good);mutate(bad);await writeFile(file,JSON.stringify(bad));
+   const result=check();assert.notEqual(result.status,0);assert.doesNotMatch(result.output,/hidden-fixture|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/);
+  }
+ });
+});

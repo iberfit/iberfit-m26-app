@@ -45,3 +45,17 @@ test('actual metadata contract rejects version, status, JWT, import-map, digest,
  const x=fixture();x.functions.push(x.functions[0]);assert.throws(()=>compareCurrentMetadata(m,x),/LIVE_INVALID/);
  assert.throws(()=>compareCurrentMetadata(m,{...fixture(),project_ref:'foreign'}),/LIVE_PROVENANCE/);
 });
+
+test('Exact field validation cannot be confused by delimiters; SHA-256 and Git provenance both remain mandatory',()=>{
+ const malformed=structuredClone(m);
+ delete malformed.observation;
+ delete malformed.project_ref;
+ malformed['observation|project_ref']='fixture';
+ assert.throws(()=>validateObservation(malformed),/MANIFEST/);
+ for(const key of ['sha256','git_blob_sha1']){
+  const altered=structuredClone(m);
+  const original=altered.functions[0].files[0][key];
+  altered.functions[0].files[0][key]=(original[0]==='a'?'b':'a')+original.slice(1);
+  assert.throws(()=>verifyObservedFiles(altered),/FILE_DRIFT/);
+ }
+});

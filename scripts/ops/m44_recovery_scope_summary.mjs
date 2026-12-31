@@ -29,6 +29,7 @@ export function recoveryScope(e={}){
   databaseStorageRestore:restore,
   encryptedArtifactPublished:restore==='VERIFIED'?artifact:'NOT_VERIFIED',
   backendRlsRollback:restore==='VERIFIED'?backend:'NOT_VERIFIED',
+  selectedAuthStorageRowsAndVaultCiphertext:supplemental(restore,e.M44_SELECTED_ROWS_VERIFIED),
   isolatedReauthPurge:supplemental(restore,e.M44_REAUTH_VERIFIED),
   syntheticJwtReissue:supplemental(restore,e.M44_SYNTHETIC_JWT_VERIFIED),
   isolatedHostedAuthSmtp:supplemental(restore,e.M44_AUTH_SMTP_VERIFIED),
