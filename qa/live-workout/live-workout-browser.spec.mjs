@@ -235,7 +235,9 @@ test('SIGNATURE Coach controls stay within 320px after advancing to the next set
     .toBeGreaterThan(100);
   const quick=page.locator('[data-session-coach-quick-controls]');
   await expect(quick).toBeVisible();
-  await expect(quick.locator('button')).toHaveCount(3);
+  await expect(quick.locator(':scope > button')).toHaveCount(3);
+  await expect(quick.locator('m26-session-display-mode button')).toHaveCount(1);
+  await expect(quick.locator('button')).toHaveCount(4);
   await quick.scrollIntoViewIfNeeded();
   const geometry=await quick.evaluate(el=>{
     const viewport=document.documentElement.clientWidth;
