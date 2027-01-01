@@ -42,7 +42,7 @@ const digestOf=b=>createHash('sha256').update(b).digest('hex');
 const payload=Buffer.from('synthetic encrypted archive bytes — no real data');
 const expectedHash=digestOf(payload);
 const runId='52907514982',sourceSha='a'.repeat(40),backupUtc='2026-12-01T11:50:00Z';
-function custodyFixture({existing=true}={}){
+function custodyFixture({existing=true,restoreCertified=true}={}){
  const rootId='fixture_root';
  const owner=[{type:'user',role:'owner',emailAddress:'iberfit.cl@gmail.com'}];
  const folders=new Map([
@@ -112,7 +112,7 @@ function custodyFixture({existing=true}={}){
   }
   throw Error('unexpected method');
  };
- const run=()=>reconcileDriveCustody({zip:payload,expectedHash,runId,sourceSha,backupUtc,folderId:folder,token:'synthetic-token',nowMs:now,fetchImpl});
+ const run=()=>reconcileDriveCustody({zip:payload,expectedHash,runId,sourceSha,backupUtc,folderId:folder,token:'synthetic-token',nowMs:now,fetchImpl,restoreCertified});
  return {run,inv,entries,contents,calls,trash,add,bump};
 }
 
@@ -218,4 +218,12 @@ test('a changed survivor after the first reversible trash stops every subsequent
  await assert.rejects(x.run(),/INVENTORY_DRIFT/);
  assert.deepEqual(x.trash,['old']);
  assert.equal(x.entries.get('older').trashed,false);
+});
+
+test('uncertified recovery is independently retained without rotating any prior copy',async()=>{
+ const x=custodyFixture({existing:false,restoreCertified:false});
+ const result=await x.run();
+ assert.equal(result.readbackVerified,true);
+ assert.equal(x.entries.get('current').appProperties.restoreCertified,'no');
+ assert.deepEqual(x.trash,[]);
 });

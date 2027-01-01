@@ -35,13 +35,17 @@ export function retentionPlan(files,{folderId,currentId,currentDigest,nowMs=Date
  const month=current.appProperties.backupUtc.slice(0,7);
  const monthly=distinct.slice(2).find(x=>x.appProperties.backupUtc.slice(0,7)!==month);
  if(monthly)keep.push(monthly);
+ // Preserve the latest explicitly certified or legacy certified recovery point.
+ const certified=candidates.find(x=>x.appProperties.restoreCertified!=='no');
+ if(certified&&!keep.some(x=>x.id===certified.id))keep.push(certified);
  const keepIds=new Set(keep.map(x=>x.id));
  const remove=candidates.filter(x=>!keepIds.has(x.id));
  // If only one distinct recovery point exists, remove only its exact duplicates.
  if(keep.length===1&&remove.some(x=>x.appProperties.sha256!==currentDigest))fail('LAST_DISTINCT_COPY');
  return Object.freeze({keep,trash:remove,unmanaged:files.filter(x=>!candidates.includes(x))});
 }
-export async function reconcileDriveCustody({zip,expectedHash,runId,sourceSha,backupUtc,folderId,token,fetchImpl=fetch,nowMs=Date.now()}={}){
+export async function reconcileDriveCustody({zip,expectedHash,runId,sourceSha,backupUtc,folderId,token,fetchImpl=fetch,nowMs=Date.now(),restoreCertified=true}={}){
+ if(typeof restoreCertified!=='boolean')fail('CERTIFICATION_STATUS');
  if(!Buffer.isBuffer(zip)||zip.length<=0||zip.length>MAX_ARCHIVE_BYTES||!hex64(expectedHash)||sha(zip)!==expectedHash||!safeId(folderId)||!/^[0-9]+$/.test(String(runId))||!/^[a-f0-9]{40}$/.test(sourceSha||'')||typeof token!=='string'||!token||!Number.isFinite(Date.parse(backupUtc||''))||Date.parse(backupUtc)>nowMs+60000||nowMs-Date.parse(backupUtc)>2*3600000)fail('SOURCE_INVALID');
  async function request(url,options={}){
   let r;
@@ -122,7 +126,7 @@ export async function reconcileDriveCustody({zip,expectedHash,runId,sourceSha,ba
  const exactBytes=x=>inFolder(x,folderId)&&x.sha256Checksum===expectedHash&&Number(x.size)===zip.length;
  if(all.some(x=>x.name===expectedName&&!exactBytes(x)))fail('NAME_CONFLICT');
  let file=all.find(exactBytes);
- const props={policy:POLICY,verified:'yes',sha256:expectedHash,runId:String(runId),sourceSha,backupUtc};
+ const props={policy:POLICY,verified:'yes',sha256:expectedHash,runId:String(runId),sourceSha,backupUtc,restoreCertified:restoreCertified?'yes':'no'};
  if(!file){
   const r=await request('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id',{
    method:'POST',headers:{'Content-Type':'application/json','X-Upload-Content-Type':'application/zip','X-Upload-Content-Length':String(zip.length)},
@@ -144,6 +148,12 @@ export async function reconcileDriveCustody({zip,expectedHash,runId,sourceSha,ba
     Number(stamped.size)!==zip.length||Object.entries(props).some(([k,v])=>stamped.appProperties[k]!==v))fail('STAMP_NOT_VERIFIED');
  all=await inventory();
  assertStableFile(stamped,all.find(x=>x.id===stamped.id),expectedHash);
+ if(!restoreCertified){
+  await stableBytes(stamped,expectedHash);
+  await checkTree();
+  await stableInventory(all);
+  return Object.freeze({uploaded:true,readbackVerified:true,activeManaged:all.filter(x=>managed(x,folderId)).length,trashed:0,unmanaged:all.filter(x=>!managed(x,folderId)).length,platformRecoveryVerified:false});
+ }
  const plan=retentionPlan(all,{folderId,currentId:file.id,currentDigest:expectedHash,nowMs});
  // Re-read and hash every survivor with a stable revision before rotation.
  // Check the full inventory before EACH trash and after all writes; a race
@@ -169,7 +179,7 @@ export async function reconcileDriveCustody({zip,expectedHash,runId,sourceSha,ba
 }
 async function main(){
  const e=process.env;
- if(e.GITHUB_ACTIONS!=='true'||e.GITHUB_REPOSITORY!=='iberfit/iberfit-m26-app'||e.GITHUB_REF!=='refs/heads/canary/rc74-4'||!['push','workflow_dispatch'].includes(e.GITHUB_EVENT_NAME)||e.M44_RESTORE_CERTIFIED!=='true'||!e.GH_TOKEN||!hex64(e.M44_ARTIFACT_DIGEST)||!/^[0-9]+$/.test(e.M44_ARTIFACT_ID||''))fail('PROTECTED_CONTEXT');
+ if(e.GITHUB_ACTIONS!=='true'||e.GITHUB_REPOSITORY!=='iberfit/iberfit-m26-app'||e.GITHUB_REF!=='refs/heads/canary/rc74-4'||!['push','workflow_dispatch'].includes(e.GITHUB_EVENT_NAME)||!['true','false'].includes(e.M44_RESTORE_CERTIFIED)||!e.GH_TOKEN||!hex64(e.M44_ARTIFACT_DIGEST)||!/^[0-9]+$/.test(e.M44_ARTIFACT_ID||''))fail('PROTECTED_CONTEXT');
  const api='https://api.github.com/repos/iberfit/iberfit-m26-app/actions/artifacts/'+e.M44_ARTIFACT_ID;
  const metaRes=await fetch(api,{redirect:'error',headers:{Authorization:'Bearer '+e.GH_TOKEN,Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(30000)});
  if(!metaRes.ok)fail('ARTIFACT_METADATA');
@@ -184,7 +194,7 @@ async function main(){
   if((await stat(archive)).size!==a.size_in_bytes)fail('ARTIFACT_SIZE');
   execFileSync('/usr/bin/python3',['-I','scripts/ops/m44_offsite_archive_guard.py','unwrap',archive,e.M44_ARTIFACT_DIGEST,cipher],{stdio:'ignore'});
   const token=await acquireDriveAccessToken({clientId:e.IBERFIT_M44_DRIVE_CLIENT_ID,clientSecret:e.IBERFIT_M44_DRIVE_CLIENT_SECRET,refreshToken:e.IBERFIT_M44_DRIVE_REFRESH_TOKEN});
-  const result=await reconcileDriveCustody({zip:await readFile(archive),expectedHash:e.M44_ARTIFACT_DIGEST,runId:e.GITHUB_RUN_ID,sourceSha:e.GITHUB_SHA,backupUtc:a.created_at,folderId:e.IBERFIT_M44_DRIVE_FOLDER_ID,token});
+  const result=await reconcileDriveCustody({zip:await readFile(archive),expectedHash:e.M44_ARTIFACT_DIGEST,runId:e.GITHUB_RUN_ID,sourceSha:e.GITHUB_SHA,backupUtc:a.created_at,folderId:e.IBERFIT_M44_DRIVE_FOLDER_ID,token,restoreCertified:e.M44_RESTORE_CERTIFIED==='true'});
   console.log('M44_PRIVATE_CUSTODY_VERIFIED:active='+result.activeManaged+':trashed='+result.trashed+':unmanaged='+result.unmanaged);
  }finally{await rm(tmp,{recursive:true,force:true});}
 }
