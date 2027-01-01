@@ -1,10 +1,10 @@
-name: IBERFIT A03.24 offline visual quality gate
+name: IBERFIT A03.25 offline reference intelligence
 on:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: iberfit-a03-24-offline
+  group: iberfit-a03-25-offline
   cancel-in-progress: false
 jobs:
   offline:
@@ -16,16 +16,20 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
-      - name: Offline regression and reference integrity
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: CPU reference calibration (no AI service or publication)
         shell: bash
         run: |
           set -euo pipefail
-          export PYTHONDONTWRITEBYTECODE=1
-          if ! python3 -c 'import PIL'; then
-            python3 -m venv "$RUNNER_TEMP/a03-python"
-            "$RUNNER_TEMP/a03-python/bin/pip" install --disable-pip-version-check 'Pillow==11.3.0'
-            export PATH="$RUNNER_TEMP/a03-python/bin:$PATH"
-          fi
-          python3 scripts/exercise-media/a03-24-quality.py --repo .
+          export PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+          python -m venv "$RUNNER_TEMP/a03-25-venv"
+          source "$RUNNER_TEMP/a03-25-venv/bin/activate"
+          python -m pip install --disable-pip-version-check 'mediapipe==0.10.32' 'Pillow==11.3.0' 'numpy==2.6.0' 'opencv-contrib-python==5.1.0.95'
+          model="$RUNNER_TEMP/pose_landmarker_lite.task"
+          curl --fail --silent --show-error --max-time 60 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task' -o "$model"
+          echo "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a  $model" | sha256sum -c -
+          python scripts/exercise-media/a03-25-reference-intelligence.py --repo . --model "$model"
           git diff --exit-code
-          echo 'GENERATION_DISABLED; PUBLICATION_DISABLED; NO_AI_REQUESTS'
+          echo 'GENERATION_DISABLED; PUBLICATION_DISABLED; NO_BILLABLE_AI_REQUESTS'
