@@ -12,6 +12,9 @@ on:
       - 'tests/foundation_data_access_inventory.test.mjs'
       - 'scripts/ops/foundation_identity_*'
       - 'tests/foundation_identity_authority_contract.test.mjs'
+      - 'tests/foundation_identity_dependency_authority_contract.test.mjs'
+      - 'scripts/ops/foundation_live_authority_readonly.mjs'
+      - 'tests/foundation_live_authority_readonly.test.mjs'
       - 'supabase/migrations/20261005235000_canary_enabled_rpc_scoped_disclosure_v1.sql'
       - 'scripts/ops/m44_fresh_cluster_role_restore_drill.sh'
       - 'tests/m44_fresh_cluster_role_restore_drill.test.mjs'
@@ -26,6 +29,9 @@ on:
       - 'tests/foundation_data_access_inventory.test.mjs'
       - 'scripts/ops/foundation_identity_*'
       - 'tests/foundation_identity_authority_contract.test.mjs'
+      - 'tests/foundation_identity_dependency_authority_contract.test.mjs'
+      - 'scripts/ops/foundation_live_authority_readonly.mjs'
+      - 'tests/foundation_live_authority_readonly.test.mjs'
       - 'supabase/migrations/20261005235000_canary_enabled_rpc_scoped_disclosure_v1.sql'
       - 'scripts/ops/m44_fresh_cluster_role_restore_drill.sh'
       - 'tests/m44_fresh_cluster_role_restore_drill.test.mjs'
@@ -51,7 +57,7 @@ jobs:
         with:
           node-version: '22'
       - name: Verify guard and regression contracts without database access
-        run: node --test tests/m44_synthetic_acl_restore_drill.test.mjs tests/foundation_data_access_inventory.test.mjs tests/foundation_identity_authority_contract.test.mjs
+        run: node --test tests/m44_synthetic_acl_restore_drill.test.mjs tests/foundation_data_access_inventory.test.mjs tests/foundation_identity_authority_contract.test.mjs tests/foundation_identity_dependency_authority_contract.test.mjs tests/foundation_live_authority_readonly.test.mjs
       - name: Prove DB restore and tenant RLS inside one networkless container
         shell: bash
         env:

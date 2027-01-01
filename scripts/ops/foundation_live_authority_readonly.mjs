@@ -5,6 +5,8 @@ import {validateBaseline as validateData,compareAccess} from './foundation_data_
 
 import {readIdentityBundle,compareIdentityAuthority} from './foundation_identity_authority_contract.mjs';
 
+import {readDependencyAuthorityBundle,compareDependencyAuthority} from './foundation_identity_dependency_authority_contract.mjs';
+
 const trustedRef='refs/heads/canary/rc74-4';
 const projects=Object.freeze({production:'pjhmrhejsoofmouedavw',qa:'gjztkdwfmunnzhtvxrsu'});
 const read=name=>readFileSync(new URL('./'+name,import.meta.url),'utf8');
@@ -37,13 +39,14 @@ export async function auditLiveAuthority({token,ref,protectedRef,fetchImpl=globa
   // Validate all trusted baselines before making a single network request.
   validateRpc(rpc,rpcSql);
   const data=Object.fromEntries(Object.keys(projects).map(env=>[env,validateData(JSON.parse(read('foundation_data_access_'+env+'.json')),dataSql,env)]));
-  const identity=readIdentityBundle();
+  const identity=readIdentityBundle(),dependency=readDependencyAuthorityBundle();
   const evidence=[];
   for(const [env,project] of Object.entries(projects)){
     for(const [category,query,baseline,compare] of [
       ['rpc',rpcSql,rpc.environments[env],compareRpc],
       ['data',dataSql,data[env],compareAccess],
       ['identity',identity.sql,identity.baseline,(base,observed)=>compareIdentityAuthority(base,env,observed)],
+      ['dependency',dependency.sql,dependency.baseline.environments[env],compareDependencyAuthority],
     ]){
       // Supabase read-only endpoint. No general query API, redirects, arbitrary
       // project, retry with privileged credentials, body logging or write fallback.
@@ -56,6 +59,9 @@ export async function auditLiveAuthority({token,ref,protectedRef,fetchImpl=globa
         critical:category==='rpc'?result.exposure.length:category==='data'?result.critical.length:undefined,
         targetReconciled:category==='identity'?result.targetReconciled:undefined,
         targetDifferences:category==='identity'?result.targetDifferences.length:undefined,
+        dependencyRoutineCount:category==='dependency'?result.routineCount:undefined,
+        dependencyPolicyEdgesMatch:category==='dependency'?result.policyEdgesMatch:undefined,
+        dependencyAnonymousExecutable:category==='dependency'?result.anonymousExecutable:undefined,
         legacyDdl:category==='data'?result.legacyDdl.length:undefined,
         leastPrivilegeComplete:category==='data'?result.leastPrivilegeComplete:undefined});
     }
