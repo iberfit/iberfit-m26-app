@@ -66,3 +66,14 @@ test('workflow report binds exact outputs and records custody and cleanup withou
  }
  assert.match(w,/node --test[\s\S]*tests\/m44_recovery_scope_summary\.test\.mjs/);
 });
+
+test('private-only custody requires explicit mutually exclusive step outcomes',()=>{
+ const manual={...good,M44_PRIVATE_ONLY_MODE:'true',M44_PRIVATE_ONLY_CUSTODY_OUTCOME:'success',M44_ARTIFACT_OUTCOME:'skipped',M44_CUSTODY_OUTCOME:'skipped',M44_CUSTODY_CONFIGURED:'false'};
+ assert.equal(recoveryScope(manual).privateOnlyCiphertextCustody,'VERIFIED');
+ for(const [k,v] of [['M44_ARTIFACT_OUTCOME',''],['M44_ARTIFACT_OUTCOME','success'],['M44_CUSTODY_OUTCOME',''],['M44_CUSTODY_OUTCOME','success'],['M44_PRIVATE_ONLY_MODE','false'],['M44_RESTORE_OUTCOME','failure']]){
+  assert.equal(recoveryScope({...manual,[k]:v}).privateOnlyCiphertextCustody,'NOT_VERIFIED',k);
+ }
+ assert.equal(recoveryScope({...good,M44_PRIVATE_ONLY_MODE:'true'}).independentCiphertextCustody,'NOT_VERIFIED');
+ assert.equal(recoveryScope({...good,M44_PRIVATE_ONLY_CUSTODY_OUTCOME:'success'}).independentCiphertextCustody,'NOT_VERIFIED');
+ assert.equal(recoveryScope(manual).platformRecoveryVerified,false);
+});
