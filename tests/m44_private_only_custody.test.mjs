@@ -41,7 +41,7 @@ test('private-only workflow forbids public artifact and credentials, preserves e
  assert.match(publish,/!\(github\.event_name == 'workflow_dispatch' && inputs\.private_only == true\)/);
  assert.match(w,/Require completed private-only custody before continuing[\s\S]*M44_PRIVATE_ONLY_CUSTODY_NOT_VERIFIED/);
  assert.match(s,/restoreCertified:false/);assert.doesNotMatch(s,/actions\/artifacts|upload-artifact/);
- const good={M44_PRIVATE_ONLY_MODE:'true',M44_PRIVATE_ONLY_CUSTODY_OUTCOME:'success',M44_RESTORE_OUTCOME:'success',M44_ARTIFACT_OUTCOME:'skipped',M44_BACKEND_GATE_OUTCOME:'failure',M44_VAULT_KEY_OUTCOME:'success'};
+ const good={M44_PRIVATE_ONLY_MODE:'true',M44_PRIVATE_ONLY_CUSTODY_OUTCOME:'success',M44_RESTORE_OUTCOME:'success',M44_ARTIFACT_OUTCOME:'skipped',M44_CUSTODY_OUTCOME:'skipped',M44_BACKEND_GATE_OUTCOME:'failure',M44_VAULT_KEY_OUTCOME:'success'};
  const r=recoveryScope(good);
  assert.equal(r.privateOnlyCiphertextCustody,'VERIFIED');
  assert.equal(r.independentCiphertextCustody,'NOT_VERIFIED');
