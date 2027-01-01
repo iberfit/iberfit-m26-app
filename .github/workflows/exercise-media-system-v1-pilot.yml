@@ -13,9 +13,11 @@ jobs:
     timeout-minutes: 12
     env:
       ID: IBF-DOMINADA-PRONADA
-      PILOT: ${{ runner.temp }}/a03-23
       CATALOG: baseline_m25_2/exercise-catalog-m25.json
     steps:
+      - name: Initialize isolated workspace
+        shell: bash
+        run: echo "PILOT=$RUNNER_TEMP/a03-23" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
