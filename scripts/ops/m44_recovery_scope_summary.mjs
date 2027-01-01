@@ -22,10 +22,10 @@ export function recoveryScope(e={}){
  const custody=outcome(e.M44_CUSTODY_OUTCOME);
  const configured=e.M44_CUSTODY_CONFIGURED==='true';
  const privateOnly=outcome(e.M44_PRIVATE_ONLY_CUSTODY_OUTCOME);
- const privateOnlyScope=privateOnly==='VERIFIED'&&(e.M44_PRIVATE_ONLY_MODE!=='true'||restore!=='VERIFIED'||artifact!=='NOT_RUN')?'NOT_VERIFIED':privateOnly;
+ const privateOnlyScope=privateOnly==='VERIFIED'&&(e.M44_PRIVATE_ONLY_MODE!=='true'||restore!=='VERIFIED'||e.M44_ARTIFACT_OUTCOME!=='skipped'||e.M44_CUSTODY_OUTCOME!=='skipped')?'NOT_VERIFIED':privateOnly;
  // These prerequisites must all be affirmative before a successful Drive
  // step can be attributed to this specific verified recovery.
- const custodyScope=custody==='VERIFIED'&&(!configured||restore!=='VERIFIED'||artifact!=='VERIFIED')?'NOT_VERIFIED':custody;
+ const custodyScope=custody==='VERIFIED'&&(e.M44_PRIVATE_ONLY_MODE==='true'||privateOnly==='VERIFIED'||!configured||restore!=='VERIFIED'||artifact!=='VERIFIED')?'NOT_VERIFIED':custody;
  return Object.freeze({
   schema:'m44-recovery-scope-v2',
   databaseStorageRestore:restore,
