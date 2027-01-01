@@ -10,25 +10,31 @@ function fixture(){
  for(const [id,name,parent] of [['root','My Drive',null],['ib','IBERFIT','root'],['backup','09 - Copias de seguridad','ib'],['target','01 - Copia general cifrada IBERFIT','backup']]){
   folders.set(id,{id,name,mimeType:mime,shared:false,trashed:false,permissions:owner,...(parent?{parents:[parent]}:{})});
  }
- let entry,bytes,metadata;
+ let entry,bytes,metadata,reads=0,lookups=0;
  const calls=[],state={wrongAccount:false,ambiguous:false,corrupt:false,drift:false,badUpload:false,lowCapacity:false,missingQuota:false};
  const json=x=>({ok:true,json:async()=>structuredClone(x)});
  const fetchImpl=async(raw,opt={})=>{
   const u=new URL(raw),method=opt.method||'GET';calls.push({method,path:u.pathname});
   assert.equal(opt.headers.Authorization,'Bearer fixture');
   if(u.pathname==='/drive/v3/about')return json({user:{emailAddress:state.wrongAccount?'wrong@example.invalid':'iberfit.cl@gmail.com'},storageQuota:state.missingQuota?{}:{limit:state.lowCapacity?'1':'100000000',usage:'0'}});
-  if(u.pathname==='/drive/v3/files')return json({incompleteSearch:false,files:state.ambiguous?[folders.get('target'),folders.get('target')]:[folders.get('target')]});
+  if(u.pathname==='/drive/v3/files'){
+   lookups++;state.onFolderLookup?.(lookups,folders);
+   const target=folders.get(state.replacementTarget||'target');
+   return json({incompleteSearch:false,files:state.ambiguous?[target,target]:[target]});
+  }
   if(u.pathname==='/upload/drive/v3/files'&&method==='POST'){
    metadata=JSON.parse(opt.body);
    return {ok:true,headers:{get:()=>state.badUpload?'https://wrong.example.invalid/upload/drive/v3/files':'https://www.googleapis.com/upload/drive/v3/files?upload_id=fixture'}};
   }
   if(u.pathname==='/upload/drive/v3/files'&&method==='PUT'){
    bytes=Buffer.from(opt.body);
-   entry={...metadata,id:'probe',shared:false,trashed:false,permissions:owner,size:String(bytes.length),sha256Checksum:digest(bytes),version:'1'};
+   entry={...metadata,id:'probe',shared:false,trashed:false,permissions:owner,size:String(bytes.length),sha256Checksum:digest(bytes),version:'1',headRevisionId:'immutable-revision-1'};
    return json({id:'probe'});
   }
   if(u.pathname==='/drive/v3/files/probe'&&u.searchParams.get('alt')==='media'){
-   if(state.drift)entry.version='2';
+   reads++;
+   if(state.drift)entry.version=(BigInt(entry.version)+1n).toString();
+   state.onRead?.(reads,entry,folders);
    return {ok:true,body:(async function*(){yield state.corrupt?Buffer.alloc(bytes.length):bytes;})()};
   }
   if(u.pathname==='/drive/v3/files/probe')return json(entry);
@@ -58,7 +64,7 @@ test('wrong account, duplicate folder, shared ancestor, or wrong ancestry preven
  }
 });
 test('corrupt Drive bytes, revision drift, and untrusted upload URL reject proof',async()=>{
- for(const [kind,regex] of [['corrupt',/PROBE_DIGEST/],['drift',/PROBE_DRIFT/],['badUpload',/PROBE_UPLOAD_LOCATION/]]){
+ for(const [kind,regex] of [['corrupt',/PROBE_DIGEST/],['drift',/PROBE_VERSION_UNSTABLE/],['badUpload',/PROBE_UPLOAD_LOCATION/]]){
   const f=fixture();f.state[kind]=true;
   await assert.rejects(verifySyntheticDriveCustody({token:'fixture',fetchImpl:f.fetchImpl}),regex);
   assert.ok(f.calls.every(x=>!['DELETE','PATCH'].includes(x.method)));
@@ -89,4 +95,54 @@ test('probe validates protected folder secret and capacity before any upload',as
   await assert.rejects(verifySyntheticDriveCustody({token:'fixture',expectedFolderId,fetchImpl:f.fetchImpl}),pattern);
   assert.ok(f.calls.every(x=>x.method==='GET'));
  }
+});
+
+test('one transient invisible server version change settles; same object and revision are read until two stable observations',async()=>{
+ const f=fixture();
+ f.state.onRead=(n,entry)=>{if(n===1)entry.version='2';};
+ assert.equal((await verifySyntheticDriveCustody({token:'fixture',fetchImpl:f.fetchImpl})).stableReplayVerified,true);
+ assert.equal(f.calls.filter(x=>x.method==='GET'&&x.path==='/drive/v3/files/probe').length,9);
+ assert.deepEqual(f.calls.filter(x=>x.method!=='GET').map(x=>x.method),['POST','PUT']);
+});
+test('a version change between stable reads resets the stable pair without re-upload',async()=>{
+ const f=fixture();
+ let gets=0;
+ const fetchImpl=async(raw,opt={})=>{
+  const u=new URL(raw);
+  if(u.pathname==='/drive/v3/files/probe'&&!u.searchParams.has('alt')&&++gets===3)f.entry().version='2';
+  return f.fetchImpl(raw,opt);
+ };
+ assert.equal((await verifySyntheticDriveCustody({token:'fixture',fetchImpl})).stableReplayVerified,true);
+ assert.deepEqual(f.calls.filter(x=>x.method!=='GET').map(x=>x.method),['POST','PUT']);
+});
+test('content revision changes, version regression, and permission changes are not retried even with unchanged bytes',async()=>{
+ for(const [mutate,code] of [
+  [e=>{e.headRevisionId='replacement-revision';e.version='2';},/PROBE_CONTENT_REVISION_DRIFT/],
+  [e=>{e.version='0';},/PROBE_VERSION_REGRESSION/],
+  [e=>{e.shared=true;e.version='2';},/PROBE_METADATA/],
+  [e=>{delete e.headRevisionId;},/PROBE_REVISION_UNAVAILABLE/]
+ ]){
+  const f=fixture();f.state.onRead=(n,e)=>mutate(e);
+  await assert.rejects(verifySyntheticDriveCustody({token:'fixture',fetchImpl:f.fetchImpl}),code);
+  assert.equal(f.calls.filter(x=>x.method==='GET'&&x.path==='/drive/v3/files/probe').length,3);
+  assert.deepEqual(f.calls.filter(x=>x.method!=='GET').map(x=>x.method),['POST','PUT']);
+ }
+});
+test('same-named replacement ancestor is rejected before upload and after readback with distinct diagnostics',async()=>{
+ for(const [at,code,writes] of [[2,/PROBE_FOLDER_BEFORE_UPLOAD_DRIFT/,['POST']],[4,/PROBE_FOLDER_AFTER_READBACK_DRIFT/,['POST','PUT']]]){
+  const f=fixture();
+  f.state.onFolderLookup=(n,folders)=>{
+   if(n!==at)return;
+   folders.set('newbackup',{...folders.get('backup'),id:'newbackup'});
+   folders.get('target').parents=['newbackup'];
+  };
+  await assert.rejects(verifySyntheticDriveCustody({token:'fixture',fetchImpl:f.fetchImpl}),code);
+  assert.deepEqual(f.calls.filter(x=>x.method!=='GET').map(x=>x.method),writes);
+ }
+});
+test('persistent metadata version changes exhaust a bounded read-only budget, never re-upload or delete',async()=>{
+ const f=fixture();f.state.drift=true;
+ await assert.rejects(verifySyntheticDriveCustody({token:'fixture',fetchImpl:f.fetchImpl}),/PROBE_VERSION_UNSTABLE/);
+ assert.equal(f.calls.filter(x=>x.method==='GET'&&x.path==='/drive/v3/files/probe').length,15);
+ assert.deepEqual(f.calls.filter(x=>x.method!=='GET').map(x=>x.method),['POST','PUT']);
 });

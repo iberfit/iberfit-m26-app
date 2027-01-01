@@ -19,7 +19,7 @@ const RESTORE='Reopen ciphertext and verify restored Storage bytes in isolated w
 const PUBLISH='Publish verified encrypted archive for immediate private-drive transfer';
 const NAMES=['01 - Copia general cifrada IBERFIT','09 - Copias de seguridad','IBERFIT'];
 const API='https://www.googleapis.com/drive/v3/files',MIME='application/vnd.google-apps.folder';
-const FIELDS='id,name,mimeType,shared,trashed,driveId,parents,permissions(type,role,emailAddress),size,sha256Checksum,appProperties,version';
+const FIELDS='id,name,mimeType,shared,trashed,driveId,parents,permissions(type,role,emailAddress),size,sha256Checksum,appProperties,version,headRevisionId';
 const PROBE_POLICY='iberfit-m44-synthetic-probe-v1';
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,200}$/.test(x);
 const num=x=>Number.isSafeInteger(x)&&x>0;
@@ -41,7 +41,7 @@ function drive(token,fetchImpl){
  const get=x=>json(API+'/'+encodeURIComponent(x)+'?fields='+encodeURIComponent(FIELDS));
  return {request,json,get};
 }
-export async function findPrivateCustodyFolder({token,fetchImpl=fetch}){
+async function findPrivateCustodyPath({token,fetchImpl=fetch}){
  const d=drive(token,fetchImpl);
  const about=await d.json('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)');
  if(about?.user?.emailAddress!==OWNER)error('DRIVE_ACCOUNT');
@@ -61,10 +61,18 @@ export async function findPrivateCustodyFolder({token,fetchImpl=fetch}){
   current=f.parents[0];
  }
  if(current!==root.id)error('DRIVE_ANCESTRY');
- return folderId;
+ return {folderId,path:[...seen,root.id]};
+}
+export async function findPrivateCustodyFolder(options){
+ return (await findPrivateCustodyPath(options)).folderId;
 }
 export async function verifySyntheticDriveCustody({token,expectedFolderId,fetchImpl=fetch}){
- const folderId=await findPrivateCustodyFolder({token,fetchImpl});
+ const custody=await findPrivateCustodyPath({token,fetchImpl});
+ const {folderId}=custody;
+ async function requireSamePath(reason){
+  const current=await findPrivateCustodyPath({token,fetchImpl});
+  if(current.path.length!==custody.path.length||current.path.some((v,i)=>v!==custody.path[i]))error(reason);
+ }
  if(expectedFolderId!==undefined&&folderId!==expectedFolderId)error('DRIVE_FOLDER_SECRET_MISMATCH');
  const d=drive(token,fetchImpl);
  const key=randomBytes(32),iv=randomBytes(12),plain=randomBytes(128);
@@ -83,15 +91,22 @@ export async function verifySyntheticDriveCustody({token,expectedFolderId,fetchI
   let location;try{location=new URL(r.headers.get('location'));}catch{error('PROBE_UPLOAD_LOCATION');}
   if(location.protocol!=='https:'||location.hostname!=='www.googleapis.com'||location.pathname!=='/upload/drive/v3/files'||location.username||location.password||location.port)error('PROBE_UPLOAD_LOCATION');
   requireDriveCapacity(await d.json('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress),storageQuota(limit,usage)'),payload.length);
-  if(await findPrivateCustodyFolder({token,fetchImpl})!==folderId)error('PROBE_DRIFT');
+  await requireSamePath('PROBE_FOLDER_BEFORE_UPLOAD_DRIFT');
   const created=await d.json(location.href,{method:'PUT',headers:{'Content-Type':'application/octet-stream','Content-Length':String(payload.length)},body:payload});
   if(!id(created.id))error('PROBE_ID');
+  let headRevision,lastVersion;
   function check(f){
    if(f.id!==created.id||f.name!==name||!privateOwned(f)||f.parents?.length!==1||f.parents[0]!==folderId||f.mimeType!=='application/octet-stream'||
       Number(f.size)!==payload.length||f.sha256Checksum!==hash||typeof f.version!=='string'||!/^[0-9]+$/.test(f.version)||
       Object.entries(props).some(([k,v])=>f.appProperties?.[k]!==v))error('PROBE_METADATA');
+   if(typeof f.headRevisionId!=='string'||!f.headRevisionId||f.headRevisionId.length>512||/[\x00-\x1f\x7f]/.test(f.headRevisionId))error('PROBE_REVISION_UNAVAILABLE');
+   if(headRevision===undefined)headRevision=f.headRevisionId;
+   else if(headRevision!==f.headRevisionId)error('PROBE_CONTENT_REVISION_DRIFT');
+   if(lastVersion!==undefined&&BigInt(f.version)<BigInt(lastVersion))error('PROBE_VERSION_REGRESSION');
+   lastVersion=f.version;
   }
   async function readback(){
+   await requireSamePath('PROBE_FOLDER_BEFORE_READBACK_DRIFT');
    const before=await d.get(created.id);check(before);
    const response=await d.request(API+'/'+encodeURIComponent(created.id)+'?alt=media');
    const blocks=[];let count=0;
@@ -100,8 +115,8 @@ export async function verifySyntheticDriveCustody({token,expectedFolderId,fetchI
    const received=Buffer.concat(blocks);
    if(count!==payload.length||sha(received)!==hash||!received.equals(payload))error('PROBE_DIGEST');
    const after=await d.get(created.id);check(after);
-   if(before.version!==after.version||await findPrivateCustodyFolder({token,fetchImpl})!==folderId)error('PROBE_DRIFT');
-   return {received,version:after.version};
+   await requireSamePath('PROBE_FOLDER_AFTER_READBACK_DRIFT');
+   return {received,version:after.version,stable:before.version===after.version};
   }
   function decrypt(bytes,k){
    const g=createDecipheriv('aes-256-gcm',k,bytes.subarray(0,12));
@@ -113,15 +128,27 @@ export async function verifySyntheticDriveCustody({token,expectedFolderId,fetchI
    try{const out=decrypt(bytes,k);out.fill(0);accepted=true;}catch{}
    if(accepted)error(reason);
   }
-  const first=await readback(),roundtrip=decrypt(first.received,key);
+  // Drive version reflects even invisible server changes. Never treat a bump
+  // as proof of benign metadata: require two consecutive stable reads of the
+  // same binary revision and version. Retry only reads, never upload again.
+  // Privacy, ancestry, SHA, revision and monotonicity failures are immediate.
+  let previous,first,second;
+  for(let attempt=0;attempt<5;attempt++){
+   const current=await readback();
+   if(current.stable&&previous?.stable&&current.version===previous.version){
+    first=previous;second=current;break;
+   }
+   previous=current.stable?current:undefined;
+   if(attempt<4)await new Promise(resolve=>setTimeout(resolve,200));
+  }
+  if(!first||!second)error('PROBE_VERSION_UNSTABLE');
+  if(!second.received.equals(first.received))error('PROBE_REPLAY_DIGEST_DRIFT');
+  const roundtrip=decrypt(first.received,key);
   try{if(!roundtrip.equals(plain))error('PROBE_DECRYPT');}finally{roundtrip.fill(0);}
   const wrong=Buffer.from(key);wrong[0]^=1;
   try{mustReject(first.received,wrong,'PROBE_WRONG_KEY_ACCEPTED');}finally{wrong.fill(0);}
   const tampered=Buffer.from(first.received);tampered[tampered.length-1]^=1;
   mustReject(tampered,key,'PROBE_TAMPER_ACCEPTED');
-  // Replay the exact object readback, never perform a second creation.
-  const second=await readback();
-  if(second.version!==first.version||!second.received.equals(first.received))error('PROBE_REPLAY_DRIFT');
   return {folderId,syntheticReadbackVerified:true,syntheticDecryptionVerified:true,wrongKeyRejected:true,tamperingRejected:true,stableReplayVerified:true};
  }finally{key.fill(0);plain.fill(0);}
 }
