@@ -76,7 +76,7 @@ test('actual source and scoped fixture assert stale claims, publication, private
   assert.match(out,/ROLLBACK;\s*$/u);
 });
 test('synthetic workflow reuses isolated PG17 with fresh database, no credentials or network; live workflow protected',()=>{
- const wf=read('.github/workflows/m44-role-acl-synthetic-drill.yml');
+ const wf=read('.github/workflows/m44-role-acl-synthetic-drill.yml')+'\n'+read('scripts/ops/m44_synthetic_acl_container_runner.sh');
  assert.match(wf,/--network none/u);assert.match(wf,/-T template0 -O postgres iberfit_foundation_identity_rehearsal/u);
  assert.match(wf,/FOUNDATION_IDENTITY_EXACT_SOURCE_POLICY_MATRIX_PASS/u);
  assert.match(wf,/FOUNDATION_IDENTITY_FIXTURE_ROLLBACK_VERIFIED/u);

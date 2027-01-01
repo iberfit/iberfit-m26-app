@@ -376,17 +376,26 @@ jobs:
           docker run --rm --entrypoint sh supabase/postgres:17.6.1.147 -c 'test -f "$(pg_config --sharedir)/extension/supabase_vault.control"'
           echo 'IBERFIT_SUPABASE_PG17_VAULT_EXTENSION_AVAILABLE'
       - name: Prove passwordless global role export against isolated PostgreSQL 17
+        env:
+          M44_SYNTHETIC_CONTAINER: ${{ job.services.postgres.id }}
         shell: bash
         run: |
           set -euo pipefail
           umask 077
           export PGPASSWORD=local-synthetic-only
           export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=supabase_admin
+          [[ "$M44_SYNTHETIC_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          test "$(docker inspect --format '{{.Config.Image}}' "$M44_SYNTHETIC_CONTAINER")" = supabase/postgres:17.6.1.147
+          test "$(docker inspect --format '{{.State.Health.Status}}' "$M44_SYNTHETIC_CONTAINER")" = healthy
+          # Execute the matching PG17 clients in the existing service, not in
+          # a second image pulled from a registry or a host-network container.
+          pg_service() {
+            docker exec -i -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER "$M44_SYNTHETIC_CONTAINER" "$@"
+          }
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
           # This is a throwaway container database, never IBERFIT PROD or QA.
-          docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
-            postgres:17-alpine psql -X -q -v ON_ERROR_STOP=1 -d postgres \
+          if ! pg_service psql -X -q -v ON_ERROR_STOP=1 -d postgres \
             > /dev/null 2> "$scratch/pg-private-errors" <<'SQL'
           SELECT format('CREATE ROLE %I;', roles.role_name)
             FROM (VALUES ('postgres'),('anon'),('authenticated'),('authenticator'),
@@ -395,10 +404,12 @@ jobs:
             WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles p WHERE p.rolname=roles.role_name)
           \gexec
           SQL
-          if ! docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
-            -v "$scratch:/work" postgres:17-alpine pg_dumpall --roles-only \
-            --no-role-passwords --database=postgres --file=/work/synthetic-roles.sql \
-            > /dev/null 2> "$scratch/pg-private-errors"; then
+          then
+            echo 'IBERFIT_SYNTHETIC_GLOBAL_ROLE_SETUP_FAILED'
+            exit 60
+          fi
+          if ! pg_service pg_dumpall --roles-only --no-role-passwords --database=postgres \
+            > "$scratch/synthetic-roles.sql" 2> "$scratch/pg-private-errors"; then
             # Only a predefined non-sensitive error CATEGORY may enter CI.
             # The original stderr remains private and is deleted by trap.
             if grep -Eqi 'unrecognized option|invalid option' "$scratch/pg-private-errors"; then
@@ -420,6 +431,7 @@ jobs:
           echo 'IBERFIT_SYNTHETIC_GLOBAL_ROLES_PASSWORDLESS_PG17_VERIFIED'
       - name: Exercise binary dump, authenticated encryption and restored data
         env:
+          M44_SYNTHETIC_CONTAINER: ${{ job.services.postgres.id }}
           IBERFIT_BACKUP_PASSPHRASE: only-a-synthetic-fixture-passphrase-never-use-in-production-2026
         shell: bash
         run: |
@@ -427,27 +439,46 @@ jobs:
           umask 077
           export PGPASSWORD=local-synthetic-only
           export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=supabase_admin
+          [[ "$M44_SYNTHETIC_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          test "$(docker inspect --format '{{.Config.Image}}' "$M44_SYNTHETIC_CONTAINER")" = supabase/postgres:17.6.1.147
+          test "$(docker inspect --format '{{.State.Health.Status}}' "$M44_SYNTHETIC_CONTAINER")" = healthy
+          # Execute the matching PG17 clients in the existing service, not in
+          # a second image pulled from a registry or a host-network container.
+          pg_service() {
+            docker exec -i -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER "$M44_SYNTHETIC_CONTAINER" "$@"
+          }
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
-          docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER postgres:17-alpine \
-            psql -d postgres -v ON_ERROR_STOP=1 -c 'CREATE TABLE public.iberfit_restore_fixture(id integer PRIMARY KEY, note text NOT NULL)' >/dev/null
-          docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER postgres:17-alpine \
-            psql -d postgres -v ON_ERROR_STOP=1 -c "INSERT INTO public.iberfit_restore_fixture VALUES (1,'safe fixture')" >/dev/null
-          docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
-            -v "$scratch:/work" postgres:17-alpine pg_dump -Fc -d postgres -t public.iberfit_restore_fixture \
-            -f /work/source.dump
+          pg_service psql -d postgres -v ON_ERROR_STOP=1 -c 'CREATE TABLE public.iberfit_restore_fixture(id integer PRIMARY KEY, note text NOT NULL)' >/dev/null
+          pg_service psql -d postgres -v ON_ERROR_STOP=1 -c "INSERT INTO public.iberfit_restore_fixture VALUES (1,'safe fixture')" >/dev/null
+          pg_service pg_dump -Fc -d postgres -t public.iberfit_restore_fixture > "$scratch/source.dump"
           node scripts/ops/m44_encrypted_backup_archive.mjs encrypt "$scratch/source.dump" "$scratch/archive.ibf"
           rm -f "$scratch/source.dump"
           node scripts/ops/m44_encrypted_backup_archive.mjs decrypt "$scratch/archive.ibf" "$scratch/decrypted.dump"
-          docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER postgres:17-alpine \
-            createdb iberfit_isolated_restore
-          docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
-            -v "$scratch:/work" postgres:17-alpine pg_restore --exit-on-error --no-owner --no-acl \
-            -d iberfit_isolated_restore /work/decrypted.dump
-          result="$(docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER postgres:17-alpine \
-            psql -d iberfit_isolated_restore -At -c 'SELECT count(*) FROM public.iberfit_restore_fixture')"
-          test "$result" = '1'
+          pg_service createdb iberfit_isolated_restore
+          pg_service pg_restore --exit-on-error --no-owner --no-acl \
+            -d iberfit_isolated_restore < "$scratch/decrypted.dump"
+          result="$(pg_service psql -X -d iberfit_isolated_restore -At -v ON_ERROR_STOP=1 -c \
+            "SELECT count(*)=1 AND bool_and(id=1 AND note='safe fixture') FROM public.iberfit_restore_fixture")"
+          test "$result" = 't'
           echo 'IBERFIT_SYNTHETIC_POSTGRES17_ENCRYPTED_RESTORE_SUCCESS'
+      - name: Prepare PostgreSQL client image for shared snapshot helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          if docker image inspect postgres:17-alpine >/dev/null 2>&1; then
+            exit 0
+          fi
+          # Only this existing shared snapshot helper still requires the client
+          # image. Bound retries and explicitly report infrastructure failure.
+          for attempt in 1 2 3; do
+            if docker pull postgres:17-alpine >/dev/null 2>&1; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
+          done
+          echo 'IBERFIT_SYNTHETIC_PG17_CLIENT_IMAGE_UNAVAILABLE'
+          exit 125
       - name: Real PostgreSQL 17 exported MVCC snapshot and 13-category Auth Vault parity
         shell: bash
         run: bash scripts/ops/m44_synthetic_mvcc_auth_restore.sh

@@ -4,16 +4,20 @@ import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 const sh=fs.readFileSync('scripts/ops/m44_synthetic_acl_restore_drill.sh','utf8');
 const yaml=fs.readFileSync('.github/workflows/m44-role-acl-synthetic-drill.yml','utf8');
+const runner=fs.readFileSync('scripts/ops/m44_synthetic_acl_container_runner.sh','utf8');
+const execution=yaml+'\n'+runner;
 
 test('synthetic drill rejects unsafe connection and any absent, legacy or mismatched ephemeral credential',()=>{
  const nonce='a'.repeat(64), synthetic='m44-fixture-'+nonce;
+ const legacy='m44-local-fixture-only', wrong='m44-fixture-'+'b'.repeat(64);
+ const short='m44-fixture-short', malformed='m44-fixture-'+'z'.repeat(64);
  const local={IBERFIT_M44_SYNTHETIC_ONLY:'true',PGHOST:'127.0.0.1',PGPORT:'5432',PGUSER:'supabase_admin'};
  for(const extra of [{},{...local,PGHOST:'db.production.invalid',PGPASSWORD:synthetic,POSTGRES_PASSWORD:synthetic},
-   {...local,PGPASSWORD:'m44-local-fixture-only',POSTGRES_PASSWORD:'m44-local-fixture-only'},
+   {...local,PGPASSWORD:legacy,POSTGRES_PASSWORD:legacy},
    {...local,PGPASSWORD:synthetic},
-   {...local,PGPASSWORD:synthetic,POSTGRES_PASSWORD:'m44-fixture-'+'b'.repeat(64)},
-   {...local,PGPASSWORD:'m44-fixture-short',POSTGRES_PASSWORD:'m44-fixture-short'},
-   {...local,PGPASSWORD:'m44-fixture-'+'z'.repeat(64),POSTGRES_PASSWORD:'m44-fixture-'+'z'.repeat(64)},
+   {...local,PGPASSWORD:synthetic,POSTGRES_PASSWORD:wrong},
+   {...local,PGPASSWORD:short,POSTGRES_PASSWORD:short},
+   {...local,PGPASSWORD:malformed,POSTGRES_PASSWORD:malformed},
    {...local,PGDATABASE:'other',PGPASSWORD:synthetic,POSTGRES_PASSWORD:synthetic}]){
   const r=spawnSync('sh',['scripts/ops/m44_synthetic_acl_restore_drill.sh'],
    {encoding:'utf8',env:{PATH:process.env.PATH,...extra},timeout:7000});
@@ -28,25 +32,34 @@ test('synthetic drill rejects unsafe connection and any absent, legacy or mismat
  assert.equal(r.status,61);
  assert.match(r.stderr,/IBERFIT_M44_ACL_DRILL_BAD_WORKSPACE/);
 });
+test('workflow delegates to an auditable, guarded shell runner; missing scope fails before Docker',()=>{
+ assert.match(yaml,/run: bash scripts\/ops\/m44_synthetic_acl_container_runner\.sh/);
+ assert.match(yaml,/IBERFIT_M44_ACL_RUNNER_SYNTHETIC_ONLY: 'true'/);
+ const r=spawnSync('bash',['scripts/ops/m44_synthetic_acl_container_runner.sh'],{encoding:'utf8',env:{PATH:process.env.PATH},timeout:7000});
+ assert.equal(r.status,60);
+ assert.match(r.stderr,/IBERFIT_M44_ACL_CONTAINER_RUNNER_ISOLATION_REQUIRED/);
+ assert.equal(spawnSync('bash',['-n','scripts/ops/m44_synthetic_acl_container_runner.sh']).status,0);
+});
 test('workflow generates and masks a unique fixture credential instead of storing it',()=>{
- assert.match(yaml,/openssl rand -hex 32/);
- assert.match(yaml,/::add-mask::\$POSTGRES_PASSWORD/);
- assert.match(yaml,/export PGPASSWORD="\$POSTGRES_PASSWORD"/);
- assert.doesNotMatch(yaml,/m44-local-fixture-only|(?:POSTGRES_PASSWORD|PGPASSWORD)=m44-/);
+ assert.match(execution,/openssl rand -hex 32/);
+ assert.match(execution,/export POSTGRES_PASSWORD=\$fixture_credential/);
+ assert.match(execution,/::add-mask::\$POSTGRES_PASSWORD/);
+ assert.match(execution,/export PGPASSWORD=\$POSTGRES_PASSWORD/);
+ assert.doesNotMatch(execution,/m44-local-fixture-only|(?:POSTGRES_PASSWORD|PGPASSWORD)=m44-/);
  assert.match(sh,/PGPASSWORD:-}" != "\$\{POSTGRES_PASSWORD:-}/);
 });
 test('workflow can never consume production credentials or call Supabase endpoints',()=>{
- assert.match(yaml,/supabase\/postgres:17\.6\.1\.147/);
- assert.match(yaml,/docker run --detach --name "\$container" --network none/);
- assert.match(yaml,/docker exec[\s\S]*?"\$container" sh \/drill\.sh/);
- assert.match(yaml,/docker inspect --format/);
- assert.match(yaml,/docker port "\$container"/);
- assert.match(yaml,/IBERFIT_M44_SYNTHETIC_DATABASE_NETWORK_NONE_NO_PORTS_VERIFIED/);
- assert.doesNotMatch(yaml,/--network host|ports:|--publish|-p 5432:5432|services:/);
- assert.match(yaml,/IBERFIT_M44_SYNTHETIC_ONLY=true/);
- assert.match(yaml,/permissions:\s*\n  contents: read/);
- assert.match(yaml,/PGHOST=127\.0\.0\.1/);
- assert.doesNotMatch(yaml,/(?:secrets\.|pjhmrhejsoofmouedavw|gjztkdwfmunnzhtvxrsu|https:\/\/.*supabase\.co|environment: m26)/);
+ assert.match(execution,/supabase\/postgres:17\.6\.1\.147/);
+ assert.match(execution,/docker run --detach --name "\$container" --network none/);
+ assert.match(execution,/docker exec[\s\S]*?"\$container" sh \/drill\.sh/);
+ assert.match(execution,/docker inspect --format/);
+ assert.match(execution,/docker port "\$container"/);
+ assert.match(execution,/IBERFIT_M44_SYNTHETIC_DATABASE_NETWORK_NONE_NO_PORTS_VERIFIED/);
+ assert.doesNotMatch(execution,/--network host|ports:|--publish|-p 5432:5432|services:/);
+ assert.match(execution,/IBERFIT_M44_SYNTHETIC_ONLY=true/);
+ assert.match(execution,/permissions:\s*\n  contents: read/);
+ assert.match(execution,/PGHOST=127\.0\.0\.1/);
+ assert.doesNotMatch(execution,/(?:secrets\.|pjhmrhejsoofmouedavw|gjztkdwfmunnzhtvxrsu|https:\/\/.*supabase\.co|environment: m26)/);
 });
 test('PG17 drill demonstrates broken owner and grants under --no-acl, then repairs exactly',()=>{
  assert.match(sh,/pg_dump -Fc.*--schema=m44_acl_fixture/);

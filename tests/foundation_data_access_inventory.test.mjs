@@ -129,7 +129,7 @@ test('collector only reads metadata, retains precise ACL commitment and compares
   assert.doesNotMatch(sql,/\b(?:INSERT INTO|UPDATE\s+\w+\s+SET|DELETE FROM|ALTER TABLE|GRANT\s+\w+\s+ON|REVOKE\s+\w+\s+ON)\b/iu);
 });
 test('PG17 fixture guard, RESTRICT revocation, existing FK/trigger, cross-tenant checks and isolated CI replay',()=>{
-  const fixture=read('scripts/ops/foundation_legacy_ddl_rehearsal.sql'),wf=read('.github/workflows/m44-role-acl-synthetic-drill.yml');
+  const fixture=read('scripts/ops/foundation_legacy_ddl_rehearsal.sql'),wf=read('.github/workflows/m44-role-acl-synthetic-drill.yml')+'\n'+read('scripts/ops/m44_synthetic_acl_container_runner.sh');
   assert.match(fixture,/current_database\(\)<>'iberfit_foundation_acl_rehearsal'/u);
   assert.match(fixture,/current_setting\('iberfit.foundation_fixture',true\)/u);
   assert.match(fixture,/REVOKE REFERENCES,TRIGGER,MAINTAIN .* RESTRICT;/u);

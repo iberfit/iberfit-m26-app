@@ -61,7 +61,7 @@ test('public code repository never publishes unverified or long-lived production
 
 test('isolated production restore uses exact Supabase PostgreSQL engine with Vault installed',()=>{
  assert.equal(w.split('image: supabase/postgres:17.6.1.147').length-1,1);
- assert.equal(w.split('supabase/postgres:17.6.1.147').length-1,3); // service, vault probe, protected ephemeral restore
+ assert.equal(w.split('supabase/postgres:17.6.1.147').length-1,5); // service, vault probe, two exact service guards, protected ephemeral restore
  assert.ok(w.includes('pg_config --sharedir'));
  assert.ok(w.includes('supabase_vault.control'));
  assert.ok(w.includes('IBERFIT_SUPABASE_PG17_VAULT_EXTENSION_AVAILABLE'));
@@ -80,4 +80,26 @@ test('isolated production restore uses exact Supabase PostgreSQL engine with Vau
  assert.ok(w.includes('PGUSER=supabase_admin'));
  assert.ok(production.includes('-U supabase_admin -d iberfit_recovery_test'));
 
+});
+
+test('synthetic export and binary restore bind the exact Actions service and stream private files',()=>{
+ const synthetic=w.split('  synthetic-restore:')[1].split('  production-backup:')[0];
+ const role=synthetic.split('Prove passwordless global role export against isolated PostgreSQL 17')[1].split('Exercise binary dump')[0];
+ const binary=synthetic.split('Exercise binary dump')[1].split('Prepare PostgreSQL client image')[0];
+ for(const step of [role,binary]){
+  assert.match(step,/M44_SYNTHETIC_CONTAINER: \$\{\{ job\.services\.postgres\.id \}\}/);
+  assert.match(step,/docker inspect --format '\{\{\.Config\.Image\}\}'/);
+  assert.match(step,/docker inspect --format '\{\{\.State\.Health\.Status\}\}'/);
+  assert.match(step,/docker exec -i .*"\$M44_SYNTHETIC_CONTAINER" "\$@"/);
+  assert.doesNotMatch(step,/docker run|--network host|postgres:17-alpine|secrets\./);
+  assert.match(step,/umask 077/);
+ }
+ assert.match(role,/if ! pg_service psql [\s\S]*?<<'SQL'[\s\S]*?\\gexec[\s\S]*?IBERFIT_SYNTHETIC_GLOBAL_ROLE_SETUP_FAILED/);
+ assert.match(role,/pg_service pg_dumpall --roles-only --no-role-passwords/);
+ assert.match(role,/> "\$scratch\/synthetic-roles\.sql" 2>/);
+ assert.match(binary,/pg_service pg_dump -Fc .* > "\$scratch\/source\.dump"/);
+ assert.match(binary,/pg_service pg_restore --exit-on-error --no-owner --no-acl[\s\S]*?< "\$scratch\/decrypted\.dump"/);
+ assert.match(binary,/count\(\*\)=1 AND bool_and\(id=1 AND note='safe fixture'\)/);
+ assert.match(synthetic,/for attempt in 1 2 3;/);
+ assert.match(synthetic,/IBERFIT_SYNTHETIC_PG17_CLIENT_IMAGE_UNAVAILABLE/);
 });
