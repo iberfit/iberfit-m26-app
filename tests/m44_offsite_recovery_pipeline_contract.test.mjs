@@ -85,7 +85,9 @@ test('isolated production restore uses exact Supabase PostgreSQL engine with Vau
 test('synthetic export and binary restore bind the run-owned networkless fixture and stream private files',()=>{
  const synthetic=w.split('  synthetic-restore:')[1].split('  production-backup:')[0];
  const role=synthetic.split('Prove passwordless global role export against isolated PostgreSQL 17')[1].split('Exercise binary dump')[0];
- const binary=synthetic.split('Exercise binary dump')[1].split('Prepare PostgreSQL client image')[0];
+ const binaryStep=synthetic.split('Exercise binary dump')[1].split('Prepare PostgreSQL client image')[0];
+ assert.match(binaryStep,/run: bash scripts\/ops\/m44_synthetic_loss_recovery\.sh/);
+ const binary=fs.readFileSync(new URL('../scripts/ops/m44_synthetic_loss_recovery.sh',import.meta.url),'utf8');
  for(const step of [role,binary]){
   assert.match(step,/source scripts\/ops\/m44_synthetic_recovery_service\.sh/);
   assert.match(step,/m44_fixture_connect/);
@@ -96,9 +98,12 @@ test('synthetic export and binary restore bind the run-owned networkless fixture
  assert.match(role,/if ! pg_service psql [\s\S]*?<<'SQL'[\s\S]*?\\gexec[\s\S]*?IBERFIT_SYNTHETIC_GLOBAL_ROLE_SETUP_FAILED/);
  assert.match(role,/pg_service pg_dumpall --roles-only --no-role-passwords/);
  assert.match(role,/> "\$scratch\/synthetic-roles\.sql" 2>/);
- assert.match(binary,/pg_service pg_dump -Fc .* > "\$scratch\/source\.dump"/);
- assert.match(binary,/pg_service pg_restore --exit-on-error --no-owner --no-acl[\s\S]*?< "\$scratch\/decrypted\.dump"/);
- assert.match(binary,/count\(\*\)=1 AND bool_and\(id=1 AND note='safe fixture'\)/);
+ assert.match(binary,/pg_service pg_dump -Fc .* > "\$scratch\/source\/database\.pgcustom"/);
+ assert.match(binary,/pg_service pg_restore --exit-on-error --no-owner --no-acl[\s\S]*?< "\$scratch\/recovery\/data\/database\.pgcustom"/);
+ assert.match(binary,/count\(\*\)=2 AND count\(\*\) FILTER \(WHERE id=1 AND note='safe fixture'\)=1 AND count\(\*\) FILTER \(WHERE id=2 AND note='checkpoint fixture'\)=1 AND count\(\*\) FILTER \(WHERE id=3\)=0/);
+ const stages=['m44_private_ciphertext_bundle.py','pg_service dropdb','m44_offsite_archive_guard.py unwrap','m44_encrypted_backup_archive.mjs decrypt','m44_offsite_archive_guard.py unpack','pg_service pg_restore'];
+ for(let i=1;i<stages.length;i++)assert.ok(binary.indexOf(stages[i])>binary.indexOf(stages[i-1]),stages[i]);
+ assert.match(binary,/cmp -s - "\$scratch\/recovery\/data\/storage\/files\/000000\.bin"/);
  assert.doesNotMatch(synthetic,/services:|ports:|local-synthetic-only|--network host|secrets\./);
  assert.match(synthetic,/if: always\(\)[\s\S]*?m44_synthetic_recovery_service\.sh stop/);
  assert.match(binary,/fixture_archive_nonce=\$\(openssl rand -hex 32\)/);
