@@ -83,3 +83,12 @@ test('Failure diagnosis admits only fixed public mode and stage names, never pri
   assert.equal(safeDrillStage(mode,status),'UNKNOWN');
  }
 });
+
+test('synthetic custody encrypts and reopens the generated key plus identical ciphertext archive',async()=>{
+ const {reopenSyntheticVaultFixture}=await import('../scripts/ops/m44_vault_isolated_key_recovery.mjs');
+ const key='ab'.repeat(32),dump=Buffer.from('PGDMP synthetic fixture bytes');
+ const result=await reopenSyntheticVaultFixture(key,dump);
+ assert.equal(result.key,key);assert.deepEqual(result.dump,dump);assert.notEqual(result.dump,dump);
+ await assert.rejects(reopenSyntheticVaultFixture('bad',dump),/FIXTURE_ARCHIVE/);
+ await assert.rejects(reopenSyntheticVaultFixture(key,Buffer.from('not a dump')),/FIXTURE_ARCHIVE/);
+});

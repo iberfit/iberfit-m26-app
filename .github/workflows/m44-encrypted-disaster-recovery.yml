@@ -181,6 +181,10 @@ on:
       - 'scripts/ops/m44_vault_root_key_archive.mjs'
       - 'tests/m44_vault_root_key_archive.test.mjs'
       - 'scripts/ops/m44_vault_isolated_key_recovery.mjs'
+      - 'scripts/ops/m44_edge_recovery_staging.mjs'
+      - 'tests/m44_edge_recovery_staging.test.mjs'
+      - 'scripts/ops/m44_synthetic_role_session_recovery.sh'
+      - 'tests/m44_synthetic_role_session_recovery.test.mjs'
       - 'scripts/ops/m44_vault_isolated_key_recovery.sh'
       - 'tests/m44_vault_isolated_key_recovery.test.mjs'
       - 'scripts/data-safety/check_m44_offsite_recovery_readiness.mjs'
@@ -237,6 +241,10 @@ on:
     branches: ['canary/rc74-4']
     paths:
       - 'scripts/ops/m44_vault_isolated_key_recovery.mjs'
+      - 'scripts/ops/m44_edge_recovery_staging.mjs'
+      - 'tests/m44_edge_recovery_staging.test.mjs'
+      - 'scripts/ops/m44_synthetic_role_session_recovery.sh'
+      - 'tests/m44_synthetic_role_session_recovery.test.mjs'
       - 'scripts/ops/m44_vault_isolated_key_recovery.sh'
       - 'scripts/ops/m44_auth_storage_row_commitment.sql'
       - 'scripts/ops/m44_auth_storage_row_commitment.mjs'
@@ -400,6 +408,8 @@ jobs:
             tests/m44_private_only_custody.test.mjs \
             tests/m44_recovery_scope_summary.test.mjs \
             tests/m44_edge_live_source_observation.test.mjs \
+            tests/m44_edge_recovery_staging.test.mjs \
+            tests/m44_synthetic_role_session_recovery.test.mjs \
             tests/m44_vault_root_key_archive.test.mjs \
             tests/m44_vault_isolated_key_recovery.test.mjs \
             tests/m26_m44_offsite_recovery_readiness.test.mjs \
@@ -509,6 +519,9 @@ jobs:
       - name: Real PostgreSQL 17 exported MVCC snapshot and 13-category Auth Vault parity
         shell: bash
         run: bash scripts/ops/m44_synthetic_mvcc_auth_restore.sh
+      - name: Verify synthetic restored role scopes and session invalidation
+        shell: bash
+        run: bash scripts/ops/m44_synthetic_role_session_recovery.sh
       - name: Prove synthetic Vault decryption with correct and incorrect root keys
         shell: bash
         run: node scripts/ops/m44_vault_isolated_key_recovery.mjs synthetic

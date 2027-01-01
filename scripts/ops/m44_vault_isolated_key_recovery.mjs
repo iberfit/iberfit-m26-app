@@ -2,9 +2,11 @@
 // digest, decrypted values, private file paths, command diagnostics or rows.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {spawn,spawnSync} from 'node:child_process';
-import {randomBytes,randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID,createHash} from 'node:crypto';
+import {encryptFile,decryptFile} from './m44_encrypted_backup_archive.mjs';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {validateRootKeyRecord} from './m44_vault_root_key_archive.mjs';
@@ -130,15 +132,43 @@ async function invoke(mode,key,archive=null){
      !String(cleanup.stderr).includes('No such container: '+name)))reject('CLEANUP_NOT_CONFIRMED');
  }
 }
+// Exercise custody of synthetic root-key material together with its selected
+// ciphertext dump, rather than passing the source key directly to PostgreSQL.
+// This helper is called only by the generated fixture, never by archive mode.
+export async function reopenSyntheticVaultFixture(key,dump){
+ if(typeof key!=='string'||!KEY.test(key)||!Buffer.isBuffer(dump)||dump.length<6||
+    dump.length>fixtureLimit||dump.subarray(0,5).toString()!=='PGDMP')reject('FIXTURE_ARCHIVE');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'m44-vault-synthetic-custody-'));
+ const source=path.join(dir,'source'),cipher=path.join(dir,'sealed.ibf'),restored=path.join(dir,'reopened');
+ const plain=Buffer.concat([Buffer.from(key,'hex'),dump]);
+ const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+ const commitment=digest(plain),pass=randomBytes(32).toString('hex');
+ let recovered;
+ try{
+  fs.writeFileSync(source,plain,{mode:0o600,flag:'wx'});
+  await encryptFile(source,cipher,pass);
+  fs.unlinkSync(source);plain.fill(0);
+  await decryptFile(cipher,restored,pass);
+  recovered=fs.readFileSync(restored);
+  if(recovered.length!==32+dump.length||digest(recovered)!==commitment)reject('FIXTURE_ARCHIVE');
+  return {key:recovered.subarray(0,32).toString('hex'),dump:Buffer.from(recovered.subarray(32))};
+ }finally{
+  plain.fill(0);recovered?.fill(0);fs.rmSync(dir,{recursive:true,force:true});
+ }
+}
 async function synthetic(){
- const key=randomBytes(32).toString('hex');
+ let key=randomBytes(32).toString('hex');
  let wrong=randomBytes(32).toString('hex');
  while(wrong===key)wrong=randomBytes(32).toString('hex');
  const dump=await invoke('fixture-source',key);
- if(dump.subarray(0,5).toString()!=='PGDMP')reject('FIXTURE_ARCHIVE');
- const yes=await invoke('fixture-correct',key,[dump]);
- const no=await invoke('fixture-wrong',wrong,[dump]);
- return compareSyntheticEvidence(yes,no);
+ let reopened;
+ try{
+  reopened=await reopenSyntheticVaultFixture(key,dump);
+  key='';dump.fill(0);
+  const yes=await invoke('fixture-correct',reopened.key,[reopened.dump]);
+  const no=await invoke('fixture-wrong',wrong,[reopened.dump]);
+  return compareSyntheticEvidence(yes,no);
+ }finally{dump.fill(0);reopened?.dump.fill(0);}
 }
 async function archiveDrill(dir){
  const target=archiveTarget(dir,process.env);
@@ -161,6 +191,7 @@ if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.m
   if(args.length===1&&args[0]==='synthetic'){
    await synthetic();
    console.log(PREFIX+'SYNTHETIC_CORRECT_KEY_AND_WRONG_KEY_VERIFIED_ONLY');
+   console.log(PREFIX+'SYNTHETIC_ENCRYPTED_KEY_AND_CIPHERTEXT_CUSTODY_REOPENED_ONLY');
   }else if(args.length===2&&args[0]==='archive'){
    await archiveDrill(args[1]);
    console.log(PREFIX+'ARCHIVED_ROWS_AUTHENTICATED_ISOLATED_ONLY');
