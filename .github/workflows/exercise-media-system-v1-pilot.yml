@@ -1,178 +1,200 @@
-name: IBERFIT Exercise Media System v1 Pilot
-
+name: IBERFIT A03.23 isolated visual pilot
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 concurrency:
-  group: iberfit-exercise-media-system-v1-pilot-${{ github.ref }}
+  group: iberfit-a03-23-visual-pilot
   cancel-in-progress: false
-
-env:
-  MASTER: public/iberfit/master/IBERFIT_MALE_MASTER_V1/front-master-v1.jpg
-  OFFICIAL_ISOTIPO: public/isotipo-iberfit.png
-  WRANGLER_CONFIG: scripts/exercise-media/wrangler.ai-system-v1.toml
-  PAGES_AI_PROJECT: iberfit-exercise-v1-${{ github.run_id }}-${{ github.run_attempt }}
-  PAGES_AI_DIR: recovery/exercise-media-system-v1-proxy
-  CF_ACCOUNT_ID: '5b03d387427d367674b9d05b8bdf7c84'
-  TARGETS: >-
-    IBF-DOMINADA-PRONADA
-    IBF-BUENOS-DIAS-CON-BARRA
-    IBF-APERTURAS-CON-MANCUERNAS
-
 jobs:
-  generate-system-v1-pilot:
-    name: generate-system-v1-pilot
+  pilot:
+    if: github.ref == 'refs/heads/experiment/a03-23-visual-intelligence' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 12
+    env:
+      ID: IBF-DOMINADA-PRONADA
+      PILOT: ${{ runner.temp }}/a03-23
+      CATALOG: baseline_m25_2/exercise-catalog-m25.json
     steps:
-      - name: Descargar repositorio
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
           persist-credentials: false
-
-      - name: Verificar contrato visual, master e isotipo oficiales
+          fetch-depth: 1
+      - name: Verify prerequisites and prepare reference geometry (no AI)
         shell: bash
+        env:
+          ARTIFACT_KEY: ${{ secrets.IBERFIT_VISUAL_FACTORY_ARTIFACT_KEY }}
         run: |
           set -euo pipefail
-          node --test tests/m26_exercise_media_system_v1.test.mjs tests/m26_exercise_media_system_v1_pilot.test.mjs
-          test -s "$MASTER"
-          test -s "$OFFICIAL_ISOTIPO"
-          expected_master="$(node -p "require('./scripts/exercise-media/contract.json').media_contract.visual_system.approved_identity_reference.master_sha256")"
-          expected_isotipo="$(node -p "require('./scripts/exercise-media/contract.json').media_contract.visual_system.approved_identity_reference.official_isotipo_sha256")"
-          test "$(sha256sum "$MASTER" | awk '{print $1}')" = "$expected_master"
-          test "$(sha256sum "$OFFICIAL_ISOTIPO" | awk '{print $1}')" = "$expected_isotipo"
-          echo 'IBERFIT_EXERCISE_MEDIA_SYSTEM_V1_CONTRACT=PASS'
-
-      - name: Preparar Python, identidad y pose guides
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m pip install --disable-pip-version-check --quiet 'Pillow==11.3.0'
-          mkdir -p recovery/exercise-media-system-v1 recovery/exercise-media-reference-normalized recovery/exercise-media-system-v1-pose-guides
-          MASTER="$MASTER" python3 - <<'PY'
-          import os
-          from PIL import Image, ImageOps
-          src=os.environ['MASTER']
-          out='recovery/exercise-media-reference-normalized/athlete.png'
-          with Image.open(src) as image:
+          [[ "$ARTIFACT_KEY" =~ ^[0-9a-f]{64}$ ]]
+          node --version
+          if ! python3 -c 'import PIL'; then
+            python3 -m venv "$RUNNER_TEMP/a03-python"
+            "$RUNNER_TEMP/a03-python/bin/pip" install --disable-pip-version-check 'Pillow==11.3.0'
+            export PATH="$RUNNER_TEMP/a03-python/bin:$PATH"
+            echo "$RUNNER_TEMP/a03-python/bin" >> "$GITHUB_PATH"
+          fi
+          mkdir -p "$PILOT/refs" "$PILOT/candidates"
+          python3 - <<'PY'
+          import os, pathlib, hashlib, json, base64, importlib.util
+          from PIL import Image, ImageOps, ImageDraw
+          p=pathlib.Path(os.environ['PILOT'])
+          r=p/'refs'
+          contract=json.loads(pathlib.Path('scripts/exercise-media/contract.json').read_text())['media_contract']['visual_system']['approved_identity_reference']
+          def verified(path, expected):
+              b=pathlib.Path(path).read_bytes()
+              assert hashlib.sha256(b).hexdigest()==expected, 'APPROVED_HASH_MISMATCH'
+              return b
+          verified(contract['master_path'],contract['master_sha256'])
+          verified(contract['official_isotipo_path'],contract['official_isotipo_sha256'])
+          def normalized(image,dest):
               image=ImageOps.exif_transpose(image).convert('RGB')
-              image.thumbnail((512,640),Image.Resampling.LANCZOS)
-              image.save(out,'PNG',optimize=True)
+              image.thumbnail((480,480),Image.Resampling.LANCZOS)
+              assert max(image.size)<512
+              image.save(dest,'PNG')
+          with Image.open(contract['master_path']) as im: normalized(im,r/'identity.png')
+          import io
+          manifest=json.loads(pathlib.Path('scripts/exercise-media/approved/IBF-SENTADILLA-GOBLET/approved-batch.json').read_text())
+          item=manifest['items'][0]
+          expected='d97df4fe70655937634fa52b8322c9a88f20339f7384dbccdda627c7d4e44d5b'
+          assert item['human_approved'] is True and item['media']['movement']['sha256']==expected
+          src=pathlib.Path(item['local_path'])
+          data=src.read_bytes() if src.is_file() else base64.b64decode(''.join(pathlib.Path(x).read_text().strip() for x in item['source_base64_parts']))
+          assert hashlib.sha256(data).hexdigest()==expected
+          with Image.open(io.BytesIO(data)) as im: normalized(im,r/'style.png')
+          spec=importlib.util.spec_from_file_location('guide','scripts/exercise-media/create-system-v1-pose-guides.py')
+          g=importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
+          # Reuse canonical guide drawing primitives, correct chin/bar geometry and common camera.
+          # Coordinates in the existing 1024x1600 guide, before the same central crop as the compositor.
+          bar_y=275; floor_y=1480; hands=((257,bar_y),(767,bar_y))
+          poses={
+            'start': {'head':(512,475),'shoulders':((380,580),(644,580)),'elbows':((320,430),(704,430)),'hips':(512,940),'knees':((465,1160),(559,1160)),'feet':((455,1370),(569,1370))},
+            'final': {'head':(512,195),'shoulders':((380,330),(644,330)),'elbows':((310,490),(714,490)),'hips':(512,690),'knees':((465,925),(559,925)),'feet':((455,1135),(569,1135))}
+          }
+          assert poses['final']['head'][1]+48 < bar_y < poses['start']['head'][1]-48
+          for phase,pose in poses.items():
+              assert all(y<floor_y-70 for x,y in pose['feet'])
+              im=Image.new('RGB',(g.W,g.H),g.BG); d=ImageDraw.Draw(im)
+              d.line((80,floor_y,944,floor_y),fill=g.GROUND,width=5)
+              d.line((110,bar_y,914,bar_y),fill=g.EQUIP,width=26)
+              g.head(d,pose['head'])
+              center=(512,pose['shoulders'][0][1])
+              g.limb(d,center,pose['hips'],54)
+              d.line((*pose['shoulders'][0],*pose['shoulders'][1]),fill=g.BODY,width=34)
+              for shoulder,elbow,hand,knee,foot in zip(pose['shoulders'],pose['elbows'],hands,pose['knees'],pose['feet']):
+                  g.limb(d,shoulder,elbow);g.limb(d,elbow,hand)
+                  g.limb(d,pose['hips'],knee);g.limb(d,knee,foot)
+              # Fit geometry into the 640x1600 final panel rather than cropping the hands.
+              normalized(im,r/(phase+'.png'))
+          rows=json.loads(pathlib.Path(os.environ['CATALOG']).read_text())
+          if isinstance(rows,dict): rows=rows.get('exercises',rows.get('data'))
+          assert any(x.get('id')==os.environ['ID'] for x in rows)
+          print('REFERENCE_HASHES_AND_GUIDE_GEOMETRY: PASS')
           PY
-          python3 scripts/exercise-media/create-system-v1-pose-guides.py --out-dir recovery/exercise-media-system-v1-pose-guides
-          echo 'ATHLETE_REFERENCE=recovery/exercise-media-reference-normalized/athlete.png' >> "$GITHUB_ENV"
-          echo 'POSE_GUIDE_DIR=recovery/exercise-media-system-v1-pose-guides' >> "$GITHUB_ENV"
-
-      - name: Preparar Pages Function AI aislada
+          # Retain the existing generator, phase descriptions, extraction and candidate metadata.
+          # Adapt a temporary copy to the direct, verified REST interface only.
+          python3 - <<'PY'
+          import os,pathlib
+          p=pathlib.Path(os.environ['PILOT'])
+          s=pathlib.Path('scripts/exercise-media/generate-system-v1-phase.mjs').read_text()
+          def replace(a,b):
+              global s
+              assert s.count(a)==1, 'GENERATOR_CONTRACT_CHANGED'
+              s=s.replace(a,b)
+          replace("const proxy=exact(process.env.IBERFIT_AI_PROXY_URL,'IBERFIT_AI_PROXY_URL').replace(/\\/+$/,'')+'/generate';","const proxy='https://api.cloudflare.com/client/v4/accounts/5b03d387427d367674b9d05b8bdf7c84/ai/run/'+MODEL;")
+          replace("const token=exact(process.env.IBERFIT_AI_PROXY_TOKEN,'IBERFIT_AI_PROXY_TOKEN');","const token=exact(process.env.IBERFIT_VISUAL_FACTORY_CF_TOKEN,'IBERFIT_VISUAL_FACTORY_CF_TOKEN');")
+          replace("  form.append('model',MODEL);","")
+          replace("  const response=await fetch(proxy,{method:'POST',headers:{authorization:`Bearer ${token}`},body:form,redirect:'error'});","  const response=await fetch(proxy,{method:'POST',headers:{authorization:`Bearer ${token}`},body:form,redirect:'error',signal:AbortSignal.timeout(150000)});")
+          replace("  if(!response.ok)throw new Error(`GENERATE_HTTP_${response.status}:${(await response.text()).slice(0,1000)}`);","  if(!response.ok)throw new Error(`GENERATE_HTTP_${response.status}_STOP_NO_RETRY`);")
+          replace("  if(payload?.ok!==true)throw new Error(`GENERATE_PROXY_FAILED:${JSON.stringify(payload).slice(0,1200)}`);","  if(payload?.success!==true||!payload?.result?.image)throw new Error('GENERATE_REST_FAILED');")
+          replace("  const prompt=promptFor(exercise,phase);","  const extra=phase==='final'?' Image 3 shows the start phase: use its camera, equipment and surroundings only, never its pose.':'';\n  const prompt=promptFor(exercise,phase)+' Image 2 is the approved IBERFIT visual style and lighting reference only; do not copy the squat, layout, labels or branding. Both feet must be visibly suspended, never on a floor or platform. Fixed bar, fixed camera. '+(phase==='final'?' Chin visibly ABOVE the fixed bar, elbows bent and below the bar.':' Chin clearly below the fixed bar and elbows extended.')+extra;")
+          replace("  const response=await fetch(proxy,", "  form.append('input_image_2',new Blob([fs.readFileSync(path.join(path.dirname(athleteRef),'style.png'))],{type:'image/png'}),'style.png');\n  if(phase==='final')form.append('input_image_3',new Blob([fs.readFileSync(path.join(path.dirname(athleteRef),'scene.png'))],{type:'image/png'}),'scene.png');\n  const response=await fetch(proxy,")
+          replace("  console.log(JSON.stringify({ok:true,file,...metadata}));","  console.log('PHASE_GENERATED:'+phase);")
+          (p/'generate.mjs').write_text(s)
+          PY
+          node --check "$PILOT/generate.mjs"
+          # Preflight the existing compositor with synthetic pose guides; no image requests.
+          python3 - <<'PY'
+          import os, pathlib
+          from PIL import Image
+          p=pathlib.Path(os.environ['PILOT'])
+          for phase in ('start','final'):
+              Image.open(p/'refs'/(phase+'.png')).resize((1024,1600)).save(p/(phase+'-test.png'))
+          PY
+          python3 scripts/exercise-media/compose-system-v1.py --catalog "$CATALOG" --exercise-id "$ID" --start "$PILOT/start-test.png" --final "$PILOT/final-test.png" --official-isotipo public/isotipo-iberfit.png --master-out "$PILOT/test-master.webp" --delivery-out "$PILOT/test-delivery.webp" --meta-out "$PILOT/test.json" >/dev/null
+          python3 -c 'import json,os; x=json.load(open(os.environ["PILOT"]+"/test.json")); assert x["publishable"] is False and x["human_approval_required"] is True'
+          echo "OFFLINE_COMPOSITOR: PASS"
+      - name: Generate exactly one pair (no fallback, no retries)
         shell: bash
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ env.CF_ACCOUNT_ID }}
+          IBERFIT_VISUAL_FACTORY_CF_TOKEN: ${{ secrets.IBERFIT_VISUAL_FACTORY_CF_TOKEN }}
         run: |
           set -euo pipefail
-          test -n "${CLOUDFLARE_API_TOKEN:-}"
-          rm -rf "$PAGES_AI_DIR"
-          mkdir -p "$PAGES_AI_DIR"
-          cp scripts/exercise-media/worker-ai-system-v1.mjs "$PAGES_AI_DIR/_worker.js"
-          cp "$WRANGLER_CONFIG" wrangler.toml
-          sed -i "s/^name = .*/name = \"$PAGES_AI_PROJECT\"/" wrangler.toml
-          printf '%s\n' 'IBERFIT exercise media system v1 isolated AI proxy' > "$PAGES_AI_DIR/index.html"
-          smoke_token="$(openssl rand -hex 32)"
-          echo "::add-mask::$smoke_token"
-          npx --yes wrangler@4 pages project create "$PAGES_AI_PROJECT" --production-branch smoke --compatibility-date 2026-09-21
-          printf '%s' "$smoke_token" | npx --yes wrangler@4 pages secret put SMOKE_TOKEN --project-name "$PAGES_AI_PROJECT"
-          npx --yes wrangler@4 pages deploy "$PAGES_AI_DIR" --project-name "$PAGES_AI_PROJECT" --branch smoke --commit-dirty=true | tee recovery/system-v1-pages-deploy.log
-          preview_url="$(grep -Eo 'https://[A-Za-z0-9.-]+\.pages\.dev' recovery/system-v1-pages-deploy.log | tail -n 1)"
-          stable_url="https://${PAGES_AI_PROJECT}.pages.dev"
-          proxy_url=''
-          for attempt in $(seq 1 24); do
-            for candidate_url in "$stable_url" "$preview_url"; do
-              if curl --fail --silent --show-error --connect-timeout 5 --max-time 8 -X POST -H "Authorization: Bearer $smoke_token" "$candidate_url/health" > recovery/system-v1-health.json; then
-                if node -e "const x=require('./recovery/system-v1-health.json');if(x.ok!==true||x.ai!==true)process.exit(1)"; then
-                  proxy_url="$candidate_url"
-                  break 2
-                fi
-              fi
-            done
-            sleep 3
+          test -n "$IBERFIT_VISUAL_FACTORY_CF_TOKEN"
+          for phase in start final; do
+            node "$PILOT/generate.mjs" --catalog "$CATALOG" --exercise-id "$ID" --phase "$phase" --athlete-ref "$PILOT/refs/identity.png" --pose-ref "$PILOT/refs/$phase.png" --out-dir "$PILOT/candidates"
+            PHASE="$phase" python3 - <<'PY'
+          import os,pathlib,json
+          from PIL import Image, ImageOps
+          p=pathlib.Path(os.environ['PILOT'])
+          phase=os.environ['PHASE']
+          files=[x for x in (p/'candidates').glob('*-'+phase+'.*') if x.suffix in ('.png','.jpg','.webp')]
+          assert len(files)==1
+          with Image.open(files[0]) as im:
+              im.load()
+              assert im.size==(1024,1600), 'UNEXPECTED_DIMENSIONS'
+              if phase=='start':
+                  im=ImageOps.exif_transpose(im).convert('RGB')
+                  im.thumbnail((480,480),Image.Resampling.LANCZOS)
+                  im.save(p/'refs/scene.png','PNG')
+          PY
           done
-          test -n "$proxy_url"
-          echo "IBERFIT_AI_PROXY_URL=$proxy_url" >> "$GITHUB_ENV"
-          echo "IBERFIT_AI_PROXY_TOKEN=$smoke_token" >> "$GITHUB_ENV"
-
-      - name: Generar, componer y auditar las tres geometrías piloto
+      - name: Compose and validate technical candidate
         shell: bash
         run: |
           set -euo pipefail
-          : > recovery/system-v1-pilot-summary.tsv
-          failures=0
-          for id in $TARGETS; do
-            echo "=== $id ==="
-            pose_start="$POSE_GUIDE_DIR/${id}-start.png"
-            pose_final="$POSE_GUIDE_DIR/${id}-final.png"
-            test -s "$pose_start" && test -s "$pose_final"
-
-            set +e
-            node scripts/exercise-media/generate-system-v1-phase.mjs --catalog baseline_m25_2/exercise-catalog-m25.json --exercise-id "$id" --phase start --athlete-ref "$ATHLETE_REFERENCE" --pose-ref "$pose_start" --out-dir recovery/exercise-media-system-v1 2>&1 | tee "recovery/${id}-generate-start.log"
-            start_rc=${PIPESTATUS[0]}
-            node scripts/exercise-media/generate-system-v1-phase.mjs --catalog baseline_m25_2/exercise-catalog-m25.json --exercise-id "$id" --phase final --athlete-ref "$ATHLETE_REFERENCE" --pose-ref "$pose_final" --out-dir recovery/exercise-media-system-v1 2>&1 | tee "recovery/${id}-generate-final.log"
-            final_rc=${PIPESTATUS[0]}
-            set -e
-            if [[ "$start_rc" -ne 0 || "$final_rc" -ne 0 ]]; then
-              printf '%s\tgeneration_failed\t0\n' "$id" >> recovery/system-v1-pilot-summary.tsv
-              failures=$((failures+1))
-              continue
-            fi
-
-            start="$(find recovery/exercise-media-system-v1 -maxdepth 1 -type f -name "${id}-start.*" ! -name '*.json' | head -n 1)"
-            final="$(find recovery/exercise-media-system-v1 -maxdepth 1 -type f -name "${id}-final.*" ! -name '*.json' | head -n 1)"
-            test -s "$start" && test -s "$final"
-            master="recovery/exercise-media-system-v1/${id}-master.webp"
-            delivery="recovery/exercise-media-system-v1/${id}-delivery.webp"
-            meta="recovery/exercise-media-system-v1/${id}-candidate.json"
-            qa="recovery/exercise-media-system-v1/${id}-qa.json"
-            python3 scripts/exercise-media/compose-system-v1.py --catalog baseline_m25_2/exercise-catalog-m25.json --exercise-id "$id" --start "$start" --final "$final" --official-isotipo "$OFFICIAL_ISOTIPO" --master-out "$master" --delivery-out "$delivery" --meta-out "$meta"
-            node -e "const x=require('./$meta');if(x.master.width!==1280||x.master.height!==1600||x.delivery.width!==640||x.delivery.height!==800||x.publishable!==false||x.human_approval_required!==true)process.exit(1)"
-            set +e
-            node scripts/exercise-media/qa-system-v1.mjs --catalog baseline_m25_2/exercise-catalog-m25.json --exercise-id "$id" --image "$delivery" --meta "$meta" --out "$qa" 2>&1 | tee "recovery/${id}-qa.log"
-            qa_rc=${PIPESTATUS[0]}
-            set -e
-            confidence="$(node -e "const x=require('./$qa');process.stdout.write(String(x.review&&x.review.confidence||0))" 2>/dev/null || printf 0)"
-            if [[ "$qa_rc" -eq 0 ]]; then
-              printf '%s\tqa_pass\t%s\n' "$id" "$confidence" >> recovery/system-v1-pilot-summary.tsv
-            else
-              printf '%s\tqa_failed\t%s\n' "$id" "$confidence" >> recovery/system-v1-pilot-summary.tsv
-              failures=$((failures+1))
-            fi
-          done
-          cat recovery/system-v1-pilot-summary.tsv
-          test "$failures" -eq 0
-
-      - name: Conservar candidatos System v1 y evidencia
+          start="$(find "$PILOT/candidates" -name "$ID-start.*" ! -name '*.json')"
+          final="$(find "$PILOT/candidates" -name "$ID-final.*" ! -name '*.json')"
+          python3 scripts/exercise-media/compose-system-v1.py --catalog "$CATALOG" --exercise-id "$ID" --start "$start" --final "$final" --official-isotipo public/isotipo-iberfit.png --master-out "$PILOT/candidates/master.webp" --delivery-out "$PILOT/candidates/delivery.webp" --meta-out "$PILOT/candidates/composition.json" >/dev/null
+          python3 - <<'PY'
+          import os,json,pathlib,hashlib
+          from PIL import Image,ImageChops
+          p=pathlib.Path(os.environ['PILOT'])/'candidates'
+          m=json.loads((p/'composition.json').read_text())
+          assert m['publishable'] is False and m['human_approval_required'] is True
+          for key,size in [('master',(1280,1600)),('delivery',(640,800))]:
+              f=p/(key+'.webp')
+              assert hashlib.sha256(f.read_bytes()).hexdigest()==m[key]['sha256']
+              with Image.open(f) as im: im.load(); assert im.size==size
+          def phase(name):
+              f=next(x for x in p.glob('*-'+name+'.*') if x.suffix in ('.jpg','.png','.webp'))
+              return Image.open(f).convert('RGB')
+          assert ImageChops.difference(phase('start'),phase('final')).getbbox() is not None,'IDENTICAL_PHASES'
+          (p/'REVIEW.json').write_text(json.dumps({'automatic_technical':'pass','biomechanics':'pending_human','visual':'pending_human','publishable':False,'human_approved':False,'generation_requests':2,'extra_qa_ai_requests':0,'source_sha':os.environ['GITHUB_SHA']},indent=2))
+          print('TECHNICAL_QA: PASS; BIOMECHANICS_AND_VISUAL: HUMAN_REVIEW_REQUIRED')
+          PY
+          git diff --exit-code
+      - name: Encrypt private candidate (public repository)
         if: always()
-        uses: actions/upload-artifact@v4
+        shell: bash
+        env:
+          ARTIFACT_KEY: ${{ secrets.IBERFIT_VISUAL_FACTORY_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_KEY" =~ ^[0-9a-f]{64}$ ]]
+          if [ ! -d "$PILOT/candidates" ]; then exit 0; fi
+          tar -czf "$PILOT/candidates.tar.gz" -C "$PILOT" candidates refs
+          node --input-type=module - <<'JS'
+          import fs from 'node:fs'; import crypto from 'node:crypto';
+          const p=process.env.PILOT,k=Buffer.from(process.env.ARTIFACT_KEY,'hex');
+          const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',k,iv);
+          const data=Buffer.concat([cipher.update(fs.readFileSync(p+'/candidates.tar.gz')),cipher.final()]);
+          fs.writeFileSync(p+'/candidate.enc',Buffer.concat([iv,cipher.getAuthTag(),data]));
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: iberfit-exercise-media-system-v1-pilot-${{ github.run_id }}
-          path: |
-            recovery/exercise-media-system-v1/**
-            recovery/exercise-media-system-v1-pose-guides/**
-            recovery/*-generate-*.log
-            recovery/*-qa.log
-            recovery/system-v1-pilot-summary.tsv
-            recovery/system-v1-pages-deploy.log
-            recovery/system-v1-health.json
+          name: a03-23-encrypted-candidate
+          path: ${{ runner.temp }}/a03-23/candidate.enc
           if-no-files-found: warn
-          retention-days: 14
-
-      - name: Retirar Pages Function AI aislada
-        if: always()
-        continue-on-error: true
-        shell: bash
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ env.CF_ACCOUNT_ID }}
-        run: npx --yes wrangler@4 pages project delete "$PAGES_AI_PROJECT" --yes
+          retention-days: 2
