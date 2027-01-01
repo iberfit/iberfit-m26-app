@@ -30,7 +30,9 @@ vault_sql="$PWD/scripts/ops/m44_vault_ciphertext_commitment.sql"
 rows_sql="$PWD/scripts/ops/m44_auth_storage_row_commitment.sql"
 storage_sql="$PWD/scripts/ops/m44_storage_metadata_snapshot.sql"
 catalog_sql="$PWD/scripts/ops/m44_platform_recovery_catalog.sql"
-if [[ ! -f "$storage_sql" || ! -f "$catalog_sql" ||
+acl_sql="$PWD/scripts/ops/m44_access_acl_supplement_v1.sql"
+if [[ ! -f "$storage_sql" || ! -f "$catalog_sql" || ! -f "$acl_sql" ||
+      -e "$work/access-acl-source.json" || -L "$work/access-acl-source.json" ||
       -e "$work/storage-inventory.json" || -e "$work/platform-catalog-source.json" ||
       -L "$work/storage-inventory.json" || -L "$work/platform-catalog-source.json" ||
       ! -f "$sql" || ! -f "$vault_sql" || ! -f "$rows_sql" ||
@@ -47,6 +49,7 @@ coproc M44_SOURCE {
     -v "$work:/work" -v "$sql:/m44-census.sql:ro" -v "$vault_sql:/m44-vault.sql:ro" \
     -v "$rows_sql:/m44-rows.sql:ro" \
     -v "$storage_sql:/m44-storage.sql:ro" -v "$catalog_sql:/m44-catalog.sql:ro" \
+    -v "$acl_sql:/m44-acl.sql:ro" \
     postgres:17-alpine sh -c \
     'umask 077; exec psql -X -q -A -t -v ON_ERROR_STOP=1 --dbname="$IBERFIT_PROD_DATABASE_URL"'
 } 2>"$work/m44-source-private-errors"
@@ -72,6 +75,8 @@ printf '%s\n' \
   '\i /m44-storage.sql' \
   '\o /work/platform-catalog-source.json' \
   '\i /m44-catalog.sql' \
+  '\o /work/access-acl-source.json' \
+  '\i /m44-acl.sql' \
   '\o /work/source-snapshot.ready' \
   "SELECT 'ready';" \
   '\o' >&"${M44_SOURCE[1]}"
@@ -81,7 +86,7 @@ ready=false
 for ((i=0;i<600;i++)); do
   if [[ -s "$work/source-snapshot.id" && -s "$work/auth-vault-source.json" &&
         -s "$work/vault-ciphertext-source.json" && -s "$work/auth-storage-rows-source.json" && -s "$work/storage-inventory.json" &&
-        -s "$work/platform-catalog-source.json" && -s "$work/source-snapshot.ready" ]]; then
+        -s "$work/platform-catalog-source.json" && -s "$work/access-acl-source.json" && -s "$work/source-snapshot.ready" ]]; then
     ready=true
     break
   fi
@@ -121,10 +126,11 @@ fi
 if ! node --input-type=module - "$work" >/dev/null 2>&1 <<'NODE'
 import fs from 'node:fs';
 import path from 'node:path';
-import {validatePlatformCatalog} from './scripts/ops/m44_platform_recovery_compare.mjs';
+import {validatePlatformCatalog,validateAccessCatalog} from './scripts/ops/m44_platform_recovery_compare.mjs';
 import {validateStorageMetadataSnapshot} from './scripts/ops/m44_storage_metadata_parity.mjs';
 const root=process.argv[2];
 validatePlatformCatalog(JSON.parse(fs.readFileSync(path.join(root,'platform-catalog-source.json'),'utf8')));
+validateAccessCatalog(JSON.parse(fs.readFileSync(path.join(root,'access-acl-source.json'),'utf8')));
 validateStorageMetadataSnapshot(JSON.parse(fs.readFileSync(path.join(root,'storage-inventory.json'),'utf8')));
 NODE
 then

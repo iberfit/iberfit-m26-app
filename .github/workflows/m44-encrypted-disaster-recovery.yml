@@ -561,7 +561,7 @@ jobs:
           rm -f "$WORK/plain/pg-private-errors"
           tar -C "$WORK/plain" -cf "$WORK/plain.tar" \
             database.pgcustom global-roles.sql storage storage-inventory.json \
-            storage-post-inventory.json platform-catalog-source.json \
+            storage-post-inventory.json platform-catalog-source.json access-acl-source.json \
             auth-vault-source.json vault-ciphertext-source.json vault-root-key.json hosted-auth-config.json auth-storage-rows-source.json
           echo 'IBERFIT_PROD_DB_AND_STORAGE_PLAINTEXT_STAGED_PRIVATELY'
       - name: Encrypt authenticated recovery archive before any upload
@@ -657,6 +657,10 @@ jobs:
             "$WORK/isolated/storage/manifest.json"
           node --input-type=module -e 'import fs from "node:fs";import {validatePlatformCatalog} from "./scripts/ops/m44_platform_recovery_compare.mjs";validatePlatformCatalog(JSON.parse(fs.readFileSync(process.argv[1],"utf8")))' \
             "$WORK/isolated/platform-catalog-source.json"
+          # This is a source commitment, not restored ACL parity: the data-only
+          # restore above intentionally excludes owners and privileges.
+          node --input-type=module -e 'import fs from "node:fs";import {validateAccessCatalog} from "./scripts/ops/m44_platform_recovery_compare.mjs";validateAccessCatalog(JSON.parse(fs.readFileSync(process.argv[1],"utf8")))' \
+            "$WORK/isolated/access-acl-source.json"
           node scripts/ops/m44_global_roles_archive_check.mjs "$WORK/isolated/global-roles.sql"
           # Count only, with the exact MVCC source used by pg_dump; no
           # Auth identities, tokens, password hashes or Vault values logged.

@@ -39,6 +39,8 @@ CREATE TABLE storage.objects(id uuid PRIMARY KEY, bucket_id text NOT NULL, name 
  version text, updated_at timestamptz, metadata jsonb);
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 CREATE POLICY fixture_read ON storage.objects FOR SELECT TO PUBLIC USING (false);
+GRANT USAGE ON SCHEMA storage TO PUBLIC;
+GRANT SELECT (name) ON storage.objects TO PUBLIC;
 INSERT INTO auth.users(id) VALUES (1),(2);
 INSERT INTO auth.identities VALUES (1),(2);
 INSERT INTO auth.sessions VALUES (1);
@@ -77,6 +79,47 @@ compare_catalog(){
 }
 capture_catalog
 compare_catalog
+# Supplemental source commitments cover owner/schema/column/database
+# metadata; the ordinary dump does not restore database ACLs. This fixture
+# starts both databases with identical default database privileges.
+capture_access(){
+ docker run --rm --network "$fixture_network" --user "$(id -u):$(id -g)" -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
+  -v "$scratch:/work" -v "$PWD/scripts/ops/m44_access_acl_supplement_v1.sql:/acl.sql:ro" \
+  postgres:17-alpine sh -c \
+  'umask 077; psql -X -q -A -t -v ON_ERROR_STOP=1 -d "$1" -f /acl.sql > /work/access-acl-restored.json' sh "$restored_db"
+}
+compare_access(){
+ node scripts/ops/m44_platform_recovery_compare.mjs "$scratch/platform-catalog-source.json" "$scratch/platform-catalog-restored.json" \
+  "$scratch/access-acl-source.json" "$scratch/access-acl-restored.json"
+}
+capture_access
+compare_access
+# Independent rollback-only changes detect each category without leaving
+# normalized ACL arrays or other mutations in the downstream fixture.
+for category in schema_acl column_acl database_acl; do
+ case "$category" in
+  schema_acl) mutation='GRANT CREATE ON SCHEMA storage TO PUBLIC';;
+  column_acl) mutation='GRANT SELECT (version) ON storage.objects TO PUBLIC';;
+  database_acl) mutation="REVOKE CONNECT ON DATABASE $restored_db FROM PUBLIC";;
+ esac
+ docker run --rm --network "$fixture_network" --user "$(id -u):$(id -g)" -i -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
+  -v "$scratch:/work" -v "$PWD/scripts/ops/m44_access_acl_supplement_v1.sql:/acl.sql:ro" \
+  postgres:17-alpine psql -X -q -A -t -v ON_ERROR_STOP=1 -d "$restored_db" <<SQL
+BEGIN;
+$mutation;
+\o /work/access-acl-restored.json
+\i /acl.sql
+\o
+ROLLBACK;
+SQL
+ if compare_access >"$scratch/access.out" 2>"$scratch/access.err"; then
+  echo 'IBERFIT_M44_SYNTHETIC_ACCESS_ACL_DRIFT_NOT_REJECTED' >&2; exit 1
+ fi
+ grep -qx "M44_PLATFORM_CATALOG_ACCESS_MISMATCH:$category" "$scratch/access.err"
+ capture_access
+ compare_access
+done
+echo 'IBERFIT_M44_SAME_SNAPSHOT_SCHEMA_COLUMN_DATABASE_ACL_DRIFT_PASS'
 docker run --rm --network "$fixture_network" --user "$(id -u):$(id -g)" -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
  -v "$scratch:/work" -v "$PWD/scripts/ops/m44_storage_metadata_snapshot.sql:/storage.sql:ro" \
  postgres:17-alpine sh -c \

@@ -116,6 +116,8 @@ EXTRA_FILES = frozenset((
     "storage-post-inventory.json",
     "platform-catalog-source.json",
 ))
+ACCESS_ACL_FILE = "access-acl-source.json"
+ACCESS_ACL_KEYS = frozenset(("schema_acl", "column_acl", "database_acl"))
 ROLE_FILE = "global-roles.sql"
 VAULT_ROOT_FILE = "vault-root-key.json"
 HOSTED_AUTH_FILE = "hosted-auth-config.json"
@@ -151,7 +153,7 @@ TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z")
 
 
 def allowed_tar_file(name):
-    return name in EXTRA_FILES or name in (ROLE_FILE, AUTH_CENSUS_FILE, VAULT_ROOT_FILE, HOSTED_AUTH_FILE, VAULT_COMMITMENT_FILE, AUTH_STORAGE_ROWS_FILE) or name in ("database.pgcustom", "storage/manifest.json") or (
+    return name in EXTRA_FILES or name in (ACCESS_ACL_FILE, ROLE_FILE, AUTH_CENSUS_FILE, VAULT_ROOT_FILE, HOSTED_AUTH_FILE, VAULT_COMMITMENT_FILE, AUTH_STORAGE_ROWS_FILE) or name in ("database.pgcustom", "storage/manifest.json") or (
         re.fullmatch(r"storage/files/[0-9]{6,12}\.bin", name) is not None)
 
 
@@ -484,6 +486,7 @@ def unpack_tar(archive, directory):
                          else MAX_AUTH_CENSUS_BYTES if name == AUTH_CENSUS_FILE
                          else MAX_VAULT_COMMITMENT_BYTES if name == VAULT_COMMITMENT_FILE
                          else MAX_AUTH_STORAGE_ROWS_BYTES if name == AUTH_STORAGE_ROWS_FILE
+                         else 1024 if name == ACCESS_ACL_FILE
                          else MAX_JSON_BYTES if name in EXTRA_FILES or name == "storage/manifest.json"
                          else MAX_ROLES_BYTES if name == ROLE_FILE
                          else MAX_STORAGE_OBJECT_BYTES
@@ -525,6 +528,14 @@ def unpack_tar(archive, directory):
                 "PARTIAL_ENRICHED_ARCHIVE")
         if extension:
             validate_enriched_archive(stage, manifest_sizes)
+        if ACCESS_ACL_FILE in present:
+            require(extension == EXTRA_FILES, "ACCESS_ACL_WITHOUT_ENRICHED_ARCHIVE")
+            acl = protected_json(stage / ACCESS_ACL_FILE)
+            require(isinstance(acl, dict)
+                    and set(acl) == ACCESS_ACL_KEYS | {"schema"}
+                    and acl.get("schema") == "iberfit.m44.access-acl-supplement.v1"
+                    and all(isinstance(acl.get(k), str) and HEX64.fullmatch(acl[k])
+                            for k in ACCESS_ACL_KEYS), "ACCESS_ACL_INVALID")
         if ROLE_FILE in present:
             require(extension == EXTRA_FILES, "ROLES_WITHOUT_ENRICHED_METADATA")
             validate_optional_role_archive(stage / ROLE_FILE)
@@ -555,6 +566,8 @@ def unpack_tar(archive, directory):
     print("IBERFIT_OFFSITE_STORAGE_MANIFEST_BYTES_SHA256_VERIFIED")
     if extension:
         print("IBERFIT_OFFSITE_ENRICHED_STORAGE_BYTES_SHA256_VERIFIED")
+    if ACCESS_ACL_FILE in present:
+        print("IBERFIT_OFFSITE_ACCESS_ACL_SOURCE_STRUCTURE_VERIFIED_ONLY")
     print("IBERFIT_OFFSITE_DECRYPTED_ARCHIVE_STRUCTURE_VERIFIED")
 
 def main():
