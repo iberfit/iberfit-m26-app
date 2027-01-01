@@ -41,7 +41,7 @@ function drive(token,fetchImpl){
  const get=x=>json(API+'/'+encodeURIComponent(x)+'?fields='+encodeURIComponent(FIELDS));
  return {request,json,get};
 }
-async function findPrivateCustodyPath({token,fetchImpl=fetch}){
+export async function findPrivateCustodyPath({token,fetchImpl=fetch}){
  const d=drive(token,fetchImpl);
  const about=await d.json('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)');
  if(about?.user?.emailAddress!==OWNER)error('DRIVE_ACCOUNT');
