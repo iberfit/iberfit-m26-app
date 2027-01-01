@@ -215,6 +215,7 @@ on:
       - 'scripts/ops/m44_consistent_source_dump.sh'
       - 'scripts/ops/m44_synthetic_mvcc_auth_restore.sh'
       - 'scripts/ops/m44_synthetic_recovery_service.sh'
+      - 'scripts/ops/m44_synthetic_loss_recovery.sh'
       - 'tests/m44_synthetic_recovery_service.test.mjs'
       - 'scripts/ops/m44_auth_vault_census.sql'
       - 'scripts/ops/m44_vault_ciphertext_commitment.sql'
@@ -241,6 +242,7 @@ on:
       - 'scripts/ops/m44_drive_recovery_custody.mjs'
       - 'scripts/ops/m44_local_append_only_custody.mjs'
       - 'scripts/ops/m44_private_only_custody.mjs'
+      - 'scripts/ops/m44_synthetic_loss_recovery.sh'
       - 'scripts/ops/m44_protected_drive_synthetic_probe.mjs'
       - 'scripts/ops/m44_private_ciphertext_bundle.py'
       - 'tests/m44_private_only_custody.test.mjs'
@@ -457,36 +459,7 @@ jobs:
           echo 'IBERFIT_SYNTHETIC_GLOBAL_ROLES_PASSWORDLESS_PG17_VERIFIED'
       - name: Exercise binary dump, authenticated encryption and restored data
         shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          source scripts/ops/m44_synthetic_recovery_service.sh
-          m44_fixture_connect
-          # Execute the matching PG17 clients in the existing service, not in
-          # a second image pulled from a registry or a host-network container.
-          pg_service() {
-            docker exec -i -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER "$M44_SYNTHETIC_CONTAINER" "$@"
-          }
-          scratch="$(mktemp -d)"
-          trap 'rm -rf "$scratch"' EXIT
-          fixture_archive_nonce=$(openssl rand -hex 32)
-          [[ "${#fixture_archive_nonce}" == 64 ]]
-          echo "::add-mask::$fixture_archive_nonce"
-          export IBERFIT_BACKUP_PASSPHRASE=$fixture_archive_nonce
-          unset fixture_archive_nonce
-          pg_service psql -d postgres -v ON_ERROR_STOP=1 -c 'CREATE TABLE public.iberfit_restore_fixture(id integer PRIMARY KEY, note text NOT NULL)' >/dev/null
-          pg_service psql -d postgres -v ON_ERROR_STOP=1 -c "INSERT INTO public.iberfit_restore_fixture VALUES (1,'safe fixture')" >/dev/null
-          pg_service pg_dump -Fc -d postgres -t public.iberfit_restore_fixture > "$scratch/source.dump"
-          node scripts/ops/m44_encrypted_backup_archive.mjs encrypt "$scratch/source.dump" "$scratch/archive.ibf"
-          rm -f "$scratch/source.dump"
-          node scripts/ops/m44_encrypted_backup_archive.mjs decrypt "$scratch/archive.ibf" "$scratch/decrypted.dump"
-          pg_service createdb iberfit_isolated_restore
-          pg_service pg_restore --exit-on-error --no-owner --no-acl \
-            -d iberfit_isolated_restore < "$scratch/decrypted.dump"
-          result="$(pg_service psql -X -d iberfit_isolated_restore -At -v ON_ERROR_STOP=1 -c \
-            "SELECT count(*)=1 AND bool_and(id=1 AND note='safe fixture') FROM public.iberfit_restore_fixture")"
-          test "$result" = 't'
-          echo 'IBERFIT_SYNTHETIC_POSTGRES17_ENCRYPTED_RESTORE_SUCCESS'
+        run: bash scripts/ops/m44_synthetic_loss_recovery.sh
       - name: Prepare PostgreSQL client image for shared snapshot helper
         shell: bash
         run: |
