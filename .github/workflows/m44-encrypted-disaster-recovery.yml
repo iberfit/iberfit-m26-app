@@ -547,14 +547,8 @@ jobs:
               --dbname="$IBERFIT_PROD_DATABASE_URL" \
               --file=/work/global-roles.sql 2>> /work/pg-private-errors'
           node scripts/ops/m44_global_roles_archive_check.mjs "$WORK/plain/global-roles.sql"
-          # This source inventory is intentionally plaintext ONLY inside the
-          # temporary runner workspace; its paths and metadata are encrypted.
-          docker run --rm --network host -e IBERFIT_PROD_DATABASE_URL \
-            -v "$WORK/plain:/work" \
-            -v "$PWD/scripts/ops/m44_storage_metadata_snapshot.sql:/storage-query.sql:ro" \
-            postgres:17-alpine sh -c \
-            'psql -X -A -t -v ON_ERROR_STOP=1 --dbname="$IBERFIT_PROD_DATABASE_URL" \
-             -f /storage-query.sql > /work/storage-inventory.json 2>> /work/pg-private-errors'
+          # Initial Storage metadata and platform catalog are already bound
+          # to the same exported MVCC snapshot as the database custom dump.
           node scripts/ops/m44_storage_backup_bytes.mjs export "$WORK/plain/storage-inventory.json" "$WORK/plain/storage"
           # Second independent read detects objects altered/added/deleted while
           # byte downloads were in progress (name, ID, version, updated_at, size).
@@ -567,16 +561,8 @@ jobs:
           node scripts/ops/m44_storage_metadata_parity.mjs source \
             "$WORK/plain/storage-inventory.json" "$WORK/plain/storage-post-inventory.json" \
             "$WORK/plain/storage/manifest.json"
-          # Capture the owner/ACL/RLS/constraint catalog INSIDE ciphertext for
-          # a future role+Auth restore drill; snapshot parity alone is not proof.
-          docker run --rm --network host -e IBERFIT_PROD_DATABASE_URL \
-            -v "$WORK/plain:/work" \
-            -v "$PWD/scripts/ops/m44_platform_recovery_catalog.sql:/catalog-query.sql:ro" \
-            postgres:17-alpine sh -c \
-            'psql -X -A -t -v ON_ERROR_STOP=1 --dbname="$IBERFIT_PROD_DATABASE_URL" \
-             -f /catalog-query.sql > /work/platform-catalog-source.json 2>> /work/pg-private-errors'
-          node --input-type=module -e 'import fs from "node:fs";import {validatePlatformCatalog} from "./scripts/ops/m44_platform_recovery_compare.mjs";validatePlatformCatalog(JSON.parse(fs.readFileSync(process.argv[1],"utf8")))' \
-            "$WORK/plain/platform-catalog-source.json"
+          # The owner/ACL/RLS/constraint catalog was validated inside the
+          # same read-only snapshot. Do not replace it with a later query.
           # Management GET only; the root key is ephemeral 0600 plaintext and
           # travels ONLY inside authenticated AES-256-GCM backup ciphertext.
           # A failed read prevents issuing a deceptively "complete" archive.

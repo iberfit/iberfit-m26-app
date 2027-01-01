@@ -10,9 +10,12 @@ test('new Storage verifier is protected by pull-request tests and encrypted-only
  assert.match(workflow,/if: github\.event_name != 'pull_request'/);
  assert.match(workflow,/environment: m26-canary-readonly/);
 });
-test('two live PROD inventories enclose Storage byte download; fail before encrypting',()=>{
+test('initial MVCC inventory and later live inventory enclose Storage byte download; fail before encrypting',()=>{
  const production=workflow.slice(workflow.indexOf('name: m44-prod-db-storage-encrypted-backup-and-restore'));
- const source=production.indexOf('> \/work/storage-inventory.json');
+ const source=production.indexOf('m44_consistent_source_dump.sh');
+ const snapshot=readFileSync('scripts/ops/m44_consistent_source_dump.sh','utf8');
+ assert.ok(snapshot.includes(String.raw`\o /work/storage-inventory.json`));
+ assert.doesNotMatch(production,/> \/work\/storage-inventory\.json/);
  const exportBytes=production.indexOf('m44_storage_backup_bytes.mjs export');
  const post=production.indexOf('> \/work/storage-post-inventory.json');
  const guard=production.indexOf('m44_storage_metadata_parity.mjs source');

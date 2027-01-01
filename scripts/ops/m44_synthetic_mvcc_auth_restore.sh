@@ -16,6 +16,9 @@ docker run --rm --network host -i -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
 CREATE SCHEMA auth;
 CREATE SCHEMA vault;
 CREATE SCHEMA storage;
+CREATE SCHEMA supabase_migrations;
+CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY, name text);
+INSERT INTO supabase_migrations.schema_migrations VALUES ('001','synthetic');
 CREATE TABLE auth.users(id integer PRIMARY KEY, label text NOT NULL DEFAULT 'synthetic');
 CREATE TABLE auth.identities(id integer PRIMARY KEY);
 CREATE TABLE auth.sessions(id integer PRIMARY KEY);
@@ -28,14 +31,19 @@ CREATE TABLE auth.saml_providers(id integer PRIMARY KEY);
 CREATE TABLE auth.custom_oauth_providers(id integer PRIMARY KEY);
 CREATE TABLE vault.secrets(id integer PRIMARY KEY, secret text NOT NULL);
 INSERT INTO vault.secrets VALUES (1,'synthetic-ciphertext-a'),(2,'synthetic-ciphertext-b');
-CREATE TABLE storage.buckets(id integer PRIMARY KEY, label text NOT NULL DEFAULT 'private');
-CREATE TABLE storage.objects(id integer PRIMARY KEY);
+CREATE TABLE storage.buckets(id integer PRIMARY KEY, label text NOT NULL DEFAULT 'private',
+ name text NOT NULL DEFAULT 'fixture', public boolean NOT NULL DEFAULT false,
+ file_size_limit bigint, allowed_mime_types text[]);
+CREATE TABLE storage.objects(id uuid PRIMARY KEY, bucket_id text NOT NULL, name text NOT NULL,
+ version text, updated_at timestamptz, metadata jsonb);
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+CREATE POLICY fixture_read ON storage.objects FOR SELECT TO PUBLIC USING (false);
 INSERT INTO auth.users(id) VALUES (1),(2);
 INSERT INTO auth.identities VALUES (1),(2);
 INSERT INTO auth.sessions VALUES (1);
 INSERT INTO auth.refresh_tokens VALUES (1),(2),(3);
 INSERT INTO storage.buckets(id) VALUES (1);
-INSERT INTO storage.objects VALUES (1);
+INSERT INTO storage.objects VALUES ('00000000-0000-4000-8000-000000000001','fixture','synthetic',NULL,'2026-01-01T00:00:00Z','{"size":0}');
 SQL
 # The helper itself uses only its supplied database URL and an allowlisted
 # read-only SQL census. The source and destination are isolated local DBs.
@@ -45,7 +53,7 @@ docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
   postgres:17-alpine createdb "$restored_db"
 docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
   -v "$scratch:/work" postgres:17-alpine pg_restore --exit-on-error \
-  --no-owner --no-acl -d "$restored_db" /work/database.pgcustom >/dev/null
+  -d "$restored_db" /work/database.pgcustom >/dev/null
 docker run --rm --network host --user "$(id -u):$(id -g)" -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
   -v "$scratch:/work" \
   -v "$PWD/scripts/ops/m44_auth_vault_census.sql:/m44-census.sql:ro" \
@@ -55,6 +63,46 @@ docker run --rm --network host --user "$(id -u):$(id -g)" -e PGPASSWORD -e PGHOS
 node scripts/ops/m44_auth_vault_cardinality_contract.mjs \
   "$scratch/auth-vault-source.json" "$scratch/auth-vault-restored.json" >/dev/null
 echo 'IBERFIT_M44_REAL_PG17_SYNTHETIC_SOURCE_SNAPSHOT_AND_AUTH_VAULT_PARITY_PASS'
+# Same-cluster synthetic restore retains owner and ACL; compare the complete
+# version-1 catalog and independently read the restored Storage metadata.
+capture_catalog(){
+ docker run --rm --network host --user "$(id -u):$(id -g)" -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
+  -v "$scratch:/work" -v "$PWD/scripts/ops/m44_platform_recovery_catalog.sql:/catalog.sql:ro" \
+  postgres:17-alpine sh -c \
+  'umask 077; psql -X -q -A -t -v ON_ERROR_STOP=1 -d "$1" -f /catalog.sql > /work/platform-catalog-restored.json' sh "$restored_db"
+}
+compare_catalog(){
+ node scripts/ops/m44_platform_recovery_compare.mjs "$scratch/platform-catalog-source.json" "$scratch/platform-catalog-restored.json"
+}
+capture_catalog
+compare_catalog
+docker run --rm --network host --user "$(id -u):$(id -g)" -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
+ -v "$scratch:/work" -v "$PWD/scripts/ops/m44_storage_metadata_snapshot.sql:/storage.sql:ro" \
+ postgres:17-alpine sh -c \
+ 'umask 077; psql -X -q -A -t -v ON_ERROR_STOP=1 -d "$1" -f /storage.sql > /work/storage-inventory-restored.json' sh "$restored_db"
+cmp -s "$scratch/storage-inventory.json" "$scratch/storage-inventory-restored.json"
+# Mutation must alter the RLS fingerprint without changing a single data row.
+docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER postgres:17-alpine \
+ psql -X -q -v ON_ERROR_STOP=1 -d "$restored_db" -c 'ALTER POLICY fixture_read ON storage.objects USING (true)'
+capture_catalog
+if compare_catalog >"$scratch/catalog.out" 2>"$scratch/catalog.err"; then
+ echo 'IBERFIT_M44_SYNTHETIC_POLICY_DRIFT_NOT_REJECTED' >&2; exit 1
+fi
+grep -qx 'M44_PLATFORM_CATALOG_MISMATCH:policies' "$scratch/catalog.err"
+docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER postgres:17-alpine \
+ psql -X -q -v ON_ERROR_STOP=1 -d "$restored_db" -c 'ALTER POLICY fixture_read ON storage.objects USING (false)'
+capture_catalog
+compare_catalog
+# Separate privilege mutation; the relation ACL must now be the only drift.
+docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER postgres:17-alpine \
+ psql -X -q -v ON_ERROR_STOP=1 -d "$restored_db" -c 'GRANT SELECT ON storage.objects TO PUBLIC'
+capture_catalog
+if compare_catalog >"$scratch/catalog.out" 2>"$scratch/catalog.err"; then
+ echo 'IBERFIT_M44_SYNTHETIC_ACL_DRIFT_NOT_REJECTED' >&2; exit 1
+fi
+grep -qx 'M44_PLATFORM_CATALOG_MISMATCH:relation_security' "$scratch/catalog.err"
+echo 'IBERFIT_M44_SAME_SNAPSHOT_CATALOG_STORAGE_AND_POLICY_ACL_DRIFT_PASS'
+
 
 # The same restored row count is not sufficient: exercise a real mutation
 # against disposable PG17 only, then ensure the private comparison rejects it.
