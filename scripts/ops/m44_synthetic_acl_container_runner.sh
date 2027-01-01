@@ -24,6 +24,7 @@ unset fixture_nonce fixture_credential
 echo "::add-mask::$POSTGRES_PASSWORD"
 export PGPASSWORD=$POSTGRES_PASSWORD
 node scripts/ops/foundation_identity_authority_contract.mjs --generate-isolated-fixture > "$scratch/identity-rehearsal.sql"
+node scripts/ops/foundation_draft_authority_contract.mjs --generate-isolated-fixture > "$scratch/draft-rehearsal.sql"
 # The image may be pulled by the Docker daemon beforehand;
 # the running database and pg_dump/pg_restore share ONE container
 # whose network is disabled. No host or runner ports are published.
@@ -85,4 +86,18 @@ docker exec -e PGPASSWORD "$container" \
   -d iberfit_foundation_identity_rehearsal -v ON_ERROR_STOP=1 \
   -c "SELECT CASE WHEN to_regclass('public.user_profiles') IS NULL AND to_regnamespace('private') IS NULL THEN 'FOUNDATION_IDENTITY_FIXTURE_ROLLBACK_VERIFIED' ELSE 'FAIL' END" \
   | grep -qx 'FOUNDATION_IDENTITY_FIXTURE_ROLLBACK_VERIFIED'
+# Exact draft RPCs from both environments; test only synthetic actors and rows.
+docker exec -e PGPASSWORD "$container" \
+  createdb -h 127.0.0.1 -p 5432 -U supabase_admin -T template0 -O postgres iberfit_foundation_draft_rehearsal
+docker exec -e PGPASSWORD \
+  -e PGOPTIONS='-c iberfit.foundation_fixture=true' "$container" \
+  psql -X -qAt -h 127.0.0.1 -p 5432 -U supabase_admin \
+  -d iberfit_foundation_draft_rehearsal -v ON_ERROR_STOP=1 -f /work/draft-rehearsal.sql \
+  | grep -qx 'FOUNDATION_DRAFT_EXACT_SOURCE_NULL_SCOPE_MATRIX_PASS'
+docker exec -e PGPASSWORD "$container" \
+  psql -X -qAt -h 127.0.0.1 -p 5432 -U supabase_admin \
+  -d iberfit_foundation_draft_rehearsal -v ON_ERROR_STOP=1 \
+  -c "SELECT CASE WHEN to_regclass('public.m26_session_drafts_v431') IS NULL AND to_regnamespace('auth') IS NULL THEN 'FOUNDATION_DRAFT_FIXTURE_ROLLBACK_VERIFIED' ELSE 'FAIL' END" \
+  | grep -qx 'FOUNDATION_DRAFT_FIXTURE_ROLLBACK_VERIFIED'
+echo 'FOUNDATION_DRAFT_EXACT_SOURCE_NULL_SCOPE_MATRIX_AND_ROLLBACK_VERIFIED'
 echo 'IBERFIT_M44_SYNTHETIC_DATABASE_NETWORK_NONE_NO_PORTS_VERIFIED'
