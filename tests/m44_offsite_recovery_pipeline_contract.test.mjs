@@ -60,11 +60,11 @@ test('public code repository never publishes unverified or long-lived production
 });
 
 test('isolated production restore uses exact Supabase PostgreSQL engine with Vault installed',()=>{
- assert.equal(w.split('image: supabase/postgres:17.6.1.147').length-1,1);
- assert.equal(w.split('supabase/postgres:17.6.1.147').length-1,5); // service, vault probe, two exact service guards, protected ephemeral restore
- assert.ok(w.includes('pg_config --sharedir'));
- assert.ok(w.includes('supabase_vault.control'));
- assert.ok(w.includes('IBERFIT_SUPABASE_PG17_VAULT_EXTENSION_AVAILABLE'));
+ const fixture=fs.readFileSync(new URL('../scripts/ops/m44_synthetic_recovery_service.sh',import.meta.url),'utf8');
+ assert.match(fixture,/supabase\/postgres:17\.6\.1\.147/);
+ assert.ok(fixture.includes('pg_config --sharedir'));
+ assert.ok(fixture.includes('supabase_vault.control'));
+ assert.ok(fixture.includes('IBERFIT_M44_SYNTHETIC_NETWORK_NONE_NO_PORTS_AND_VAULT_VERIFIED'));
  const production=w.split('  production-backup:')[1]||'';
  assert.ok(production.includes('supabase/postgres:17.6.1.147'));
  assert.match(production,/--publish 127\.0\.0\.1:5432:5432/u);
@@ -72,24 +72,23 @@ test('isolated production restore uses exact Supabase PostgreSQL engine with Vau
  assert.match(production,/trap 'docker stop iberfit-m44-local-restore/u);
  assert.ok(production.includes('pg_restore --exit-on-error'));
  assert.ok(!production.includes('image: postgres:17-alpine'));
- assert.equal(w.split('POSTGRES_USER: supabase_admin').length-1,1);
+ assert.doesNotMatch(w,/POSTGRES_USER: supabase_admin/); // no Actions service or static fixture credentials
  assert.ok(production.includes('--env POSTGRES_USER=supabase_admin'));
  assert.ok(!production.includes('POSTGRES_PASSWORD: isolated-restore-only'));
  assert.ok(!production.includes('PGPASSWORD=isolated-restore-only'));
  assert.match(production,/--env POSTGRES_PASSWORD/u);
- assert.ok(w.includes('PGUSER=supabase_admin'));
+ assert.ok(fixture.includes('PGUSER=supabase_admin'));
  assert.ok(production.includes('-U supabase_admin -d iberfit_recovery_test'));
 
 });
 
-test('synthetic export and binary restore bind the exact Actions service and stream private files',()=>{
+test('synthetic export and binary restore bind the run-owned networkless fixture and stream private files',()=>{
  const synthetic=w.split('  synthetic-restore:')[1].split('  production-backup:')[0];
  const role=synthetic.split('Prove passwordless global role export against isolated PostgreSQL 17')[1].split('Exercise binary dump')[0];
  const binary=synthetic.split('Exercise binary dump')[1].split('Prepare PostgreSQL client image')[0];
  for(const step of [role,binary]){
-  assert.match(step,/M44_SYNTHETIC_CONTAINER: \$\{\{ job\.services\.postgres\.id \}\}/);
-  assert.match(step,/docker inspect --format '\{\{\.Config\.Image\}\}'/);
-  assert.match(step,/docker inspect --format '\{\{\.State\.Health\.Status\}\}'/);
+  assert.match(step,/source scripts\/ops\/m44_synthetic_recovery_service\.sh/);
+  assert.match(step,/m44_fixture_connect/);
   assert.match(step,/docker exec -i .*"\$M44_SYNTHETIC_CONTAINER" "\$@"/);
   assert.doesNotMatch(step,/docker run|--network host|postgres:17-alpine|secrets\./);
   assert.match(step,/umask 077/);
@@ -100,6 +99,9 @@ test('synthetic export and binary restore bind the exact Actions service and str
  assert.match(binary,/pg_service pg_dump -Fc .* > "\$scratch\/source\.dump"/);
  assert.match(binary,/pg_service pg_restore --exit-on-error --no-owner --no-acl[\s\S]*?< "\$scratch\/decrypted\.dump"/);
  assert.match(binary,/count\(\*\)=1 AND bool_and\(id=1 AND note='safe fixture'\)/);
+ assert.doesNotMatch(synthetic,/services:|ports:|local-synthetic-only|--network host|secrets\./);
+ assert.match(synthetic,/if: always\(\)[\s\S]*?m44_synthetic_recovery_service\.sh stop/);
+ assert.match(binary,/fixture_archive_nonce=\$\(openssl rand -hex 32\)/);
  assert.match(synthetic,/for attempt in 1 2 3;/);
  assert.match(synthetic,/IBERFIT_SYNTHETIC_PG17_CLIENT_IMAGE_UNAVAILABLE/);
 });

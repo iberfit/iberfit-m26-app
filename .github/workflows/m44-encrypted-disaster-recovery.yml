@@ -208,6 +208,8 @@ on:
       - 'tests/m44_acl_toc_selector.test.mjs'
       - 'scripts/ops/m44_consistent_source_dump.sh'
       - 'scripts/ops/m44_synthetic_mvcc_auth_restore.sh'
+      - 'scripts/ops/m44_synthetic_recovery_service.sh'
+      - 'tests/m44_synthetic_recovery_service.test.mjs'
       - 'scripts/ops/m44_auth_vault_census.sql'
       - 'scripts/ops/m44_vault_ciphertext_commitment.sql'
       - 'scripts/ops/m44_vault_ciphertext_commitment.mjs'
@@ -347,46 +349,29 @@ jobs:
             tests/m44_vault_ciphertext_commitment.test.mjs \
             tests/m44_auth_storage_row_commitment.test.mjs \
             tests/m44_consistent_source_dump.test.mjs \
+            tests/m44_synthetic_recovery_service.test.mjs \
             tests/m44_offsite_archive_guard.test.mjs
 
   synthetic-restore:
     name: m44-synthetic-postgresql17-restore-proof
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     needs: crypto-contract
-    services:
-      postgres:
-        image: supabase/postgres:17.6.1.147
-        env:
-          POSTGRES_USER: supabase_admin
-          POSTGRES_PASSWORD: local-synthetic-only
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd=pg_isready --health-interval 10s
-          --health-timeout 5s --health-retries 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify matching Supabase Vault extension binaries are present
+      - name: Start networkless PG17 fixture and verify Vault extension
         shell: bash
-        run: |
-          set -euo pipefail
-          docker run --rm --entrypoint sh supabase/postgres:17.6.1.147 -c 'test -f "$(pg_config --sharedir)/extension/supabase_vault.control"'
-          echo 'IBERFIT_SUPABASE_PG17_VAULT_EXTENSION_AVAILABLE'
+        run: bash scripts/ops/m44_synthetic_recovery_service.sh start
       - name: Prove passwordless global role export against isolated PostgreSQL 17
-        env:
-          M44_SYNTHETIC_CONTAINER: ${{ job.services.postgres.id }}
         shell: bash
         run: |
           set -euo pipefail
           umask 077
-          export PGPASSWORD=local-synthetic-only
-          export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=supabase_admin
-          [[ "$M44_SYNTHETIC_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
-          test "$(docker inspect --format '{{.Config.Image}}' "$M44_SYNTHETIC_CONTAINER")" = supabase/postgres:17.6.1.147
-          test "$(docker inspect --format '{{.State.Health.Status}}' "$M44_SYNTHETIC_CONTAINER")" = healthy
+          source scripts/ops/m44_synthetic_recovery_service.sh
+          m44_fixture_connect
           # Execute the matching PG17 clients in the existing service, not in
           # a second image pulled from a registry or a host-network container.
           pg_service() {
@@ -430,18 +415,12 @@ jobs:
           node scripts/ops/m44_global_roles_archive_check.mjs "$scratch/synthetic-roles.sql"
           echo 'IBERFIT_SYNTHETIC_GLOBAL_ROLES_PASSWORDLESS_PG17_VERIFIED'
       - name: Exercise binary dump, authenticated encryption and restored data
-        env:
-          M44_SYNTHETIC_CONTAINER: ${{ job.services.postgres.id }}
-          IBERFIT_BACKUP_PASSPHRASE: only-a-synthetic-fixture-passphrase-never-use-in-production-2026
         shell: bash
         run: |
           set -euo pipefail
           umask 077
-          export PGPASSWORD=local-synthetic-only
-          export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=supabase_admin
-          [[ "$M44_SYNTHETIC_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
-          test "$(docker inspect --format '{{.Config.Image}}' "$M44_SYNTHETIC_CONTAINER")" = supabase/postgres:17.6.1.147
-          test "$(docker inspect --format '{{.State.Health.Status}}' "$M44_SYNTHETIC_CONTAINER")" = healthy
+          source scripts/ops/m44_synthetic_recovery_service.sh
+          m44_fixture_connect
           # Execute the matching PG17 clients in the existing service, not in
           # a second image pulled from a registry or a host-network container.
           pg_service() {
@@ -449,6 +428,11 @@ jobs:
           }
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
+          fixture_archive_nonce=$(openssl rand -hex 32)
+          [[ "${#fixture_archive_nonce}" == 64 ]]
+          echo "::add-mask::$fixture_archive_nonce"
+          export IBERFIT_BACKUP_PASSPHRASE=$fixture_archive_nonce
+          unset fixture_archive_nonce
           pg_service psql -d postgres -v ON_ERROR_STOP=1 -c 'CREATE TABLE public.iberfit_restore_fixture(id integer PRIMARY KEY, note text NOT NULL)' >/dev/null
           pg_service psql -d postgres -v ON_ERROR_STOP=1 -c "INSERT INTO public.iberfit_restore_fixture VALUES (1,'safe fixture')" >/dev/null
           pg_service pg_dump -Fc -d postgres -t public.iberfit_restore_fixture > "$scratch/source.dump"
@@ -485,6 +469,10 @@ jobs:
       - name: Prove synthetic Vault decryption with correct and incorrect root keys
         shell: bash
         run: node scripts/ops/m44_vault_isolated_key_recovery.mjs synthetic
+      - name: Remove networkless PG17 fixture even on failure
+        if: always()
+        shell: bash
+        run: bash scripts/ops/m44_synthetic_recovery_service.sh stop
 
   production-backup:
     name: m44-prod-db-storage-encrypted-backup-and-restore

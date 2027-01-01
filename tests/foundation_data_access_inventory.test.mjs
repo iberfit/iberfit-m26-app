@@ -139,7 +139,7 @@ test('PG17 fixture guard, RESTRICT revocation, existing FK/trigger, cross-tenant
   assert.match(fixture,/FOUNDATION_FIXTURE_OTHER_TENANT_CHANGED/u);
   assert.match(fixture,/ROLLBACK;\s*$/u);
   assert.match(wf,/--network none/u);
-  assert.match(wf,/test -z "\$\(docker port/u);
+  assert.match(wf,/\[\[ -z "\$\(docker port/u);
   assert.match(wf,/FOUNDATION_ACL_DML_RLS_EXISTING_TRIGGER_FK_SYNTHETIC_PASS/u);
   assert.doesNotMatch(wf,/secrets\./u);
 });

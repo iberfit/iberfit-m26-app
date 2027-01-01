@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Synthetic-only networkless PostgreSQL runner. No hosted database or secret.
-if [ "${IBERFIT_M44_ACL_RUNNER_SYNTHETIC_ONLY:-}" != true ] ||
+if [[ "${IBERFIT_M44_ACL_RUNNER_SYNTHETIC_ONLY:-}" != true ]] ||
    [[ ! "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ ]] ||
    [[ ! "${GITHUB_RUN_ATTEMPT:-}" =~ ^[0-9]+$ ]]; then
   echo 'IBERFIT_M44_ACL_CONTAINER_RUNNER_ISOLATION_REQUIRED' >&2
@@ -35,8 +35,8 @@ docker run --detach --name "$container" --network none \
   -v "$PWD/scripts/ops/m44_synthetic_acl_restore_drill.sh:/drill.sh:ro" \
   -v "$PWD/scripts/ops/foundation_legacy_ddl_rehearsal.sql:/foundation-fixture.sql:ro" \
   supabase/postgres:17.6.1.147 >/dev/null
-test "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$container")" = none
-test -z "$(docker port "$container")"
+[[ "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$container")" == none ]]
+[[ -z "$(docker port "$container")" ]]
 ready=false
 for attempt in $(seq 1 90); do
   if docker exec -e PGPASSWORD "$container" \
@@ -47,7 +47,7 @@ for attempt in $(seq 1 90); do
   fi
   sleep 2
 done
-if [ "$ready" != true ]; then
+if [[ "$ready" != true ]]; then
   echo 'IBERFIT_M44_OFFLINE_POSTGRES_START_FAILED'
   exit 61
 fi

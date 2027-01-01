@@ -4,12 +4,27 @@
 # the ephemeral protected runner and is encrypted before artifact upload.
 set -euo pipefail
 umask 077
-if [[ $# -ne 1 || -z "$1" || "$1" != /* || ! -d "$1" ||
+if [[ $# -lt 1 || $# -gt 2 || -z "${1:-}" || "$1" != /* || ! -d "$1" ||
       -z "${IBERFIT_PROD_DATABASE_URL:-}" ]]; then
   echo 'IBERFIT_M44_SNAPSHOT_ARGUMENTS_OR_CREDENTIAL_MISSING' >&2
   exit 41
 fi
 work="$1"
+# The existing protected backup uses its established host route. The only
+# alternate route is a verified same-namespace synthetic runner, with an
+# exact loopback fixture URI (never a hosted connection or caller network).
+source_network=host
+if [[ $# == 2 ]]; then
+  [[ "$2" == --synthetic ]] || { echo 'IBERFIT_M44_SNAPSHOT_MODE_INVALID' >&2; exit 41; }
+  source scripts/ops/m44_synthetic_recovery_service.sh
+  m44_fixture_connect
+  expected_uri="postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:5432/iberfit_m44_snapshot_synthetic_source?sslmode=disable"
+  [[ "$IBERFIT_PROD_DATABASE_URL" == "$expected_uri" ]] ||
+    { echo 'IBERFIT_M44_SYNTHETIC_SOURCE_URI_INVALID' >&2; exit 41; }
+  # Coprocess output must remain machine-only; the masking command was emitted
+  # before opening the private PostgreSQL connection.
+  source_network="container:$M44_SYNTHETIC_CONTAINER"
+fi
 sql="$PWD/scripts/ops/m44_auth_vault_census.sql"
 vault_sql="$PWD/scripts/ops/m44_vault_ciphertext_commitment.sql"
 rows_sql="$PWD/scripts/ops/m44_auth_storage_row_commitment.sql"
@@ -28,7 +43,7 @@ fi
 # Keep this session alive until pg_dump has successfully imported its exact
 # exported MVCC snapshot. Never use two independent READ COMMITTED censuses.
 coproc M44_SOURCE {
-  docker run --rm --network host --user "$(id -u):$(id -g)" -i -e IBERFIT_PROD_DATABASE_URL \
+  docker run --rm --network "$source_network" --user "$(id -u):$(id -g)" -i -e IBERFIT_PROD_DATABASE_URL \
     -v "$work:/work" -v "$sql:/m44-census.sql:ro" -v "$vault_sql:/m44-vault.sql:ro" \
     -v "$rows_sql:/m44-rows.sql:ro" \
     -v "$storage_sql:/m44-storage.sql:ro" -v "$catalog_sql:/m44-catalog.sql:ro" \
@@ -118,7 +133,7 @@ then
 fi
 # The pg_dump session imports the SAME exported snapshot as the census.
 # Any failure aborts backup; never silently retry without the source lock.
-if ! docker run --rm --network host -e IBERFIT_PROD_DATABASE_URL \
+if ! docker run --rm --network "$source_network" -e IBERFIT_PROD_DATABASE_URL \
     -v "$work:/work" postgres:17-alpine sh -c \
     'pg_dump -Fc --snapshot="$1" --dbname="$IBERFIT_PROD_DATABASE_URL" \
       -f /work/database.pgcustom 2>/work/m44-dump-private-errors' \
