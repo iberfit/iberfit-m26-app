@@ -164,6 +164,11 @@ on:
       - '.github/workflows/m44-encrypted-disaster-recovery.yml'
       - 'scripts/ops/m44_encrypted_backup_archive.mjs'
       - 'scripts/ops/m44_drive_recovery_custody.mjs'
+      - 'scripts/ops/m44_local_append_only_custody.mjs'
+      - 'scripts/ops/m44_private_only_custody.mjs'
+      - 'scripts/ops/m44_private_ciphertext_bundle.py'
+      - 'tests/m44_private_only_custody.test.mjs'
+      - 'tests/m44_local_append_only_custody.test.mjs'
       - 'tests/m44_drive_recovery_custody.test.mjs'
       - 'scripts/ops/m44_recovery_scope_summary.mjs'
       - 'tests/m44_recovery_scope_summary.test.mjs'
@@ -233,6 +238,11 @@ on:
       - 'scripts/ops/m44_auth_storage_row_commitment.mjs'
       - '.github/workflows/m44-encrypted-disaster-recovery.yml'
       - 'scripts/ops/m44_drive_recovery_custody.mjs'
+      - 'scripts/ops/m44_local_append_only_custody.mjs'
+      - 'scripts/ops/m44_private_only_custody.mjs'
+      - 'scripts/ops/m44_private_ciphertext_bundle.py'
+      - 'tests/m44_private_only_custody.test.mjs'
+      - 'tests/m44_local_append_only_custody.test.mjs'
       - 'scripts/ops/m44_recovery_scope_summary.mjs'
       - 'scripts/ops/m44_vault_root_key_archive.mjs'
       - 'scripts/ops/m44_hosted_auth_config_archive.mjs'
@@ -274,6 +284,10 @@ on:
         required: true
         type: choice
         options: [BACKUP_ENCRYPT_AND_VERIFY_PROD]
+      private_only:
+        description: 'Private Drive direct append-only; no GitHub ciphertext artifact or release authorization'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -326,6 +340,8 @@ jobs:
         run: |
           node --test \
             tests/m44_drive_recovery_custody.test.mjs \
+            tests/m44_local_append_only_custody.test.mjs \
+            tests/m44_private_only_custody.test.mjs \
             tests/m44_recovery_scope_summary.test.mjs \
             tests/m44_edge_live_source_observation.test.mjs \
             tests/m44_vault_root_key_archive.test.mjs \
@@ -497,6 +513,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Preflight explicit private-only custody without production export
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.private_only == true }}
+        env:
+          IBERFIT_M44_DRIVE_CLIENT_ID: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_ID }}
+          IBERFIT_M44_DRIVE_CLIENT_SECRET: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_SECRET }}
+          IBERFIT_M44_DRIVE_REFRESH_TOKEN: ${{ secrets.IBERFIT_M44_DRIVE_REFRESH_TOKEN }}
+          IBERFIT_M44_DRIVE_FOLDER_ID: ${{ secrets.IBERFIT_M44_DRIVE_FOLDER_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_PROTECTED" == true && "$GITHUB_REF" == refs/heads/canary/rc74-4 && "$GITHUB_REPOSITORY" == iberfit/iberfit-m26-app ]]
+          for key in IBERFIT_M44_DRIVE_CLIENT_ID IBERFIT_M44_DRIVE_CLIENT_SECRET IBERFIT_M44_DRIVE_REFRESH_TOKEN IBERFIT_M44_DRIVE_FOLDER_ID; do
+            [[ -n "${!key:-}" ]] || { echo 'M44_PRIVATE_ONLY_CUSTODY_NOT_CONFIGURED'; exit 77; }
+          done
       - name: Fail closed if protected production backup credentials are unavailable
         shell: bash
         run: |
@@ -785,9 +815,34 @@ jobs:
             echo "M44_REAL_GLOBAL_ROLES_REPLAY_NOT_CERTIFIED"
           fi
           echo "M44_FULL_PLATFORM_RECOVERY_NOT_CERTIFIED"
+      # Explicitly private manual mode never publishes real ciphertext to this
+      # public code repository, including on any subsequent drill failure.
+      - name: Transfer restored ciphertext directly to private Drive without GitHub artifact
+        id: private-only-custody
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' && github.event_name == 'workflow_dispatch' && inputs.private_only == true && github.ref == 'refs/heads/canary/rc74-4' && github.ref_protected }}
+        env:
+          M44_PRIVATE_ONLY: 'true'
+          M44_ISOLATED_RESTORE_VERIFIED: 'true'
+          IBERFIT_M44_DRIVE_CLIENT_ID: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_ID }}
+          IBERFIT_M44_DRIVE_CLIENT_SECRET: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_SECRET }}
+          IBERFIT_M44_DRIVE_REFRESH_TOKEN: ${{ secrets.IBERFIT_M44_DRIVE_REFRESH_TOKEN }}
+          IBERFIT_M44_DRIVE_FOLDER_ID: ${{ secrets.IBERFIT_M44_DRIVE_FOLDER_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          env -u IBERFIT_PROD_DATABASE_URL -u IBERFIT_PROD_STORAGE_SERVICE_KEY \
+              -u IBERFIT_BACKUP_PASSPHRASE -u SUPABASE_ACCESS_TOKEN \
+              -u IBERFIT_PROD_STORAGE_URL -u SUPABASE_SERVICE_ROLE_KEY \
+              -u SUPABASE_DB_URL -u DATABASE_URL -u GH_TOKEN -u GITHUB_TOKEN \
+              node scripts/ops/m44_private_only_custody.mjs
+      - name: Require completed private-only custody before continuing
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.private_only == true }}
+        shell: bash
+        run: |
+          [[ "${{ steps.private-only-custody.outcome }}" == success ]] || { echo 'M44_PRIVATE_ONLY_CUSTODY_NOT_VERIFIED'; exit 78; }
       - name: Publish verified encrypted archive for immediate private-drive transfer
         id: custody-artifact
-        if: ${{ steps.restore.outcome == 'success' }}
+        if: ${{ steps.restore.outcome == 'success' && !(github.event_name == 'workflow_dispatch' && inputs.private_only == true) }}
         uses: actions/upload-artifact@v4
         with:
           name: iberfit-prod-ciphertext-${{ github.run_id }}
@@ -799,7 +854,7 @@ jobs:
       # networkless PG17. An optional failure never discards the backup.
       - name: Rehearse archived Vault key on a fresh networkless PG17
         id: isolated-vault-key
-        if: ${{ steps.restore.outcome == 'success' && steps.custody-artifact.outcome == 'success' }}
+        if: ${{ steps.restore.outcome == 'success' && (steps.custody-artifact.outcome == 'success' || steps.private-only-custody.outcome == 'success') }}
         continue-on-error: true
         env:
           M44_VAULT_LOCAL_DRILL_ENABLED: 'true'
@@ -816,7 +871,7 @@ jobs:
       # first; then mark full backend recovery subproof NO-GO if it failed.
       - name: Fail closed on real backend RLS or rollback after preserving backup
         id: backend-gate
-        if: ${{ steps.restore.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         shell: bash
         run: |
           if [[ "${{ steps.restore.outputs.backend_drill_verified }}" != 'true' ]]; then
@@ -829,7 +884,7 @@ jobs:
         if: ${{ !cancelled() && steps.restore.outcome == 'success' && steps.custody-artifact.outcome == 'success' && vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY == 'true' && github.ref == 'refs/heads/canary/rc74-4' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          M44_RESTORE_CERTIFIED: ${{ steps.restore.outputs.backend_drill_verified == 'true' }}
+          M44_RESTORE_CERTIFIED: ${{ steps.backend-gate.outcome == 'success' && steps.restore.outputs.backend_drill_verified == 'true' }}
           M44_ARTIFACT_ID: ${{ steps.custody-artifact.outputs.artifact-id }}
           M44_ARTIFACT_DIGEST: ${{ steps.custody-artifact.outputs.artifact-digest }}
           IBERFIT_M44_DRIVE_CLIENT_ID: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_ID }}
@@ -843,7 +898,7 @@ jobs:
               -u IBERFIT_BACKUP_PASSPHRASE -u SUPABASE_ACCESS_TOKEN \
               -u IBERFIT_PROD_STORAGE_URL node scripts/ops/m44_drive_recovery_custody.mjs
       - name: Report unconfigured independent custody
-        if: ${{ steps.restore.outcome == 'success' && vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY != 'true' }}
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' && !(github.event_name == 'workflow_dispatch' && inputs.private_only == true) && vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY != 'true' }}
         run: echo 'M44_AUTOMATIC_PRIVATE_CUSTODY_NOT_CONFIGURED'
       - name: Remove all temporary plaintext and ciphertext from runner
         id: recovery-cleanup
@@ -866,6 +921,8 @@ jobs:
           M44_VAULT_KEY_OUTCOME: ${{ steps.isolated-vault-key.outcome }}
           M44_ROLES_OUTCOME: ${{ steps.real-global-roles.outcome }}
           M44_CUSTODY_OUTCOME: ${{ steps.private-custody.outcome }}
+          M44_PRIVATE_ONLY_CUSTODY_OUTCOME: ${{ steps.private-only-custody.outcome }}
+          M44_PRIVATE_ONLY_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.private_only == true }}
           M44_CUSTODY_CONFIGURED: ${{ vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY }}
           M44_CLEANUP_OUTCOME: ${{ steps.recovery-cleanup.outcome }}
         run: |

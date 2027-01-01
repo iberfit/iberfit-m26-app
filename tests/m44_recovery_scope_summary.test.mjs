@@ -9,7 +9,7 @@ const good={
 };
 test('successful isolated and custody subproofs remain non-authorizing and never certify full platform',()=>{
  const s=recoveryScope(good);
- for(const key of ['databaseStorageRestore','encryptedArtifactPublished','backendRlsRollback','selectedAuthStorageRowsAndVaultCiphertext','isolatedReauthPurge','syntheticJwtReissue','isolatedHostedAuthSmtp','isolatedArchivedVaultKeyDecryption','isolatedGlobalRoles','independentCiphertextCustody','runnerCleanup'])assert.equal(s[key],'VERIFIED',key);
+ for(const key of ['databaseStorageRestore','encryptedArtifactPublished','backendRlsRollback','selectedAuthStorageRowsAndVaultCiphertext','isolatedReauthPurge','syntheticJwtReissue','isolatedHostedAuthSmtp','isolatedArchivedVaultKeyDecryption','isolatedGlobalRoles','independentCiphertextCustody','backendCertifiedCiphertextCustody','runnerCleanup'])assert.equal(s[key],'VERIFIED',key);
  for(const key of ['hostedAuthProductionRecoveryVerified','vaultDecryptionRecoveryVerified','edgeRuntimeRecoveryVerified','rtoRpoCertified','platformRecoveryVerified'])assert.equal(s[key],false,key);
 });
 test('optional failures are visible; unconfigured or skipped custody is never reported verified',()=>{
@@ -22,11 +22,15 @@ test('optional failures are visible; unconfigured or skipped custody is never re
  assert.equal(s.platformRecoveryVerified,false);
 });
 test('failed main restore or mandatory gate cannot elevate a stray success custody flag',()=>{
- for(const [k,v] of [['M44_RESTORE_OUTCOME','failure'],['M44_ARTIFACT_OUTCOME','skipped'],['M44_BACKEND_GATE_OUTCOME','failure'],['M44_CUSTODY_CONFIGURED','false']]){
+ for(const [k,v] of [['M44_RESTORE_OUTCOME','failure'],['M44_ARTIFACT_OUTCOME','skipped'],['M44_CUSTODY_CONFIGURED','false']]){
   const s=recoveryScope({...good,[k]:v});
   assert.equal(s.independentCiphertextCustody,'NOT_VERIFIED',k);
   assert.equal(s.platformRecoveryVerified,false);
  }
+ const backendFailed=recoveryScope({...good,M44_BACKEND_GATE_OUTCOME:'failure'});
+ assert.equal(backendFailed.independentCiphertextCustody,'VERIFIED');
+ assert.equal(backendFailed.backendCertifiedCiphertextCustody,'NOT_VERIFIED');
+ assert.equal(backendFailed.platformRecoveryVerified,false);
  const failed=recoveryScope({...good,M44_RESTORE_OUTCOME:'failure'});
  assert.equal(failed.isolatedHostedAuthSmtp,'NOT_VERIFIED');
  assert.equal(failed.selectedAuthStorageRowsAndVaultCiphertext,'NOT_VERIFIED');

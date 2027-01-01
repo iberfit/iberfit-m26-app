@@ -21,11 +21,13 @@ export function recoveryScope(e={}){
  const backend=outcome(e.M44_BACKEND_GATE_OUTCOME);
  const custody=outcome(e.M44_CUSTODY_OUTCOME);
  const configured=e.M44_CUSTODY_CONFIGURED==='true';
+ const privateOnly=outcome(e.M44_PRIVATE_ONLY_CUSTODY_OUTCOME);
+ const privateOnlyScope=privateOnly==='VERIFIED'&&(e.M44_PRIVATE_ONLY_MODE!=='true'||restore!=='VERIFIED'||artifact!=='NOT_RUN')?'NOT_VERIFIED':privateOnly;
  // These prerequisites must all be affirmative before a successful Drive
  // step can be attributed to this specific verified recovery.
- const custodyScope=custody==='VERIFIED'&&(!configured||restore!=='VERIFIED'||artifact!=='VERIFIED'||backend!=='VERIFIED')?'NOT_VERIFIED':custody;
+ const custodyScope=custody==='VERIFIED'&&(!configured||restore!=='VERIFIED'||artifact!=='VERIFIED')?'NOT_VERIFIED':custody;
  return Object.freeze({
-  schema:'m44-recovery-scope-v1',
+  schema:'m44-recovery-scope-v2',
   databaseStorageRestore:restore,
   encryptedArtifactPublished:restore==='VERIFIED'?artifact:'NOT_VERIFIED',
   backendRlsRollback:restore==='VERIFIED'?backend:'NOT_VERIFIED',
@@ -33,10 +35,12 @@ export function recoveryScope(e={}){
   isolatedReauthPurge:supplemental(restore,e.M44_REAUTH_VERIFIED),
   syntheticJwtReissue:supplemental(restore,e.M44_SYNTHETIC_JWT_VERIFIED),
   isolatedHostedAuthSmtp:supplemental(restore,e.M44_AUTH_SMTP_VERIFIED),
-  isolatedArchivedVaultKeyDecryption:restore==='VERIFIED'&&artifact==='VERIFIED'?outcome(e.M44_VAULT_KEY_OUTCOME):'NOT_VERIFIED',
+  isolatedArchivedVaultKeyDecryption:restore==='VERIFIED'&&(artifact==='VERIFIED'||privateOnlyScope==='VERIFIED')?outcome(e.M44_VAULT_KEY_OUTCOME):'NOT_VERIFIED',
   isolatedGlobalRoles:restore==='VERIFIED'?outcome(e.M44_ROLES_OUTCOME):'NOT_VERIFIED',
   independentCustodyConfigured:configured,
   independentCiphertextCustody:custodyScope,
+  privateOnlyCiphertextCustody:privateOnlyScope,
+  backendCertifiedCiphertextCustody:custodyScope==='VERIFIED'&&backend!=='VERIFIED'?'NOT_VERIFIED':custodyScope,
   runnerCleanup:outcome(e.M44_CLEANUP_OUTCOME),
   hostedAuthProductionRecoveryVerified:false,
   vaultDecryptionRecoveryVerified:false,

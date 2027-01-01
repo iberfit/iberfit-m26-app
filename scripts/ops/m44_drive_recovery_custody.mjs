@@ -9,7 +9,9 @@ import {acquireDriveAccessToken,MAX_ARCHIVE_BYTES} from './m44_offsite_recovery_
 import {requirePrivateDriveFolder} from './m44_drive_recovery_routing.mjs';
 const API='https://www.googleapis.com/drive/v3/files';
 const OWNER='iberfit.cl@gmail.com',NAME='01 - Copia general cifrada IBERFIT';
-const POLICY='iberfit-m44-custody-v1';
+// v1 (including historical metadata) is preserved, never silently upgraded.
+const POLICY='iberfit-m44-custody-v2';
+const PENDING='iberfit-m44-custody-pending-v2';
 const fields='id,name,mimeType,shared,trashed,driveId,parents,permissions(type,role,emailAddress),size,sha256Checksum,appProperties,version';
 const hex64=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const safeId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,200}$/.test(x);
@@ -18,7 +20,10 @@ const sha=b=>createHash('sha256').update(b).digest('hex');
 const fail=c=>{throw Error('M44_CUSTODY_'+c);};
 const isPrivate=x=>x?.shared===false&&x.trashed===false&&x.driveId==null&&Array.isArray(x.permissions)&&x.permissions.length===1&&x.permissions[0].type==='user'&&x.permissions[0].role==='owner'&&x.permissions[0].emailAddress===OWNER;
 const inFolder=(x,id)=>isPrivate(x)&&safeId(x.id)&&x.mimeType==='application/zip'&&Array.isArray(x.parents)&&x.parents.length===1&&x.parents[0]===id;
-const managed=(x,id)=>inFolder(x,id)&&x.appProperties?.policy===POLICY&&x.appProperties?.verified==='yes'&&hex64(x.appProperties?.sha256)&&x.sha256Checksum===x.appProperties.sha256&&Number.isSafeInteger(Number(x.size))&&Number(x.size)>0&&Number(x.size)<=MAX_ARCHIVE_BYTES&&/^[0-9]+$/.test(x.appProperties.runId||'')&&/^[a-f0-9]{40}$/.test(x.appProperties.sourceSha||'')&&Number.isFinite(Date.parse(x.appProperties.backupUtc||''));
+const stampedBytes=(x,id)=>inFolder(x,id)&&x.appProperties?.verified==='yes'&&hex64(x.appProperties?.sha256)&&x.sha256Checksum===x.appProperties.sha256&&Number.isSafeInteger(Number(x.size))&&Number(x.size)>0&&Number(x.size)<=MAX_ARCHIVE_BYTES&&/^[0-9]+$/.test(x.appProperties.runId||'')&&/^[a-f0-9]{40}$/.test(x.appProperties.sourceSha||'')&&Number.isFinite(Date.parse(x.appProperties.backupUtc||''));
+const managed=(x,id)=>stampedBytes(x,id)&&x.appProperties.policy===POLICY&&x.appProperties.restoreCertified==='yes';
+const pending=(x,id)=>stampedBytes(x,id)&&x.appProperties.policy===PENDING&&x.appProperties.restoreCertified==='no';
+
 export function retentionPlan(files,{folderId,currentId,currentDigest,nowMs=Date.now()}={}){
  if(!safeId(folderId)||!safeId(currentId)||!hex64(currentDigest)||!Array.isArray(files)||!Number.isFinite(nowMs))fail('PLAN_INPUT');
  if(new Set(files.map(f=>f.id)).size!==files.length)fail('DUPLICATE_ID');
@@ -35,16 +40,13 @@ export function retentionPlan(files,{folderId,currentId,currentDigest,nowMs=Date
  const month=current.appProperties.backupUtc.slice(0,7);
  const monthly=distinct.slice(2).find(x=>x.appProperties.backupUtc.slice(0,7)!==month);
  if(monthly)keep.push(monthly);
- // Preserve the latest explicitly certified or legacy certified recovery point.
- const certified=candidates.find(x=>x.appProperties.restoreCertified!=='no');
- if(certified&&!keep.some(x=>x.id===certified.id))keep.push(certified);
  const keepIds=new Set(keep.map(x=>x.id));
  const remove=candidates.filter(x=>!keepIds.has(x.id));
  // If only one distinct recovery point exists, remove only its exact duplicates.
  if(keep.length===1&&remove.some(x=>x.appProperties.sha256!==currentDigest))fail('LAST_DISTINCT_COPY');
  return Object.freeze({keep,trash:remove,unmanaged:files.filter(x=>!candidates.includes(x))});
 }
-export async function reconcileDriveCustody({zip,expectedHash,runId,sourceSha,backupUtc,folderId,token,fetchImpl=fetch,nowMs=Date.now(),restoreCertified=true}={}){
+export async function reconcileDriveCustody({zip,expectedHash,runId,sourceSha,backupUtc,folderId,token,fetchImpl=fetch,nowMs=Date.now(),restoreCertified=false}={}){
  if(typeof restoreCertified!=='boolean')fail('CERTIFICATION_STATUS');
  if(!Buffer.isBuffer(zip)||zip.length<=0||zip.length>MAX_ARCHIVE_BYTES||!hex64(expectedHash)||sha(zip)!==expectedHash||!safeId(folderId)||!/^[0-9]+$/.test(String(runId))||!/^[a-f0-9]{40}$/.test(sourceSha||'')||typeof token!=='string'||!token||!Number.isFinite(Date.parse(backupUtc||''))||Date.parse(backupUtc)>nowMs+60000||nowMs-Date.parse(backupUtc)>2*3600000)fail('SOURCE_INVALID');
  async function request(url,options={}){
@@ -121,12 +123,16 @@ export async function reconcileDriveCustody({zip,expectedHash,runId,sourceSha,ba
  await checkTree();
  let all=await inventory();
  const expectedName='iberfit-prod-ciphertext-'+runId+'.zip';
- // Reuse identical verified bytes even after an interrupted attempt. Do not
- // create another file if a same-run name exists with different bytes.
+ // Bind identity to the exact run name and provenance. Never claim or mutate
+ // a different-run file solely because its bytes happen to match.
  const exactBytes=x=>inFolder(x,folderId)&&x.sha256Checksum===expectedHash&&Number(x.size)===zip.length;
- if(all.some(x=>x.name===expectedName&&!exactBytes(x)))fail('NAME_CONFLICT');
- let file=all.find(exactBytes);
- const props={policy:POLICY,verified:'yes',sha256:expectedHash,runId:String(runId),sourceSha,backupUtc,restoreCertified:restoreCertified?'yes':'no'};
+ const sameRun=all.filter(x=>x.name===expectedName);
+ if(sameRun.length>1||sameRun.some(x=>!exactBytes(x)))fail('NAME_CONFLICT');
+ let file=sameRun[0];
+ const props={policy:restoreCertified?POLICY:PENDING,verified:'yes',sha256:expectedHash,runId:String(runId),sourceSha,backupUtc,restoreCertified:restoreCertified?'yes':'no'};
+ const sameIdentity=x=>['sha256','runId','sourceSha','backupUtc'].every(k=>x.appProperties?.[k]===props[k]);
+ const existingKnown=x=>managed(x,folderId)||pending(x,folderId);
+ if(file&&Object.keys(file.appProperties||{}).length&&(!existingKnown(file)||!sameIdentity(file)))fail('EXISTING_PROVENANCE_CONFLICT');
  if(!file){
   const r=await request('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id',{
    method:'POST',headers:{'Content-Type':'application/json','X-Upload-Content-Type':'application/zip','X-Upload-Content-Length':String(zip.length)},
@@ -139,20 +145,31 @@ export async function reconcileDriveCustody({zip,expectedHash,runId,sourceSha,ba
   if(!safeId(created.id))fail('UPLOAD_ID');
   file=await get(created.id);
  }
+ if(file.name!==expectedName||!exactBytes(file))fail('FILE_IDENTITY');
  await stableBytes(file,expectedHash);
  await checkTree();
- // Stamp custody only AFTER independently downloading the uploaded bytes.
- await json(API+'/'+encodeURIComponent(file.id)+'?fields=id',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({appProperties:props})});
+ // Leave an existing certified copy untouched, even if a retry lacks proof.
+ // A verified pending entry may be promoted only for the same exact source.
+ const alreadyCertified=managed(file,folderId);
+ const alreadyPending=pending(file,folderId);
+ const unchanged=alreadyCertified||(alreadyPending&&!restoreCertified);
+ if(!unchanged){
+  assertStableFile(file,await get(file.id),expectedHash);
+  await json(API+'/'+encodeURIComponent(file.id)+'?fields=id',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({appProperties:props})});
+ }
  const stamped=await get(file.id);
- if(!managed(stamped,folderId)||stamped.id!==file.id||!revision(stamped.version)||
-    Number(stamped.size)!==zip.length||Object.entries(props).some(([k,v])=>stamped.appProperties[k]!==v))fail('STAMP_NOT_VERIFIED');
+ if(!(alreadyCertified||restoreCertified?managed(stamped,folderId):pending(stamped,folderId))||
+    stamped.id!==file.id||!revision(stamped.version)||Number(stamped.size)!==zip.length||!sameIdentity(stamped)||
+    (!unchanged&&Object.entries(props).some(([k,v])=>stamped.appProperties[k]!==v)))fail('STAMP_NOT_VERIFIED');
+ if(unchanged)assertStableFile(file,stamped,expectedHash);
  all=await inventory();
+ if(all.filter(x=>x.name===expectedName).length!==1)fail('NAME_CONFLICT');
  assertStableFile(stamped,all.find(x=>x.id===stamped.id),expectedHash);
  if(!restoreCertified){
   await stableBytes(stamped,expectedHash);
   await checkTree();
   await stableInventory(all);
-  return Object.freeze({uploaded:true,readbackVerified:true,activeManaged:all.filter(x=>managed(x,folderId)).length,trashed:0,unmanaged:all.filter(x=>!managed(x,folderId)).length,platformRecoveryVerified:false});
+  return Object.freeze({uploaded:true,readbackVerified:true,activeManaged:all.filter(x=>managed(x,folderId)).length,activePending:all.filter(x=>pending(x,folderId)).length,backendRestoreCertified:managed(stamped,folderId),trashed:0,unmanaged:all.filter(x=>!managed(x,folderId)&&!pending(x,folderId)).length,platformRecoveryVerified:false});
  }
  const plan=retentionPlan(all,{folderId,currentId:file.id,currentDigest:expectedHash,nowMs});
  // Re-read and hash every survivor with a stable revision before rotation.
@@ -175,7 +192,7 @@ export async function reconcileDriveCustody({zip,expectedHash,runId,sourceSha,ba
  const after=await stableInventory(expected);
  for(const x of plan.keep)assertStableFile(x,after.find(y=>y.id===x.id),x.appProperties.sha256);
  if(!after.some(x=>x.id===file.id&&managed(x,folderId))||plan.keep.some(x=>!after.some(y=>y.id===x.id&&managed(y,folderId)))||plan.trash.some(x=>after.some(y=>y.id===x.id)))fail('FINAL_INVENTORY');
- return Object.freeze({uploaded:true,readbackVerified:true,activeManaged:after.filter(x=>managed(x,folderId)).length,trashed:plan.trash.length,unmanaged:plan.unmanaged.length,platformRecoveryVerified:false});
+ return Object.freeze({uploaded:true,readbackVerified:true,activeManaged:after.filter(x=>managed(x,folderId)).length,activePending:after.filter(x=>pending(x,folderId)).length,backendRestoreCertified:true,trashed:plan.trash.length,unmanaged:after.filter(x=>!managed(x,folderId)&&!pending(x,folderId)).length,platformRecoveryVerified:false});
 }
 async function main(){
  const e=process.env;
@@ -195,7 +212,7 @@ async function main(){
   execFileSync('/usr/bin/python3',['-I','scripts/ops/m44_offsite_archive_guard.py','unwrap',archive,e.M44_ARTIFACT_DIGEST,cipher],{stdio:'ignore'});
   const token=await acquireDriveAccessToken({clientId:e.IBERFIT_M44_DRIVE_CLIENT_ID,clientSecret:e.IBERFIT_M44_DRIVE_CLIENT_SECRET,refreshToken:e.IBERFIT_M44_DRIVE_REFRESH_TOKEN});
   const result=await reconcileDriveCustody({zip:await readFile(archive),expectedHash:e.M44_ARTIFACT_DIGEST,runId:e.GITHUB_RUN_ID,sourceSha:e.GITHUB_SHA,backupUtc:a.created_at,folderId:e.IBERFIT_M44_DRIVE_FOLDER_ID,token,restoreCertified:e.M44_RESTORE_CERTIFIED==='true'});
-  console.log('M44_PRIVATE_CUSTODY_VERIFIED:active='+result.activeManaged+':trashed='+result.trashed+':unmanaged='+result.unmanaged);
+  console.log('M44_PRIVATE_CUSTODY_VERIFIED:active='+result.activeManaged+':pending='+result.activePending+':backendRestoreCertified='+result.backendRestoreCertified+':trashed='+result.trashed+':unmanaged='+result.unmanaged);
  }finally{await rm(tmp,{recursive:true,force:true});}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error(/^M44_CUSTODY_[A-Z0-9_]+$/.test(e?.message||'')?e.message:'M44_CUSTODY_FAILED');process.exitCode=1;});

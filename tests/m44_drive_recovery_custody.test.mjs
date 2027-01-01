@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {retentionPlan,reconcileDriveCustody} from '../scripts/ops/m44_drive_recovery_custody.mjs';
 const folder='fixture_folder',now=Date.parse('2026-12-01T12:00:00Z');
-const file=(id,d,date,extra={})=>({id,name:id+'.zip',mimeType:'application/zip',shared:false,trashed:false,parents:[folder],permissions:[{type:'user',role:'owner',emailAddress:'iberfit.cl@gmail.com'}],size:'100',sha256Checksum:d.repeat(64),appProperties:{policy:'iberfit-m44-custody-v1',verified:'yes',sha256:d.repeat(64),runId:'123',sourceSha:'a'.repeat(40),backupUtc:date},...extra});
+const file=(id,d,date,extra={})=>({id,name:id+'.zip',mimeType:'application/zip',shared:false,trashed:false,parents:[folder],permissions:[{type:'user',role:'owner',emailAddress:'iberfit.cl@gmail.com'}],size:'100',sha256Checksum:d.repeat(64),appProperties:{policy:'iberfit-m44-custody-v2',restoreCertified:'yes',verified:'yes',sha256:d.repeat(64),runId:'123',sourceSha:'a'.repeat(40),backupUtc:date},...extra});
 const current=file('current','a','2026-12-01T11:50:00Z'),prev=file('prev','b','2026-11-30T10:00:00Z'),monthly=file('monthly','c','2026-11-01T10:00:00Z'),old=file('old','d','2026-10-01T10:00:00Z'),dup=file('duplicate','a','2026-11-30T09:00:00Z');
 const opts={folderId:folder,currentId:'current',currentDigest:'a'.repeat(64),nowMs:now};
 test('retention keeps two newest distinct and one older monthly, trashes duplicates and old managed generations only',()=>{
@@ -54,10 +54,10 @@ function custodyFixture({existing=true,restoreCertified=true}={}){
  const add=(id,buffer,date,managed=true)=>{
   const h=digestOf(buffer);
   const x=file(id,'a',date,{name:id+'.zip',size:String(buffer.length),sha256Checksum:h,version:'1',
-   appProperties:managed?{policy:'iberfit-m44-custody-v1',verified:'yes',sha256:h,runId:'100',sourceSha,backupUtc:date}:{}});
+   appProperties:managed?{policy:'iberfit-m44-custody-v2',restoreCertified:'yes',verified:'yes',sha256:h,runId:'100',sourceSha,backupUtc:date}:{}});
   entries.set(id,x);contents.set(id,buffer);return x;
  };
- if(existing)add('current',payload,backupUtc,false);
+ if(existing)add('current',payload,backupUtc,false).name='iberfit-prod-ciphertext-'+runId+'.zip';
  add('previous',Buffer.from('previous synthetic'), '2026-11-30T10:00:00Z');
  add('monthly',Buffer.from('monthly synthetic'), '2026-11-01T10:00:00Z');
  add('old',Buffer.from('old synthetic'), '2026-10-01T10:00:00Z');
@@ -113,7 +113,7 @@ function custodyFixture({existing=true,restoreCertified=true}={}){
   throw Error('unexpected method');
  };
  const run=()=>reconcileDriveCustody({zip:payload,expectedHash,runId,sourceSha,backupUtc,folderId:folder,token:'synthetic-token',nowMs:now,fetchImpl,restoreCertified});
- return {run,inv,entries,contents,calls,trash,add,bump};
+ return {run,inv,entries,contents,calls,trash,add,bump,fetchImpl};
 }
 
 test('full custody upload and independent readback preserve survivor and unmanaged copies',async()=>{
@@ -225,5 +225,83 @@ test('uncertified recovery is independently retained without rotating any prior 
  const result=await x.run();
  assert.equal(result.readbackVerified,true);
  assert.equal(x.entries.get('current').appProperties.restoreCertified,'no');
+ assert.equal(x.entries.get('current').appProperties.policy,'iberfit-m44-custody-pending-v2');
+ assert.equal(result.activePending,1);
+ assert.equal(result.activeManaged,3);
+ assert.equal(result.backendRestoreCertified,false);
  assert.deepEqual(x.trash,[]);
+});
+
+test('pending, legacy and malformed certification states can never be retention candidates',()=>{
+ const extras=[
+  file('pending','e','2026-11-01T10:00:00Z'),
+  file('legacy','f','2026-10-01T10:00:00Z'),
+  file('unknown','7','2026-10-01T10:00:00Z'),
+  file('missing','8','2026-10-01T10:00:00Z')
+ ];
+ extras[0].appProperties.policy='iberfit-m44-custody-pending-v2';
+ extras[0].appProperties.restoreCertified='no';
+ extras[1].appProperties.policy='iberfit-m44-custody-v1';
+ extras[2].appProperties.restoreCertified='maybe';
+ delete extras[3].appProperties.restoreCertified;
+ const p=retentionPlan([current,prev,monthly,old,...extras],opts);
+ assert.deepEqual(p.trash.map(x=>x.id),['old']);
+ assert.deepEqual(p.unmanaged.map(x=>x.id),extras.map(x=>x.id));
+ for(const x of extras)assert.throws(()=>retentionPlan([x],{...opts,currentId:x.id,currentDigest:x.sha256Checksum}),/CURRENT_NOT_VERIFIED/);
+});
+const call=(x,extra={})=>reconcileDriveCustody({zip:payload,expectedHash,runId,sourceSha,backupUtc,folderId:folder,token:'synthetic-token',nowMs:now,fetchImpl:x.fetchImpl,...extra});
+test('missing certification defaults to append-only, not to rotation',async()=>{
+ const x=custodyFixture();
+ const r=await call(x);
+ assert.equal(r.backendRestoreCertified,false);
+ assert.deepEqual(x.trash,[]);
+ assert.equal(r.activePending,1);
+});
+test('a pending retry never rewrites certified metadata or rotates',async()=>{
+ const x=custodyFixture();
+ await x.run();
+ const prior=structuredClone(x.entries.get('current'));
+ const n=x.calls.length;
+ const r=await call(x,{restoreCertified:false});
+ assert.deepEqual(x.entries.get('current'),prior);
+ assert.equal(r.backendRestoreCertified,true);
+ assert.equal(r.trashed,0);
+ assert.ok(x.calls.slice(n).every(c=>c.method==='GET'));
+});
+test('pending retries are idempotent; same-source affirmative proof can promote',async()=>{
+ const x=custodyFixture({restoreCertified:false});
+ await x.run();
+ const n=x.calls.length,prior=structuredClone(x.entries.get('current'));
+ await x.run();
+ assert.deepEqual(x.entries.get('current'),prior);
+ assert.ok(x.calls.slice(n).every(c=>c.method==='GET'));
+ const r=await call(x,{restoreCertified:true});
+ assert.equal(r.activePending,0);assert.equal(r.backendRestoreCertified,true);
+ assert.equal(x.entries.get('current').appProperties.policy,'iberfit-m44-custody-v2');
+ assert.deepEqual(x.trash,['old']);
+});
+test('source drift or legacy same-run file cannot be relabeled as new proof',async()=>{
+ for(const variant of ['sourceSha','policy','runId','backupUtc']){
+  const x=custodyFixture({restoreCertified:false});
+  await x.run();const y=x.entries.get('current');
+  y.appProperties[variant]=variant==='policy'?'iberfit-m44-custody-v1':'unexpected';
+  const n=x.calls.length;
+  await assert.rejects(call(x,{restoreCertified:true}),/EXISTING_PROVENANCE_CONFLICT/);
+  assert.ok(x.calls.slice(n).every(c=>c.method==='GET'));
+ }
+});
+test('matching unrelated bytes never reassign another file identity',async()=>{
+ const x=custodyFixture({existing:false,restoreCertified:false});
+ const f=x.add('unrelated',payload,backupUtc,false);
+ const prior=structuredClone(f);
+ await x.run();
+ assert.deepEqual(x.entries.get('unrelated'),prior);
+ assert.ok(x.calls.some(c=>c.method==='PUT'));
+ assert.deepEqual(x.trash,[]);
+});
+test('duplicate same-run names are rejected even with identical digests',async()=>{
+ const x=custodyFixture();
+ x.add('another',payload,backupUtc,false).name='iberfit-prod-ciphertext-'+runId+'.zip';
+ await assert.rejects(x.run(),/NAME_CONFLICT/);
+ assert.ok(x.calls.every(c=>c.method==='GET'));
 });

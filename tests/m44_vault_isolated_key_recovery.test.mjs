@@ -62,7 +62,7 @@ test('Real trial remains optional after published artifact; synthetic correct an
  const s=fs.readFileSync('scripts/ops/m44_vault_isolated_key_recovery.sh','utf8');
  assert.match(w,/Prove synthetic Vault decryption with correct and incorrect root keys[\s\S]*m44_vault_isolated_key_recovery\.mjs synthetic/);
  assert.ok(w.indexOf('id: custody-artifact')<w.indexOf('id: isolated-vault-key'));
- assert.match(w,/id: isolated-vault-key\s+if: \$\{\{ steps\.restore\.outcome == 'success' && steps\.custody-artifact\.outcome == 'success' \}\}\s+continue-on-error: true/);
+ assert.match(w,/id: isolated-vault-key\s+if: \$\{\{ steps\.restore\.outcome == 'success' && \(steps\.custody-artifact\.outcome == 'success' \|\| steps\.private-only-custody\.outcome == 'success'\) \}\}\s+continue-on-error: true/);
  assert.match(w,/M44_VAULT_KEY_OUTCOME: \$\{\{ steps\.isolated-vault-key\.outcome \}\}/);
  assert.match(s,/IFS= read -r key/);assert.match(s,/unset key/);assert.match(s,/listen_addresses = ''/);
  assert.match(s,/shared_preload_libraries = 'supabase_vault'/);

@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,writeFileSync,readFileSync,rmSync,symlinkSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {requirePrivateOnlyContext} from '../scripts/ops/m44_private_only_custody.mjs';
+import {recoveryScope} from '../scripts/ops/m44_recovery_scope_summary.mjs';
+const e={GITHUB_ACTIONS:'true',RUNNER_OS:'Linux',GITHUB_REPOSITORY:'iberfit/iberfit-m26-app',GITHUB_REF:'refs/heads/canary/rc74-4',GITHUB_REF_PROTECTED:'true',GITHUB_EVENT_NAME:'workflow_dispatch',M44_PRIVATE_ONLY:'true',M44_ISOLATED_RESTORE_VERIFIED:'true',GITHUB_RUN_ID:'123',GITHUB_SHA:'a'.repeat(40),RUNNER_TEMP:'/fixture'};
+test('private-only context requires explicit protected dispatch and restored ciphertext; production secrets denied',()=>{
+ assert.equal(requirePrivateOnlyContext(e),'/fixture/iberfit-recovery/cipher/iberfit-prod-recovery.ibf');
+ for(const [k,v] of Object.entries({GITHUB_ACTIONS:'false',RUNNER_OS:'Windows',GITHUB_REPOSITORY:'foreign/repo',GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'false',GITHUB_EVENT_NAME:'pull_request',M44_PRIVATE_ONLY:'false',M44_ISOLATED_RESTORE_VERIFIED:'false',GITHUB_RUN_ID:'abc',GITHUB_SHA:'abc',RUNNER_TEMP:'relative'}))assert.throws(()=>requirePrivateOnlyContext({...e,[k]:v}),/CONTEXT/);
+ for(const k of ['IBERFIT_PROD_DATABASE_URL','IBERFIT_PROD_STORAGE_SERVICE_KEY','IBERFIT_BACKUP_PASSPHRASE','SUPABASE_ACCESS_TOKEN','GH_TOKEN','GITHUB_TOKEN'])assert.throws(()=>requirePrivateOnlyContext({...e,[k]:'synthetic'}),/EXCESS_CREDENTIAL/);
+});
+test('private bundle is deterministic, exact ciphertext-only, guard-compatible and never overwrites',()=>{
+ const root=mkdtempSync(join(tmpdir(),'m44-private-only-fixture-'));
+ try{
+  const src=join(root,'iberfit-prod-recovery.ibf'),a=join(root,'a.zip'),b=join(root,'b.zip'),reopen=join(root,'reopen.ibf');
+  const bytes=Buffer.concat([Buffer.from('IBFBAK01'),Buffer.alloc(128,123)]);
+  writeFileSync(src,bytes);
+  const pack=target=>spawnSync('python3',['-I','scripts/ops/m44_private_ciphertext_bundle.py',src,target],{encoding:'utf8'});
+  assert.equal(pack(a).status,0);assert.equal(pack(b).status,0);
+  assert.deepEqual(readFileSync(a),readFileSync(b));
+  const hash=createHash('sha256').update(readFileSync(a)).digest('hex');
+  const x=spawnSync('python3',['-I','scripts/ops/m44_offsite_archive_guard.py','unwrap',a,hash,reopen],{encoding:'utf8'});
+  assert.equal(x.status,0,x.stderr);assert.deepEqual(readFileSync(reopen),bytes);
+  assert.notEqual(pack(a).status,0);
+  writeFileSync(src,Buffer.alloc(150));assert.notEqual(pack(join(root,'c.zip')).status,0);
+  rmSync(src);symlinkSync(reopen,src);assert.notEqual(pack(join(root,'d.zip')).status,0);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+test('private-only workflow forbids public artifact and credentials, preserves existing release proof mode and records separate scope',()=>{
+ const w=readFileSync('.github/workflows/m44-encrypted-disaster-recovery.yml','utf8'),s=readFileSync('scripts/ops/m44_private_only_custody.mjs','utf8');
+ const direct=w.split('id: private-only-custody')[1].split('      - name:')[0];
+ const publish=w.split('id: custody-artifact')[1].split('      - name:')[0];
+ assert.match(direct,/github\.event_name == 'workflow_dispatch' && inputs\.private_only == true/);
+ assert.match(direct,/github\.ref_protected/);
+ assert.match(direct,/env -u IBERFIT_PROD_DATABASE_URL/);
+ assert.match(publish,/!\(github\.event_name == 'workflow_dispatch' && inputs\.private_only == true\)/);
+ assert.match(w,/Require completed private-only custody before continuing[\s\S]*M44_PRIVATE_ONLY_CUSTODY_NOT_VERIFIED/);
+ assert.match(s,/restoreCertified:false/);assert.doesNotMatch(s,/actions\/artifacts|upload-artifact/);
+ const good={M44_PRIVATE_ONLY_MODE:'true',M44_PRIVATE_ONLY_CUSTODY_OUTCOME:'success',M44_RESTORE_OUTCOME:'success',M44_ARTIFACT_OUTCOME:'skipped',M44_BACKEND_GATE_OUTCOME:'failure',M44_VAULT_KEY_OUTCOME:'success'};
+ const r=recoveryScope(good);
+ assert.equal(r.privateOnlyCiphertextCustody,'VERIFIED');
+ assert.equal(r.independentCiphertextCustody,'NOT_VERIFIED');
+ assert.equal(r.isolatedArchivedVaultKeyDecryption,'VERIFIED');
+ assert.equal(r.backendRlsRollback,'FAILED');assert.equal(r.platformRecoveryVerified,false);
+ assert.equal(recoveryScope({...good,M44_ARTIFACT_OUTCOME:'success'}).privateOnlyCiphertextCustody,'NOT_VERIFIED');
+ assert.equal(recoveryScope({...good,M44_PRIVATE_ONLY_MODE:'false'}).privateOnlyCiphertextCustody,'NOT_VERIFIED');
+});
