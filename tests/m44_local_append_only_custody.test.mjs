@@ -11,12 +11,12 @@ function fixture(){
   folders.set(id,{id,name,mimeType:mime,shared:false,trashed:false,permissions:owner,...(parent?{parents:[parent]}:{})});
  }
  let entry,bytes,metadata;
- const calls=[],state={wrongAccount:false,ambiguous:false,corrupt:false,drift:false,badUpload:false};
+ const calls=[],state={wrongAccount:false,ambiguous:false,corrupt:false,drift:false,badUpload:false,lowCapacity:false,missingQuota:false};
  const json=x=>({ok:true,json:async()=>structuredClone(x)});
  const fetchImpl=async(raw,opt={})=>{
   const u=new URL(raw),method=opt.method||'GET';calls.push({method,path:u.pathname});
   assert.equal(opt.headers.Authorization,'Bearer fixture');
-  if(u.pathname==='/drive/v3/about')return json({user:{emailAddress:state.wrongAccount?'wrong@example.invalid':'iberfit.cl@gmail.com'}});
+  if(u.pathname==='/drive/v3/about')return json({user:{emailAddress:state.wrongAccount?'wrong@example.invalid':'iberfit.cl@gmail.com'},storageQuota:state.missingQuota?{}:{limit:state.lowCapacity?'1':'100000000',usage:'0'}});
   if(u.pathname==='/drive/v3/files')return json({incompleteSearch:false,files:state.ambiguous?[folders.get('target'),folders.get('target')]:[folders.get('target')]});
   if(u.pathname==='/upload/drive/v3/files'&&method==='POST'){
    metadata=JSON.parse(opt.body);
@@ -41,7 +41,8 @@ function fixture(){
 test('real Drive-shaped fixture: privately scoped synthetic encrypt/upload/readback/decrypt, with no mutations beyond new object',async()=>{
  const f=fixture();
  const r=await verifySyntheticDriveCustody({token:'fixture',fetchImpl:f.fetchImpl});
- assert.deepEqual(r,{folderId:'target',syntheticReadbackVerified:true,syntheticDecryptionVerified:true});
+ assert.deepEqual(r,{folderId:'target',syntheticReadbackVerified:true,syntheticDecryptionVerified:true,wrongKeyRejected:true,tamperingRejected:true,stableReplayVerified:true});
+ assert.equal(f.calls.filter(x=>x.method==='GET'&&x.path==='/drive/v3/files/probe').length,6);
  assert.equal(f.entry().appProperties.policy,'iberfit-m44-synthetic-probe-v1');
  assert.match(f.entry().name,/^IBERFIT-SYNTHETIC-CUSTODY-PROBE-/);
  assert.deepEqual(f.calls.filter(x=>x.method!=='GET').map(x=>x.method),['POST','PUT']);
@@ -80,4 +81,12 @@ test('rejects mismatched ref, artifact, workflow, attempts, failed restore/publi
  assert.throws(()=>requireExistingArtifact(r,a,[j,j],now),/JOB_IDENTITY/);
  for(const i of [0,1]){const bad=structuredClone(j);bad.steps[i].conclusion='failure';assert.throws(()=>requireExistingArtifact(r,a,[bad],now),/REQUIRED_STEP/);}
  assert.throws(()=>requireExistingArtifact(r,{...a,created_at:'2027-01-01T12:30:00Z'},[j],now),/ATTEMPT_TIME/);
+});
+
+test('probe validates protected folder secret and capacity before any upload',async()=>{
+ for(const [state,expectedFolderId,pattern] of [['lowCapacity','target',/QUOTA_INSUFFICIENT/],['missingQuota','target',/QUOTA_UNVERIFIED/],['none','unrelated',/DRIVE_FOLDER_SECRET_MISMATCH/]]){
+  const f=fixture();f.state[state]=true;
+  await assert.rejects(verifySyntheticDriveCustody({token:'fixture',expectedFolderId,fetchImpl:f.fetchImpl}),pattern);
+  assert.ok(f.calls.every(x=>x.method==='GET'));
+ }
 });

@@ -166,6 +166,7 @@ on:
       - 'scripts/ops/m44_drive_recovery_custody.mjs'
       - 'scripts/ops/m44_local_append_only_custody.mjs'
       - 'scripts/ops/m44_private_only_custody.mjs'
+      - 'scripts/ops/m44_protected_drive_synthetic_probe.mjs'
       - 'scripts/ops/m44_private_ciphertext_bundle.py'
       - 'tests/m44_private_only_custody.test.mjs'
       - 'tests/m44_local_append_only_custody.test.mjs'
@@ -240,6 +241,7 @@ on:
       - 'scripts/ops/m44_drive_recovery_custody.mjs'
       - 'scripts/ops/m44_local_append_only_custody.mjs'
       - 'scripts/ops/m44_private_only_custody.mjs'
+      - 'scripts/ops/m44_protected_drive_synthetic_probe.mjs'
       - 'scripts/ops/m44_private_ciphertext_bundle.py'
       - 'tests/m44_private_only_custody.test.mjs'
       - 'tests/m44_local_append_only_custody.test.mjs'
@@ -280,10 +282,10 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: 'Export production DB and Storage; encrypted output; isolated restore'
+        description: 'Select real encrypted isolated restore OR synthetic-only Drive proof'
         required: true
         type: choice
-        options: [BACKUP_ENCRYPT_AND_VERIFY_PROD]
+        options: [BACKUP_ENCRYPT_AND_VERIFY_PROD, VERIFY_PRIVATE_DRIVE_SYNTHETIC_ONLY]
       private_only:
         description: 'Private Drive direct append-only; no GitHub ciphertext artifact or release authorization'
         type: boolean
@@ -325,6 +327,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  protected-drive-synthetic:
+    name: m44-private-drive-synthetic-only
+    if: github.event_name == 'workflow_dispatch' && inputs.confirmation == 'VERIFY_PRIVATE_DRIVE_SYNTHETIC_ONLY' && github.repository == 'iberfit/iberfit-m26-app' && github.ref == 'refs/heads/canary/rc74-4' && github.ref_protected
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: m26-canary-readonly
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify protected Drive OAuth and synthetic private ciphertext only
+        env:
+          M44_SYNTHETIC_CONFIRMATION: ${{ inputs.confirmation }}
+          IBERFIT_M44_DRIVE_CLIENT_ID: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_ID }}
+          IBERFIT_M44_DRIVE_CLIENT_SECRET: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_SECRET }}
+          IBERFIT_M44_DRIVE_REFRESH_TOKEN: ${{ secrets.IBERFIT_M44_DRIVE_REFRESH_TOKEN }}
+          IBERFIT_M44_DRIVE_FOLDER_ID: ${{ secrets.IBERFIT_M44_DRIVE_FOLDER_ID }}
+        run: node scripts/ops/m44_protected_drive_synthetic_probe.mjs
   crypto-contract:
     name: m44-encrypted-archive-and-storage-contract
     runs-on: ubuntu-latest
@@ -885,6 +910,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           M44_RESTORE_CERTIFIED: ${{ steps.backend-gate.outcome == 'success' && steps.restore.outputs.backend_drill_verified == 'true' }}
+          M44_ALLOW_ROTATION: ${{ vars.IBERFIT_M44_DRIVE_ALLOW_ROTATION == 'true' && steps.backend-gate.outcome == 'success' && steps.restore.outputs.backend_drill_verified == 'true' }}
           M44_ARTIFACT_ID: ${{ steps.custody-artifact.outputs.artifact-id }}
           M44_ARTIFACT_DIGEST: ${{ steps.custody-artifact.outputs.artifact-digest }}
           IBERFIT_M44_DRIVE_CLIENT_ID: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_ID }}

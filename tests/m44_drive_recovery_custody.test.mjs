@@ -47,10 +47,12 @@ function custodyFixture({existing=true,restoreCertified=true}={}){
  const owner=[{type:'user',role:'owner',emailAddress:'iberfit.cl@gmail.com'}];
  const folders=new Map([
   [rootId,{id:rootId,name:'My Drive',mimeType:'application/vnd.google-apps.folder',shared:false,trashed:false,permissions:owner,version:'1'}],
-  [folder,{id:folder,name:'01 - Copia general cifrada IBERFIT',mimeType:'application/vnd.google-apps.folder',shared:false,trashed:false,permissions:owner,parents:[rootId],version:'1'}],
+  ['iberfit',{id:'iberfit',name:'IBERFIT',mimeType:'application/vnd.google-apps.folder',shared:false,trashed:false,permissions:owner,parents:[rootId],version:'1'}],
+  ['backups',{id:'backups',name:'09 - Copias de seguridad',mimeType:'application/vnd.google-apps.folder',shared:false,trashed:false,permissions:owner,parents:['iberfit'],version:'1'}],
+  [folder,{id:folder,name:'01 - Copia general cifrada IBERFIT',mimeType:'application/vnd.google-apps.folder',shared:false,trashed:false,permissions:owner,parents:['backups'],version:'1'}],
  ]);
  const entries=new Map(),contents=new Map(),calls=[],trash=[];
- const inv={count:0,beforeList:null,onList:null,beforeGet:null,onMedia:null,onStamp:null,afterTrash:null};
+ const inv={about:{user:{emailAddress:'iberfit.cl@gmail.com'},storageQuota:{limit:'10000000',usage:'100'}},count:0,beforeList:null,onList:null,beforeGet:null,onMedia:null,onStamp:null,afterTrash:null};
  const add=(id,buffer,date,managed=true)=>{
   const h=digestOf(buffer);
   const x=file(id,'a',date,{name:id+'.zip',size:String(buffer.length),sha256Checksum:h,version:'1',
@@ -69,6 +71,7 @@ function custodyFixture({existing=true,restoreCertified=true}={}){
   const u=new URL(raw),method=opt.method||'GET';
   const prefix='/drive/v3/files';
   calls.push({method,path:u.pathname,search:u.searchParams.toString()});
+  if(u.pathname==='/drive/v3/about')return json(inv.about);
   if(u.pathname==='/upload/drive/v3/files'&&method==='POST'){
    return {ok:true,headers:{get:()=> 'https://www.googleapis.com/upload/drive/v3/files?upload_id=fixture'}};
   }
@@ -112,8 +115,8 @@ function custodyFixture({existing=true,restoreCertified=true}={}){
   }
   throw Error('unexpected method');
  };
- const run=()=>reconcileDriveCustody({zip:payload,expectedHash,runId,sourceSha,backupUtc,folderId:folder,token:'synthetic-token',nowMs:now,fetchImpl,restoreCertified});
- return {run,inv,entries,contents,calls,trash,add,bump,fetchImpl};
+ const run=()=>reconcileDriveCustody({zip:payload,expectedHash,runId,sourceSha,backupUtc,folderId:folder,token:'synthetic-token',nowMs:now,fetchImpl,restoreCertified,allowRotation:restoreCertified});
+ return {run,inv,entries,contents,calls,trash,add,bump,fetchImpl,folders};
 }
 
 test('full custody upload and independent readback preserve survivor and unmanaged copies',async()=>{
@@ -275,7 +278,7 @@ test('pending retries are idempotent; same-source affirmative proof can promote'
  await x.run();
  assert.deepEqual(x.entries.get('current'),prior);
  assert.ok(x.calls.slice(n).every(c=>c.method==='GET'));
- const r=await call(x,{restoreCertified:true});
+ const r=await call(x,{restoreCertified:true,allowRotation:true});
  assert.equal(r.activePending,0);assert.equal(r.backendRestoreCertified,true);
  assert.equal(x.entries.get('current').appProperties.policy,'iberfit-m44-custody-v2');
  assert.deepEqual(x.trash,['old']);
@@ -303,5 +306,31 @@ test('duplicate same-run names are rejected even with identical digests',async()
  const x=custodyFixture();
  x.add('another',payload,backupUtc,false).name='iberfit-prod-ciphertext-'+runId+'.zip';
  await assert.rejects(x.run(),/NAME_CONFLICT/);
+ assert.ok(x.calls.every(c=>c.method==='GET'));
+});
+
+test('verified backend custody is append-only by default; rotation is gated separately',async()=>{
+ const x=custodyFixture({existing:false});
+ const r=await call(x,{restoreCertified:true});
+ assert.equal(r.backendRestoreCertified,true);
+ assert.equal(r.trashed,0);
+ assert.equal(x.entries.get('old').trashed,false);
+ await assert.rejects(call(x,{restoreCertified:false,allowRotation:true}),/ROTATION_REQUIRES_CERTIFICATION/);
+});
+test('capacity, actual account, and full exact private ancestry fail closed before upload',async()=>{
+ for(const about of [
+  {user:{emailAddress:'wrong@example.invalid'},storageQuota:{limit:'10000000',usage:'0'}},
+  {user:{emailAddress:'iberfit.cl@gmail.com'},storageQuota:{usage:'0'}},
+  {user:{emailAddress:'iberfit.cl@gmail.com'},storageQuota:{limit:'9',usage:'0'}},
+  {user:{emailAddress:'iberfit.cl@gmail.com'},storageQuota:{limit:'100',usage:'100'}}
+ ]){
+  const x=custodyFixture({existing:false,restoreCertified:false});
+  x.inv.about=about;
+  await assert.rejects(x.run(),/DRIVE_ACCOUNT|QUOTA_/);
+  assert.ok(x.calls.every(c=>c.method==='GET'));
+ }
+ const x=custodyFixture({existing:false,restoreCertified:false});
+ x.folders.get('backups').name='not the designated parent';
+ await assert.rejects(x.run(),/FOLDER|ANCESTRY/);
  assert.ok(x.calls.every(c=>c.method==='GET'));
 });

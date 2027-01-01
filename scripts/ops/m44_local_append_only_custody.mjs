@@ -8,7 +8,7 @@ import {isAbsolute,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 import {acquireDriveAccessToken,MAX_ARCHIVE_BYTES} from './m44_offsite_recovery_proof.mjs';
-import {reconcileDriveCustody} from './m44_drive_recovery_custody.mjs';
+import {reconcileDriveCustody,requireDriveCapacity} from './m44_drive_recovery_custody.mjs';
 
 const REPO='iberfit/iberfit-m26-app',REPO_ID=1306074388;
 const OWNER='iberfit.cl@gmail.com',BRANCH='canary/rc74-4';
@@ -63,14 +63,16 @@ export async function findPrivateCustodyFolder({token,fetchImpl=fetch}){
  if(current!==root.id)error('DRIVE_ANCESTRY');
  return folderId;
 }
-export async function verifySyntheticDriveCustody({token,fetchImpl=fetch}){
+export async function verifySyntheticDriveCustody({token,expectedFolderId,fetchImpl=fetch}){
  const folderId=await findPrivateCustodyFolder({token,fetchImpl});
+ if(expectedFolderId!==undefined&&folderId!==expectedFolderId)error('DRIVE_FOLDER_SECRET_MISMATCH');
  const d=drive(token,fetchImpl);
  const key=randomBytes(32),iv=randomBytes(12),plain=randomBytes(128);
  try{
   const g=createCipheriv('aes-256-gcm',key,iv);
   const encrypted=Buffer.concat([g.update(plain),g.final()]);
   const payload=Buffer.concat([iv,g.getAuthTag(),encrypted]);
+  requireDriveCapacity(await d.json('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress),storageQuota(limit,usage)'),payload.length);
   const hash=sha(payload);
   const name='IBERFIT-SYNTHETIC-CUSTODY-PROBE-'+randomUUID()+'.bin';
   const props={policy:PROBE_POLICY,synthetic:'yes',sha256:hash};
@@ -80,6 +82,8 @@ export async function verifySyntheticDriveCustody({token,fetchImpl=fetch}){
   });
   let location;try{location=new URL(r.headers.get('location'));}catch{error('PROBE_UPLOAD_LOCATION');}
   if(location.protocol!=='https:'||location.hostname!=='www.googleapis.com'||location.pathname!=='/upload/drive/v3/files'||location.username||location.password||location.port)error('PROBE_UPLOAD_LOCATION');
+  requireDriveCapacity(await d.json('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress),storageQuota(limit,usage)'),payload.length);
+  if(await findPrivateCustodyFolder({token,fetchImpl})!==folderId)error('PROBE_DRIFT');
   const created=await d.json(location.href,{method:'PUT',headers:{'Content-Type':'application/octet-stream','Content-Length':String(payload.length)},body:payload});
   if(!id(created.id))error('PROBE_ID');
   function check(f){
@@ -87,19 +91,38 @@ export async function verifySyntheticDriveCustody({token,fetchImpl=fetch}){
       Number(f.size)!==payload.length||f.sha256Checksum!==hash||typeof f.version!=='string'||!/^[0-9]+$/.test(f.version)||
       Object.entries(props).some(([k,v])=>f.appProperties?.[k]!==v))error('PROBE_METADATA');
   }
-  const before=await d.get(created.id);check(before);
-  const response=await d.request(API+'/'+encodeURIComponent(created.id)+'?alt=media');
-  const blocks=[];let count=0;
-  if(!response.body)error('PROBE_READBACK');
-  for await(const c of response.body){count+=c.byteLength;if(count>payload.length)error('PROBE_SIZE');blocks.push(Buffer.from(c));}
-  const received=Buffer.concat(blocks);
-  if(count!==payload.length||sha(received)!==hash||!received.equals(payload))error('PROBE_DIGEST');
-  const decrypt=createDecipheriv('aes-256-gcm',key,received.subarray(0,12));
-  decrypt.setAuthTag(received.subarray(12,28));
-  if(!Buffer.concat([decrypt.update(received.subarray(28)),decrypt.final()]).equals(plain))error('PROBE_DECRYPT');
-  const after=await d.get(created.id);check(after);
-  if(before.version!==after.version||await findPrivateCustodyFolder({token,fetchImpl})!==folderId)error('PROBE_DRIFT');
-  return {folderId,syntheticReadbackVerified:true,syntheticDecryptionVerified:true};
+  async function readback(){
+   const before=await d.get(created.id);check(before);
+   const response=await d.request(API+'/'+encodeURIComponent(created.id)+'?alt=media');
+   const blocks=[];let count=0;
+   if(!response.body)error('PROBE_READBACK');
+   for await(const c of response.body){count+=c.byteLength;if(count>payload.length)error('PROBE_SIZE');blocks.push(Buffer.from(c));}
+   const received=Buffer.concat(blocks);
+   if(count!==payload.length||sha(received)!==hash||!received.equals(payload))error('PROBE_DIGEST');
+   const after=await d.get(created.id);check(after);
+   if(before.version!==after.version||await findPrivateCustodyFolder({token,fetchImpl})!==folderId)error('PROBE_DRIFT');
+   return {received,version:after.version};
+  }
+  function decrypt(bytes,k){
+   const g=createDecipheriv('aes-256-gcm',k,bytes.subarray(0,12));
+   g.setAuthTag(bytes.subarray(12,28));
+   return Buffer.concat([g.update(bytes.subarray(28)),g.final()]);
+  }
+  function mustReject(bytes,k,reason){
+   let accepted=false;
+   try{const out=decrypt(bytes,k);out.fill(0);accepted=true;}catch{}
+   if(accepted)error(reason);
+  }
+  const first=await readback(),roundtrip=decrypt(first.received,key);
+  try{if(!roundtrip.equals(plain))error('PROBE_DECRYPT');}finally{roundtrip.fill(0);}
+  const wrong=Buffer.from(key);wrong[0]^=1;
+  try{mustReject(first.received,wrong,'PROBE_WRONG_KEY_ACCEPTED');}finally{wrong.fill(0);}
+  const tampered=Buffer.from(first.received);tampered[tampered.length-1]^=1;
+  mustReject(tampered,key,'PROBE_TAMPER_ACCEPTED');
+  // Replay the exact object readback, never perform a second creation.
+  const second=await readback();
+  if(second.version!==first.version||!second.received.equals(first.received))error('PROBE_REPLAY_DRIFT');
+  return {folderId,syntheticReadbackVerified:true,syntheticDecryptionVerified:true,wrongKeyRejected:true,tamperingRejected:true,stableReplayVerified:true};
  }finally{key.fill(0);plain.fill(0);}
 }
 export function requireExistingArtifact(run,a,jobs,now=Date.now()){
@@ -130,14 +153,20 @@ function binaries(gh,py){
 }
 async function main(){
  const args=process.argv.slice(2);
- if(args.length!==2)error('LOCAL_ARGUMENTS');
- const [gh,py]=args;
- const {api,run:exec}=binaries(gh,py);
+ const syntheticOnly=args.length===1&&args[0]==='--synthetic-only';
+ if(!syntheticOnly&&args.length!==2)error('LOCAL_ARGUMENTS');
  const cred=JSON.parse(readFileSync(0,'utf8').trim());
  if(cred.account!==OWNER||!cred.client_id||!cred.client_secret||!cred.refresh_token)error('LOCAL_CREDENTIAL');
  const token=await acquireDriveAccessToken({clientId:cred.client_id,clientSecret:cred.client_secret,refreshToken:cred.refresh_token});
  const probe=await verifySyntheticDriveCustody({token});
  console.log('CP21_REAL_DRIVE_SYNTHETIC_UPLOAD_READBACK_DECRYPT_VERIFIED');
+ console.log('CP21_SYNTHETIC_WRONG_KEY_TAMPER_AND_STABLE_REPLAY_VERIFIED');
+ if(syntheticOnly){
+  console.log('CP21_SYNTHETIC_ONLY_COMPLETE: NO_REAL_BACKUP_EXPORTED; ROTATION_DISABLED');
+  return;
+ }
+ const [gh,py]=args;
+ const {api,run:exec}=binaries(gh,py);
  const repo=api('repos/'+REPO);
  if(repo.id!==REPO_ID||repo.full_name!==REPO)error('REPOSITORY_IDENTITY');
  console.log('GITHUB_REPOSITORY_VISIBILITY: '+(repo.private===true?'PRIVATE':repo.private===false?'PUBLIC':'UNKNOWN'));

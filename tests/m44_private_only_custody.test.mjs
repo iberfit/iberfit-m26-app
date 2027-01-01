@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {requirePrivateOnlyContext} from '../scripts/ops/m44_private_only_custody.mjs';
+import {requireSyntheticContext} from '../scripts/ops/m44_protected_drive_synthetic_probe.mjs';
 import {recoveryScope} from '../scripts/ops/m44_recovery_scope_summary.mjs';
 const e={GITHUB_ACTIONS:'true',RUNNER_OS:'Linux',GITHUB_REPOSITORY:'iberfit/iberfit-m26-app',GITHUB_REF:'refs/heads/canary/rc74-4',GITHUB_REF_PROTECTED:'true',GITHUB_EVENT_NAME:'workflow_dispatch',M44_PRIVATE_ONLY:'true',M44_ISOLATED_RESTORE_VERIFIED:'true',GITHUB_RUN_ID:'123',GITHUB_SHA:'a'.repeat(40),RUNNER_TEMP:'/fixture'};
 test('private-only context requires explicit protected dispatch and restored ciphertext; production secrets denied',()=>{
@@ -48,4 +49,21 @@ test('private-only workflow forbids public artifact and credentials, preserves e
  assert.equal(r.backendRlsRollback,'FAILED');assert.equal(r.platformRecoveryVerified,false);
  assert.equal(recoveryScope({...good,M44_ARTIFACT_OUTCOME:'success'}).privateOnlyCiphertextCustody,'NOT_VERIFIED');
  assert.equal(recoveryScope({...good,M44_PRIVATE_ONLY_MODE:'false'}).privateOnlyCiphertextCustody,'NOT_VERIFIED');
+});
+
+test('protected synthetic-only workflow is exact-ref, dispatch-only, credential-isolated and does not authorize backup',()=>{
+ const env={...e,GITHUB_REPOSITORY_ID:'1306074388',GITHUB_WORKFLOW_REF:'iberfit/iberfit-m26-app/.github/workflows/m44-encrypted-disaster-recovery.yml@refs/heads/canary/rc74-4',GITHUB_WORKFLOW_SHA:e.GITHUB_SHA,M44_SYNTHETIC_CONFIRMATION:'VERIFY_PRIVATE_DRIVE_SYNTHETIC_ONLY',IBERFIT_M44_DRIVE_CLIENT_ID:'fixture',IBERFIT_M44_DRIVE_CLIENT_SECRET:'fixture',IBERFIT_M44_DRIVE_REFRESH_TOKEN:'fixture',IBERFIT_M44_DRIVE_FOLDER_ID:'fixture_folder'};
+ assert.doesNotThrow(()=>requireSyntheticContext(env));
+ for(const [k,v] of Object.entries({GITHUB_REPOSITORY_ID:'9',GITHUB_REF_PROTECTED:'false',GITHUB_REF:'refs/heads/review/test',GITHUB_EVENT_NAME:'pull_request',GITHUB_WORKFLOW_SHA:'b'.repeat(40),GITHUB_WORKFLOW_REF:'foreign/workflow',M44_SYNTHETIC_CONFIRMATION:'BACKUP_ENCRYPT_AND_VERIFY_PROD'}))assert.throws(()=>requireSyntheticContext({...env,[k]:v}),/CONTEXT/);
+ for(const k of ['IBERFIT_PROD_DATABASE_URL','IBERFIT_PROD_STORAGE_SERVICE_KEY','IBERFIT_BACKUP_PASSPHRASE','SUPABASE_ACCESS_TOKEN','GH_TOKEN','GITHUB_TOKEN'])assert.throws(()=>requireSyntheticContext({...env,[k]:'fixture'}),/EXCESS_CREDENTIAL/);
+ assert.throws(()=>requireSyntheticContext({...env,IBERFIT_M44_DRIVE_FOLDER_ID:''}),/CONFIGURATION/);
+ const w=readFileSync('.github/workflows/m44-encrypted-disaster-recovery.yml','utf8');
+ const job=w.split('  protected-drive-synthetic:')[1].split('  crypto-contract:')[0];
+ assert.match(job,/inputs.confirmation == 'VERIFY_PRIVATE_DRIVE_SYNTHETIC_ONLY'/);
+ assert.match(job,/github.ref_protected/);
+ assert.match(job,/persist-credentials: false/);
+ assert.doesNotMatch(job,/IBERFIT_PROD_|SUPABASE_ACCESS_TOKEN|upload-artifact|actions: write/);
+ const prod=w.split('  production-backup:')[1];
+ assert.match(prod,/inputs.confirmation == 'BACKUP_ENCRYPT_AND_VERIFY_PROD'/);
+ assert.match(prod,/M44_ALLOW_ROTATION: .*IBERFIT_M44_DRIVE_ALLOW_ROTATION == 'true'.*steps.backend-gate.outcome == 'success'/);
 });
