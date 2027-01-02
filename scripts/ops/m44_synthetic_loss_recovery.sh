@@ -38,7 +38,8 @@ manifest = {"schema":"iberfit.storage.backup.v1","project":"pjhmrhejsoofmouedavw
 PY
 tar -cf "$scratch/source.tar" -C "$scratch/source" database.pgcustom storage
 node scripts/ops/m44_encrypted_backup_archive.mjs encrypt "$scratch/source.tar" "$scratch/iberfit-prod-recovery.ibf"
-python3 -I scripts/ops/m44_private_ciphertext_bundle.py "$scratch/iberfit-prod-recovery.ibf" "$scratch/custody/archive.zip"
+bundle_script="$PWD/scripts/ops/m44_private_ciphertext_bundle.py"
+(cd "$scratch" && python3 -I "$bundle_script" --synthetic)
 expected_hash=$(sha256sum "$scratch/custody/archive.zip" | cut -d' ' -f1)
 [[ "$expected_hash" =~ ^[a-f0-9]{64}$ ]]
 # Deliberate post-checkpoint write proves the recovery-point boundary.

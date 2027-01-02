@@ -1,8 +1,8 @@
 // Explicit protected workflow_dispatch, direct to private Drive. No GitHub
 // artifact, no rotation, no release authorization, no plaintext/service key.
 import {createHash} from 'node:crypto';
-import {readFile,mkdtemp,rm,lstat,realpath} from 'node:fs/promises';
-import {join,isAbsolute} from 'node:path';
+import {readFile,mkdir,rm,lstat,realpath} from 'node:fs/promises';
+import {join,isAbsolute,resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import {acquireDriveAccessToken,MAX_ARCHIVE_BYTES} from './m44_offsite_recovery_proof.mjs';
@@ -21,10 +21,13 @@ async function main(){
  const e=process.env,source=requirePrivateOnlyContext(e);
  const info=await lstat(source);
  if(!info.isFile()||info.isSymbolicLink()||info.size<53||info.size>MAX_ARCHIVE_BYTES-1024||await realpath(source)!==source)fail('SOURCE');
- const root=await mkdtemp(join(e.RUNNER_TEMP,'m44-private-only-'));
+ const work=join(e.RUNNER_TEMP,'iberfit-recovery');
+ if(await realpath(work)!==work)fail('WORKSPACE');
+ const root=join(work,'private-custody');
+ await mkdir(root,{mode:0o700});
  try{
   const archive=join(root,'archive.zip'),reopened=join(root,'cipher.ibf');
-  execFileSync('/usr/bin/python3',['-I','scripts/ops/m44_private_ciphertext_bundle.py',source,archive],{stdio:'ignore'});
+  execFileSync('/usr/bin/python3',['-I',resolve('scripts/ops/m44_private_ciphertext_bundle.py'),'--runner'],{cwd:work,stdio:'ignore'});
   const zip=await readFile(archive),expectedHash=createHash('sha256').update(zip).digest('hex');
   execFileSync('/usr/bin/python3',['-I','scripts/ops/m44_offsite_archive_guard.py','unwrap',archive,expectedHash,reopened],{stdio:'ignore'});
   const token=await acquireDriveAccessToken({clientId:e.IBERFIT_M44_DRIVE_CLIENT_ID,clientSecret:e.IBERFIT_M44_DRIVE_CLIENT_SECRET,refreshToken:e.IBERFIT_M44_DRIVE_REFRESH_TOKEN});

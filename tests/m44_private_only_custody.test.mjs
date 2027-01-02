@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,writeFileSync,readFileSync,rmSync,symlinkSync} from 'node:fs';
-import {join} from 'node:path';
+import {mkdtempSync,writeFileSync,readFileSync,rmSync,symlinkSync,mkdirSync,renameSync,linkSync,existsSync,chmodSync} from 'node:fs';
+import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
@@ -14,21 +14,22 @@ test('private-only context requires explicit protected dispatch and restored cip
  for(const [k,v] of Object.entries({GITHUB_ACTIONS:'false',RUNNER_OS:'Windows',GITHUB_REPOSITORY:'foreign/repo',GITHUB_REF:'refs/heads/main',GITHUB_REF_PROTECTED:'false',GITHUB_EVENT_NAME:'pull_request',M44_PRIVATE_ONLY:'false',M44_ISOLATED_RESTORE_VERIFIED:'false',GITHUB_RUN_ID:'abc',GITHUB_SHA:'abc',RUNNER_TEMP:'relative'}))assert.throws(()=>requirePrivateOnlyContext({...e,[k]:v}),/CONTEXT/);
  for(const k of ['IBERFIT_PROD_DATABASE_URL','IBERFIT_PROD_STORAGE_SERVICE_KEY','IBERFIT_BACKUP_PASSPHRASE','SUPABASE_ACCESS_TOKEN','GH_TOKEN','GITHUB_TOKEN'])assert.throws(()=>requirePrivateOnlyContext({...e,[k]:'synthetic'}),/EXCESS_CREDENTIAL/);
 });
-test('private bundle is deterministic, exact ciphertext-only, guard-compatible and never overwrites',()=>{
+test('private bundle is deterministic, exact ciphertext-only, guard-compatible and never overwrites',{skip:process.platform!=='linux'},()=>{
  const root=mkdtempSync(join(tmpdir(),'m44-private-only-fixture-'));
  try{
-  const src=join(root,'iberfit-prod-recovery.ibf'),a=join(root,'a.zip'),b=join(root,'b.zip'),reopen=join(root,'reopen.ibf');
+  const src=join(root,'iberfit-prod-recovery.ibf'),a=join(root,'custody','archive.zip'),b=join(root,'b.zip'),reopen=join(root,'reopen.ibf');
+  mkdirSync(join(root,'custody'),{mode:0o700});
   const bytes=Buffer.concat([Buffer.from('IBFBAK01'),Buffer.alloc(128,123)]);
   writeFileSync(src,bytes);
-  const pack=target=>spawnSync('python3',['-I','scripts/ops/m44_private_ciphertext_bundle.py',src,target],{encoding:'utf8'});
-  assert.equal(pack(a).status,0);assert.equal(pack(b).status,0);
+  const pack=()=>spawnSync('python3',['-I',resolve('scripts/ops/m44_private_ciphertext_bundle.py'),'--synthetic'],{cwd:root,encoding:'utf8'});
+  assert.equal(pack().status,0);renameSync(a,b);assert.equal(pack().status,0);
   assert.deepEqual(readFileSync(a),readFileSync(b));
   const hash=createHash('sha256').update(readFileSync(a)).digest('hex');
   const x=spawnSync('python3',['-I','scripts/ops/m44_offsite_archive_guard.py','unwrap',a,hash,reopen],{encoding:'utf8'});
   assert.equal(x.status,0,x.stderr);assert.deepEqual(readFileSync(reopen),bytes);
-  assert.notEqual(pack(a).status,0);
-  writeFileSync(src,Buffer.alloc(150));assert.notEqual(pack(join(root,'c.zip')).status,0);
-  rmSync(src);symlinkSync(reopen,src);assert.notEqual(pack(join(root,'d.zip')).status,0);
+  assert.notEqual(pack().status,0);rmSync(a);
+  writeFileSync(src,Buffer.alloc(150));assert.notEqual(pack().status,0);assert.equal(existsSync(a),false);
+  rmSync(src);symlinkSync(reopen,src);assert.notEqual(pack().status,0);assert.equal(existsSync(a),false);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 test('private-only workflow forbids public artifact and credentials, preserves existing release proof mode and records separate scope',()=>{
@@ -66,4 +67,64 @@ test('protected synthetic-only workflow is exact-ref, dispatch-only, credential-
  const prod=w.split('  production-backup:')[1];
  assert.match(prod,/inputs.confirmation == 'BACKUP_ENCRYPT_AND_VERIFY_PROD'/);
  assert.match(prod,/M44_ALLOW_ROTATION: .*IBERFIT_M44_DRIVE_ALLOW_ROTATION == 'true'.*steps.backend-gate.outcome == 'success'/);
+});
+
+test('bundle layout rejects arbitrary paths, hardlinks, symlink directories, FIFO and nonprivate workspace',{skip:process.platform!=='linux'},()=>{
+ const root=mkdtempSync(join(tmpdir(),'m44-bundle-security-'));
+ const outside=mkdtempSync(join(tmpdir(),'m44-bundle-outside-'));
+ const src=join(root,'iberfit-prod-recovery.ibf'),custody=join(root,'custody'),archive=join(custody,'archive.zip');
+ const script=resolve('scripts/ops/m44_private_ciphertext_bundle.py');
+ const pack=(...args)=>spawnSync('python3',['-I',script,...args],{cwd:root,encoding:'utf8',timeout:5000});
+ const reject=(...args)=>{const r=pack(...args);assert.equal(r.error,undefined);assert.equal(r.status,1,r.stderr);assert.match(r.stderr,/M44_PRIVATE_BUNDLE_REJECTED/);};
+ const bytes=Buffer.concat([Buffer.from('IBFBAK01'),Buffer.alloc(128,123)]);
+ try{
+  mkdirSync(custody,{mode:0o700});writeFileSync(src,bytes);
+  reject(src,archive);reject('../outside');assert.equal(existsSync(archive),false);
+  linkSync(src,join(outside,'linked'));reject('--synthetic');assert.equal(existsSync(archive),false);rmSync(join(outside,'linked'));
+  chmodSync(root,0o755);reject('--synthetic');chmodSync(root,0o700);
+  chmodSync(custody,0o755);reject('--synthetic');chmodSync(custody,0o700);
+  rmSync(custody,{recursive:true});symlinkSync(outside,custody);reject('--synthetic');assert.equal(existsSync(join(outside,'archive.zip')),false);
+  rmSync(custody);mkdirSync(custody,{mode:0o700});
+  const sentinel=join(outside,'sentinel');writeFileSync(sentinel,'untouched');symlinkSync(sentinel,archive);reject('--synthetic');assert.equal(readFileSync(sentinel,'utf8'),'untouched');rmSync(archive);
+  rmSync(src);assert.equal(spawnSync('mkfifo',[src]).status,0);reject('--synthetic');assert.equal(existsSync(archive),false);rmSync(src);
+  writeFileSync(src,bytes);
+  mkdirSync(join(root,'cipher'),{mode:0o700});renameSync(src,join(root,'cipher','iberfit-prod-recovery.ibf'));
+  mkdirSync(join(root,'private-custody'),{mode:0o700});
+  assert.equal(pack('--runner').status,0);assert.equal(existsSync(join(root,'private-custody','archive.zip')),true);
+  reject('--runner');
+ }finally{rmSync(root,{recursive:true,force:true});rmSync(outside,{recursive:true,force:true});}
+});
+test('bundle detects source mutation mid-copy and removes its incomplete archive',{skip:process.platform!=='linux'},()=>{
+ const root=mkdtempSync(join(tmpdir(),'m44-bundle-drift-'));
+ const src=join(root,'iberfit-prod-recovery.ibf'),custody=join(root,'custody');
+ const script=resolve('scripts/ops/m44_private_ciphertext_bundle.py');
+ try{
+  mkdirSync(custody,{mode:0o700});
+  writeFileSync(src,Buffer.concat([Buffer.from('IBFBAK01'),Buffer.alloc(2*1024*1024,123)]));
+  const probe=`
+import importlib.util, sys, zipfile
+spec=importlib.util.spec_from_file_location("bundle",sys.argv[1])
+module=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+original=zipfile._ZipWriteFile.write
+changed=False
+def mutate(self,data):
+    global changed
+    result=original(self,data)
+    if not changed:
+        changed=True
+        with open(module.NAME,"ab") as source:
+            source.write(b"drift")
+    return result
+zipfile._ZipWriteFile.write=mutate
+try:
+    module.pack("--synthetic")
+except ValueError as exc:
+    if str(exc)=="SOURCE_DRIFT" and changed:
+        sys.exit(0)
+sys.exit(1)
+`;
+  const r=spawnSync('python3',['-I','-B','-c',probe,script],{cwd:root,encoding:'utf8',timeout:5000});
+  assert.equal(r.status,0,r.stderr);assert.equal(existsSync(join(custody,'archive.zip')),false);
+ }finally{rmSync(root,{recursive:true,force:true});}
 });

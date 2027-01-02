@@ -100,7 +100,7 @@ test('protected health dispatch only, no excess credentials and exact workflow S
  for(const name of ['IBERFIT_PROD_DATABASE_URL','IBERFIT_BACKUP_PASSPHRASE','SUPABASE_ACCESS_TOKEN','GH_TOKEN','GITHUB_TOKEN'])assert.throws(()=>requireHealthContext({...env,[name]:'fixture'}),/EXCESS_CREDENTIAL/);
 });
 test('workflow only permits protected explicit health dispatch; no production or synthetic run on health request',()=>{
- const w=readFileSync('.github/workflows/m44-encrypted-disaster-recovery.yml','utf8');
+ const w=readFileSync('.github/workflows/m44-encrypted-disaster-recovery.yml','utf8').replace(/\r\n/g,'\n');
  const job=w.split('  protected-drive-health:')[1].split('  protected-drive-synthetic:')[0];
  assert.match(job,/github.event_name == 'workflow_dispatch' && inputs.confirmation == 'VERIFY_PRIVATE_DRIVE_HEALTH_ONLY'/);
  assert.match(job,/github.ref_protected/);assert.match(job,/persist-credentials: false/);
