@@ -1,234 +1,53 @@
-name: Visual Factory - Hip Thrust Pilot
-
+name: IBERFIT Visual Factory - Dev benchmark
 on:
   workflow_dispatch:
-
+    inputs:
+      mode:
+        description: "Preflight offline or private two-phase benchmark"
+        required: true
+        type: choice
+        default: preflight
+        options: [preflight, generate]
+      free_plan_confirmed:
+        description: "Workers Free still active, no paid billing"
+        type: boolean
+        default: false
 permissions:
   contents: read
-
 concurrency:
-  group: iberfit-hip-thrust-experimental
+  group: iberfit-visual-factory-dev-benchmark
   cancel-in-progress: false
-
 jobs:
   pilot:
     if: github.ref == 'refs/heads/experiment/a03-23-visual-intelligence' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 12
-
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-
-      - uses: actions/setup-python@v5
+          fetch-depth: 1
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
-
-      - name: Prepare dependencies
-        run: python -m pip install Pillow==11.3.0 cryptography==44.0.3 requests==2.32.5
-
-      - name: Generate encrypted candidates
+      - name: Offline regression before inference
+        run: |
+          python -m pip install --disable-pip-version-check Pillow==11.3.0 cryptography==44.0.3 requests==2.32.5
+          python scripts/exercise-media/test-a03-dev-benchmark.py
+          python scripts/exercise-media/a03-dev-benchmark.py --repo . --out "$RUNNER_TEMP/ibf-preflight"
+          git diff --exit-code
+      - name: Private two-phase benchmark
+        if: inputs.mode == 'generate' && inputs.free_plan_confirmed == true
         env:
           CF_TOKEN: ${{ secrets.IBERFIT_VISUAL_FACTORY_CF_TOKEN }}
           ARTIFACT_KEY: ${{ secrets.IBERFIT_VISUAL_FACTORY_ARTIFACT_KEY }}
-        shell: bash
-        run: |
-          python - <<'PY'
-          import os, io, json, hashlib, base64, tarfile
-          from pathlib import Path
-          from PIL import Image
-          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-          import requests
-
-          token = os.environ["CF_TOKEN"]
-          key = bytes.fromhex(os.environ["ARTIFACT_KEY"])
-          assert token and len(key) == 32
-
-          expected = "e1850caf839cfe3e9bd11991e53403fa94ac7fe2fb49ef75ad0b7c4500b24fdf"
-          manifests = list(Path("scripts/exercise-media/approved").rglob("approved-batch.json"))
-          matches = []
-
-          def visit(obj, folder):
-              if isinstance(obj, dict):
-                  if obj.get("exercise_id") == "IBF-HIP-THRUST-CON-BARRA":
-                      matches.append((obj, folder))
-                  for v in obj.values():
-                      visit(v, folder)
-              elif isinstance(obj, list):
-                  for v in obj:
-                      visit(v, folder)
-
-          for manifest in manifests:
-              visit(json.loads(manifest.read_text()), manifest.parent)
-
-          raw = None
-          for item, folder in matches:
-              if item.get("human_approved") is not True:
-                  continue
-              parts = item.get("source_base64_parts")
-              if parts and all(isinstance(p, str) for p in parts):
-                  paths = [folder / p for p in parts]
-                  if all(p.is_file() for p in paths):
-                      candidate = base64.b64decode("".join(p.read_text().strip() for p in paths))
-                      if hashlib.sha256(candidate).hexdigest() == expected:
-                          raw = candidate
-                          break
-
-              local = item.get("local_path")
-              if isinstance(local, str):
-                  for p in [Path(local), folder / local]:
-                      if p.is_file():
-                          candidate = p.read_bytes()
-                          if hashlib.sha256(candidate).hexdigest() == expected:
-                              raw = candidate
-                              break
-
-          if raw is None:
-              for item, folder in matches:
-                  if item.get("human_approved") is not True:
-                      continue
-
-                  parts = item.get("source_base64_parts", [])
-                  resolved = []
-
-                  for part in parts:
-                      if isinstance(part, dict):
-                          part = part.get("path") or part.get("file") or part.get("local_path")
-                      if not isinstance(part, str):
-                          resolved = []
-                          break
-
-                      candidates = [Path(part), folder / part, folder / Path(part).name]
-                      found = next((p for p in candidates if p.is_file()), None)
-
-                      if found is None:
-                          resolved = []
-                          break
-
-                      resolved.append(found)
-
-                  groups = []
-                  if resolved:
-                      groups.append(resolved)
-
-                  chunks = sorted(
-                      p for p in folder.iterdir()
-                      if p.is_file() and p.name != "approved-batch.json"
-                      and (".b64" in p.name or ".base64" in p.name or ".part" in p.name)
-                  )
-
-                  if chunks:
-                      groups.append(chunks)
-
-                  for group in groups:
-                      try:
-                          candidate = base64.b64decode(
-                              "".join(p.read_text().strip() for p in group)
-                          )
-                          if hashlib.sha256(candidate).hexdigest() == expected:
-                              raw = candidate
-                              break
-                      except (ValueError, UnicodeError):
-                          continue
-
-                  if raw is not None:
-                      break
-
-          assert raw is not None, "Approved reference unavailable"
-          print("APPROVED REFERENCE SHA256: PASS")
-          image = Image.open(io.BytesIO(raw)).convert("RGB")
-          assert image.size == (640, 800)
-
-          url = "https://api.cloudflare.com/client/v4/accounts/5b03d387427d367674b9d05b8bdf7c84/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
-
-          results = {}
-          for phase, x, pose in [
-              ("Inicio", 0, "hips lowered, hip flexion"),
-              ("Final", 320, "neutral full hip extension")
-          ]:
-              ref = image.crop((x, 0, x+320, 800)).resize((192,480))
-              buffer = io.BytesIO()
-              ref.save(buffer, format="PNG")
-
-              prompt = (
-                  "Edit the reference sports photograph. Remove barbell, "
-                  "plates and pad completely. Preserve the athlete, bench, "
-                  "camera, feet, clothing, lighting and gym. Hands resting "
-                  "on hips. Bodyweight hip thrust, " + pose +
-                  ". Preserve the reference pose. No new equipment, "
-                  "no new text, no anatomical inset."
-              )
-
-              response = requests.post(
-                  url,
-                  headers={"Authorization": "Bearer " + token},
-                  data={"prompt": prompt, "width": "640", "height": "1600"},
-                  files={"input_image_0": ("reference.png", buffer.getvalue(), "image/png")},
-                  timeout=150
-              )
-
-              if not response.ok:
-                  try:
-                      errors = response.json().get("errors", [])
-                      for error in errors:
-                          message = str(error.get("message", ""))[:500]
-                          message = message.replace(token, "[REDACTED]")
-                          print(json.dumps({
-                              "phase": phase,
-                              "http": response.status_code,
-                              "code": error.get("code"),
-                              "message": message
-                          }), flush=True)
-                  except (ValueError, TypeError, AttributeError):
-                      pass
-                  raise RuntimeError(f"{phase}: Provider HTTP {response.status_code}")
-              payload = response.json()
-              assert payload.get("success") is True
-              data = base64.b64decode(payload["result"]["image"], validate=True)
-
-              decoded = Image.open(io.BytesIO(data))
-              decoded.load()
-              output = io.BytesIO()
-              decoded.convert("RGB").save(output, format="PNG")
-              results[phase + ".png"] = output.getvalue()
-
-              phase_archive = io.BytesIO()
-              with tarfile.open(fileobj=phase_archive, mode="w:gz") as tar:
-                  entry = tarfile.TarInfo(phase + ".png")
-                  entry.size = len(output.getvalue())
-                  tar.addfile(entry, io.BytesIO(output.getvalue()))
-
-              phase_iv = os.urandom(12)
-              sealed = AESGCM(key).encrypt(
-                  phase_iv, phase_archive.getvalue(), None
-              )
-              Path(phase + ".enc").write_bytes(
-                  phase_iv + sealed[-16:] + sealed[:-16]
-              )
-              print(phase + " ENCRYPTED AND SAVED", flush=True)
-              print(phase + " GENERATION PASS")
-
-          archive = io.BytesIO()
-          with tarfile.open(fileobj=archive, mode="w:gz") as tar:
-              for name, data in results.items():
-                  entry = tarfile.TarInfo(name)
-                  entry.size = len(data)
-                  tar.addfile(entry, io.BytesIO(data))
-
-          iv = os.urandom(12)
-          encrypted = AESGCM(key).encrypt(iv, archive.getvalue(), None)
-          Path("candidate.enc").write_bytes(iv + encrypted[-16:] + encrypted[:-16])
-
-          print("REQUESTS: 2")
-          print("PUBLICATION: DISABLED")
-          PY
-
-      - name: Upload encrypted candidates
-        if: always()
-        uses: actions/upload-artifact@v4
+          FREE_PLAN_CONFIRMED: 'true'
+        run: python scripts/exercise-media/a03-dev-benchmark.py --repo . --out "$RUNNER_TEMP/ibf-dev-candidates" --generate
+      - name: Preserve encrypted phases including partial result
+        if: always() && inputs.mode == 'generate' && inputs.free_plan_confirmed == true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: hip-thrust-encrypted-candidate
-          path: "*.enc"
+          name: press-barbell-dev-encrypted-candidate
+          path: ${{ runner.temp }}/ibf-dev-candidates/*.enc
           retention-days: 2
           if-no-files-found: warn
