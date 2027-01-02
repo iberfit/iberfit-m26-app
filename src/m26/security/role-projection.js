@@ -26,8 +26,13 @@ function bodyOf(record){return record?.body&&typeof record.body==='object'&&!Arr
 function field(record,...keys){const body=bodyOf(record);for(const key of keys){const value=record?.[key]??body?.[key];if(value!==undefined&&value!==null&&value!=='')return value;}return null;}
 const CLIENT_OWNER_KEYS=['clientId','client_id','clienteId','cliente_id'];
 function agreedId(values){
- if(!values.length||values.some(v=>typeof v!=='string'||!safeId(v)||v!==values[0]))return null;
- return safeId(values[0]);
+ const first=values[0];
+ if(!values.length||typeof first!=='string')return null;
+ const id=safeId(first);
+ if(!id)return null;
+ // Exact raw agreement is still required; validate the identical ID once.
+ for(let i=1;i<values.length;i++)if(values[i]!==first)return null;
+ return id;
 }
 function clientIdentityId(user){return agreedId(CLIENT_OWNER_KEYS.filter(k=>Object.hasOwn(user||{},k)).map(k=>user[k]).filter(v=>v!==null&&v!==undefined&&v!==''));}
 function clientIdOf(record,key){
@@ -47,7 +52,22 @@ function isVisiblePublication(record){
 }
 // The cycle projection must not turn a conflicting owner, status or explicit
 // visibility alias into an authorized public coaching intention.
-function cycleDeclared(record,keys){return [record,bodyOf(record)].filter(r=>r&&typeof r==='object'&&!Array.isArray(r)).flatMap(r=>keys.filter(k=>Object.hasOwn(r,k)).map(k=>r[k])).filter(v=>v!==null&&v!==undefined&&v!=='');}
+function appendDeclared(values,record,keys){
+ if(!record||typeof record!=='object'||Array.isArray(record))return;
+ for(const key of keys){
+  if(!Object.hasOwn(record,key))continue;
+  const value=record[key];
+  if(value!==null&&value!==undefined&&value!=='')values.push(value);
+ }
+}
+function cycleDeclared(record,keys){
+ // Preserve wrapper-before-body order, all aliases and explicit falsy values.
+ const values=[];
+ const body=bodyOf(record);
+ appendDeclared(values,record,keys);
+ appendDeclared(values,body,keys);
+ return values;
+}
 export function isVisibleClientCycle(record,owner){
  if(!record||typeof record!=='object'||Array.isArray(record)||typeof owner!=='string'||!owner.trim())return false;
  const owners=cycleDeclared(record,['clientId','client_id','clienteId','cliente_id']);

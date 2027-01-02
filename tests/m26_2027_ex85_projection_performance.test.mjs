@@ -24,3 +24,37 @@ test('EX85 reusable revision matcher retains exact scope boundaries and values',
  const input={'client-own':1,'session:client-own:abc':2,'x|client-own/y':3,'client-own-other':4,'other:client-ownish':5,'x/client-own':6,'session:foreign':7};
  assert.deepEqual(projectRemoteRevisionsForRole(input,user),{'client-own':1,'session:client-own:abc':2,'x|client-own/y':3,'x/client-own':6});
 });
+
+test('CP32 exact owner agreement is fail-closed across wrapper/body aliases and malformed values',()=>{
+ const keys=['clientId','client_id','clienteId','cliente_id'];
+ const samples=[undefined,null,'','client-own',' client-own ','foreign',0,false,1,{},[], 'invalid id'];
+ const priorDeclared=(record,keys)=>[record,record?.body&&typeof record.body==='object'&&!Array.isArray(record.body)?record.body:{}].filter(r=>r&&typeof r==='object'&&!Array.isArray(r)).flatMap(r=>keys.filter(k=>Object.hasOwn(r,k)).map(k=>r[k])).filter(v=>v!==null&&v!==undefined&&v!=='');
+ const priorSafe=value=>{const id=String(value||'').trim();return /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(id)?id:null;};
+ const priorAgreed=values=>!values.length||values.some(v=>typeof v!=='string'||!priorSafe(v)||v!==values[0])?null:priorSafe(values[0]);
+ for(const a of samples)for(const b of samples)for(const key of keys){
+  const record={id:'synthetic',clientId:a,body:{[key]:b}};
+  const owners=priorDeclared(record,keys);
+  assert.equal(internals.clientIdOf(record,'sessions'),priorAgreed(owners));
+  assert.equal(internals.clientIdOf(record,'clients'),priorAgreed([...priorDeclared(record,['id']),...owners]));
+ }
+ const inherited=Object.create({clientId:'client-own'});
+ assert.equal(internals.clientIdOf(inherited,'sessions'),null);
+ const nullProto=Object.assign(Object.create(null),{client_id:'client-own'});
+ assert.equal(internals.clientIdOf({body:nullProto},'sessions'),'client-own');
+ for(const body of [null,[],false,'client-own',0])assert.equal(internals.clientIdOf({clientId:'client-own',body},'sessions'),'client-own');
+});
+
+test('CP32 visibility conflicts never disclose synthetic private records',()=>{
+ const user={role:'client',clientId:'client-own'};
+ const own={id:'own',clientId:'client-own',status:'published',visibleToClient:true};
+ const denied=[
+  {...own,id:'foreign',body:{cliente_id:'foreign'}},
+  {...own,id:'conflicting-status',body:{estado:'draft'}},
+  {...own,id:'false',body:{visible_to_client:false}},
+  {...own,id:'zero',body:{client_visible:0}},
+  {...own,id:'invalid',body:{published_to_client:{}}},
+ ];
+ const projected=projectCollectionsForRole({trainingCycles:[own,...denied]},user);
+ assert.deepEqual(projected.trainingCycles.map(r=>r.id),['own']);
+ assertClientProjectionSafe(projected,user);
+});
