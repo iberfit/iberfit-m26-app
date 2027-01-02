@@ -445,8 +445,8 @@
       "files": [
         {
           "bundle_path": "index.ts",
-          "repository_path": "supabase/functions/iberfit-webauthn-v1/index.ts",
-          "kind": "canonical",
+          "repository_path": "scripts/ops/m44_legacy_edge_source/iberfit-webauthn-v1-prod-20261231/index.ts",
+          "kind": "archived_exact",
           "sha256": "c68dd04f6d3ad84369dc8323e28be349ea294070b2182fc9ed2d3db6afcab0f7",
           "git_blob_sha1": "8b5d6561bc171f59346ae68bcb1d3c2467038154"
         }

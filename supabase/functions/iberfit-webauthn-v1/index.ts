@@ -7,7 +7,7 @@ import {
 } from 'npm:@simplewebauthn/server@13.3.3';
 
 const RP_NAME='IBERFIT';
-const FUNCTION_VERSION='rc74-webauthn-multihost-rp-v4';
+const FUNCTION_VERSION='rc74-webauthn-multihost-rp-v5';
 const CHALLENGE_TTL_MS=5*60*1000;
 const ASSURANCE_TTL_MS=12*60*60*1000;
 const MAX_BODY_CHARS=600_000;
@@ -22,7 +22,7 @@ const ORIGIN_RP_IDS=Object.freeze({
 
 function requestContext(req){
   const origin=String(req.headers.get('origin')||'').trim().toLowerCase();
-  const rpID=ORIGIN_RP_IDS[origin];
+  const rpID=Object.hasOwn(ORIGIN_RP_IDS,origin)?ORIGIN_RP_IDS[origin]:null;
   return rpID?Object.freeze({origin,rpID}):null;
 }
 function jsonKey(envName,legacyName){
@@ -48,7 +48,7 @@ function corsHeaders(origin=''){
     'vary':'Origin',
     'x-content-type-options':'nosniff',
   };
-  if(ORIGIN_RP_IDS[origin])headers['access-control-allow-origin']=origin;
+  if(Object.hasOwn(ORIGIN_RP_IDS,origin))headers['access-control-allow-origin']=origin;
   return Object.freeze(headers);
 }
 function response(status,body,origin=''){
@@ -225,9 +225,16 @@ async function main(req){
     const counter=Number(stored.counter);if(!Number.isSafeInteger(counter)||counter<0)throw new Error('M26_WEBAUTHN_COUNTER_INVALID');
     let verification;try{verification=await verifyAuthenticationResponse({response:credential,expectedChallenge,expectedOrigin:origin,expectedRPID:rpID,requireUserVerification:true,credential:{id:String(stored.credential_id),publicKey:base64UrlToBytes(stored.public_key_b64),counter,transports:normalizedTransports(stored.transports)}});}catch{return fail(400,'M26_WEBAUTHN_AUTHENTICATION_VERIFICATION_FAILED',origin);}
     if(!verification?.verified)return fail(400,'M26_WEBAUTHN_AUTHENTICATION_NOT_VERIFIED',origin);
-    const newCounter=Number(verification.authenticationInfo?.newCounter??counter);if(!Number.isSafeInteger(newCounter)||newCounter<0)throw new Error('M26_WEBAUTHN_COUNTER_INVALID');
-    const {error:updateError}=await admin.from('iberfit_webauthn_credentials_v1').update({counter:newCounter,last_used_at:new Date().toISOString()}).eq('user_id',user.id).eq('rp_id',rpID).eq('credential_id',credential.id).eq('counter',counter);
+    const newCounter=verification.authenticationInfo?.newCounter;if(typeof newCounter!=='number'||!Number.isSafeInteger(newCounter)||newCounter<0)throw new Error('M26_WEBAUTHN_COUNTER_INVALID');
+    // A successful HTTP status alone does not prove the compare-and-set matched.
+    // Concurrent counter changes and credential revocation must not issue assurance.
+    if(newCounter<counter||(counter>0&&newCounter===counter))return fail(409,'M26_WEBAUTHN_COUNTER_STALE',origin);
+    const {data:updated,error:updateError}=await admin.from('iberfit_webauthn_credentials_v1')
+      .update({counter:newCounter,last_used_at:new Date().toISOString()})
+      .eq('user_id',user.id).eq('rp_id',rpID).eq('credential_id',credential.id)
+      .eq('counter',counter).is('revoked_at',null).select('credential_id').maybeSingle();
     if(updateError)throw new Error('M26_WEBAUTHN_COUNTER_UPDATE_FAILED');
+    if(updated?.credential_id!==credential.id)return fail(409,'M26_WEBAUTHN_CREDENTIAL_CHANGED_RETRY',origin);
     const expiresAt=await writeAssurance(admin,{userId:user.id,sessionId,credentialId:credential.id});
     return response(200,{ok:true,verified:true,user:{id:user.id,email:user.email},privilegedRole,rpID,expiresAt,version:FUNCTION_VERSION},origin);
   }

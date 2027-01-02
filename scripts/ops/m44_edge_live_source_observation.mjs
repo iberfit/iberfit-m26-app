@@ -52,6 +52,7 @@ function expectedPath(slug,f){
  if(f.kind==='historical'&&slug==='iberfit-client-onboarding-v1'&&f.bundle_path==='index.ts')return 'scripts/ops/m44_legacy_edge_source/iberfit-client-onboarding-v1-prod-20261016.ts';
  if(f.kind==='materialized'&&slug==='iberfit-evolution-report-emission-v1'&&f.bundle_path==='report-trend-contract.js')return 'src/m26/workflows/report-trend-contract.js';
  if(f.kind==='archived_exact'&&slug==='iberfit-catalog-admin'&&f.bundle_path==='deno.json')return 'scripts/ops/m44_legacy_edge_source/iberfit-catalog-admin-prod-20261231/deno.json';
+ if(f.kind==='archived_exact'&&slug==='iberfit-webauthn-v1'&&f.bundle_path==='index.ts')return 'scripts/ops/m44_legacy_edge_source/iberfit-webauthn-v1-prod-20261231/index.ts';
  fail('SOURCE_KIND');
 }
 export function validateObservation(m,expected=loadInventory()){

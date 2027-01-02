@@ -183,6 +183,9 @@ on:
       - 'scripts/ops/m44_vault_isolated_key_recovery.mjs'
       - 'scripts/ops/m44_edge_recovery_staging.mjs'
       - 'tests/m44_edge_recovery_staging.test.mjs'
+      - 'tests/m44_webauthn_edge_concurrency.test.mjs'
+      - 'supabase/functions/iberfit-webauthn-v1/index.ts'
+      - 'scripts/ops/m44_legacy_edge_source/iberfit-webauthn-v1-prod-20261231/index.ts'
       - 'scripts/ops/m44_synthetic_role_session_recovery.sh'
       - 'tests/m44_synthetic_role_session_recovery.test.mjs'
       - 'scripts/ops/m44_vault_isolated_key_recovery.sh'
@@ -244,6 +247,9 @@ on:
       - 'scripts/ops/m44_vault_isolated_key_recovery.mjs'
       - 'scripts/ops/m44_edge_recovery_staging.mjs'
       - 'tests/m44_edge_recovery_staging.test.mjs'
+      - 'tests/m44_webauthn_edge_concurrency.test.mjs'
+      - 'supabase/functions/iberfit-webauthn-v1/index.ts'
+      - 'scripts/ops/m44_legacy_edge_source/iberfit-webauthn-v1-prod-20261231/index.ts'
       - 'scripts/ops/m44_synthetic_role_session_recovery.sh'
       - 'tests/m44_synthetic_role_session_recovery.test.mjs'
       - 'scripts/ops/m44_vault_isolated_key_recovery.sh'
@@ -411,6 +417,7 @@ jobs:
             tests/m44_recovery_scope_summary.test.mjs \
             tests/m44_edge_live_source_observation.test.mjs \
             tests/m44_edge_recovery_staging.test.mjs \
+            tests/m44_webauthn_edge_concurrency.test.mjs \
             tests/m44_synthetic_role_session_recovery.test.mjs \
             tests/m44_vault_root_key_archive.test.mjs \
             tests/m44_vault_isolated_key_recovery.test.mjs \

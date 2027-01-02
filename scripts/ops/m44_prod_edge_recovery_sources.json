@@ -119,9 +119,9 @@
       "slug": "iberfit-webauthn-v1",
       "verify_jwt": true,
       "live_bundle_sha256": "05300cf2a65a24fc4476b76f13ffbe7591a00cd235fbf53e4a22e0f63ae6d641",
-      "source_path": "supabase/functions/iberfit-webauthn-v1/index.ts",
+      "source_path": "scripts/ops/m44_legacy_edge_source/iberfit-webauthn-v1-prod-20261231/index.ts",
       "source_git_blob_sha1": "8b5d6561bc171f59346ae68bcb1d3c2467038154",
-      "source_state": "canonical"
+      "source_state": "canonical_live_snapshot_pending_release"
     },
     {
       "slug": "noop",

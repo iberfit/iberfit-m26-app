@@ -48,6 +48,7 @@ export function loadInventory(file=INVENTORY){
     }else if(x.source_state==='canonical_live_snapshot_pending_release'){
       const exactArchives={
         'iberfit-admin-client-invite-v1':'scripts/ops/m44_legacy_edge_source/iberfit-admin-client-invite-v1-prod-20261119/index.ts',
+        'iberfit-webauthn-v1':'scripts/ops/m44_legacy_edge_source/iberfit-webauthn-v1-prod-20261231/index.ts',
         'iberfit-evolution-report-emission-v1':'scripts/ops/m44_legacy_edge_source/iberfit-evolution-report-emission-v1-prod-20261115/index.ts',
         'iberfit-iri-report-emission-v1':'scripts/ops/m44_legacy_edge_source/iberfit-iri-report-emission-v1-prod-20261115/index.ts',
       };
