@@ -50,9 +50,9 @@ test('Fix Sonar reliability issues in the actual changed code paths',()=>{
  assert.equal((projection.match(/\.sort\(\(a,b\)=>a\.localeCompare\(b\)\)/gu)||[]).length,2);
 });
 
-// Runtime and vendored contracts remain measured. The five exact rollback
+// Runtime and vendored contracts remain measured. The exact rollback
 // bytes are independently verified by the M44 recovery provenance contract.
-test('M44 CPD policy covers only the five verified production archives, never their live counterparts',async()=>{
+test('M44 CPD policy covers only the verified production archives, never their live counterparts',async()=>{
  const {loadInventory,validateLocalSources,AUXILIARY_SOURCES}=await import('../scripts/ops/m44_edge_source_recovery_contract.mjs');
  const inventory=loadInventory();
  const pinned=inventory.sources.filter(s=>s.source_state==='canonical_live_snapshot_pending_release').map(s=>s.source_path).concat(AUXILIARY_SOURCES.map(s=>s.path));
