@@ -201,7 +201,7 @@ test('isolated signup uses DNS-valid synthetic recipient with no external delive
  assert.doesNotMatch(probe,/console\.log\(reply\)|console\.error\(reply\)/);
 });
 
-const {generateKeyPairSync,sign}=await import('node:crypto');
+const {generateKeyPairSync,sign,randomUUID}=await import('node:crypto');
 const {verifySignature,assertRefreshDenied,verifySessionLifecycle}=await import('../scripts/ops/m44_isolated_auth_roundtrip.mjs');
 const user='b0024d00-0000-4000-8000-000000000001';
 const session='b0024d00-0000-4000-8000-000000000002';
@@ -253,11 +253,11 @@ function lifecycle(options={}){
  return {request,seen};
 }
 test('session lifecycle binds current user, rotates refresh token and verifies both tokens revoked',async()=>{
- const f=lifecycle();assert.equal(await verifySessionLifecycle({email:'fixture',password:'fixture'},f.request),true);
+ const f=lifecycle();assert.equal(await verifySessionLifecycle({email:'fixture',password:randomUUID()},f.request),true);
  assert.deepEqual(f.seen,['next','initial']);
  for(const [options,code] of [[{sessionMismatch:true},'JWT_IDENTITY_INVALID'],[{noRotation:true},'NEW_SESSION_REFRESH_INVALID'],
   [{userMismatch:true},'SESSION_USER_MISMATCH'],[{replayStatus:500},'REVOKED_REFRESH_NOT_PROVEN'],[{replayStatus:200},'REVOKED_REFRESH_ACCEPTED']]){
-  await assert.rejects(verifySessionLifecycle({email:'fixture',password:'fixture'},lifecycle(options).request),new RegExp(code));
+  await assert.rejects(verifySessionLifecycle({email:'fixture',password:randomUUID()},lifecycle(options).request),new RegExp(code));
  }
 });
 
@@ -272,7 +272,10 @@ test('real HTTP fixture is PR-only, uses isolated fresh synthetic data and owns 
  assert.match(fixture,/docker network create --internal/);
  assert.match(fixture,/docker port "\$id"/);
  assert.match(fixture,/GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED=true/);
- assert.match(fixture,/postgres:17-alpine/);
+ assert.match(fixture,/supabase\/postgres:17\.6\.1\.147/);
+ assert.match(fixture,/M44_SYNTHETIC_AUTH_HTTP_NATIVE_PG17_LAYOUT_VERIFIED/);
+ assert.match(fixture,/M44_SYNTHETIC_AUTH_HTTP_PRIVATE_CAUSE_/);
+ assert.doesNotMatch(fixture,/cat .*auth-private\.log|tee .*auth-private\.log/);
  assert.match(fixture,/supabase\/gotrue:v2\.198\.0/);
  assert.match(fixture,/MP_SMTP_REQUIRE_STARTTLS=true/);
  assert.match(fixture,/timeout 150s docker wait/);
