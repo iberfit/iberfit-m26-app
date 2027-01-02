@@ -29,6 +29,9 @@ function snapshot(v){
  out.sort((a,b)=>key(a[0],a[1]).localeCompare(key(b[0],b[1]),'en'));
  return out;
 }
+export function validateStorageMetadataSnapshot(value){
+ return snapshot(value).length;
+}
 function manifestCheck(manifest,rows){
  if(manifest?.schema!=='iberfit.storage.backup.v1'||manifest.project!==REF||
   !Array.isArray(manifest.objects)||manifest.objects.length!==rows.length)

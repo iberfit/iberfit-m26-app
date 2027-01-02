@@ -1,0 +1,49 @@
+# Foundation 1000 — CP21 private ciphertext custody
+
+Parent CP20: `80ede34e5036212d71c9ef07bb25a1bf224f8223`. Candidate only; no release, no merge, no data writes.
+
+## Evidence and decisions
+
+The operator reported CP20 custody configuration ready: OAuth renewal, private Drive destination ancestry and four protected GitHub environment secrets. Auto-custody was not activated. The GitHub repository is public. Existing one-day ciphertext artifacts are encrypted, not private access-controlled storage. Never create a new public ciphertext artifact solely to validate the Drive setup.
+
+- Separate strict v2 certified and pending policies. Unknown/missing/legacy status is not managed; legacy and pending files are preserved outside the rotation plan. Missing certification is append-only. Existing same-run certified identity is immutable on a pending retry; pending promotion requires affirmative backend proof and exact run, SHA, digest, timestamp and bytes. Never claim unrelated matching bytes. Recheck revisions and survivor bytes.
+- Report byte custody independently of backend RLS/rollback. Platform recovery remains false.
+- Windows operator path: use local DPAPI credential in memory only; create a small, explicitly synthetic AES-256-GCM test object in the exact owner-only folder; download, hash, decrypt and recheck privacy/ancestry/revision. The test object remains non-managed and is not a production archive. Optionally import an already-published fresh exact-source ciphertext after verifying the same workflow attempt and successful restore/publication steps; no dispatch or rotation. No secret is printed, copied to a file or sent to GitHub.
+- New explicit protected Canary manual `private_only=true` input: after real isolated DB/Storage restore, wrap only the existing IBF ciphertext deterministically, validate the wrapper, upload directly to owner-only Drive, verify independent readback and retain append-only. If custody fails, fail the workflow. This mode suppresses GitHub ciphertext publication even on failure; it cannot satisfy the current release proof, which requires its own artifact and job evidence. Regular release path remains unchanged, including its existing one-day ciphertext exposure; migration of that release proof to private-only custody is not yet certified.
+- Manual private-only mode requires branch protection, exact repository/ref and dispatch, plus all four credentials; no production credentials in the transfer process. Always distinct from full platform, RTO/RPO or production recovery certification.
+
+## Validation
+
+Local Node recovery regression: 309 passing, zero failures (synthetic/contract tests; no real data accessed). Actual private Drive readback is pending operator execution. CI must be run on the draft revision; no protected credentials or production access on draft. Do not enable automatic rotation until a real private archive and isolated recovery are certified.
+
+## Subsequent gates
+
+1. Operator live synthetic Drive proof and existing-ciphertext lookup, without creating fresh publicly accessible ciphertext.
+2. Review and integrate protected private-only input; run actual direct private custody from Canary only after authorized release integration, then independently recover exact bytes and run the Foundation full restored authority rehearsal.
+3. Reconcile actual backend catalog/ledger drift; certify user, role, ACL/RLS, rollback, Storage and scoped Auth/Vault/Edge before claiming broader recovery.
+4. Migrate release evidence away from public ciphertext without weakening existing promotion checks. Verify disaster RTO/RPO and repeat offsite recovery with separately escrowed key; then consider retention automation.
+
+## CP21 continuation — protected synthetic proof and capacity/rotation separation (2027-01-01)
+
+Baseline CP21 `390b2154fb59359dccc0ee692103aaf9a16ee46f` verified as the draft PR #1594 head, 13 executable workflows SUCCESS, Admin Matrix SKIPPED, Canary Policy FAILURE while draft. Canary base remains `e58ac5f460edfcb0256afbc73489c8f9e04b1d95`. API confirms repository is **public** and default branch is not Canary. Do not publish fresh real ciphertext merely to test custody, promote the draft, or activate either custody or rotation.
+
+Historical protected run 52903990625 / job 163785844249: actual executed output confirms PostgreSQL owner/ACL restoration, 180 Storage object parity, unauthenticated RLS denial and prior U72/U60 recovery; actual failing marker `M44_ISOLATED_BACKEND_DRILL_ACCOUNT_V4_CATALOG_OR_LEDGER_DRIFT` at 04:52:35 UTC, then backend gate exit 75. Current exact classifier now recognizes V4 versus V5. Live read-only canonical SQL (BEGIN READ ONLY / ROLLBACK) on PROD reports v4_catalog=false, v5_catalog=true, v4_ledger=true, v5_absent=false, v5_ledger=true, environment=PRODUCTION, real_data=true, production_blocked=false: independently classified **V5** (current catalog/ledger, not restoration certification). QA reports environment guard correct, V4/V5 catalog and ledger flags false and V5 absent; not evidence of equivalent production lifecycle, no reconciliation/write performed.
+
+- Real upload now verifies owner account, exact private three-folder hierarchy ending at authenticated root, bounded decimal account quota and available bytes before initiating and completing upload; no credentials logged. Upload session URL requires exact HTTPS host/path without userinfo or port. Existing validated object is never replaced.
+- Separate backend certification and rotation. Even affirmative backend result is append-only by default. Explicit independent `IBERFIT_M44_DRIVE_ALLOW_ROTATION=true` plus backend proof is required for a rotation plan; never enable just because CI is green. No variable changed here.
+- Synthetic proof checks capacity and expected protected folder ID, encrypts random bytes with AES-256-GCM, independently downloads and verifies SHA/size/identity/revision, authenticates correct key, rejects wrong key and single-bit tampering, then repeats readback of the exact object without a second upload. Probe objects remain non-managed. This verifies stable replay, not cross-run upload identity. Production archive idempotence remains separately tested.
+- New dedicated protected `VERIFY_PRIVATE_DRIVE_SYNTHETIC_ONLY` dispatch choice in existing M44 workflow. Separate job guarded by exact repo ID, ref, protection, workflow identity/SHA and confirmation; receives only the four existing Drive credentials. Production-backup condition still requires BACKUP_ENCRYPT_AND_VERIFY_PROD. Synthetic job never creates a GitHub artifact, calls Supabase, rotates, or authorizes a release.
+- Windows operator fallback `node scripts/ops/m44_local_append_only_custody.mjs --synthetic-only` consumes the existing DPAPI credential via stdin and exits without querying existing ciphertext, dispatching, exporting, or rotating. No OAuth reconfiguration, no displayed secrets.
+
+Validation: 102/102 focused local tests across Drive, private-only, synthetic workflow context, scope, backend cutover, Vault and offsite proof/readiness; exact source blobs retrieved at baseline and verified, YAML parsed, Bash syntax covered by tests. No Docker service in this execution environment, no protected secret access, no real current Drive upload/readback or restoration evidenced here. Existing artifact-dependent release proof still unchanged; targeted Canary integration requires separate review of push-trigger effects and public ciphertext path. Preserve PR Draft; do not activate automatic custody/rotation or claim CP21 completion before actual protected private-only readback, restored copy and CP12 rehearsal.
+
+## CP21 live-probe drift follow-up
+
+Operator console on exact `454ae5da1d87bb8615184ab6d56e3f91c0ce5f2f` returned `CP21_PROBE_DRIFT`; no live certification marker. That shared error previously conflated folder ID mismatch and version change after readback. Google Drive documents `files.version` as changing even for server-side changes not visible to the user, and `headRevisionId` as the binary content revision. The historical log cannot identify which predicate failed; a transient version change is a plausible cause, not established fact.
+
+- Bind the entire ordered verified private folder ancestry, including root, before upload and around every readback. Distinct diagnostics for folder changes before upload, before readback, and after readback.
+- Require a nonempty binary head revision, the same revision throughout the proof, valid monotonic version, exact original encrypted bytes/SHA/size, private owner-only metadata and unchanged app properties. Privacy, ancestry, revision, checksum, and version regression fail immediately.
+- Permit at most five readbacks of the **one** newly uploaded synthetic object. A transient server version change does not certify anything: require two consecutive readbacks individually stable and sharing the same version and revision. Versions changing between reads reset the pair. Persistent version movement fails as `CP21_PROBE_VERSION_UNSTABLE` rather than accepting uncertainty. No extra upload, delete, rotation, production export or credential setup. Negative AES-GCM tests still mandatory.
+- Regression tests cover transient and persistent version increments, same-byte revision replacement, version regression, privacy change, unavailable revision, same-named ancestor replacement, and inter-read changes. 107/107 focused tests locally; remote CI and new live proof pending. Existing real archive custody/rotation logic intentionally unchanged.
+
+Baseline CI on `454ae5da1d87bb8615184ab6d56e3f91c0ce5f2f`: 13 executable workflows successful; Admin Interaction Matrix skipped; Canary Policy Gate intentionally rejects the draft PR, not a broken custody test. Keep Draft and do not alter the gate to manufacture green.

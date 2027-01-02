@@ -29,7 +29,8 @@ test('challenge persistence permits only canonical IBERFIT origins',()=>{
 test('edge reads, creates, verifies and updates credentials inside the current RP only',()=>{
   const rpFilters=edge.match(/\.eq\('rp_id',rpID\)/gu)||[];
   assert.ok(rpFilters.length>=4,`expected at least four RP filters, found ${rpFilters.length}`);
-  assert.match(edge,/insert\(\{user_id:user\.id,rp_id:rpID,credential_id:/u);
+  assert.match(edge,/finalizeCeremony\(admin,'iberfit_webauthn_finalize_registration_v1',\{\s*p_user:user\.id,p_session:sessionId,p_rp:rpID,p_credential:/u);
+  assert.match(edge,/finalizeCeremony\(admin,'iberfit_webauthn_finalize_authentication_v1',\{\s*p_user:user\.id,p_session:sessionId,p_rp:rpID,p_credential:/u);
   assert.match(edge,/expectedOrigin:origin,expectedRPID:rpID/u);
   assert.doesNotMatch(edge,/rp_id\s*:\s*['"]m26-canary\.iberfit\.cl['"]/u);
 });

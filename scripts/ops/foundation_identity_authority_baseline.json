@@ -1,0 +1,473 @@
+{
+  "version": 1,
+  "observed_on": "2026-12-31",
+  "inventory_sha256": "3507ece4498f09a31ddc61159c580c889c4d1b61351497369ec64888255aabc2",
+  "canonical_canary_migration_sha256": "3f2ad795b1aae6d7feafdeea7afe56cea8351e6337bdf1daf5441056b0c39b18",
+  "production": {
+    "count": 9,
+    "version": 1,
+    "routines": [
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres"
+        ],
+        "sha": "271c99fb0ae249f7ae965a723d37658ff37835c06425f8ba4b9e2bd850ab779f",
+        "args": "",
+        "name": "iberfit_client_id",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": false,
+          "authenticated": true
+        },
+        "schema": "private",
+        "definer": true,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres"
+        ],
+        "sha": "b1c75aea756bac83faebae52f93c975db336fd12d087438363d26896c45c20c6",
+        "args": "",
+        "name": "iberfit_role",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": false,
+          "authenticated": true
+        },
+        "schema": "private",
+        "definer": true,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres"
+        ],
+        "sha": "865148c80061a31fd3db95fb99d54abd3332dc15856e3770373e24df80ac85ac",
+        "args": "target_client uuid",
+        "name": "is_assigned_coach",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": false,
+          "authenticated": true
+        },
+        "schema": "private",
+        "definer": true,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ],
+        "sha": "b3981c22ba818cf789732810959de4acea6cbaa2ea317cd711ad4b0ea517c993",
+        "args": "p_client_id uuid",
+        "name": "iberfit_can_access_client_v26",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": true,
+          "authenticated": true
+        },
+        "schema": "public",
+        "definer": true,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ],
+        "sha": "d58ebff62a70180fc18a83ccd951c944ead1758490d784e3df287023c2fb1a4b",
+        "args": "p_client_id uuid",
+        "name": "iberfit_canary_enabled_v26",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": true,
+          "authenticated": true
+        },
+        "schema": "public",
+        "definer": true,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ],
+        "sha": "7a89c20c22862e87f057bdc98aaa021ccbbe5c6def74ca70017dc15482386d4e",
+        "args": "",
+        "name": "iberfit_client_id",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": true,
+          "authenticated": true
+        },
+        "schema": "public",
+        "definer": false,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ],
+        "sha": "d6dd80d5a0f6dae4f42b09a0367f674d0f3b3389577cfc47687fbf7b360027c2",
+        "args": "",
+        "name": "iberfit_current_role_v26",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": true,
+          "authenticated": true
+        },
+        "schema": "public",
+        "definer": true,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ],
+        "sha": "5a3303a23bd264999dac2335cef44a18a8b185baffe376fea9070c21b6f4a608",
+        "args": "",
+        "name": "iberfit_role",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": true,
+          "authenticated": true
+        },
+        "schema": "public",
+        "definer": false,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ],
+        "sha": "c40fc70fcee909fa4fd3effa24fabaa680a53eeca917da47085ac68e20446cf1",
+        "args": "target_client uuid",
+        "name": "is_assigned_coach",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": true,
+          "authenticated": true
+        },
+        "schema": "public",
+        "definer": false,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      }
+    ]
+  },
+  "qa": {
+    "count": 9,
+    "version": 1,
+    "routines": [
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres"
+        ],
+        "sha": "7654bbe92744940977d5925e1cf29919dd0265edf5ca517924ddc15f5bca9f34",
+        "args": "",
+        "name": "iberfit_client_id",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": false,
+          "authenticated": true
+        },
+        "schema": "private",
+        "definer": true,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres"
+        ],
+        "sha": "b1c75aea756bac83faebae52f93c975db336fd12d087438363d26896c45c20c6",
+        "args": "",
+        "name": "iberfit_role",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": false,
+          "authenticated": true
+        },
+        "schema": "private",
+        "definer": true,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres"
+        ],
+        "sha": "f61f0baa864efc77c17cf068aa9813396f5a0ecbe1de4a2407e97d8d9e30d85c",
+        "args": "target_client uuid",
+        "name": "is_assigned_coach",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": false,
+          "authenticated": true
+        },
+        "schema": "private",
+        "definer": true,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ],
+        "sha": "b3981c22ba818cf789732810959de4acea6cbaa2ea317cd711ad4b0ea517c993",
+        "args": "p_client_id uuid",
+        "name": "iberfit_can_access_client_v26",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": true,
+          "authenticated": true
+        },
+        "schema": "public",
+        "definer": true,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ],
+        "sha": "63f9ee3b08b98400897f27669eb9ca60c6cdc8137e6992538c26d790c3c738b8",
+        "args": "p_client_id uuid",
+        "name": "iberfit_canary_enabled_v26",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": true,
+          "authenticated": true
+        },
+        "schema": "public",
+        "definer": true,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ],
+        "sha": "7a89c20c22862e87f057bdc98aaa021ccbbe5c6def74ca70017dc15482386d4e",
+        "args": "",
+        "name": "iberfit_client_id",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": true,
+          "authenticated": true
+        },
+        "schema": "public",
+        "definer": false,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ],
+        "sha": "d6dd80d5a0f6dae4f42b09a0367f674d0f3b3389577cfc47687fbf7b360027c2",
+        "args": "",
+        "name": "iberfit_current_role_v26",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": true,
+          "authenticated": true
+        },
+        "schema": "public",
+        "definer": true,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ],
+        "sha": "5a3303a23bd264999dac2335cef44a18a8b185baffe376fea9070c21b6f4a608",
+        "args": "",
+        "name": "iberfit_role",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": true,
+          "authenticated": true
+        },
+        "schema": "public",
+        "definer": false,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      },
+      {
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ],
+        "sha": "c40fc70fcee909fa4fd3effa24fabaa680a53eeca917da47085ac68e20446cf1",
+        "args": "target_client uuid",
+        "name": "is_assigned_coach",
+        "owner": "postgres",
+        "grants": {
+          "anon": false,
+          "service_role": true,
+          "authenticated": true
+        },
+        "schema": "public",
+        "definer": false,
+        "volatility": "s",
+        "configuration": [
+          "search_path=\"\""
+        ]
+      }
+    ]
+  },
+  "sources": [
+    {
+      "schema": "private",
+      "name": "iberfit_client_id",
+      "args": "",
+      "production": "CREATE OR REPLACE FUNCTION private.iberfit_client_id()\n RETURNS uuid\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select coalesce(\n    nullif(auth.jwt() -> 'app_metadata' ->> 'iberfit_client_id', '')::uuid,\n    (select p.client_id from public.user_profiles p where p.user_id = auth.uid())\n  )\n$function$\n",
+      "qa": "CREATE OR REPLACE FUNCTION private.iberfit_client_id()\n RETURNS uuid\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select p.client_id\n  from public.user_profiles p\n  where p.user_id = auth.uid()\n  limit 1\n$function$\n"
+    },
+    {
+      "schema": "private",
+      "name": "iberfit_role",
+      "args": "",
+      "production": "CREATE OR REPLACE FUNCTION private.iberfit_role()\n RETURNS iberfit_role\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select p.role\n  from public.user_profiles p\n  where p.user_id = auth.uid()\n  limit 1\n$function$\n",
+      "qa": "CREATE OR REPLACE FUNCTION private.iberfit_role()\n RETURNS iberfit_role\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select p.role\n  from public.user_profiles p\n  where p.user_id = auth.uid()\n  limit 1\n$function$\n"
+    },
+    {
+      "schema": "private",
+      "name": "is_assigned_coach",
+      "args": "target_client uuid",
+      "production": "CREATE OR REPLACE FUNCTION private.is_assigned_coach(target_client uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select private.iberfit_role() = 'admin'\n    or (\n      private.iberfit_role() = 'coach'\n      and (\n        target_client::text in (\n          select jsonb_array_elements_text(coalesce(auth.jwt() -> 'app_metadata' -> 'iberfit_client_ids', '[]'::jsonb))\n        )\n        or exists (\n          select 1 from public.client_assignments a\n          where a.client_id = target_client and a.coach_user_id = auth.uid() and a.active\n        )\n      )\n    )\n$function$\n",
+      "qa": "CREATE OR REPLACE FUNCTION private.is_assigned_coach(target_client uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select coalesce(private.iberfit_role() = 'admin'::public.iberfit_role, false)\n    or (\n      coalesce(private.iberfit_role() = 'coach'::public.iberfit_role, false)\n      and exists (\n        select 1\n        from public.client_assignments a\n        where a.client_id = target_client\n          and a.coach_user_id = auth.uid()\n          and a.active\n      )\n    )\n$function$\n"
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_can_access_client_v26",
+      "args": "p_client_id uuid",
+      "production": "CREATE OR REPLACE FUNCTION public.iberfit_can_access_client_v26(p_client_id uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_role text;\nBEGIN\n  IF auth.uid() IS NULL THEN\n    RETURN false;\n  END IF;\n\n  v_role:=public.iberfit_current_role_v26();\n\n  IF v_role='admin' THEN\n    RETURN true;\n  ELSIF v_role='coach' THEN\n    RETURN EXISTS (\n      SELECT 1\n      FROM public.client_assignments a\n      WHERE a.client_id=p_client_id\n        AND a.coach_user_id=auth.uid()\n        AND a.active\n    );\n  ELSIF v_role='cliente' THEN\n    RETURN public.iberfit_client_id()=p_client_id;\n  END IF;\n\n  RETURN false;\nEND\n$function$\n",
+      "qa": "CREATE OR REPLACE FUNCTION public.iberfit_can_access_client_v26(p_client_id uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_role text;\nBEGIN\n  IF auth.uid() IS NULL THEN\n    RETURN false;\n  END IF;\n\n  v_role:=public.iberfit_current_role_v26();\n\n  IF v_role='admin' THEN\n    RETURN true;\n  ELSIF v_role='coach' THEN\n    RETURN EXISTS (\n      SELECT 1\n      FROM public.client_assignments a\n      WHERE a.client_id=p_client_id\n        AND a.coach_user_id=auth.uid()\n        AND a.active\n    );\n  ELSIF v_role='cliente' THEN\n    RETURN public.iberfit_client_id()=p_client_id;\n  END IF;\n\n  RETURN false;\nEND\n$function$\n"
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_canary_enabled_v26",
+      "args": "p_client_id uuid",
+      "production": "CREATE OR REPLACE FUNCTION public.iberfit_canary_enabled_v26(p_client_id uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\r\n  select exists(\r\n    select 1 from public.m26_canary_clients_v26 c\r\n    where c.client_id=p_client_id and c.active=true\r\n  )\r\n$function$\n",
+      "qa": "CREATE OR REPLACE FUNCTION public.iberfit_canary_enabled_v26(p_client_id uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n  select coalesce(\n    p_client_id is not null\n    and public.iberfit_can_access_client_v26(p_client_id)\n    and exists(\n      select 1\n      from public.m26_canary_clients_v26 c\n      where c.client_id=p_client_id\n        and c.active=true\n    ),\n    false\n  )\n$function$\n"
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_client_id",
+      "args": "",
+      "production": "CREATE OR REPLACE FUNCTION public.iberfit_client_id()\n RETURNS uuid\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$ select private.iberfit_client_id() $function$\n",
+      "qa": "CREATE OR REPLACE FUNCTION public.iberfit_client_id()\n RETURNS uuid\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$ select private.iberfit_client_id() $function$\n"
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_current_role_v26",
+      "args": "",
+      "production": "CREATE OR REPLACE FUNCTION public.iberfit_current_role_v26()\n RETURNS text\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_role text;\nBEGIN\n  v_role:=public.iberfit_role()::text;\n  RETURN CASE v_role\n    WHEN 'client' THEN 'cliente'\n    ELSE coalesce(v_role,'sin_rol')\n  END;\nEND\n$function$\n",
+      "qa": "CREATE OR REPLACE FUNCTION public.iberfit_current_role_v26()\n RETURNS text\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_role text;\nBEGIN\n  v_role:=public.iberfit_role()::text;\n  RETURN CASE v_role\n    WHEN 'client' THEN 'cliente'\n    ELSE coalesce(v_role,'sin_rol')\n  END;\nEND\n$function$\n"
+    },
+    {
+      "schema": "public",
+      "name": "iberfit_role",
+      "args": "",
+      "production": "CREATE OR REPLACE FUNCTION public.iberfit_role()\n RETURNS iberfit_role\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$ select private.iberfit_role() $function$\n",
+      "qa": "CREATE OR REPLACE FUNCTION public.iberfit_role()\n RETURNS iberfit_role\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$ select private.iberfit_role() $function$\n"
+    },
+    {
+      "schema": "public",
+      "name": "is_assigned_coach",
+      "args": "target_client uuid",
+      "production": "CREATE OR REPLACE FUNCTION public.is_assigned_coach(target_client uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$ select private.is_assigned_coach(target_client) $function$\n",
+      "qa": "CREATE OR REPLACE FUNCTION public.is_assigned_coach(target_client uuid)\n RETURNS boolean\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$ select private.is_assigned_coach(target_client) $function$\n"
+    }
+  ]
+}

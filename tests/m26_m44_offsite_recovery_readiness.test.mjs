@@ -29,6 +29,7 @@ const requiredSteps=[
   'Encrypt authenticated recovery archive before any upload',
   'Reopen ciphertext and verify restored Storage bytes in isolated workspace',
   'Publish verified encrypted archive for immediate private-drive transfer',
+  'Fail closed on real backend RLS or rollback after preserving backup',
   'Remove all temporary plaintext and ciphertext from runner',
 ].map((name)=>({name,status:'completed',conclusion:'success'}));
 
@@ -207,4 +208,64 @@ test('rejects old mismatched or impossible attempts even when later success exis
     x.jobs.total_count=4;
     assert.throws(()=>evaluateM44OffsiteRecovery(x.run,x.jobs,x.artifacts,{nowMs:NOW}));
   }
+});
+
+const BACKEND_GATE='Fail closed on real backend RLS or rollback after preserving backup';
+for(const conclusion of ['missing','skipped','cancelled','failure']){
+  test('independent proof rejects backend RLS/rollback gate '+conclusion,()=>{
+    const x=fixture();
+    const prod=x.jobs.jobs.find(j=>j.name==='m44-prod-db-storage-encrypted-backup-and-restore');
+    if(conclusion==='missing'){
+      prod.steps=prod.steps.filter(step=>step.name!==BACKEND_GATE);
+    }else{
+      prod.steps.find(step=>step.name===BACKEND_GATE).conclusion=conclusion;
+    }
+    assert.throws(
+      ()=>evaluateM44OffsiteRecovery(x.run,x.jobs,x.artifacts,{nowMs:NOW}),
+      {message:'M44_OFFSITE_REQUIRED_STEP_NOT_SUCCESS:'+BACKEND_GATE},
+    );
+  });
+}
+for(const order of ['success-first','failure-first','both-success']){
+  test('independent proof rejects duplicate backend RLS/rollback gate '+order,()=>{
+    const x=fixture();
+    const prod=x.jobs.jobs.find(j=>j.name==='m44-prod-db-storage-encrypted-backup-and-restore');
+    const gate=prod.steps.find(step=>step.name===BACKEND_GATE);
+    const duplicate={...gate,conclusion:order==='both-success'?'success':'failure'};
+    if(order==='failure-first')prod.steps.unshift(duplicate);
+    else prod.steps.push(duplicate);
+    assert.throws(
+      ()=>evaluateM44OffsiteRecovery(x.run,x.jobs,x.artifacts,{nowMs:NOW}),
+      {message:'M44_OFFSITE_DUPLICATE_REQUIRED_STEP:'+BACKEND_GATE},
+    );
+  });
+}
+
+test('real step chronology bounds DB snapshot age; publication is not RPO and restore step is not operational RTO',()=>{
+ const x=fixture();const p=x.jobs.jobs[2];
+ const times=[
+ ['00:22:53','00:22:53'],['00:22:53','00:23:40'],['00:23:40','00:23:42'],
+ ['00:23:42','00:24:40'],['00:24:42','00:24:44'],['00:24:44','00:24:45'],['00:24:45','00:24:47'],
+ ];
+ p.steps=p.steps.map((step,i)=>({...step,started_at:'2026-10-17T'+times[i][0]+'Z',completed_at:'2026-10-17T'+times[i][1]+'Z'}));
+ const measured=evaluateM44OffsiteRecovery(x.run,x.jobs,x.artifacts,{nowMs:NOW}).recoveryTiming;
+ assert.deepEqual(measured,{timingObserved:true,jobDurationSeconds:114,sourceExportDurationSeconds:47,
+  archiveEncryptionDurationSeconds:2,isolatedRestoreAndSubproofsDurationSeconds:58,artifactPublishDurationSeconds:2,
+  databaseSnapshotAgeAtPublicationLowerBoundSeconds:64,databaseSnapshotAgeAtPublicationUpperBoundSeconds:111,
+  databaseSnapshotAgeAtObservationUpperBoundSeconds:2827,operationalRtoCertified:false,
+  operationalRpoCertified:false,atomicDatabaseStorageRecoveryPointCertified:false});
+ for(const mutate of [
+  y=>delete y.jobs.jobs[2].steps[1].started_at,
+  y=>y.jobs.jobs[2].steps[1].completed_at='2026-10-17T00:24:00Z',
+  y=>y.jobs.jobs[2].steps[4].started_at='2026-10-17T00:24:45Z',
+  y=>y.artifacts.artifacts[0].created_at='2026-10-17T00:24:41Z',
+  y=>y.jobs.jobs[2].steps[2].started_at='2026-10-17T00:21:00Z',
+ ]){
+  const y=structuredClone(x);mutate(y);
+  const r=evaluateM44OffsiteRecovery(y.run,y.jobs,y.artifacts,{nowMs:NOW});
+  assert.equal(r.restoreTestVerified,true);assert.equal(r.recoveryTiming.timingObserved,false);
+  assert.equal(r.recoveryTiming.operationalRpoCertified,false);
+ }
+ const previous=fixture();
+ assert.equal(evaluateM44OffsiteRecovery(previous.run,previous.jobs,previous.artifacts,{nowMs:NOW}).recoveryTiming.timingObserved,false);
 });

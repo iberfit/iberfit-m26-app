@@ -8,7 +8,6 @@ const ROLE_ALIASES=Object.freeze({admin:'admin',administrador:'admin',administra
 const ALWAYS_PRIVATE_FOR_CLIENT=new Set(['privateNotes','coachAvailability','intelligenceRuns','domainEvents','wearableSyncRuns']);
 const PUBLICATION_SCOPED=new Set(['reports','trainingCycles','sessions']);
 const PUBLIC_STATUSES=new Set(['publicado','publicada','published','disponible','en_curso','activo','active','habilitado','enabled','completado','completada','completed']);
-const PRIVATE_STATUSES=new Set(['borrador','draft','pendiente','pending','en_revision','en revisión','review','validado','validada','aprobado','aprobada','approved','retirado','retirada','withdrawn','archivado','archivada','archived','anulado','anulada','cancelled']);
 const SAFE_ID=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 const SENSITIVE_CLIENT_KEYS=new Set(['body','raw','privatenote','privatenotes','coachnote','coachnotes','internalnote','internalnotes','internalcomment','audit','auditlog','command','commandpayload','cost','price','margin','token','accesstoken','refreshtoken','oauthtoken','secret','secrets','password','credential','credentials','apikey','authorization','prototype','constructor','proto']);
 const MAX_NESTED_DEPTH=6;
@@ -16,17 +15,59 @@ const MAX_NESTED_ARRAY=1000;
 const MAX_NESTED_KEYS=120;
 const MAX_NESTED_STRING=5000;
 
-function roleOf(user){return ROLE_ALIASES[String(user?.role||'').trim().toLowerCase()]||null;}
+function canonicalRole(value){
+ const key=typeof value==='string'?value.trim().toLowerCase():'';
+ return Object.hasOwn(ROLE_ALIASES,key)?ROLE_ALIASES[key]:null;
+}
+function roleOf(user){return user&&Object.hasOwn(user,'role')?canonicalRole(user.role):null;}
+function requiredRole(user){const role=roleOf(user);if(!role)throw new Error('M26_IDENTITY_REQUIRED');return role;}
 function safeId(value){const id=String(value||'').trim();return SAFE_ID.test(id)?id:null;}
 function bodyOf(record){return record?.body&&typeof record.body==='object'&&!Array.isArray(record.body)?record.body:{};}
 function field(record,...keys){const body=bodyOf(record);for(const key of keys){const value=record?.[key]??body?.[key];if(value!==undefined&&value!==null&&value!=='')return value;}return null;}
-function clientIdOf(record,key){if(key==='clients')return safeId(record?.id);return safeId(field(record,'clientId','client_id','clienteId','cliente_id')||(key==='clientProfiles'?record?.id:null));}
+const CLIENT_OWNER_KEYS=['clientId','client_id','clienteId','cliente_id'];
+function agreedId(values){
+ const first=values[0];
+ if(!values.length||typeof first!=='string')return null;
+ const id=safeId(first);
+ if(!id)return null;
+ // Exact raw agreement is still required; validate the identical ID once.
+ for(let i=1;i<values.length;i++)if(values[i]!==first)return null;
+ return id;
+}
+function clientIdentityId(user){return agreedId(CLIENT_OWNER_KEYS.filter(k=>Object.hasOwn(user||{},k)).map(k=>user[k]).filter(v=>v!==null&&v!==undefined&&v!==''));}
+function clientIdOf(record,key){
+ const owners=cycleDeclared(record,CLIENT_OWNER_KEYS);
+ if(key==='clients')return safeId(record?.id)?agreedId([...cycleDeclared(record,['id']),...owners]):null;
+ if(owners.length)return agreedId(owners);
+ return key==='clientProfiles'&&safeId(record?.id)?agreedId(cycleDeclared(record,['id'])):null;
+}
 function booleanField(record,...keys){const value=field(record,...keys);if(value===null)return null;if(typeof value==='boolean')return value;const text=String(value).trim().toLowerCase();if(['true','1','sí','si','yes'].includes(text))return true;if(['false','0','no'].includes(text))return false;return null;}
-function statusOf(record){return String(field(record,'status','estado')||'').trim().toLowerCase();}
-function isVisiblePublication(record){const explicit=booleanField(record,'visibleToClient','visible_to_client','clientVisible','client_visible','publishedToClient','published_to_client');const status=statusOf(record);if(explicit===false||PRIVATE_STATUSES.has(status))return false;if(PUBLIC_STATUSES.has(status))return true;return false;}
+const CLIENT_VISIBILITY_KEYS=['visibleToClient','visible_to_client','clientVisible','client_visible'];
+const PUBLICATION_VISIBILITY_KEYS=[...CLIENT_VISIBILITY_KEYS,'publishedToClient','published_to_client'];
+function isVisiblePublication(record){
+ const statuses=cycleDeclared(record,['status','estado']);
+ const visibility=cycleDeclared(record,PUBLICATION_VISIBILITY_KEYS);
+ return statuses.length>0&&statuses.every(v=>typeof v==='string'&&PUBLIC_STATUSES.has(v.trim().toLowerCase()))
+   &&visibility.every(v=>booleanField({v},'v')===true);
+}
 // The cycle projection must not turn a conflicting owner, status or explicit
 // visibility alias into an authorized public coaching intention.
-function cycleDeclared(record,keys){return [record,bodyOf(record)].flatMap(r=>keys.filter(k=>Object.hasOwn(r,k)).map(k=>r[k])).filter(v=>v!==null&&v!==undefined&&v!=='');}
+function appendDeclared(values,record,keys){
+ if(!record||typeof record!=='object'||Array.isArray(record))return;
+ for(const key of keys){
+  if(!Object.hasOwn(record,key))continue;
+  const value=record[key];
+  if(value!==null&&value!==undefined&&value!=='')values.push(value);
+ }
+}
+function cycleDeclared(record,keys){
+ // Preserve wrapper-before-body order, all aliases and explicit falsy values.
+ const values=[];
+ const body=bodyOf(record);
+ appendDeclared(values,record,keys);
+ appendDeclared(values,body,keys);
+ return values;
+}
 export function isVisibleClientCycle(record,owner){
  if(!record||typeof record!=='object'||Array.isArray(record)||typeof owner!=='string'||!owner.trim())return false;
  const owners=cycleDeclared(record,['clientId','client_id','clienteId','cliente_id']);
@@ -34,7 +75,7 @@ export function isVisibleClientCycle(record,owner){
  const visibility=cycleDeclared(record,['visibleToClient','visible_to_client','clientVisible','client_visible','publishedToClient','published_to_client']);
  return owners.length>0&&owners.every(v=>v===owner)&&statuses.length>0&&statuses.every(v=>typeof v==='string'&&PUBLIC_STATUSES.has(v.trim().toLowerCase()))&&visibility.every(v=>booleanField({v},'v')===true);
 }
-function isVisibleGeneric(record){const explicit=booleanField(record,'visibleToClient','visible_to_client','clientVisible','client_visible');return explicit!==false;}
+function isVisibleGeneric(record){return cycleDeclared(record,CLIENT_VISIBILITY_KEYS).every(v=>booleanField({v},'v')===true);}
 function normalizedKey(key){const text=String(key||'');return /^[a-zA-Z0-9]+$/.test(text)?text.toLowerCase():text.normalize('NFD').replace(/[^a-zA-Z0-9]/g,'').toLowerCase();}
 function sensitiveKey(key){return SENSITIVE_CLIENT_KEYS.has(normalizedKey(key));}
 function safeClientValue(input,depth=0){
@@ -292,15 +333,15 @@ function assertNoSensitiveKeys(value,path='root',depth=0,checkedKeys=new Set()){
 }
 
 function cleanScalar(value,max=300){if(value===null||value===undefined)return null;if(typeof value==='number')return Number.isFinite(value)?value:null;if(typeof value==='boolean')return value;return String(value).replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max)||null;}
-function registryForClient(entries=[]){return (Array.isArray(entries)?entries:[]).filter((entry)=>{const roles=entry?.allowedRoles||entry?.allowed_roles||[];return Array.isArray(roles)&&roles.map((role)=>ROLE_ALIASES[String(role||'').trim().toLowerCase()]||null).includes('client')&&entry?.enabled!==false;}).slice(0,100).map((entry)=>Object.freeze({type:cleanScalar(entry?.type||entry?.command_type,100),entityType:cleanScalar(entry?.entityType||entry?.entity_type,80),eventName:cleanScalar(entry?.eventName||entry?.event_name,80),allowedRoles:Object.freeze(['cliente']),requiresReason:entry?.requiresReason===true||entry?.requires_reason===true,requiresPreview:entry?.requiresPreview===true||entry?.requires_preview===true,enabled:true})).filter((entry)=>entry.type&&entry.entityType&&entry.eventName);}
-export function projectIdentityForRole(user){const role=roleOf(user);const id=safeId(user?.id);if(!role||!id)throw new Error('M26_IDENTITY_REQUIRED');const out={id,role};if(role!=='client'){const authorizedSource=[user?.authorizedRoles,user?.authorized_roles,user?.roles].find(Array.isArray)||[];const authorizedRoles=[...new Set([...authorizedSource,user?.role].map((item)=>ROLE_ALIASES[String(item||'').trim().toLowerCase()]||null).filter(Boolean))];out.authorizedRoles=authorizedRoles;out.roleChoiceConfirmed=user?.roleChoiceConfirmed===true||user?.role_choice_confirmed===true;}if(role==='client'){const clientId=safeId(user?.clientId||user?.client_id);if(!clientId)throw new Error('M26_CLIENT_IDENTITY_REQUIRED');out.clientId=clientId;}for(const key of ['name','displayName','firstName','lastName','email','status','lastAccessAt']){const source=key==='displayName'?(user?.displayName??user?.display_name):key==='firstName'?(user?.firstName??user?.first_name):key==='lastName'?(user?.lastName??user?.last_name):user?.[key];const safe=cleanScalar(source,key==='email'?254:160);if(safe)out[key]=safe;}return Object.freeze(out);}
-export function projectEnvironmentForRole(environment,user){if(roleOf(user)!=='client')return structuredClone(environment??null);if(typeof environment==='string')return cleanScalar(environment,80);const source=environment&&typeof environment==='object'&&!Array.isArray(environment)?environment:{};const out={};for(const key of ['name','mode','reason','version']){const safe=cleanScalar(source[key],100);if(safe)out[key]=safe;}for(const key of ['commandRegistry','installedCommands']){const registry=registryForClient(source[key]);if(registry.length)out[key]=Object.freeze(registry);}if(source.rc39&&typeof source.rc39==='object'&&!Array.isArray(source.rc39)){out.rc39=Object.freeze({authorizedRoles:source.rc39.authorizedRoles===true,appointmentChangeRequests:source.rc39.appointmentChangeRequests===true});}return Object.freeze(out);}
-export function projectCanaryForRole(canary,user){const source=canary&&typeof canary==='object'&&!Array.isArray(canary)?canary:{};const out={active:source.active===true};for(const key of ['scope','version']){const safe=cleanScalar(source[key],100);if(safe)out[key]=safe;}if(roleOf(user)!=='client'){for(const key of ['commandRegistry','installedCommands'])if(Array.isArray(source[key]))out[key]=structuredClone(source[key]);}return Object.freeze(out);}
+function registryForClient(entries=[]){return (Array.isArray(entries)?entries:[]).filter((entry)=>{const roles=entry?.allowedRoles||entry?.allowed_roles||[];return Array.isArray(roles)&&roles.map((role)=>canonicalRole(role)).includes('client')&&entry?.enabled!==false;}).slice(0,100).map((entry)=>Object.freeze({type:cleanScalar(entry?.type||entry?.command_type,100),entityType:cleanScalar(entry?.entityType||entry?.entity_type,80),eventName:cleanScalar(entry?.eventName||entry?.event_name,80),allowedRoles:Object.freeze(['cliente']),requiresReason:entry?.requiresReason===true||entry?.requires_reason===true,requiresPreview:entry?.requiresPreview===true||entry?.requires_preview===true,enabled:true})).filter((entry)=>entry.type&&entry.entityType&&entry.eventName);}
+export function projectIdentityForRole(user){const role=roleOf(user);const id=safeId(user?.id);if(!role||!id)throw new Error('M26_IDENTITY_REQUIRED');const out={id,role};if(role!=='client'){const authorizedSource=[user?.authorizedRoles,user?.authorized_roles,user?.roles].find(Array.isArray)||[];const authorizedRoles=[...new Set([...authorizedSource,user?.role].map((item)=>canonicalRole(item)).filter(Boolean))];out.authorizedRoles=authorizedRoles;out.roleChoiceConfirmed=user?.roleChoiceConfirmed===true||user?.role_choice_confirmed===true;}if(role==='client'){const clientId=clientIdentityId(user);if(!clientId)throw new Error('M26_CLIENT_IDENTITY_REQUIRED');out.clientId=clientId;}for(const key of ['name','displayName','firstName','lastName','email','status','lastAccessAt']){const source=key==='displayName'?(user?.displayName??user?.display_name):key==='firstName'?(user?.firstName??user?.first_name):key==='lastName'?(user?.lastName??user?.last_name):user?.[key];const safe=cleanScalar(source,key==='email'?254:160);if(safe)out[key]=safe;}return Object.freeze(out);}
+export function projectEnvironmentForRole(environment,user){if(requiredRole(user)!=='client')return structuredClone(environment??null);if(typeof environment==='string')return cleanScalar(environment,80);const source=environment&&typeof environment==='object'&&!Array.isArray(environment)?environment:{};const out={};for(const key of ['name','mode','reason','version']){const safe=cleanScalar(source[key],100);if(safe)out[key]=safe;}for(const key of ['commandRegistry','installedCommands']){const registry=registryForClient(source[key]);if(registry.length)out[key]=Object.freeze(registry);}if(source.rc39&&typeof source.rc39==='object'&&!Array.isArray(source.rc39)){out.rc39=Object.freeze({authorizedRoles:source.rc39.authorizedRoles===true,appointmentChangeRequests:source.rc39.appointmentChangeRequests===true});}return Object.freeze(out);}
+export function projectCanaryForRole(canary,user){const source=canary&&typeof canary==='object'&&!Array.isArray(canary)?canary:{};const out={active:source.active===true};for(const key of ['scope','version']){const safe=cleanScalar(source[key],100);if(safe)out[key]=safe;}if(requiredRole(user)!=='client'){for(const key of ['commandRegistry','installedCommands'])if(Array.isArray(source[key]))out[key]=structuredClone(source[key]);}return Object.freeze(out);}
 export function projectMetricsForRole(metrics){const source=metrics&&typeof metrics==='object'&&!Array.isArray(metrics)?metrics:{};const out={};for(const key of ['checkin','progress','iri'])out[key]=safeClientValue(source[key]);return Object.freeze(out);}
 
 export function projectCollectionsForRole(collections,user,collectionKeys=Object.keys(collections||{})){
-  if(roleOf(user)!=='client')return structuredClone(collections||{});
-  const own=safeId(user?.clientId||user?.client_id);if(!own)throw new Error('M26_CLIENT_IDENTITY_REQUIRED');
+  if(requiredRole(user)!=='client')return structuredClone(collections||{});
+  const own=clientIdentityId(user);if(!own)throw new Error('M26_CLIENT_IDENTITY_REQUIRED');
   const projected={};
   for(const key of collectionKeys){
     const source=Array.isArray(collections?.[key])?collections[key]:[];
@@ -320,10 +361,10 @@ export function projectCollectionsForRole(collections,user,collectionKeys=Object
 }
 function revisionMatcher(clientId){const escaped=clientId.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');const pattern=new RegExp(`(?:^|[:|/])${escaped}(?:$|[:|/])`);return key=>{const text=String(key||'');return text===clientId||pattern.test(text);};}
 function revisionKeyBelongsToClient(key,clientId){return revisionMatcher(clientId)(key);}
-export function projectRemoteRevisionsForRole(revisions,user){if(roleOf(user)!=='client')return structuredClone(revisions||{});const own=safeId(user?.clientId||user?.client_id);if(!own)return {};const belongs=revisionMatcher(own);return Object.fromEntries(Object.entries(revisions||{}).filter(([key])=>belongs(key)).map(([key,val])=>[key,safeClientValue(val)]));}
+export function projectRemoteRevisionsForRole(revisions,user){if(requiredRole(user)!=='client')return structuredClone(revisions||{});const own=clientIdentityId(user);if(!own)return {};const belongs=revisionMatcher(own);return Object.fromEntries(Object.entries(revisions||{}).filter(([key])=>belongs(key)).map(([key,val])=>[key,safeClientValue(val)]));}
 export function assertClientProjectionSafe(collections,user){
-  if(roleOf(user)!=='client')return true;
-  const own=safeId(user?.clientId||user?.client_id);if(!own)throw new Error('M26_CLIENT_IDENTITY_REQUIRED');
+  if(requiredRole(user)!=='client')return true;
+  const own=clientIdentityId(user);if(!own)throw new Error('M26_CLIENT_IDENTITY_REQUIRED');
   for(const key of ALWAYS_PRIVATE_FOR_CLIENT){if((collections?.[key]||[]).length)throw new Error(`M26_CLIENT_PRIVATE_COLLECTION_EXPOSED:${key}`);}
   const checkedKeys=new Set();
   for(const [key,records] of Object.entries(collections||{}))for(const record of records||[]){if(clientIdOf(record,key)!==own)throw new Error(`M26_CLIENT_CROSS_SCOPE_EXPOSED:${key}`);if(PUBLICATION_SCOPED.has(key)&&!isVisiblePublication(record))throw new Error(`M26_CLIENT_UNPUBLISHED_EXPOSED:${key}`);if(key==='sessions'&&sessionVisibilityLevel(record)==='hidden')throw new Error('M26_CLIENT_HIDDEN_SESSION_EXPOSED');if(key==='appointments'&&!isClientVisibleAppointment(record))throw new Error('M26_CLIENT_UNCONFIRMED_APPOINTMENT_EXPOSED');assertNoSensitiveKeys(record,key,0,checkedKeys);}

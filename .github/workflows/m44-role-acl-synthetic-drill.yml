@@ -6,7 +6,18 @@ on:
     paths:
       - '.github/workflows/m44-role-acl-synthetic-drill.yml'
       - 'scripts/ops/m44_synthetic_acl_restore_drill.sh'
+      - 'scripts/ops/m44_synthetic_acl_container_runner.sh'
       - 'tests/m44_synthetic_acl_restore_drill.test.mjs'
+      - 'scripts/ops/foundation_legacy_ddl_rehearsal.sql'
+      - 'tests/foundation_data_access_inventory.test.mjs'
+      - 'scripts/ops/foundation_identity_*'
+      - 'scripts/ops/foundation_draft_*'
+      - 'tests/foundation_draft_authority_contract.test.mjs'
+      - 'tests/foundation_identity_authority_contract.test.mjs'
+      - 'tests/foundation_identity_dependency_authority_contract.test.mjs'
+      - 'scripts/ops/foundation_live_authority_readonly.mjs'
+      - 'tests/foundation_live_authority_readonly.test.mjs'
+      - 'supabase/migrations/20261005235000_canary_enabled_rpc_scoped_disclosure_v1.sql'
       - 'scripts/ops/m44_fresh_cluster_role_restore_drill.sh'
       - 'tests/m44_fresh_cluster_role_restore_drill.test.mjs'
   push:
@@ -14,7 +25,18 @@ on:
     paths:
       - '.github/workflows/m44-role-acl-synthetic-drill.yml'
       - 'scripts/ops/m44_synthetic_acl_restore_drill.sh'
+      - 'scripts/ops/m44_synthetic_acl_container_runner.sh'
       - 'tests/m44_synthetic_acl_restore_drill.test.mjs'
+      - 'scripts/ops/foundation_legacy_ddl_rehearsal.sql'
+      - 'tests/foundation_data_access_inventory.test.mjs'
+      - 'scripts/ops/foundation_identity_*'
+      - 'scripts/ops/foundation_draft_*'
+      - 'tests/foundation_draft_authority_contract.test.mjs'
+      - 'tests/foundation_identity_authority_contract.test.mjs'
+      - 'tests/foundation_identity_dependency_authority_contract.test.mjs'
+      - 'scripts/ops/foundation_live_authority_readonly.mjs'
+      - 'tests/foundation_live_authority_readonly.test.mjs'
+      - 'supabase/migrations/20261005235000_canary_enabled_rpc_scoped_disclosure_v1.sql'
       - 'scripts/ops/m44_fresh_cluster_role_restore_drill.sh'
       - 'tests/m44_fresh_cluster_role_restore_drill.test.mjs'
   workflow_dispatch:
@@ -39,55 +61,12 @@ jobs:
         with:
           node-version: '22'
       - name: Verify guard and regression contracts without database access
-        run: node --test tests/m44_synthetic_acl_restore_drill.test.mjs
+        run: node --test tests/m44_synthetic_acl_restore_drill.test.mjs tests/foundation_data_access_inventory.test.mjs tests/foundation_identity_authority_contract.test.mjs tests/foundation_identity_dependency_authority_contract.test.mjs tests/foundation_live_authority_readonly.test.mjs tests/foundation_draft_authority_contract.test.mjs
       - name: Prove DB restore and tenant RLS inside one networkless container
         shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          scratch="$(mktemp -d)"
-          chmod 700 "$scratch"
-          container="iberfit-m44-acl-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          cleanup() {
-            docker rm -f "$container" >/dev/null 2>&1 || true
-            rm -rf "$scratch"
-          }
-          trap cleanup EXIT
-          # The image may be pulled by the Docker daemon beforehand;
-          # the running database and pg_dump/pg_restore share ONE container
-          # whose network is disabled. No host or runner ports are published.
-          docker run --detach --name "$container" --network none \
-            -e POSTGRES_USER=supabase_admin \
-            -e POSTGRES_PASSWORD=m44-local-fixture-only \
-            -e POSTGRES_DB=postgres \
-            -v "$scratch:/work" \
-            -v "$PWD/scripts/ops/m44_synthetic_acl_restore_drill.sh:/drill.sh:ro" \
-            supabase/postgres:17.6.1.147 >/dev/null
-          test "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$container")" = none
-          test -z "$(docker port "$container")"
-          ready=false
-          for attempt in $(seq 1 90); do
-            if docker exec -e PGPASSWORD=m44-local-fixture-only "$container" \
-              psql -X -A -t -h 127.0.0.1 -p 5432 -U supabase_admin -d postgres \
-              -v ON_ERROR_STOP=1 -c 'SELECT 1' 2>/dev/null | grep -qx 1; then
-              ready=true
-              break
-            fi
-            sleep 2
-          done
-          if [ "$ready" != true ]; then
-            echo 'IBERFIT_M44_OFFLINE_POSTGRES_START_FAILED'
-            exit 61
-          fi
-          docker exec "$container" sh -n /drill.sh
-          docker exec \
-            -e IBERFIT_M44_SYNTHETIC_ONLY=true \
-            -e PGHOST=127.0.0.1 -e PGPORT=5432 \
-            -e PGDATABASE=postgres -e PGUSER=supabase_admin \
-            -e PGPASSWORD=m44-local-fixture-only \
-            -e IBERFIT_M44_DRILL_DIR=/work \
-            "$container" sh /drill.sh
-          echo 'IBERFIT_M44_SYNTHETIC_DATABASE_NETWORK_NONE_NO_PORTS_VERIFIED'
+        env:
+          IBERFIT_M44_ACL_RUNNER_SYNTHETIC_ONLY: 'true'
+        run: bash scripts/ops/m44_synthetic_acl_container_runner.sh
 
   postgres17-fresh-cluster-role-recovery:
     name: m44-fresh-cluster-roles-acl-rls-proof

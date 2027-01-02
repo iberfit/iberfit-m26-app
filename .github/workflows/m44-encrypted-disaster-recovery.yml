@@ -163,12 +163,44 @@ on:
     paths:
       - '.github/workflows/m44-encrypted-disaster-recovery.yml'
       - 'scripts/ops/m44_encrypted_backup_archive.mjs'
+      - 'scripts/ops/m44_drive_recovery_custody.mjs'
+      - 'scripts/ops/m44_local_append_only_custody.mjs'
+      - 'scripts/ops/m44_drive_custody_health.mjs'
+      - 'tests/m44_drive_custody_health.test.mjs'
+      - 'scripts/ops/m44_private_only_custody.mjs'
+      - 'scripts/ops/m44_protected_drive_synthetic_probe.mjs'
+      - 'scripts/ops/m44_private_ciphertext_bundle.py'
+      - 'tests/m44_private_only_custody.test.mjs'
+      - 'tests/m44_local_append_only_custody.test.mjs'
+      - 'tests/m44_drive_recovery_custody.test.mjs'
+      - 'scripts/ops/m44_recovery_scope_summary.mjs'
+      - 'tests/m44_recovery_scope_summary.test.mjs'
+      - 'scripts/ops/m44_edge_live_source_observation.mjs'
+      - 'scripts/ops/m44_edge_live_source_observation_v2.json'
+      - 'tests/m44_edge_live_source_observation.test.mjs'
       - 'scripts/ops/m44_vault_root_key_archive.mjs'
       - 'tests/m44_vault_root_key_archive.test.mjs'
+      - 'scripts/ops/m44_vault_isolated_key_recovery.mjs'
+      - 'scripts/ops/m44_edge_recovery_staging.mjs'
+      - 'tests/m44_edge_recovery_staging.test.mjs'
+      - 'tests/m44_webauthn_edge_concurrency.test.mjs'
+      - 'scripts/ops/cp30/webauthn_atomic_candidate.sql'
+      - 'scripts/ops/cp30/webauthn_atomic_rollback.sql'
+      - 'scripts/ops/cp30/webauthn_atomic_drill.sh'
+      - 'tests/m44_cp30_webauthn_atomic_lab.test.mjs'
+      - 'supabase/functions/iberfit-webauthn-v1/index.ts'
+      - 'scripts/ops/m44_legacy_edge_source/iberfit-webauthn-v1-prod-20261231/index.ts'
+      - 'scripts/ops/m44_synthetic_role_session_recovery.sh'
+      - 'tests/m44_synthetic_role_session_recovery.test.mjs'
+      - 'scripts/ops/m44_vault_isolated_key_recovery.sh'
+      - 'tests/m44_vault_isolated_key_recovery.test.mjs'
+      - 'scripts/data-safety/check_m44_offsite_recovery_readiness.mjs'
+      - 'tests/m26_m44_offsite_recovery_readiness.test.mjs'
       - 'scripts/ops/m44_hosted_auth_config_archive.mjs'
       - 'scripts/ops/m44_hosted_auth_runtime_restore_drill.sh'
       - 'scripts/ops/m44_smtp_tls_preflight.sh'
       - 'scripts/ops/m44_isolated_auth_roundtrip.mjs'
+      - 'scripts/ops/m44_synthetic_auth_http.sh'
       - 'tests/m44_hosted_auth_runtime_restore_drill.test.mjs'
       - 'scripts/ops/m44_disaster_reauth_isolated_drill.sh'
       - 'scripts/ops/m44_disaster_jwt_reissue_drill.mjs'
@@ -196,7 +228,16 @@ on:
       - 'tests/m44_acl_toc_selector.test.mjs'
       - 'scripts/ops/m44_consistent_source_dump.sh'
       - 'scripts/ops/m44_synthetic_mvcc_auth_restore.sh'
+      - 'scripts/ops/m44_synthetic_recovery_service.sh'
+      - 'scripts/ops/m44_synthetic_loss_recovery.sh'
+      - 'tests/m44_synthetic_recovery_service.test.mjs'
       - 'scripts/ops/m44_auth_vault_census.sql'
+      - 'scripts/ops/m44_vault_ciphertext_commitment.sql'
+      - 'scripts/ops/m44_vault_ciphertext_commitment.mjs'
+      - 'tests/m44_vault_ciphertext_commitment.test.mjs'
+      - 'scripts/ops/m44_auth_storage_row_commitment.sql'
+      - 'scripts/ops/m44_auth_storage_row_commitment.mjs'
+      - 'tests/m44_auth_storage_row_commitment.test.mjs'
       - 'scripts/ops/m44_auth_vault_cardinality_contract.mjs'
       - 'scripts/ops/m44_offsite_archive_guard.py'
       - 'tests/m44_auth_vault_cardinality_contract.test.mjs'
@@ -207,12 +248,35 @@ on:
   push:
     branches: ['canary/rc74-4']
     paths:
+      - 'scripts/ops/m44_vault_isolated_key_recovery.mjs'
+      - 'scripts/ops/m44_edge_recovery_staging.mjs'
+      - 'tests/m44_edge_recovery_staging.test.mjs'
+      - 'tests/m44_webauthn_edge_concurrency.test.mjs'
+      - 'supabase/functions/iberfit-webauthn-v1/index.ts'
+      - 'scripts/ops/m44_legacy_edge_source/iberfit-webauthn-v1-prod-20261231/index.ts'
+      - 'scripts/ops/m44_synthetic_role_session_recovery.sh'
+      - 'tests/m44_synthetic_role_session_recovery.test.mjs'
+      - 'scripts/ops/m44_vault_isolated_key_recovery.sh'
+      - 'scripts/ops/m44_auth_storage_row_commitment.sql'
+      - 'scripts/ops/m44_auth_storage_row_commitment.mjs'
       - '.github/workflows/m44-encrypted-disaster-recovery.yml'
+      - 'scripts/ops/m44_drive_recovery_custody.mjs'
+      - 'scripts/ops/m44_local_append_only_custody.mjs'
+      - 'scripts/ops/m44_drive_custody_health.mjs'
+      - 'tests/m44_drive_custody_health.test.mjs'
+      - 'scripts/ops/m44_private_only_custody.mjs'
+      - 'scripts/ops/m44_synthetic_loss_recovery.sh'
+      - 'scripts/ops/m44_protected_drive_synthetic_probe.mjs'
+      - 'scripts/ops/m44_private_ciphertext_bundle.py'
+      - 'tests/m44_private_only_custody.test.mjs'
+      - 'tests/m44_local_append_only_custody.test.mjs'
+      - 'scripts/ops/m44_recovery_scope_summary.mjs'
       - 'scripts/ops/m44_vault_root_key_archive.mjs'
       - 'scripts/ops/m44_hosted_auth_config_archive.mjs'
       - 'scripts/ops/m44_hosted_auth_runtime_restore_drill.sh'
       - 'scripts/ops/m44_smtp_tls_preflight.sh'
       - 'scripts/ops/m44_isolated_auth_roundtrip.mjs'
+      - 'scripts/ops/m44_synthetic_auth_http.sh'
       - 'scripts/ops/m44_disaster_reauth_isolated_drill.sh'
       - 'scripts/ops/m44_disaster_jwt_reissue_drill.mjs'
       - 'scripts/ops/m44_real_global_roles_replay.sh'
@@ -244,10 +308,14 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: 'Export production DB and Storage; encrypted output; isolated restore'
+        description: 'Select real isolated restore, synthetic Drive proof, or read-only Drive health'
         required: true
         type: choice
-        options: [BACKUP_ENCRYPT_AND_VERIFY_PROD]
+        options: [BACKUP_ENCRYPT_AND_VERIFY_PROD, VERIFY_PRIVATE_DRIVE_SYNTHETIC_ONLY, VERIFY_PRIVATE_DRIVE_HEALTH_ONLY]
+      private_only:
+        description: 'Private Drive direct append-only; no GitHub ciphertext artifact or release authorization'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -285,8 +353,55 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  protected-drive-health:
+    name: m44-private-drive-health-metadata-only
+    if: github.event_name == 'workflow_dispatch' && inputs.confirmation == 'VERIFY_PRIVATE_DRIVE_HEALTH_ONLY' && github.repository == 'iberfit/iberfit-m26-app' && github.ref == 'refs/heads/canary/rc74-4' && github.ref_protected
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: m26-canary-readonly
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check private custody metadata and report health alert
+        env:
+          M44_HEALTH_CONFIRMATION: ${{ inputs.confirmation }}
+          IBERFIT_M44_DRIVE_CLIENT_ID: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_ID }}
+          IBERFIT_M44_DRIVE_CLIENT_SECRET: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_SECRET }}
+          IBERFIT_M44_DRIVE_REFRESH_TOKEN: ${{ secrets.IBERFIT_M44_DRIVE_REFRESH_TOKEN }}
+          IBERFIT_M44_DRIVE_FOLDER_ID: ${{ secrets.IBERFIT_M44_DRIVE_FOLDER_ID }}
+        run: node scripts/ops/m44_drive_custody_health.mjs
+  protected-drive-synthetic:
+    name: m44-private-drive-synthetic-only
+    if: github.event_name == 'workflow_dispatch' && inputs.confirmation == 'VERIFY_PRIVATE_DRIVE_SYNTHETIC_ONLY' && github.repository == 'iberfit/iberfit-m26-app' && github.ref == 'refs/heads/canary/rc74-4' && github.ref_protected
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: m26-canary-readonly
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify protected Drive OAuth and synthetic private ciphertext only
+        env:
+          M44_SYNTHETIC_CONFIRMATION: ${{ inputs.confirmation }}
+          IBERFIT_M44_DRIVE_CLIENT_ID: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_ID }}
+          IBERFIT_M44_DRIVE_CLIENT_SECRET: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_SECRET }}
+          IBERFIT_M44_DRIVE_REFRESH_TOKEN: ${{ secrets.IBERFIT_M44_DRIVE_REFRESH_TOKEN }}
+          IBERFIT_M44_DRIVE_FOLDER_ID: ${{ secrets.IBERFIT_M44_DRIVE_FOLDER_ID }}
+        run: node scripts/ops/m44_protected_drive_synthetic_probe.mjs
   crypto-contract:
     name: m44-encrypted-archive-and-storage-contract
+    if: github.event_name != 'workflow_dispatch' || inputs.confirmation != 'VERIFY_PRIVATE_DRIVE_HEALTH_ONLY'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -300,7 +415,18 @@ jobs:
         run: |
           node --test \
             tests/m44_drive_recovery_custody.test.mjs \
+            tests/m44_drive_custody_health.test.mjs \
+            tests/m44_local_append_only_custody.test.mjs \
+            tests/m44_private_only_custody.test.mjs \
+            tests/m44_recovery_scope_summary.test.mjs \
+            tests/m44_edge_live_source_observation.test.mjs \
+            tests/m44_edge_recovery_staging.test.mjs \
+            tests/m44_webauthn_edge_concurrency.test.mjs \
+            tests/m44_cp30_webauthn_atomic_lab.test.mjs \
+            tests/m44_synthetic_role_session_recovery.test.mjs \
             tests/m44_vault_root_key_archive.test.mjs \
+            tests/m44_vault_isolated_key_recovery.test.mjs \
+            tests/m26_m44_offsite_recovery_readiness.test.mjs \
             tests/m44_hosted_auth_config_archive.test.mjs \
             tests/m44_hosted_auth_runtime_restore_drill.test.mjs \
             tests/m44_classify_gotrue_missing_column.test.mjs \
@@ -316,47 +442,46 @@ jobs:
             tests/m44_pgcustom_acl_archive_contract.test.mjs \
             tests/m44_acl_toc_selector.test.mjs \
             tests/m44_auth_vault_cardinality_contract.test.mjs \
+            tests/m44_vault_ciphertext_commitment.test.mjs \
+            tests/m44_auth_storage_row_commitment.test.mjs \
             tests/m44_consistent_source_dump.test.mjs \
+            tests/m44_synthetic_recovery_service.test.mjs \
             tests/m44_offsite_archive_guard.test.mjs
+      - name: Verify real isolated GoTrue HTTP signup and session revocation
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 8
+        shell: bash
+        run: bash scripts/ops/m44_synthetic_auth_http.sh
 
   synthetic-restore:
     name: m44-synthetic-postgresql17-restore-proof
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     needs: crypto-contract
-    services:
-      postgres:
-        image: supabase/postgres:17.6.1.147
-        env:
-          POSTGRES_USER: supabase_admin
-          POSTGRES_PASSWORD: local-synthetic-only
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd=pg_isready --health-interval 10s
-          --health-timeout 5s --health-retries 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify matching Supabase Vault extension binaries are present
+      - name: Start networkless PG17 fixture and verify Vault extension
         shell: bash
-        run: |
-          set -euo pipefail
-          docker run --rm --entrypoint sh supabase/postgres:17.6.1.147 -c 'test -f "$(pg_config --sharedir)/extension/supabase_vault.control"'
-          echo 'IBERFIT_SUPABASE_PG17_VAULT_EXTENSION_AVAILABLE'
+        run: bash scripts/ops/m44_synthetic_recovery_service.sh start
       - name: Prove passwordless global role export against isolated PostgreSQL 17
         shell: bash
         run: |
           set -euo pipefail
           umask 077
-          export PGPASSWORD=local-synthetic-only
-          export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=supabase_admin
+          source scripts/ops/m44_synthetic_recovery_service.sh
+          m44_fixture_connect
+          # Execute the matching PG17 clients in the existing service, not in
+          # a second image pulled from a registry or a host-network container.
+          pg_service() {
+            docker exec -i -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER "$M44_SYNTHETIC_CONTAINER" "$@"
+          }
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
           # This is a throwaway container database, never IBERFIT PROD or QA.
-          docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
-            postgres:17-alpine psql -X -q -v ON_ERROR_STOP=1 -d postgres \
+          if ! pg_service psql -X -q -v ON_ERROR_STOP=1 -d postgres \
             > /dev/null 2> "$scratch/pg-private-errors" <<'SQL'
           SELECT format('CREATE ROLE %I;', roles.role_name)
             FROM (VALUES ('postgres'),('anon'),('authenticated'),('authenticator'),
@@ -365,10 +490,12 @@ jobs:
             WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles p WHERE p.rolname=roles.role_name)
           \gexec
           SQL
-          if ! docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
-            -v "$scratch:/work" postgres:17-alpine pg_dumpall --roles-only \
-            --no-role-passwords --database=postgres --file=/work/synthetic-roles.sql \
-            > /dev/null 2> "$scratch/pg-private-errors"; then
+          then
+            echo 'IBERFIT_SYNTHETIC_GLOBAL_ROLE_SETUP_FAILED'
+            exit 60
+          fi
+          if ! pg_service pg_dumpall --roles-only --no-role-passwords --database=postgres \
+            > "$scratch/synthetic-roles.sql" 2> "$scratch/pg-private-errors"; then
             # Only a predefined non-sensitive error CATEGORY may enter CI.
             # The original stderr remains private and is deleted by trap.
             if grep -Eqi 'unrecognized option|invalid option' "$scratch/pg-private-errors"; then
@@ -389,45 +516,49 @@ jobs:
           node scripts/ops/m44_global_roles_archive_check.mjs "$scratch/synthetic-roles.sql"
           echo 'IBERFIT_SYNTHETIC_GLOBAL_ROLES_PASSWORDLESS_PG17_VERIFIED'
       - name: Exercise binary dump, authenticated encryption and restored data
-        env:
-          IBERFIT_BACKUP_PASSPHRASE: only-a-synthetic-fixture-passphrase-never-use-in-production-2026
+        shell: bash
+        run: bash scripts/ops/m44_synthetic_loss_recovery.sh
+      - name: Prepare PostgreSQL client image for shared snapshot helper
         shell: bash
         run: |
           set -euo pipefail
-          umask 077
-          export PGPASSWORD=local-synthetic-only
-          export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=supabase_admin
-          scratch="$(mktemp -d)"
-          trap 'rm -rf "$scratch"' EXIT
-          docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER postgres:17-alpine \
-            psql -d postgres -v ON_ERROR_STOP=1 -c 'CREATE TABLE public.iberfit_restore_fixture(id integer PRIMARY KEY, note text NOT NULL)' >/dev/null
-          docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER postgres:17-alpine \
-            psql -d postgres -v ON_ERROR_STOP=1 -c "INSERT INTO public.iberfit_restore_fixture VALUES (1,'safe fixture')" >/dev/null
-          docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
-            -v "$scratch:/work" postgres:17-alpine pg_dump -Fc -d postgres -t public.iberfit_restore_fixture \
-            -f /work/source.dump
-          node scripts/ops/m44_encrypted_backup_archive.mjs encrypt "$scratch/source.dump" "$scratch/archive.ibf"
-          rm -f "$scratch/source.dump"
-          node scripts/ops/m44_encrypted_backup_archive.mjs decrypt "$scratch/archive.ibf" "$scratch/decrypted.dump"
-          docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER postgres:17-alpine \
-            createdb iberfit_isolated_restore
-          docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER \
-            -v "$scratch:/work" postgres:17-alpine pg_restore --exit-on-error --no-owner --no-acl \
-            -d iberfit_isolated_restore /work/decrypted.dump
-          result="$(docker run --rm --network host -e PGPASSWORD -e PGHOST -e PGPORT -e PGUSER postgres:17-alpine \
-            psql -d iberfit_isolated_restore -At -c 'SELECT count(*) FROM public.iberfit_restore_fixture')"
-          test "$result" = '1'
-          echo 'IBERFIT_SYNTHETIC_POSTGRES17_ENCRYPTED_RESTORE_SUCCESS'
+          if docker image inspect postgres:17-alpine >/dev/null 2>&1; then
+            exit 0
+          fi
+          # Only this existing shared snapshot helper still requires the client
+          # image. Bound retries and explicitly report infrastructure failure.
+          for attempt in 1 2 3; do
+            if docker pull postgres:17-alpine >/dev/null 2>&1; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 5))"; fi
+          done
+          echo 'IBERFIT_SYNTHETIC_PG17_CLIENT_IMAGE_UNAVAILABLE'
+          exit 125
       - name: Real PostgreSQL 17 exported MVCC snapshot and 13-category Auth Vault parity
         shell: bash
         run: bash scripts/ops/m44_synthetic_mvcc_auth_restore.sh
+      - name: Verify synthetic restored role scopes and session invalidation
+        shell: bash
+        run: bash scripts/ops/m44_synthetic_role_session_recovery.sh
+      - name: Prove candidate WebAuthn transaction boundaries against isolated PG17
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: bash scripts/ops/cp30/webauthn_atomic_drill.sh
+      - name: Prove synthetic Vault decryption with correct and incorrect root keys
+        shell: bash
+        run: node scripts/ops/m44_vault_isolated_key_recovery.mjs synthetic
+      - name: Remove networkless PG17 fixture even on failure
+        if: always()
+        shell: bash
+        run: bash scripts/ops/m44_synthetic_recovery_service.sh stop
 
   production-backup:
     name: m44-prod-db-storage-encrypted-backup-and-restore
     permissions:
       contents: read
       actions: read
-    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.confirmation == 'BACKUP_ENCRYPT_AND_VERIFY_PROD')
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.confirmation == 'BACKUP_ENCRYPT_AND_VERIFY_PROD') && github.ref == 'refs/heads/canary/rc74-4' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [crypto-contract, synthetic-restore]
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -445,6 +576,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Preflight explicit private-only custody without production export
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.private_only == true }}
+        env:
+          IBERFIT_M44_DRIVE_CLIENT_ID: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_ID }}
+          IBERFIT_M44_DRIVE_CLIENT_SECRET: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_SECRET }}
+          IBERFIT_M44_DRIVE_REFRESH_TOKEN: ${{ secrets.IBERFIT_M44_DRIVE_REFRESH_TOKEN }}
+          IBERFIT_M44_DRIVE_FOLDER_ID: ${{ secrets.IBERFIT_M44_DRIVE_FOLDER_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_PROTECTED" == true && "$GITHUB_REF" == refs/heads/canary/rc74-4 && "$GITHUB_REPOSITORY" == iberfit/iberfit-m26-app ]]
+          for key in IBERFIT_M44_DRIVE_CLIENT_ID IBERFIT_M44_DRIVE_CLIENT_SECRET IBERFIT_M44_DRIVE_REFRESH_TOKEN IBERFIT_M44_DRIVE_FOLDER_ID; do
+            [[ -n "${!key:-}" ]] || { echo 'M44_PRIVATE_ONLY_CUSTODY_NOT_CONFIGURED'; exit 77; }
+          done
       - name: Fail closed if protected production backup credentials are unavailable
         shell: bash
         run: |
@@ -483,14 +628,8 @@ jobs:
               --dbname="$IBERFIT_PROD_DATABASE_URL" \
               --file=/work/global-roles.sql 2>> /work/pg-private-errors'
           node scripts/ops/m44_global_roles_archive_check.mjs "$WORK/plain/global-roles.sql"
-          # This source inventory is intentionally plaintext ONLY inside the
-          # temporary runner workspace; its paths and metadata are encrypted.
-          docker run --rm --network host -e IBERFIT_PROD_DATABASE_URL \
-            -v "$WORK/plain:/work" \
-            -v "$PWD/scripts/ops/m44_storage_metadata_snapshot.sql:/storage-query.sql:ro" \
-            postgres:17-alpine sh -c \
-            'psql -X -A -t -v ON_ERROR_STOP=1 --dbname="$IBERFIT_PROD_DATABASE_URL" \
-             -f /storage-query.sql > /work/storage-inventory.json 2>> /work/pg-private-errors'
+          # Initial Storage metadata and platform catalog are already bound
+          # to the same exported MVCC snapshot as the database custom dump.
           node scripts/ops/m44_storage_backup_bytes.mjs export "$WORK/plain/storage-inventory.json" "$WORK/plain/storage"
           # Second independent read detects objects altered/added/deleted while
           # byte downloads were in progress (name, ID, version, updated_at, size).
@@ -503,16 +642,8 @@ jobs:
           node scripts/ops/m44_storage_metadata_parity.mjs source \
             "$WORK/plain/storage-inventory.json" "$WORK/plain/storage-post-inventory.json" \
             "$WORK/plain/storage/manifest.json"
-          # Capture the owner/ACL/RLS/constraint catalog INSIDE ciphertext for
-          # a future role+Auth restore drill; snapshot parity alone is not proof.
-          docker run --rm --network host -e IBERFIT_PROD_DATABASE_URL \
-            -v "$WORK/plain:/work" \
-            -v "$PWD/scripts/ops/m44_platform_recovery_catalog.sql:/catalog-query.sql:ro" \
-            postgres:17-alpine sh -c \
-            'psql -X -A -t -v ON_ERROR_STOP=1 --dbname="$IBERFIT_PROD_DATABASE_URL" \
-             -f /catalog-query.sql > /work/platform-catalog-source.json 2>> /work/pg-private-errors'
-          node --input-type=module -e 'import fs from "node:fs";import {validatePlatformCatalog} from "./scripts/ops/m44_platform_recovery_compare.mjs";validatePlatformCatalog(JSON.parse(fs.readFileSync(process.argv[1],"utf8")))' \
-            "$WORK/plain/platform-catalog-source.json"
+          # The owner/ACL/RLS/constraint catalog was validated inside the
+          # same read-only snapshot. Do not replace it with a later query.
           # Management GET only; the root key is ephemeral 0600 plaintext and
           # travels ONLY inside authenticated AES-256-GCM backup ciphertext.
           # A failed read prevents issuing a deceptively "complete" archive.
@@ -523,8 +654,8 @@ jobs:
           rm -f "$WORK/plain/pg-private-errors"
           tar -C "$WORK/plain" -cf "$WORK/plain.tar" \
             database.pgcustom global-roles.sql storage storage-inventory.json \
-            storage-post-inventory.json platform-catalog-source.json \
-            auth-vault-source.json vault-root-key.json hosted-auth-config.json
+            storage-post-inventory.json platform-catalog-source.json access-acl-source.json \
+            auth-vault-source.json vault-ciphertext-source.json vault-root-key.json hosted-auth-config.json auth-storage-rows-source.json
           echo 'IBERFIT_PROD_DB_AND_STORAGE_PLAINTEXT_STAGED_PRIVATELY'
       - name: Encrypt authenticated recovery archive before any upload
         id: encrypt
@@ -619,14 +750,18 @@ jobs:
             "$WORK/isolated/storage/manifest.json"
           node --input-type=module -e 'import fs from "node:fs";import {validatePlatformCatalog} from "./scripts/ops/m44_platform_recovery_compare.mjs";validatePlatformCatalog(JSON.parse(fs.readFileSync(process.argv[1],"utf8")))' \
             "$WORK/isolated/platform-catalog-source.json"
+          # This is a source commitment, not restored ACL parity: the data-only
+          # restore above intentionally excludes owners and privileges.
+          node --input-type=module -e 'import fs from "node:fs";import {validateAccessCatalog} from "./scripts/ops/m44_platform_recovery_compare.mjs";validateAccessCatalog(JSON.parse(fs.readFileSync(process.argv[1],"utf8")))' \
+            "$WORK/isolated/access-acl-source.json"
           node scripts/ops/m44_global_roles_archive_check.mjs "$WORK/isolated/global-roles.sql"
           # Count only, with the exact MVCC source used by pg_dump; no
           # Auth identities, tokens, password hashes or Vault values logged.
-          docker run --rm --network host -e PGPASSWORD \
+          docker run --rm --network host --user "$(id -u):$(id -g)" -e PGPASSWORD \
             -v "$WORK/isolated:/work" \
             -v "$PWD/scripts/ops/m44_auth_vault_census.sql:/census.sql:ro" \
             postgres:17-alpine sh -c \
-            'psql -X -A -t -v ON_ERROR_STOP=1 \
+            'umask 077; psql -X -q -A -t -v ON_ERROR_STOP=1 \
              -h 127.0.0.1 -U supabase_admin -d iberfit_recovery_test \
              -f /census.sql > /work/isolated-auth-vault-census.json \
              2> /work/isolated-auth-vault-private-errors'
@@ -634,7 +769,31 @@ jobs:
             "$WORK/isolated/auth-vault-source.json" \
             "$WORK/isolated/isolated-auth-vault-census.json"
           echo 'IBERFIT_M44_AUTH_VAULT_STORAGE_CARDINALITY_MATCHED_ONLY'
-          # Counts cannot certify Hosted Auth settings, JWT signing keys,
+          # Independently recompute the private ciphertext commitment before
+          # any session invalidation; never query the decrypted Vault view.
+          docker run --rm --network host --user "$(id -u):$(id -g)" -e PGPASSWORD \
+            -v "$WORK/isolated:/work" \
+            -v "$PWD/scripts/ops/m44_vault_ciphertext_commitment.sql:/vault.sql:ro" \
+            -v "$PWD/scripts/ops/m44_auth_storage_row_commitment.sql:/rows.sql:ro" \
+            postgres:17-alpine sh -c \
+            'umask 077; psql -X -q -A -t -v ON_ERROR_STOP=1 \
+             -h 127.0.0.1 -U supabase_admin -d iberfit_recovery_test \
+             -f /vault.sql > /work/vault-ciphertext-restored.json \
+             2> /work/vault-ciphertext-private-errors && \
+             psql -X -q -A -t -v ON_ERROR_STOP=1 \
+             -h 127.0.0.1 -U supabase_admin -d iberfit_recovery_test \
+             -f /rows.sql > /work/auth-storage-rows-restored.json \
+             2> /work/auth-storage-rows-private-errors'
+          node scripts/ops/m44_vault_ciphertext_commitment.mjs \
+            "$WORK/isolated/vault-ciphertext-source.json" \
+            "$WORK/isolated/vault-ciphertext-restored.json"
+          node scripts/ops/m44_auth_storage_row_commitment.mjs \
+            "$WORK/isolated/auth-storage-rows-source.json" \
+            "$WORK/isolated/auth-storage-rows-restored.json" \
+            "$WORK/isolated/auth-vault-source.json" \
+            "$WORK/isolated/isolated-auth-vault-census.json"
+          echo 'selected_rows_verified=true' >> "$GITHUB_OUTPUT"
+          # Row parity cannot certify Hosted Auth settings, JWT signing keys,
           # live sessions, Vault decryptability, grants or platform restore.
           # Role SQL is evidence only, never executed in a PROD connection or
           # claimed to be a restoration of hosted Supabase authentication.
@@ -673,10 +832,13 @@ jobs:
               PGDATABASE=iberfit_recovery_test \
               bash scripts/ops/m44_disaster_reauth_isolated_drill.sh "$WORK/isolated"; then
             echo 'M44_ISOLATED_DISASTER_REAUTH_DB_PURGE_REHEARSAL_VERIFIED_ONLY'
+            echo 'disaster_reauth_verified=true' >> "$GITHUB_OUTPUT"
           else
             echo 'M44_ISOLATED_DISASTER_REAUTH_DB_PURGE_NOT_CERTIFIED'
+            echo 'disaster_reauth_verified=false' >> "$GITHUB_OUTPUT"
           fi
           node scripts/ops/m44_disaster_jwt_reissue_drill.mjs
+          echo 'synthetic_jwt_verified=true' >> "$GITHUB_OUTPUT"
           # Actual GoTrue+SMTP on an INTERNAL-ONLY network against a disposable
           # copy of this genuine restored snapshot, using NEW synthetic ES256.
           # This is deliberately non-authorizing and never changes PROD/QA.
@@ -689,8 +851,10 @@ jobs:
               PGDATABASE=iberfit_recovery_test \
               bash scripts/ops/m44_hosted_auth_runtime_restore_drill.sh "$WORK/isolated"; then
             echo 'M44_REAL_ISOLATED_HOSTED_AUTH_SMTP_PROOF_VERIFIED_ONLY'
+            echo 'isolated_auth_smtp_verified=true' >> "$GITHUB_OUTPUT"
           else
             echo 'M44_REAL_ISOLATED_HOSTED_AUTH_SMTP_PROOF_NOT_CERTIFIED'
+            echo 'isolated_auth_smtp_verified=false' >> "$GITHUB_OUTPUT"
           fi
           echo 'M44_HOSTED_AUTH_VAULT_EDGE_RUNTIME_NOT_CERTIFIED'
       # Role recovery is attempted only on the already-restored real archive
@@ -714,20 +878,63 @@ jobs:
             echo "M44_REAL_GLOBAL_ROLES_REPLAY_NOT_CERTIFIED"
           fi
           echo "M44_FULL_PLATFORM_RECOVERY_NOT_CERTIFIED"
+      # Explicitly private manual mode never publishes real ciphertext to this
+      # public code repository, including on any subsequent drill failure.
+      - name: Transfer restored ciphertext directly to private Drive without GitHub artifact
+        id: private-only-custody
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' && github.event_name == 'workflow_dispatch' && inputs.private_only == true && github.ref == 'refs/heads/canary/rc74-4' && github.ref_protected }}
+        env:
+          M44_PRIVATE_ONLY: 'true'
+          M44_ISOLATED_RESTORE_VERIFIED: 'true'
+          IBERFIT_M44_DRIVE_CLIENT_ID: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_ID }}
+          IBERFIT_M44_DRIVE_CLIENT_SECRET: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_SECRET }}
+          IBERFIT_M44_DRIVE_REFRESH_TOKEN: ${{ secrets.IBERFIT_M44_DRIVE_REFRESH_TOKEN }}
+          IBERFIT_M44_DRIVE_FOLDER_ID: ${{ secrets.IBERFIT_M44_DRIVE_FOLDER_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          env -u IBERFIT_PROD_DATABASE_URL -u IBERFIT_PROD_STORAGE_SERVICE_KEY \
+              -u IBERFIT_BACKUP_PASSPHRASE -u SUPABASE_ACCESS_TOKEN \
+              -u IBERFIT_PROD_STORAGE_URL -u SUPABASE_SERVICE_ROLE_KEY \
+              -u SUPABASE_DB_URL -u DATABASE_URL -u GH_TOKEN -u GITHUB_TOKEN \
+              node scripts/ops/m44_private_only_custody.mjs
+      - name: Require completed private-only custody before continuing
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.private_only == true }}
+        shell: bash
+        run: |
+          [[ "${{ steps.private-only-custody.outcome }}" == success ]] || { echo 'M44_PRIVATE_ONLY_CUSTODY_NOT_VERIFIED'; exit 78; }
       - name: Publish verified encrypted archive for immediate private-drive transfer
         id: custody-artifact
-        if: ${{ steps.restore.outcome == 'success' }}
+        if: ${{ steps.restore.outcome == 'success' && !(github.event_name == 'workflow_dispatch' && inputs.private_only == true) }}
         uses: actions/upload-artifact@v4
         with:
           name: iberfit-prod-ciphertext-${{ github.run_id }}
           path: ${{ runner.temp }}/iberfit-recovery/cipher/*.ibf
           retention-days: 1
           if-no-files-found: error
+      # The genuine encrypted archive is already published. Non-authorizing
+      # trial replays only Vault data using its archived root key, in a fresh
+      # networkless PG17. An optional failure never discards the backup.
+      - name: Rehearse archived Vault key on a fresh networkless PG17
+        id: isolated-vault-key
+        if: ${{ steps.restore.outcome == 'success' && (steps.custody-artifact.outcome == 'success' || steps.private-only-custody.outcome == 'success') }}
+        continue-on-error: true
+        env:
+          M44_VAULT_LOCAL_DRILL_ENABLED: 'true'
+          WORK: ${{ runner.temp }}/iberfit-recovery
+        shell: bash
+        run: |
+          env -u IBERFIT_PROD_DATABASE_URL -u IBERFIT_PROD_STORAGE_SERVICE_KEY \
+              -u IBERFIT_BACKUP_PASSPHRASE -u SUPABASE_ACCESS_TOKEN \
+              -u IBERFIT_PROD_STORAGE_URL -u SUPABASE_SERVICE_ROLE_KEY \
+              -u SUPABASE_DB_URL -u DATABASE_URL -u GH_TOKEN -u GITHUB_TOKEN \
+              node scripts/ops/m44_vault_isolated_key_recovery.mjs archive "$WORK/isolated"
       # Do not let a green encrypted-backup job conceal a FAILED real
       # owner/ACL/RLS/rollback rehearsal. Publish the genuine ciphertext
       # first; then mark full backend recovery subproof NO-GO if it failed.
       - name: Fail closed on real backend RLS or rollback after preserving backup
-        if: ${{ steps.restore.outcome == 'success' }}
+        id: backend-gate
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         shell: bash
         run: |
           if [[ "${{ steps.restore.outputs.backend_drill_verified }}" != 'true' ]]; then
@@ -736,10 +943,12 @@ jobs:
           fi
           echo 'M44_REAL_RESTORED_BACKEND_RLS_AND_ROLLBACK_VERIFIED_ONLY'
       - name: Verify private Drive custody and rotate managed recovery copies
-        if: ${{ steps.restore.outcome == 'success' && vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY == 'true' && github.ref == 'refs/heads/canary/rc74-4' }}
+        id: private-custody
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' && steps.custody-artifact.outcome == 'success' && vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY == 'true' && github.ref == 'refs/heads/canary/rc74-4' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          M44_RESTORE_CERTIFIED: ${{ steps.restore.outputs.backend_drill_verified }}
+          M44_RESTORE_CERTIFIED: ${{ steps.backend-gate.outcome == 'success' && steps.restore.outputs.backend_drill_verified == 'true' }}
+          M44_ALLOW_ROTATION: ${{ vars.IBERFIT_M44_DRIVE_ALLOW_ROTATION == 'true' && steps.backend-gate.outcome == 'success' && steps.restore.outputs.backend_drill_verified == 'true' }}
           M44_ARTIFACT_ID: ${{ steps.custody-artifact.outputs.artifact-id }}
           M44_ARTIFACT_DIGEST: ${{ steps.custody-artifact.outputs.artifact-digest }}
           IBERFIT_M44_DRIVE_CLIENT_ID: ${{ secrets.IBERFIT_M44_DRIVE_CLIENT_ID }}
@@ -753,9 +962,34 @@ jobs:
               -u IBERFIT_BACKUP_PASSPHRASE -u SUPABASE_ACCESS_TOKEN \
               -u IBERFIT_PROD_STORAGE_URL node scripts/ops/m44_drive_recovery_custody.mjs
       - name: Report unconfigured independent custody
-        if: ${{ steps.restore.outcome == 'success' && vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY != 'true' }}
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' && !(github.event_name == 'workflow_dispatch' && inputs.private_only == true) && vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY != 'true' }}
         run: echo 'M44_AUTOMATIC_PRIVATE_CUSTODY_NOT_CONFIGURED'
       - name: Remove all temporary plaintext and ciphertext from runner
+        id: recovery-cleanup
         if: always()
         shell: bash
         run: rm -rf "$RUNNER_TEMP/iberfit-recovery" "$RUNNER_TEMP/iberfit-backup-work-path"
+
+      # Recovery coverage is not a single green status. Publish only fixed,
+      # non-authorizing scope categories; no user data, secrets or archive IDs.
+      - name: Report precise recovery scope without platform certification
+        if: always()
+        env:
+          M44_RESTORE_OUTCOME: ${{ steps.restore.outcome }}
+          M44_ARTIFACT_OUTCOME: ${{ steps.custody-artifact.outcome }}
+          M44_BACKEND_GATE_OUTCOME: ${{ steps.backend-gate.outcome }}
+          M44_SELECTED_ROWS_VERIFIED: ${{ steps.restore.outputs.selected_rows_verified }}
+          M44_REAUTH_VERIFIED: ${{ steps.restore.outputs.disaster_reauth_verified }}
+          M44_SYNTHETIC_JWT_VERIFIED: ${{ steps.restore.outputs.synthetic_jwt_verified }}
+          M44_AUTH_SMTP_VERIFIED: ${{ steps.restore.outputs.isolated_auth_smtp_verified }}
+          M44_VAULT_KEY_OUTCOME: ${{ steps.isolated-vault-key.outcome }}
+          M44_ROLES_OUTCOME: ${{ steps.real-global-roles.outcome }}
+          M44_CUSTODY_OUTCOME: ${{ steps.private-custody.outcome }}
+          M44_PRIVATE_ONLY_CUSTODY_OUTCOME: ${{ steps.private-only-custody.outcome }}
+          M44_PRIVATE_ONLY_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.private_only == true }}
+          M44_CUSTODY_CONFIGURED: ${{ vars.IBERFIT_M44_DRIVE_AUTO_CUSTODY }}
+          M44_CLEANUP_OUTCOME: ${{ steps.recovery-cleanup.outcome }}
+        run: |
+          env -u IBERFIT_PROD_DATABASE_URL -u IBERFIT_PROD_STORAGE_SERVICE_KEY \
+              -u IBERFIT_BACKUP_PASSPHRASE -u SUPABASE_ACCESS_TOKEN \
+              -u IBERFIT_PROD_STORAGE_URL node scripts/ops/m44_recovery_scope_summary.mjs

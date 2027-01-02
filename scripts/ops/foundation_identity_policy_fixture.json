@@ -1,0 +1,391 @@
+{
+  "version": 1,
+  "observed_on": "2026-12-31",
+  "policies": [
+    {
+      "schemaname": "public",
+      "tablename": "client_app_profiles",
+      "policyname": "profiles_delete_coach",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "is_assigned_coach(client_id)",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "client_app_profiles",
+      "policyname": "profiles_insert_authorized",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(is_assigned_coach(client_id) OR ((( SELECT iberfit_role() AS iberfit_role) = ANY (ARRAY['admin'::iberfit_role, 'coach'::iberfit_role])) AND (created_by = ( SELECT auth.uid() AS uid))))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "client_app_profiles",
+      "policyname": "profiles_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "(is_assigned_coach(client_id) OR ((client_id = ( SELECT iberfit_client_id() AS iberfit_client_id)) AND (status = 'publicado'::publication_status)))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "client_app_profiles",
+      "policyname": "profiles_update_coach",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "is_assigned_coach(client_id)",
+      "with_check": "is_assigned_coach(client_id)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "clients",
+      "policyname": "clients_delete_coach",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "false",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "clients",
+      "policyname": "clients_insert_authorized",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(is_assigned_coach(id) OR (( SELECT iberfit_role() AS iberfit_role) = ANY (ARRAY['admin'::iberfit_role, 'coach'::iberfit_role])))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "clients",
+      "policyname": "clients_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((id = ( SELECT iberfit_client_id() AS iberfit_client_id)) OR is_assigned_coach(id))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "clients",
+      "policyname": "clients_update_coach",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "is_assigned_coach(id)",
+      "with_check": "is_assigned_coach(id)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "documents",
+      "policyname": "documents_delete_coach",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "is_assigned_coach(client_id)",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "documents",
+      "policyname": "documents_insert_coach",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "is_assigned_coach(client_id)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "documents",
+      "policyname": "documents_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "(is_assigned_coach(client_id) OR ((client_id = ( SELECT iberfit_client_id() AS iberfit_client_id)) AND (status = 'publicado'::publication_status) AND (audience = 'cliente'::text)))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "documents",
+      "policyname": "documents_update_coach",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "is_assigned_coach(client_id)",
+      "with_check": "is_assigned_coach(client_id)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "m26_training_sessions_v43",
+      "policyname": "m26_sessions_delete_v43",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "((client_id = iberfit_client_id()) OR is_assigned_coach(client_id))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "m26_training_sessions_v43",
+      "policyname": "m26_sessions_insert_v43",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(((client_id = iberfit_client_id()) OR is_assigned_coach(client_id)) AND (created_by = ( SELECT auth.uid() AS uid)))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "m26_training_sessions_v43",
+      "policyname": "m26_sessions_read_v43",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "(is_assigned_coach(client_id) OR ((client_id = ( SELECT iberfit_client_id() AS iberfit_client_id)) AND (status = ANY (ARRAY['confirmed'::text, 'started'::text, 'completed'::text]))))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "m26_training_sessions_v43",
+      "policyname": "m26_sessions_update_v43",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "((client_id = iberfit_client_id()) OR is_assigned_coach(client_id))",
+      "with_check": "(((client_id = iberfit_client_id()) OR is_assigned_coach(client_id)) AND (created_by = ( SELECT auth.uid() AS uid)))"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "storage_iberfit_documents_client_published_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{public}",
+      "cmd": "SELECT",
+      "qual": "((bucket_id = 'iberfit-documents-private'::text) AND (iberfit_role() = 'client'::iberfit_role) AND (iberfit_client_id() = (split_part(name, '/'::text, 1))::uuid) AND (EXISTS ( SELECT 1\n   FROM documents d\n  WHERE ((d.client_id = iberfit_client_id()) AND (d.status = 'publicado'::publication_status) AND (d.audience = 'cliente'::text) AND (d.storage_path = objects.name)))))",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "storage_iberfit_documents_coach_assigned_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{public}",
+      "cmd": "SELECT",
+      "qual": "((bucket_id = 'iberfit-documents-private'::text) AND (iberfit_role() = 'coach'::iberfit_role) AND is_assigned_coach((split_part(name, '/'::text, 1))::uuid))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "appointments",
+      "policyname": "appointments_v26_select",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "(iberfit_canary_enabled_v26(client_id) AND iberfit_can_access_client_v26(client_id))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "coach_private_notes_v26",
+      "policyname": "coach_private_notes_v26_select",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((iberfit_current_role_v26() = ANY (ARRAY['admin'::text, 'coach'::text])) AND iberfit_canary_enabled_v26(client_id) AND iberfit_can_access_client_v26(client_id))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "command_events_v26",
+      "policyname": "command_events_v26_select",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "(iberfit_canary_enabled_v26(client_id) AND iberfit_can_access_client_v26(client_id) AND ((iberfit_current_role_v26() <> 'cliente'::text) OR (entity_type <> ALL (ARRAY['private_note'::text, 'intelligence'::text]))))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "command_events_v26",
+      "policyname": "command_events_v26_select_rc29",
+      "permissive": "PERMISSIVE",
+      "roles": "{service_role}",
+      "cmd": "SELECT",
+      "qual": "(iberfit_canary_enabled_v26(client_id) AND iberfit_can_access_client_v26(client_id))",
+      "with_check": null
+    }
+  ],
+  "tables": [
+    {
+      "schema": "public",
+      "name": "client_app_profiles",
+      "rls": true,
+      "forced": false,
+      "auth_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "anon_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "service_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "clients",
+      "rls": true,
+      "forced": false,
+      "auth_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "anon_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE"
+      ],
+      "service_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "documents",
+      "rls": true,
+      "forced": false,
+      "auth_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "anon_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "service_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "m26_training_sessions_v43",
+      "rls": true,
+      "forced": false,
+      "auth_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "anon_grants": [],
+      "service_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ]
+    },
+    {
+      "schema": "storage",
+      "name": "objects",
+      "rls": true,
+      "forced": false,
+      "auth_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "anon_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ],
+      "service_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "appointments",
+      "rls": true,
+      "forced": false,
+      "auth_grants": [
+        "SELECT"
+      ],
+      "anon_grants": [
+        "SELECT"
+      ],
+      "service_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "coach_private_notes_v26",
+      "rls": true,
+      "forced": false,
+      "auth_grants": [
+        "SELECT"
+      ],
+      "anon_grants": [],
+      "service_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "command_events_v26",
+      "rls": true,
+      "forced": false,
+      "auth_grants": [
+        "SELECT"
+      ],
+      "anon_grants": [],
+      "service_grants": [
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE"
+      ]
+    }
+  ]
+}

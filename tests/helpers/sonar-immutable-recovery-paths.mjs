@@ -6,7 +6,8 @@ export const M44_IMMUTABLE_CPD_ARCHIVES=Object.freeze([
   "scripts/ops/m44_legacy_edge_source/iberfit-evolution-report-emission-v1-prod-20261115/index.ts",
   "scripts/ops/m44_legacy_edge_source/iberfit-iri-report-emission-v1-prod-20261115/index.ts",
   "scripts/ops/m44_legacy_edge_source/iberfit-evolution-report-emission-v1-prod-20261115/pdf-renderer.js",
-  "scripts/ops/m44_legacy_edge_source/iberfit-evolution-report-emission-v1-prod-20261115/storage-recovery.js"
+  "scripts/ops/m44_legacy_edge_source/iberfit-evolution-report-emission-v1-prod-20261115/storage-recovery.js",
+  "scripts/ops/m44_legacy_edge_source/iberfit-webauthn-v1-prod-20261231/index.ts"
 ]);
 export const HISTORICAL_CPD_EDGE_PATHS=Object.freeze([
   'scripts/ops/m44_legacy_edge_source/iberfit-admin-client-invite-v1-prod-20261117.ts',

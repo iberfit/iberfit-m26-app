@@ -35,12 +35,11 @@ export function inspectPasswordRecoveryHash(
 ) {
   const rawHash = String(hash || '').trim();
 
-  if (
-    !rawHash.startsWith('#') ||
-    rawHash.length > (MAX_TOKEN_CHARS * 2) + 4096
-  ) {
-    return Object.freeze({ status: 'none', session: null });
-  }
+  if (!rawHash.startsWith('#')) return Object.freeze({ status: 'none', session: null });
+  // Oversized fragments must be scrubbed by both access surfaces rather
+  // than treated as ordinary navigation; never parse or retain their tokens.
+  if (rawHash.length > (MAX_TOKEN_CHARS * 2) + 4096)
+    return Object.freeze({ status: 'invalid', session: null });
 
   const params = new URLSearchParams(rawHash.slice(1));
 
@@ -48,6 +47,12 @@ export function inspectPasswordRecoveryHash(
     return Object.freeze({ status: 'none', session: null });
   }
 
+  // URLSearchParams.get() silently chooses the first duplicate. Never let
+  // conflicting credentials, errors, type or lifetime select an identity.
+  const single=['type','access_token','refresh_token','expires_at','expires_in',
+    'error','error_code','error_description','token_type'];
+  if(single.some(key=>params.getAll(key).length>1))
+    return Object.freeze({ status: 'invalid', session: null });
   const errorCode = String(params.get('error_code') || '').toLowerCase();
 
   if (errorCode.includes('expired') || errorCode === 'otp_expired') {
@@ -58,18 +63,16 @@ export function inspectPasswordRecoveryHash(
   // not an OAuth/magic-link or a generic signup grant. Reuse the bounded
   // recovery token protocol, but allow only these two explicit link types.
   const linkType = params.get('type');
-  if (params.has('error') || !['recovery','invite'].includes(linkType)) {
+  if (params.has('error') || params.has('error_code') || params.has('error_description') || !['recovery','invite'].includes(linkType)) {
     return Object.freeze({ status: 'invalid', session: null });
   }
 
   const accessToken = params.get('access_token') || '';
 
   if (
-    params.getAll('type').length !== 1 ||
-    params.getAll('access_token').length !== 1 ||
-    params.getAll('expires_at').length > 1 ||
-    params.getAll('expires_in').length > 1 ||
-    !validToken(accessToken)
+    !validToken(accessToken) ||
+    (params.has('token_type') && params.get('token_type').toLowerCase()!=='bearer') ||
+    (params.get('refresh_token') && !validToken(params.get('refresh_token')))
   ) {
     return Object.freeze({ status: 'invalid', session: null });
   }
@@ -77,6 +80,13 @@ export function inspectPasswordRecoveryHash(
   const now = Number(nowSeconds);
   const expiresAtParameter = integerParameter(params, 'expires_at');
   const expiresInParameter = integerParameter(params, 'expires_in');
+  // An explicitly malformed absolute expiry must not fall back to a
+  // relative lifetime. Real Supabase links may contain both; local clock
+  // skew means they need not be identical, but both must be well-formed.
+  if ((params.has('expires_at') && expiresAtParameter===null) ||
+      (params.has('expires_in') && (expiresInParameter===null || expiresInParameter<=0 ||
+        expiresInParameter>MAX_RECOVERY_LIFETIME_SECONDS)))
+    return Object.freeze({ status: 'invalid', session: null });
   let expiresAt = expiresAtParameter;
 
   if (!Number.isSafeInteger(now) || now < 0) {
@@ -124,6 +134,8 @@ export function recoveryUrlWithoutFragment(locationLike = globalThis.location) {
   if (
     !pathname.startsWith('/') ||
     pathname.startsWith('//') ||
+    /[\\#?]/.test(pathname) ||
+    search.includes('#') ||
     CONTROL_CHARS.test(pathname) ||
     CONTROL_CHARS.test(search) ||
     (search && !search.startsWith('?'))

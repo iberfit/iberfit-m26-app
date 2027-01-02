@@ -7,10 +7,13 @@ import {
 } from 'npm:@simplewebauthn/server@13.3.3';
 
 const RP_NAME='IBERFIT';
-const FUNCTION_VERSION='rc74-webauthn-multihost-rp-v4';
+const FUNCTION_VERSION='rc74-webauthn-multihost-rp-v6-atomic';
 const CHALLENGE_TTL_MS=5*60*1000;
-const ASSURANCE_TTL_MS=12*60*60*1000;
 const MAX_BODY_CHARS=600_000;
+// UTF-8 requires at most three bytes per UTF-16 code unit, plus an optional BOM.
+const MAX_BODY_BYTES=3*MAX_BODY_CHARS+3;
+const BODY_TOO_LARGE='M26_WEBAUTHN_BODY_TOO_LARGE';
+const BODY_INVALID='M26_WEBAUTHN_BODY_INVALID';
 const UUID_PATTERN=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const BASE64URL_PATTERN=/^[A-Za-z0-9_-]+$/u;
 const SAFE_TRANSPORTS=new Set(['ble','cable','hybrid','internal','nfc','smart-card','usb']);
@@ -22,7 +25,7 @@ const ORIGIN_RP_IDS=Object.freeze({
 
 function requestContext(req){
   const origin=String(req.headers.get('origin')||'').trim().toLowerCase();
-  const rpID=ORIGIN_RP_IDS[origin];
+  const rpID=Object.hasOwn(ORIGIN_RP_IDS,origin)?ORIGIN_RP_IDS[origin]:null;
   return rpID?Object.freeze({origin,rpID}):null;
 }
 function jsonKey(envName,legacyName){
@@ -48,7 +51,7 @@ function corsHeaders(origin=''){
     'vary':'Origin',
     'x-content-type-options':'nosniff',
   };
-  if(ORIGIN_RP_IDS[origin])headers['access-control-allow-origin']=origin;
+  if(Object.hasOwn(ORIGIN_RP_IDS,origin))headers['access-control-allow-origin']=origin;
   return Object.freeze(headers);
 }
 function response(status,body,origin=''){
@@ -87,10 +90,32 @@ function normalizedTransports(value){
   return [...new Set(value.map((item)=>String(item)).filter((item)=>SAFE_TRANSPORTS.has(item)))].slice(0,8);
 }
 async function parseBody(req){
-  const text=await req.text();
-  if(!text||text.length>MAX_BODY_CHARS)throw new Error('M26_WEBAUTHN_BODY_INVALID');
-  let body;try{body=JSON.parse(text);}catch{throw new Error('M26_WEBAUTHN_BODY_INVALID');}
-  if(!body||typeof body!=='object'||Array.isArray(body))throw new Error('M26_WEBAUTHN_BODY_INVALID');
+  if(!req.body)throw new Error(BODY_INVALID);
+  const reader=req.body.getReader();
+  const decoder=new TextDecoder('utf-8',{fatal:true});
+  let text='',bytes=0,ended=false;
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done){ended=true;break;}
+      bytes+=value.byteLength;
+      if(bytes>MAX_BODY_BYTES)throw new Error(BODY_TOO_LARGE);
+      text+=decoder.decode(value,{stream:true});
+      if(text.length>MAX_BODY_CHARS)throw new Error(BODY_TOO_LARGE);
+    }
+    text+=decoder.decode();
+  }catch(error){
+    if(error?.message===BODY_TOO_LARGE)throw error;
+    throw new Error(BODY_INVALID);
+  }finally{
+    // Do not wait for a peer-controlled cancellation to settle.
+    if(!ended)void reader.cancel().catch(()=>{});
+    reader.releaseLock();
+  }
+  if(text.length>MAX_BODY_CHARS)throw new Error(BODY_TOO_LARGE);
+  if(!text)throw new Error(BODY_INVALID);
+  let body;try{body=JSON.parse(text);}catch{throw new Error(BODY_INVALID);}
+  if(!body||typeof body!=='object'||Array.isArray(body))throw new Error(BODY_INVALID);
   return body;
 }
 function credentialResponse(value){
@@ -114,11 +139,27 @@ async function consumeChallenge(admin,{challengeId,userId,sessionId,ceremony,ori
   if(error||!data?.challenge)throw new Error('M26_WEBAUTHN_CHALLENGE_INVALID_OR_EXPIRED');
   return String(data.challenge);
 }
-async function writeAssurance(admin,{userId,sessionId,credentialId}){
-  const now=new Date();const expires=new Date(now.getTime()+ASSURANCE_TTL_MS);
-  const {error}=await admin.from('iberfit_privileged_assurance_v1').upsert({user_id:userId,session_id:sessionId,credential_id:credentialId,verified_at:now.toISOString(),expires_at:expires.toISOString(),revoked_at:null},{onConflict:'user_id,session_id'});
-  if(error)throw new Error('M26_PRIVILEGED_ASSURANCE_STORE_FAILED');
-  return expires.toISOString();
+// The service-only transaction must be installed and certified before this
+// candidate is deployed. Never fall back to separate credential/assurance writes.
+async function finalizeCeremony(admin,rpc,args){
+  const {data,error}=await admin.rpc(rpc,args);
+  if(error){
+    if(error.code==='PGRST202'||error.code==='42883')return {ok:false,status:503,code:'M26_WEBAUTHN_ATOMIC_BACKEND_UNAVAILABLE'};
+    throw new Error('M26_WEBAUTHN_ATOMIC_FINALIZATION_FAILED');
+  }
+  if(data?.ok===false){
+    switch(data.code){
+      case 'M26_AUTH_SESSION_INVALID':return {ok:false,status:401,code:data.code};
+      case 'M26_WEBAUTHN_EXISTING_VERIFICATION_REQUIRED':return {ok:false,status:403,code:data.code};
+      case 'M26_WEBAUTHN_CREDENTIAL_ALREADY_REGISTERED':
+      case 'M26_WEBAUTHN_COUNTER_STALE':
+      case 'M26_WEBAUTHN_CREDENTIAL_CHANGED_RETRY':return {ok:false,status:409,code:data.code};
+      default:throw new Error('M26_WEBAUTHN_ATOMIC_RESULT_INVALID');
+    }
+  }
+  if(data?.ok!==true||typeof data.expiresAt!=='string'||!Number.isFinite(Date.parse(data.expiresAt))||Date.parse(data.expiresAt)<=Date.now())
+    throw new Error('M26_WEBAUTHN_ATOMIC_RESULT_INVALID');
+  return {ok:true,expiresAt:data.expiresAt};
 }
 
 async function hasVerifiedRpAssurance(admin,{userId,sessionId,rpID}){
@@ -170,7 +211,13 @@ async function main(req){
   const roles=Array.isArray(appContext.roles)?appContext.roles.map((role)=>String(role)):[];
   const privilegedRole=roles.includes('admin')?'admin':roles.includes('coach')?'coach':null;
   if(!privilegedRole)return fail(403,'M26_PRIVILEGED_ROLE_REQUIRED',origin);
-  const body=await parseBody(req);const action=String(body.action||'').trim();
+  let body;
+  try{body=await parseBody(req);}catch(error){
+    if(error?.message===BODY_TOO_LARGE)return fail(413,BODY_TOO_LARGE,origin);
+    if(error?.message===BODY_INVALID)return fail(400,BODY_INVALID,origin);
+    throw error;
+  }
+  const action=String(body.action||'').trim();
 
   if(action==='registration-options'){
     const {data:existing,error:existingError}=await admin.from('iberfit_webauthn_credentials_v1').select('credential_id,transports').eq('user_id',user.id).eq('rp_id',rpID).is('revoked_at',null).limit(20);
@@ -203,10 +250,13 @@ async function main(req){
     const info=verification.registrationInfo;const registered=info.credential;const publicKeyB64=bytesToBase64Url(registered.publicKey);const counter=Number(registered.counter||0);
     if(!Number.isSafeInteger(counter)||counter<0)throw new Error('M26_WEBAUTHN_COUNTER_INVALID');
     const transports=normalizedTransports(registered.transports||credential?.response?.transports);
-    const {error:insertError}=await admin.from('iberfit_webauthn_credentials_v1').insert({user_id:user.id,rp_id:rpID,credential_id:String(registered.id),public_key_b64:publicKeyB64,counter,transports,device_type:String(info.credentialDeviceType||'')||null,backed_up:Boolean(info.credentialBackedUp),friendly_name:`IBERFIT acceso seguro · ${rpID}`});
-    if(insertError)return fail(409,'M26_WEBAUTHN_CREDENTIAL_ALREADY_REGISTERED',origin);
-    const expiresAt=await writeAssurance(admin,{userId:user.id,sessionId,credentialId:String(registered.id)});
-    return response(200,{ok:true,verified:true,user:{id:user.id,email:user.email},privilegedRole,rpID,expiresAt,version:FUNCTION_VERSION},origin);
+    const finalized=await finalizeCeremony(admin,'iberfit_webauthn_finalize_registration_v1',{
+      p_user:user.id,p_session:sessionId,p_rp:rpID,p_credential:String(registered.id),
+      p_public_key:publicKeyB64,p_counter:counter,p_transports:transports,
+      p_device_type:String(info.credentialDeviceType||'')||null,p_backed_up:Boolean(info.credentialBackedUp),
+    });
+    if(!finalized.ok)return fail(finalized.status,finalized.code,origin);
+    return response(200,{ok:true,verified:true,user:{id:user.id,email:user.email},privilegedRole,rpID,expiresAt:finalized.expiresAt,version:FUNCTION_VERSION},origin);
   }
 
   if(action==='authentication-options'){
@@ -225,11 +275,16 @@ async function main(req){
     const counter=Number(stored.counter);if(!Number.isSafeInteger(counter)||counter<0)throw new Error('M26_WEBAUTHN_COUNTER_INVALID');
     let verification;try{verification=await verifyAuthenticationResponse({response:credential,expectedChallenge,expectedOrigin:origin,expectedRPID:rpID,requireUserVerification:true,credential:{id:String(stored.credential_id),publicKey:base64UrlToBytes(stored.public_key_b64),counter,transports:normalizedTransports(stored.transports)}});}catch{return fail(400,'M26_WEBAUTHN_AUTHENTICATION_VERIFICATION_FAILED',origin);}
     if(!verification?.verified)return fail(400,'M26_WEBAUTHN_AUTHENTICATION_NOT_VERIFIED',origin);
-    const newCounter=Number(verification.authenticationInfo?.newCounter??counter);if(!Number.isSafeInteger(newCounter)||newCounter<0)throw new Error('M26_WEBAUTHN_COUNTER_INVALID');
-    const {error:updateError}=await admin.from('iberfit_webauthn_credentials_v1').update({counter:newCounter,last_used_at:new Date().toISOString()}).eq('user_id',user.id).eq('rp_id',rpID).eq('credential_id',credential.id).eq('counter',counter);
-    if(updateError)throw new Error('M26_WEBAUTHN_COUNTER_UPDATE_FAILED');
-    const expiresAt=await writeAssurance(admin,{userId:user.id,sessionId,credentialId:credential.id});
-    return response(200,{ok:true,verified:true,user:{id:user.id,email:user.email},privilegedRole,rpID,expiresAt,version:FUNCTION_VERSION},origin);
+    const newCounter=verification.authenticationInfo?.newCounter;if(typeof newCounter!=='number'||!Number.isSafeInteger(newCounter)||newCounter<0)throw new Error('M26_WEBAUTHN_COUNTER_INVALID');
+    // A successful HTTP status alone does not prove the compare-and-set matched.
+    // Concurrent counter changes and credential revocation must not issue assurance.
+    if(newCounter<counter||(counter>0&&newCounter===counter))return fail(409,'M26_WEBAUTHN_COUNTER_STALE',origin);
+    const finalized=await finalizeCeremony(admin,'iberfit_webauthn_finalize_authentication_v1',{
+      p_user:user.id,p_session:sessionId,p_rp:rpID,p_credential:credential.id,
+      p_expected_counter:counter,p_new_counter:newCounter,
+    });
+    if(!finalized.ok)return fail(finalized.status,finalized.code,origin);
+    return response(200,{ok:true,verified:true,user:{id:user.id,email:user.email},privilegedRole,rpID,expiresAt:finalized.expiresAt,version:FUNCTION_VERSION},origin);
   }
   return fail(400,'M26_WEBAUTHN_ACTION_INVALID',origin);
 }

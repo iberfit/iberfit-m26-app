@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {CATEGORIES,ACCESS_CATEGORIES,ACCESS_SCHEMA} from '../scripts/ops/m44_platform_recovery_compare.mjs';
 import {KEYS,SCHEMA} from '../scripts/ops/m44_auth_vault_cardinality_contract.mjs';
 
 const SCRIPT='scripts/ops/m44_consistent_source_dump.sh';
@@ -17,6 +18,12 @@ for part in "$@"; do
 done
 if [[ "$source" == 1 ]]; then
  cp "$MOCK_CENSUS_JSON" "$MOCK_M44_WORK/auth-vault-source.json"
+ cp "$MOCK_VAULT_JSON" "$MOCK_M44_WORK/vault-ciphertext-source.json"
+ cp "$MOCK_ROWS_JSON" "$MOCK_M44_WORK/auth-storage-rows-source.json"
+ cp "$MOCK_CATALOG_JSON" "$MOCK_M44_WORK/platform-catalog-source.json"
+ cp "$MOCK_ACL_JSON" "$MOCK_M44_WORK/access-acl-source.json"
+ cp "$MOCK_STORAGE_JSON" "$MOCK_M44_WORK/storage-inventory.json"
+ printf ready > "$MOCK_M44_WORK/source-snapshot.ready"
  printf '%s\n' "$MOCK_SNAPSHOT" > "$MOCK_M44_WORK/source-snapshot.id"
  while IFS= read -r line; do
   if [[ "$line" == '\q' ]]; then exit 0; fi
@@ -38,11 +45,25 @@ function withMock(config,check){
   config?.mutate?.(fixture);
   const census=path.join(root,'source-fixture.json');
   fs.writeFileSync(census,JSON.stringify(fixture),{mode:0o600});
+  const vault=path.join(root,'vault.json');
+  fs.writeFileSync(vault,JSON.stringify({schema:'iberfit.m44.vault-ciphertext-commitment.v1',rows:0,sha256:config?.badVault?'bad':'a'.repeat(64)}),{mode:0o600});
+  const rows=path.join(root,'rows.json');
+  fs.writeFileSync(rows,JSON.stringify({schema:'iberfit.m44.auth-storage-row-commitment.v1',tables:
+    Object.fromEntries(KEYS.filter(k=>k!=='vault_secrets').map(k=>[k,{rows:config?.badRows&&k==='auth_users'?1:0,sha256:'a'.repeat(64)}]))}),{mode:0o600});
+  const catalog=path.join(root,'catalog.json'),storage=path.join(root,'storage.json');
+  const catalogData={schema:'iberfit.m44.platform.catalog.v1',...Object.fromEntries(CATEGORIES.map(k=>[k,'a'.repeat(64)]))};
+  if(config?.badCatalog)catalogData.policies='bad';
+  fs.writeFileSync(catalog,JSON.stringify(catalogData),{mode:0o600});
+  fs.writeFileSync(storage,JSON.stringify(config?.badStorage?[{id:'invalid'}]:[]),{mode:0o600});
+  if(config?.existingCatalog)fs.writeFileSync(path.join(work,'platform-catalog-source.json'),'stale');
+  const acl=path.join(root,'acl.json');
+  fs.writeFileSync(acl,JSON.stringify({schema:ACCESS_SCHEMA,...Object.fromEntries(ACCESS_CATEGORIES.map(k=>[k,config?.badAcl?'bad':'a'.repeat(64)]))}),{mode:0o600});
+  if(config?.existingAcl)fs.writeFileSync(path.join(work,'access-acl-source.json'),'stale');
   const docker=path.join(bin,'docker');
   fs.writeFileSync(docker,MOCK_DOCKER,{mode:0o700});
   const env={...process.env,PATH:bin+':'+process.env.PATH,
    IBERFIT_PROD_DATABASE_URL:'postgresql://fake:do-not-print@local.test/postgres',
-   MOCK_M44_WORK:work,MOCK_CENSUS_JSON:census,
+   MOCK_M44_WORK:work,MOCK_ACL_JSON:acl,MOCK_CATALOG_JSON:catalog,MOCK_STORAGE_JSON:storage,MOCK_CENSUS_JSON:census,MOCK_VAULT_JSON:vault,MOCK_ROWS_JSON:rows,
    MOCK_SNAPSHOT:config?.snapshot??SNAP,
    MOCK_FAIL_DUMP:config?.dumpFailure?'true':'false'};
   const r=spawnSync('bash',[SCRIPT,work],{env,encoding:'utf8',timeout:15000});
@@ -79,6 +100,13 @@ test('Synthetic Docker contract exports source census and dump without any sensi
 test('Malformed census, invalid exported snapshot and dump failure all fail closed',()=>{
  for(const variant of [
   {mutate:x=>{x.counts.auth_sessions=-1;},code:'SOURCE_AUTH_VAULT_CENSUS_INVALID'},
+  {badVault:true,code:'SOURCE_VAULT_CIPHERTEXT_INVALID'},
+  {badRows:true,code:'SOURCE_AUTH_STORAGE_ROWS_INVALID'},
+  {badCatalog:true,code:'SOURCE_CATALOG_OR_STORAGE_INVALID'},
+  {badAcl:true,code:'SOURCE_CATALOG_OR_STORAGE_INVALID'},
+  {existingAcl:true,code:'SNAPSHOT_SOURCE_NOT_CLEAN'},
+  {badStorage:true,code:'SOURCE_CATALOG_OR_STORAGE_INVALID'},
+  {existingCatalog:true,code:'SNAPSHOT_SOURCE_NOT_CLEAN'},
   {snapshot:'snapshot-invalid',code:'EXPORTED_SNAPSHOT_ID_INVALID'},
   {dumpFailure:true,code:'MATCHING_SNAPSHOT_DUMP_FAILED'},
  ]){
@@ -105,4 +133,15 @@ test('M44 runs the real exported snapshot and restored 13-table census in isolat
  assert.match(script,/CREATE TABLE vault\.secrets/);
  assert.match(script,/CREATE TABLE storage\.objects/);
  assert.doesNotMatch(script,/https:\/\/[a-z0-9]+\.supabase\.co|pjhmrhejsoofmouedavw|gjztkdwfmunnzhtvxrsu/);
+});
+
+test('storage and catalog capture precede the ready marker in the same source transaction',()=>{
+ const s=fs.readFileSync(SCRIPT,'utf8'), w=fs.readFileSync(WORKFLOW,'utf8');
+ const order=['BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY',String.raw`\i /m44-storage.sql`,String.raw`\i /m44-catalog.sql`,String.raw`\i /m44-acl.sql`,String.raw`\o /work/source-snapshot.ready`,'pg_dump -Fc --snapshot='];
+ for(let i=1;i<order.length;i++)assert.ok(s.indexOf(order[i])>s.indexOf(order[i-1]));
+ assert.match(s,/validatePlatformCatalog\(JSON.parse/);
+ assert.match(s,/validateStorageMetadataSnapshot\(JSON.parse/);
+ const production=w.split('  production-backup:')[1];
+ assert.doesNotMatch(production,/> \/work\/storage-inventory\.json|> \/work\/platform-catalog-source\.json/);
+ assert.match(production,/> \/work\/storage-post-inventory\.json/);
 });

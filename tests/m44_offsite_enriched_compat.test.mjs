@@ -66,6 +66,16 @@ if mode.startswith('roles'):
  if mode=='roles-password':lines.append("ALTER ROLE postgres WITH PASSWORD 'fixture-not-real';")
  if mode=='roles-truncated':lines=[x for x in lines if 'dump complete' not in x]
  parts.append(('global-roles.sql','\n'.join(lines).encode()))
+if mode.startswith('acl-'):
+ if mode=='acl-legacy':
+  parts=[v for v in parts if v[0] not in (
+   'storage-inventory.json','storage-post-inventory.json','platform-catalog-source.json')]
+ acl=dict(schema='iberfit.m44.access-acl-supplement.v1',schema_acl='a'*64,
+          column_acl='b'*64,database_acl='c'*64)
+ if mode=='acl-bad':acl['column_acl']='bad'
+ if mode=='acl-extra':acl['raw_acl']='private'
+ if mode=='acl-missing':del acl['database_acl']
+ parts.append(('access-acl-source.json',json.dumps(acl).encode()))
 if mode=='legacy-traversal':parts.append(('../evil.txt',b'not allowed'))
 with tarfile.open(dest,'w') as f:
  for name,body in parts:
@@ -173,5 +183,24 @@ test('rejecting a supplied symlink never deletes or writes outside the recovery 
   assert.equal(await readFile(path.join(outside,'sentinel.txt'),'utf8'),'must remain intact');
   assert.deepEqual(await readdir(outside),['sentinel.txt']);
   assert.doesNotMatch(result.stdout,/ARCHIVE_STRUCTURE_VERIFIED/);
+ });
+});
+
+test('M44 supplemental access ACL is optional for historical archives but strict when present',async()=>{
+ await inScratch(async d=>{
+  for(const mode of ['acl-valid','acl-legacy','acl-bad','acl-extra','acl-missing']){
+   const tar=path.join(d,mode+'.tar'),dst=path.join(d,mode);
+   assert.equal(call('-c',build,mode,tar).ok,true);
+   await mkdir(dst);
+   const r=call(guard,'unpack',tar,dst);
+   assert.equal(r.ok,mode==='acl-valid',mode+' '+r.stderr);
+   if(r.ok){
+    assert.match(r.stdout,/ACCESS_ACL_SOURCE_STRUCTURE_VERIFIED_ONLY/);
+    assert.equal((await stat(path.join(dst,'access-acl-source.json'))).mode&0o777,0o600);
+   }else{
+    assert.deepEqual(await readdir(dst),[]);
+    assert.doesNotMatch(r.stdout,/STRUCTURE_VERIFIED/);
+   }
+  }
  });
 });

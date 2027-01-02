@@ -1,0 +1,234 @@
+{
+  "version": 1,
+  "observed_on": "2027-01-01",
+  "environments": {
+    "production": [
+      {
+        "name": "m26_draft_delete_v431",
+        "args": "p_client_id uuid, p_scope text",
+        "definition": "CREATE OR REPLACE FUNCTION public.m26_draft_delete_v431(p_client_id uuid, p_scope text DEFAULT 'session-builder'::text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\ndeclare\n  v_id uuid;\nbegin\n  perform public.iberfit_require_privileged_assurance_v65d();\n  if auth.uid() is null then\n    raise exception 'M26_RC431_AUTH_REQUIRED';\n  end if;\n\n  if\n    p_client_id is null\n    or p_scope <> 'session-builder'\n  then\n    raise exception 'M26_RC431_DRAFT_QUERY_INVALID';\n  end if;\n\n  if not (\n    p_client_id = public.iberfit_client_id()\n    or public.is_assigned_coach(p_client_id)\n  ) then\n    raise exception 'M26_RC431_CLIENT_SCOPE_FORBIDDEN';\n  end if;\n\n  delete from public.m26_session_drafts_v431\n  where owner_user_id = auth.uid()\n    and client_id = p_client_id\n    and scope = p_scope\n  returning id into v_id;\n\n  return jsonb_build_object(\n    'ok',\n    true,\n    'deleted',\n    v_id is not null,\n    'clientId',\n    p_client_id,\n    'scope',\n    p_scope\n  );\nend\n$function$\n",
+        "sha": "4e966bf749d30b889b1d2fd32e1aba1303bbf9adc8aadf732e46b6373ba9e079",
+        "owner": "postgres",
+        "definer": false,
+        "volatility": "v",
+        "config": [
+          "search_path=\"\""
+        ],
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ]
+      },
+      {
+        "name": "m26_draft_get_v431",
+        "args": "p_client_id uuid, p_scope text",
+        "definition": "CREATE OR REPLACE FUNCTION public.m26_draft_get_v431(p_client_id uuid, p_scope text DEFAULT 'session-builder'::text)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE\n SET search_path TO ''\nAS $function$\ndeclare\n  v_id uuid;\n  v_draft jsonb;\n  v_revision bigint;\n  v_client_revision bigint;\n  v_updated_at timestamptz;\nbegin\n  perform public.iberfit_require_privileged_assurance_v65d();\n  if auth.uid() is null then\n    raise exception 'M26_RC431_AUTH_REQUIRED';\n  end if;\n\n  if\n    p_client_id is null\n    or p_scope <> 'session-builder'\n  then\n    raise exception 'M26_RC431_DRAFT_QUERY_INVALID';\n  end if;\n\n  if not (\n    p_client_id = public.iberfit_client_id()\n    or public.is_assigned_coach(p_client_id)\n  ) then\n    raise exception 'M26_RC431_CLIENT_SCOPE_FORBIDDEN';\n  end if;\n\n  select\n    id,\n    draft_payload,\n    revision,\n    client_revision,\n    updated_at\n  into\n    v_id,\n    v_draft,\n    v_revision,\n    v_client_revision,\n    v_updated_at\n  from public.m26_session_drafts_v431\n  where owner_user_id = auth.uid()\n    and client_id = p_client_id\n    and scope = p_scope\n  limit 1;\n\n  if not found then\n    return jsonb_build_object(\n      'ok',\n      true,\n      'found',\n      false,\n      'clientId',\n      p_client_id,\n      'scope',\n      p_scope\n    );\n  end if;\n\n  return jsonb_build_object(\n    'ok',\n    true,\n    'found',\n    true,\n    'id',\n    v_id,\n    'clientId',\n    p_client_id,\n    'scope',\n    p_scope,\n    'draft',\n    v_draft,\n    'revision',\n    v_revision,\n    'clientRevision',\n    v_client_revision,\n    'updatedAt',\n    v_updated_at\n  );\nend\n$function$\n",
+        "sha": "951dc3d8bc7147d7d40f6ae9f2c03643d6d3c15eb1e59ed2d1ce1b59728b6f74",
+        "owner": "postgres",
+        "definer": false,
+        "volatility": "s",
+        "config": [
+          "search_path=\"\""
+        ],
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ]
+      },
+      {
+        "name": "m26_draft_upsert_v431",
+        "args": "p_payload jsonb",
+        "definition": "CREATE OR REPLACE FUNCTION public.m26_draft_upsert_v431(p_payload jsonb)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\ndeclare\n  v_id uuid;\n  v_client_id uuid;\n  v_scope text;\n  v_draft jsonb;\n  v_client_revision bigint;\n  v_revision bigint;\n  v_updated_at timestamptz;\nbegin\n  perform public.iberfit_require_privileged_assurance_v65d();\n  if auth.uid() is null then\n    raise exception 'M26_RC431_AUTH_REQUIRED';\n  end if;\n\n  if\n    jsonb_typeof(p_payload) <> 'object'\n    or octet_length(p_payload::text) > 125000\n  then\n    raise exception 'M26_RC431_PAYLOAD_INVALID';\n  end if;\n\n  v_client_id := nullif(\n    p_payload ->> 'clientId',\n    ''\n  )::uuid;\n\n  v_scope := coalesce(\n    nullif(\n      trim(p_payload ->> 'scope'),\n      ''\n    ),\n    'session-builder'\n  );\n\n  v_draft := p_payload -> 'draft';\n\n  v_client_revision := greatest(\n    coalesce(\n      nullif(\n        p_payload ->> 'revision',\n        ''\n      )::bigint,\n      0\n    ),\n    0\n  );\n\n  if\n    v_client_id is null\n    or v_scope <> 'session-builder'\n    or jsonb_typeof(v_draft) <> 'object'\n    or not public.m26_json_safe_v43(v_draft)\n  then\n    raise exception 'M26_RC431_DRAFT_INVALID';\n  end if;\n\n  if not (\n    v_client_id = public.iberfit_client_id()\n    or public.is_assigned_coach(v_client_id)\n  ) then\n    raise exception 'M26_RC431_CLIENT_SCOPE_FORBIDDEN';\n  end if;\n\n  insert into public.m26_session_drafts_v431 (\n    owner_user_id,\n    client_id,\n    scope,\n    draft_payload,\n    client_revision\n  )\n  values (\n    auth.uid(),\n    v_client_id,\n    v_scope,\n    v_draft,\n    v_client_revision\n  )\n  on conflict (\n    owner_user_id,\n    client_id,\n    scope\n  )\n  do update set\n    draft_payload = excluded.draft_payload,\n    client_revision = excluded.client_revision,\n    updated_at = now()\n  returning\n    id,\n    revision,\n    updated_at\n  into\n    v_id,\n    v_revision,\n    v_updated_at;\n\n  return jsonb_build_object(\n    'ok',\n    true,\n    'saved',\n    true,\n    'id',\n    v_id,\n    'clientId',\n    v_client_id,\n    'scope',\n    v_scope,\n    'revision',\n    v_revision,\n    'clientRevision',\n    v_client_revision,\n    'updatedAt',\n    v_updated_at\n  );\nend\n$function$\n",
+        "sha": "80414179fb5324156c81aecdefa25bc0ae6176a9fa697d2f6dc75e71bf29de5e",
+        "owner": "postgres",
+        "definer": false,
+        "volatility": "v",
+        "config": [
+          "search_path=\"\""
+        ],
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ]
+      }
+    ],
+    "qa": [
+      {
+        "name": "m26_draft_delete_v431",
+        "args": "p_client_id uuid, p_scope text",
+        "definition": "CREATE OR REPLACE FUNCTION public.m26_draft_delete_v431(p_client_id uuid, p_scope text DEFAULT 'session-builder'::text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\ndeclare v_id uuid;\nbegin\n  perform public.iberfit_require_privileged_assurance_v65d();\n  if auth.uid() is null then raise exception 'M26_RC431_AUTH_REQUIRED'; end if;\n  if p_client_id is null or p_scope <> 'session-builder' then raise exception 'M26_RC431_DRAFT_QUERY_INVALID'; end if;\n  if not (p_client_id=public.iberfit_client_id() or public.is_assigned_coach(p_client_id)) then raise exception 'M26_RC431_CLIENT_SCOPE_FORBIDDEN'; end if;\n  delete from public.m26_session_drafts_v431 where owner_user_id=auth.uid() and client_id=p_client_id and scope=p_scope returning id into v_id;\n  return jsonb_build_object('ok',true,'deleted',v_id is not null,'clientId',p_client_id,'scope',p_scope);\nend $function$\n",
+        "sha": "5fdee89bcad4c720f4503b7d6954027b644248d23e11b075adda070a6abf7f34",
+        "owner": "postgres",
+        "definer": false,
+        "volatility": "v",
+        "config": [
+          "search_path=\"\""
+        ],
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ]
+      },
+      {
+        "name": "m26_draft_get_v431",
+        "args": "p_client_id uuid, p_scope text",
+        "definition": "CREATE OR REPLACE FUNCTION public.m26_draft_get_v431(p_client_id uuid, p_scope text DEFAULT 'session-builder'::text)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE\n SET search_path TO ''\nAS $function$\ndeclare v_id uuid; v_draft jsonb; v_revision bigint; v_client_revision bigint; v_updated_at timestamptz;\nbegin\n  perform public.iberfit_require_privileged_assurance_v65d();\n  if auth.uid() is null then raise exception 'M26_RC431_AUTH_REQUIRED'; end if;\n  if p_client_id is null or p_scope <> 'session-builder' then raise exception 'M26_RC431_DRAFT_QUERY_INVALID'; end if;\n  if not (p_client_id=public.iberfit_client_id() or public.is_assigned_coach(p_client_id)) then raise exception 'M26_RC431_CLIENT_SCOPE_FORBIDDEN'; end if;\n  select id,draft_payload,revision,client_revision,updated_at into v_id,v_draft,v_revision,v_client_revision,v_updated_at\n  from public.m26_session_drafts_v431\n  where owner_user_id=auth.uid() and client_id=p_client_id and scope=p_scope limit 1;\n  if not found then return jsonb_build_object('ok',true,'found',false,'clientId',p_client_id,'scope',p_scope); end if;\n  return jsonb_build_object('ok',true,'found',true,'id',v_id,'clientId',p_client_id,'scope',p_scope,'draft',v_draft,'revision',v_revision,'clientRevision',v_client_revision,'updatedAt',v_updated_at);\nend $function$\n",
+        "sha": "b483b3bb3efd7140c25bbf668c0e2e37cc9ababb011d14a1a104c855043d91dc",
+        "owner": "postgres",
+        "definer": false,
+        "volatility": "s",
+        "config": [
+          "search_path=\"\""
+        ],
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ]
+      },
+      {
+        "name": "m26_draft_upsert_v431",
+        "args": "p_payload jsonb",
+        "definition": "CREATE OR REPLACE FUNCTION public.m26_draft_upsert_v431(p_payload jsonb)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\ndeclare v_id uuid; v_client_id uuid; v_scope text; v_draft jsonb; v_client_revision bigint; v_revision bigint; v_updated_at timestamptz;\nbegin\n  perform public.iberfit_require_privileged_assurance_v65d();\n  if auth.uid() is null then raise exception 'M26_RC431_AUTH_REQUIRED'; end if;\n  if jsonb_typeof(p_payload)<>'object' or octet_length(p_payload::text)>125000 then raise exception 'M26_RC431_PAYLOAD_INVALID'; end if;\n  v_client_id:=nullif(p_payload->>'clientId','')::uuid;\n  v_scope:=coalesce(nullif(trim(p_payload->>'scope'),''),'session-builder');\n  v_draft:=p_payload->'draft';\n  v_client_revision:=greatest(coalesce(nullif(p_payload->>'revision','')::bigint,0),0);\n  if v_client_id is null or v_scope <> 'session-builder' or jsonb_typeof(v_draft)<>'object' or not public.m26_json_safe_v43(v_draft) then raise exception 'M26_RC431_DRAFT_INVALID'; end if;\n  if not (v_client_id=public.iberfit_client_id() or public.is_assigned_coach(v_client_id)) then raise exception 'M26_RC431_CLIENT_SCOPE_FORBIDDEN'; end if;\n  insert into public.m26_session_drafts_v431(owner_user_id,client_id,scope,draft_payload,client_revision)\n  values(auth.uid(),v_client_id,v_scope,v_draft,v_client_revision)\n  on conflict(owner_user_id,client_id,scope) do update set draft_payload=excluded.draft_payload,client_revision=excluded.client_revision,updated_at=now()\n  returning id,revision,updated_at into v_id,v_revision,v_updated_at;\n  return jsonb_build_object('ok',true,'saved',true,'id',v_id,'clientId',v_client_id,'scope',v_scope,'revision',v_revision,'clientRevision',v_client_revision,'updatedAt',v_updated_at);\nend $function$\n",
+        "sha": "db49e0e6cd60594fc5b3f292b2e58c003f93facb4019595fd89954d38ab0d36a",
+        "owner": "postgres",
+        "definer": false,
+        "volatility": "v",
+        "config": [
+          "search_path=\"\""
+        ],
+        "acl": [
+          "authenticated=X/postgres",
+          "postgres=X/postgres",
+          "service_role=X/postgres"
+        ]
+      }
+    ]
+  },
+  "table": {
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "default": "gen_random_uuid()",
+        "not_null": true
+      },
+      {
+        "name": "owner_user_id",
+        "type": "uuid",
+        "default": "auth.uid()",
+        "not_null": true
+      },
+      {
+        "name": "client_id",
+        "type": "uuid",
+        "default": null,
+        "not_null": true
+      },
+      {
+        "name": "scope",
+        "type": "text",
+        "default": "'session-builder'::text",
+        "not_null": true
+      },
+      {
+        "name": "draft_payload",
+        "type": "jsonb",
+        "default": null,
+        "not_null": true
+      },
+      {
+        "name": "client_revision",
+        "type": "bigint",
+        "default": "0",
+        "not_null": true
+      },
+      {
+        "name": "revision",
+        "type": "bigint",
+        "default": "1",
+        "not_null": true
+      },
+      {
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "default": "now()",
+        "not_null": true
+      },
+      {
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "default": "now()",
+        "not_null": true
+      }
+    ],
+    "policies": [
+      {
+        "cmd": "DELETE",
+        "qual": "((owner_user_id = ( SELECT auth.uid() AS uid)) AND ((client_id = iberfit_client_id()) OR is_assigned_coach(client_id)))",
+        "roles": [
+          "authenticated"
+        ],
+        "tablename": "m26_session_drafts_v431",
+        "permissive": "PERMISSIVE",
+        "policyname": "m26_session_drafts_delete_v431",
+        "schemaname": "public",
+        "with_check": null
+      },
+      {
+        "cmd": "INSERT",
+        "qual": null,
+        "roles": [
+          "authenticated"
+        ],
+        "tablename": "m26_session_drafts_v431",
+        "permissive": "PERMISSIVE",
+        "policyname": "m26_session_drafts_insert_v431",
+        "schemaname": "public",
+        "with_check": "((owner_user_id = ( SELECT auth.uid() AS uid)) AND ((client_id = iberfit_client_id()) OR is_assigned_coach(client_id)))"
+      },
+      {
+        "cmd": "SELECT",
+        "qual": "((owner_user_id = ( SELECT auth.uid() AS uid)) AND ((client_id = iberfit_client_id()) OR is_assigned_coach(client_id)))",
+        "roles": [
+          "authenticated"
+        ],
+        "tablename": "m26_session_drafts_v431",
+        "permissive": "PERMISSIVE",
+        "policyname": "m26_session_drafts_read_v431",
+        "schemaname": "public",
+        "with_check": null
+      },
+      {
+        "cmd": "UPDATE",
+        "qual": "((owner_user_id = ( SELECT auth.uid() AS uid)) AND ((client_id = iberfit_client_id()) OR is_assigned_coach(client_id)))",
+        "roles": [
+          "authenticated"
+        ],
+        "tablename": "m26_session_drafts_v431",
+        "permissive": "PERMISSIVE",
+        "policyname": "m26_session_drafts_update_v431",
+        "schemaname": "public",
+        "with_check": "((owner_user_id = ( SELECT auth.uid() AS uid)) AND ((client_id = iberfit_client_id()) OR is_assigned_coach(client_id)))"
+      }
+    ],
+    "triggers": [
+      "CREATE TRIGGER m26_session_drafts_audit_v431 AFTER INSERT OR DELETE OR UPDATE ON public.m26_session_drafts_v431 FOR EACH ROW EXECUTE FUNCTION m26_audit_row_v43()",
+      "CREATE TRIGGER m26_session_drafts_touch_v431 BEFORE UPDATE ON public.m26_session_drafts_v431 FOR EACH ROW EXECUTE FUNCTION m26_touch_updated_at_v43()"
+    ],
+    "constraints": [
+      "FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE",
+      "CHECK ((client_revision >= 0))",
+      "CHECK (m26_json_safe_v43(draft_payload))",
+      "UNIQUE (owner_user_id, client_id, scope)",
+      "FOREIGN KEY (owner_user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+      "PRIMARY KEY (id)",
+      "CHECK ((revision > 0))",
+      "CHECK ((scope = 'session-builder'::text))"
+    ]
+  }
+}

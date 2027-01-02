@@ -50,6 +50,7 @@ test('even valid real-run and Drive archive evidence cannot authorize incomplete
  'Encrypt authenticated recovery archive before any upload',
  'Reopen ciphertext and verify restored Storage bytes in isolated workspace',
  'Publish verified encrypted archive for immediate private-drive transfer',
+ 'Fail closed on real backend RLS or rollback after preserving backup',
  'Remove all temporary plaintext and ciphertext from runner'];
  let queries=0;
  const fetchImpl=async(url)=>{
