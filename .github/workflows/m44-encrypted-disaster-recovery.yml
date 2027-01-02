@@ -184,6 +184,10 @@ on:
       - 'scripts/ops/m44_edge_recovery_staging.mjs'
       - 'tests/m44_edge_recovery_staging.test.mjs'
       - 'tests/m44_webauthn_edge_concurrency.test.mjs'
+      - 'scripts/ops/cp30/webauthn_atomic_candidate.sql'
+      - 'scripts/ops/cp30/webauthn_atomic_rollback.sql'
+      - 'scripts/ops/cp30/webauthn_atomic_drill.sh'
+      - 'tests/m44_cp30_webauthn_atomic_lab.test.mjs'
       - 'supabase/functions/iberfit-webauthn-v1/index.ts'
       - 'scripts/ops/m44_legacy_edge_source/iberfit-webauthn-v1-prod-20261231/index.ts'
       - 'scripts/ops/m44_synthetic_role_session_recovery.sh'
@@ -418,6 +422,7 @@ jobs:
             tests/m44_edge_live_source_observation.test.mjs \
             tests/m44_edge_recovery_staging.test.mjs \
             tests/m44_webauthn_edge_concurrency.test.mjs \
+            tests/m44_cp30_webauthn_atomic_lab.test.mjs \
             tests/m44_synthetic_role_session_recovery.test.mjs \
             tests/m44_vault_root_key_archive.test.mjs \
             tests/m44_vault_isolated_key_recovery.test.mjs \
@@ -536,6 +541,10 @@ jobs:
       - name: Verify synthetic restored role scopes and session invalidation
         shell: bash
         run: bash scripts/ops/m44_synthetic_role_session_recovery.sh
+      - name: Prove candidate WebAuthn transaction boundaries against isolated PG17
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: bash scripts/ops/cp30/webauthn_atomic_drill.sh
       - name: Prove synthetic Vault decryption with correct and incorrect root keys
         shell: bash
         run: node scripts/ops/m44_vault_isolated_key_recovery.mjs synthetic
