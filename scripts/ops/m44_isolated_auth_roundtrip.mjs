@@ -2,6 +2,7 @@
 // Contains only synthetic data. Tokens, SMTP message bodies and identities never log.
 import {randomBytes,createPublicKey,verify} from 'node:crypto';
 import {connect} from 'node:net';
+import {pathToFileURL} from 'node:url';
 // Explicit narrow Sonar exception: HTTP here only crosses a Docker --internal
 // network with NO published ports, using synthetic credentials/identities.
 const A='http://m44-auth:9999'; // NOSONAR: isolated internal-only recovery test; no public transport.
@@ -147,21 +148,81 @@ async function confirmFromSmtp(){
  }
  refuse('SMTP_CONFIRMATION_NOT_DELIVERED');
 }
-async function verifySignature(access){
+const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
+export async function verifySignature(access,expectedUser,expectedSession,requestImpl=request,now=Math.floor(Date.now()/1000)){
+ if(typeof access!=='string'||access.length>16384)refuse('JWT_FORMAT_INVALID');
  const parts=access.split('.');
- if(parts.length!==3)refuse('JWT_FORMAT_INVALID');
- let header;
- try{header=JSON.parse(Buffer.from(parts[0],'base64url').toString('utf8'));}catch{refuse('JWT_HEADER_INVALID');}
- if(header.alg!=='ES256'||typeof header.kid!=='string')refuse('JWT_NOT_REPLACEMENT_ES256');
- const r=await request(A+'/.well-known/jwks.json');
+ if(parts.length!==3||parts.some(x=>!x||!/^[A-Za-z0-9_-]+$/.test(x)))refuse('JWT_FORMAT_INVALID');
+ let header,claims;
+ try{
+  header=JSON.parse(Buffer.from(parts[0],'base64url').toString('utf8'));
+  claims=JSON.parse(Buffer.from(parts[1],'base64url').toString('utf8'));
+ }catch{refuse('JWT_HEADER_INVALID');}
+ if(!header||header.alg!=='ES256'||typeof header.kid!=='string'||!header.kid||header.kid.length>200)refuse('JWT_NOT_REPLACEMENT_ES256');
+ const r=await requestImpl(A+'/.well-known/jwks.json');
  if(!r.ok)refuse('LOCAL_JWKS_UNAVAILABLE');
  const jwks=await json(r);
- const pub=(jwks.keys||[]).find(k=>k.kid===header.kid);
- if(!pub || pub.kty!=='EC'||pub.crv!=='P-256'||pub.d!==undefined)refuse('LOCAL_JWKS_INVALID');
- const key=createPublicKey({key:pub,format:'jwk'});
- const valid=verify('sha256',Buffer.from(parts[0]+'.'+parts[1]),
-  {key,dsaEncoding:'ieee-p1363'},Buffer.from(parts[2],'base64url'));
+ const keys=Array.isArray(jwks?.keys)?jwks.keys.filter(k=>k?.kid===header.kid):[];
+ if(keys.length!==1)refuse('LOCAL_JWKS_INVALID');
+ const pub=keys[0];
+ if(pub.kty!=='EC'||pub.crv!=='P-256'||pub.d!==undefined)refuse('LOCAL_JWKS_INVALID');
+ let key;
+ try{key=createPublicKey({key:pub,format:'jwk'});}catch{refuse('LOCAL_JWKS_INVALID');}
+ const signature=Buffer.from(parts[2],'base64url');
+ const valid=signature.length===64&&verify('sha256',Buffer.from(parts[0]+'.'+parts[1]),
+  {key,dsaEncoding:'ieee-p1363'},signature);
  if(!valid)refuse('ISSUED_JWT_SIGNATURE_INVALID');
+ const audience=claims?.aud;
+ const correctAudience=audience==='authenticated'||(Array.isArray(audience)&&audience.length===1&&audience[0]==='authenticated');
+ if(!claims||claims.iss!==A||!correctAudience||claims.role!=='authenticated'||claims.aal!=='aal1'||
+   !uuid(expectedUser)||claims.sub!==expectedUser||!uuid(claims.session_id)||
+   (expectedSession!==undefined&&claims.session_id!==expectedSession))refuse('JWT_IDENTITY_INVALID');
+ if(!Number.isSafeInteger(claims.exp)||!Number.isSafeInteger(claims.iat)||claims.exp<=now||
+   claims.iat>now+30||claims.exp<=claims.iat||claims.exp-claims.iat>3630)refuse('JWT_LIFETIME_INVALID');
+ return claims.session_id;
+}
+export async function assertRefreshDenied(response){
+ if(response.ok)refuse('REVOKED_REFRESH_ACCEPTED');
+ if(![400,401,403].includes(response.status))refuse('REVOKED_REFRESH_NOT_PROVEN');
+ const data=await json(response);
+ const code=String(data?.error_code||data?.code||'').toLowerCase();
+ const hint=[data?.msg,data?.error_description,data?.message,data?.error]
+  .filter(v=>typeof v==='string'&&v.length<=1024).join(' ').toLowerCase();
+ if(!['refresh_token_not_found','refresh_token_already_used','session_not_found','invalid_refresh_token'].includes(code)&&
+   !/invalid refresh token|refresh token (?:not found|already used)|session not found/.test(hint))refuse('REVOKED_REFRESH_NOT_PROVEN');
+}
+async function assertSessionUser(access,userId,requestImpl){
+ const response=await requestImpl(A+'/user',{headers:{Authorization:'Bearer '+access}});
+ if(!response.ok)await authFailure(response,'SESSION_USER');
+ if((await json(response))?.id!==userId)refuse('SESSION_USER_MISMATCH');
+}
+export async function verifySessionLifecycle(body,requestImpl=request){
+ const post=(endpoint,payload,access)=>requestImpl(A+endpoint,{method:'POST',headers:{
+  'Content-Type':'application/json',...(access?{Authorization:'Bearer '+access}:{})},body:JSON.stringify(payload)});
+ const signin=await post('/token?grant_type=password',body);
+ if(!signin.ok)await authFailure(signin,'NEW_SESSION_LOGIN');
+ const tokens=await json(signin);
+ if(typeof tokens?.access_token!=='string'||typeof tokens?.refresh_token!=='string'||!tokens.refresh_token||!uuid(tokens?.user?.id))
+  refuse('NEW_SESSION_TOKENS_MISSING');
+ const userId=tokens.user.id;
+ const session=await verifySignature(tokens.access_token,userId,undefined,requestImpl);
+ await assertSessionUser(tokens.access_token,userId,requestImpl);
+ const refreshed=await post('/token?grant_type=refresh_token',{refresh_token:tokens.refresh_token});
+ if(!refreshed.ok)await authFailure(refreshed,'NEW_SESSION_REFRESH');
+ const next=await json(refreshed);
+ if(typeof next?.access_token!=='string'||typeof next?.refresh_token!=='string'||!next.refresh_token||
+   next.refresh_token===tokens.refresh_token||next?.user?.id!==userId)refuse('NEW_SESSION_REFRESH_INVALID');
+ await verifySignature(next.access_token,userId,session,requestImpl);
+ await assertSessionUser(next.access_token,userId,requestImpl);
+ const logout=await post('/logout',{},next.access_token);
+ if(!logout.ok)refuse('NEW_SESSION_LOGOUT_FAILED');
+ // Both issued refresh tokens must be explicitly denied. A timeout, rate
+ // limit, server failure or unrelated client error is not revocation proof.
+ for(const refresh_token of [next.refresh_token,tokens.refresh_token]){
+  const replay=await post('/token?grant_type=refresh_token',{refresh_token});
+  await assertRefreshDenied(replay);
+ }
+ return true;
 }
 async function run(){
  await waitHealth();
@@ -200,23 +261,10 @@ async function run(){
   refuse('SYNTHETIC_SIGNUP_'+status+'_'+category);
  }
  await confirmFromSmtp();
- const signin=await request(A+'/token?grant_type=password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- if(!signin.ok)await authFailure(signin,'NEW_SESSION_LOGIN');
- const tokens=await json(signin);
- if(typeof tokens.access_token!=='string'||typeof tokens.refresh_token!=='string')refuse('NEW_SESSION_TOKENS_MISSING');
- await verifySignature(tokens.access_token);
- const refreshed=await request(A+'/token?grant_type=refresh_token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh_token:tokens.refresh_token})});
- if(!refreshed.ok)await authFailure(refreshed,'NEW_SESSION_REFRESH');
- const next=await json(refreshed);
- if(typeof next.access_token!=='string'||typeof next.refresh_token!=='string')refuse('NEW_SESSION_REFRESH_INVALID');
- await verifySignature(next.access_token);
- const logout=await request(A+'/logout',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+next.access_token},body:'{}'});
- if(!logout.ok)refuse('NEW_SESSION_LOGOUT_FAILED');
- const replay=await request(A+'/token?grant_type=refresh_token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh_token:next.refresh_token})});
- if(replay.ok)refuse('REVOKED_REFRESH_ACCEPTED');
+ await verifySessionLifecycle(body);
  return true;
 }
-try{
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)try{
  await run();
  console.log('M44_ISOLATED_GOTRUE_NEW_ES256_SIGNUP_SMTP_REFRESH_LOGOUT_PASS');
 }catch(e){

@@ -200,3 +200,87 @@ test('isolated signup uses DNS-valid synthetic recipient with no external delive
  assert.match(probe,/known\.has\(code\)/);
  assert.doesNotMatch(probe,/console\.log\(reply\)|console\.error\(reply\)/);
 });
+
+const {generateKeyPairSync,sign}=await import('node:crypto');
+const {verifySignature,assertRefreshDenied,verifySessionLifecycle}=await import('../scripts/ops/m44_isolated_auth_roundtrip.mjs');
+const user='b0024d00-0000-4000-8000-000000000001';
+const session='b0024d00-0000-4000-8000-000000000002';
+const other='b0024d00-0000-4000-8000-000000000003';
+const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const jwk={...publicKey.export({format:'jwk'}),kid:'fixture-key'};
+const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+const response=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}});
+function signed(claims={},header={}){
+ const now=Math.floor(Date.now()/1000);
+ const payload={iss:'http://m44-auth:9999',aud:'authenticated',role:'authenticated',aal:'aal1',
+  sub:user,session_id:session,iat:now,exp:now+3600,...claims};
+ const data=encode({alg:'ES256',kid:jwk.kid,...header})+'.'+encode(payload);
+ return data+'.'+sign('sha256',Buffer.from(data),{key:privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url');
+}
+const keys=async()=>response({keys:[jwk]});
+test('ES256 proof binds account, session, issuer, audience, assurance and bounded lifetime',async()=>{
+ assert.equal(await verifySignature(signed(),user,session,keys),session);
+ const now=Math.floor(Date.now()/1000);
+ for(const claims of [{sub:other},{session_id:other},{iss:'foreign'},{aud:'foreign'},
+  {aud:['authenticated','foreign']},{role:'anon'},{aal:'aal2'},{exp:now-1},{iat:now+120},
+  {exp:now+7200},{exp:'future'}]){
+  await assert.rejects(verifySignature(signed(claims),user,session,keys),/JWT_(IDENTITY|LIFETIME)_INVALID/);
+ }
+ await assert.rejects(verifySignature(signed({}, {alg:'HS256'}),user,session,keys),/JWT_NOT_REPLACEMENT_ES256/);
+ await assert.rejects(verifySignature(signed(),user,session,async()=>response({keys:[jwk,jwk]})),/LOCAL_JWKS_INVALID/);
+ const parts=signed().split('.');parts[1]=encode({unexpected:true});
+ await assert.rejects(verifySignature(parts.join('.'),user,session,keys),/ISSUED_JWT_SIGNATURE_INVALID/);
+});
+test('revocation requires explicit invalidation, never arbitrary HTTP failures',async()=>{
+ for(const [status,body] of [[400,{error_code:'refresh_token_not_found'}],[401,{msg:'Invalid Refresh Token: Already Used'}],[403,{error_code:'session_not_found'}]])
+  await assert.doesNotReject(assertRefreshDenied(response(body,status)));
+ for(const [status,body] of [[200,{}],[500,{error_code:'refresh_token_not_found'}],[429,{}],[503,{}],[400,{error_code:'validation_failed'}],[401,{msg:'Invalid login credentials'}],[404,{error_code:'session_not_found'}]])
+  await assert.rejects(assertRefreshDenied(response(body,status)),/REVOKED_REFRESH_(ACCEPTED|NOT_PROVEN)/);
+});
+function lifecycle(options={}){
+ const seen=[]; let refreshed=false,loggedOut=false;
+ const request=async(url,opts={})=>{
+  const p=new URL(url),payload=opts.body?JSON.parse(opts.body):null;
+  if(p.pathname==='/.well-known/jwks.json')return keys();
+  if(p.pathname==='/user')return response({id:options.userMismatch?other:user});
+  if(p.pathname==='/logout'){loggedOut=true;return response({});}
+  if(p.searchParams.get('grant_type')==='password')return response({user:{id:user},access_token:signed(),refresh_token:'initial'});
+  if(loggedOut){seen.push(payload.refresh_token);return response({error_code:'refresh_token_not_found'},options.replayStatus??400);}
+  if(refreshed)throw Error('unexpected refresh');
+  refreshed=true;
+  return response({user:{id:user},access_token:signed(options.sessionMismatch?{session_id:other}:{}),refresh_token:options.noRotation?'initial':'next'});
+ };
+ return {request,seen};
+}
+test('session lifecycle binds current user, rotates refresh token and verifies both tokens revoked',async()=>{
+ const f=lifecycle();assert.equal(await verifySessionLifecycle({email:'fixture',password:'fixture'},f.request),true);
+ assert.deepEqual(f.seen,['next','initial']);
+ for(const [options,code] of [[{sessionMismatch:true},'JWT_IDENTITY_INVALID'],[{noRotation:true},'NEW_SESSION_REFRESH_INVALID'],
+  [{userMismatch:true},'SESSION_USER_MISMATCH'],[{replayStatus:500},'REVOKED_REFRESH_NOT_PROVEN'],[{replayStatus:200},'REVOKED_REFRESH_ACCEPTED']]){
+  await assert.rejects(verifySessionLifecycle({email:'fixture',password:'fixture'},lifecycle(options).request),new RegExp(code));
+ }
+});
+
+test('real HTTP fixture is PR-only, uses isolated fresh synthetic data and owns its cleanup',()=>{
+ const path='scripts/ops/m44_synthetic_auth_http.sh';
+ const fixture=readFileSync(path,'utf8');
+ const workflow=readFileSync('.github/workflows/m44-encrypted-disaster-recovery.yml','utf8').replace(/\r\n/g,'\n');
+ assert.match(workflow,/name: Verify real isolated GoTrue HTTP signup and session revocation\n\s+if: github.event_name == 'pull_request'\n\s+timeout-minutes: 8/);
+ assert.match(workflow,/run: bash scripts\/ops\/m44_synthetic_auth_http\.sh/);
+ assert.equal((workflow.match(/- 'scripts\/ops\/m44_synthetic_auth_http\.sh'/g)||[]).length,2);
+ assert.match(fixture,/GITHUB_EVENT_NAME:-.*pull_request/);
+ assert.match(fixture,/docker network create --internal/);
+ assert.match(fixture,/docker port "\$id"/);
+ assert.match(fixture,/GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED=true/);
+ assert.match(fixture,/postgres:17-alpine/);
+ assert.match(fixture,/supabase\/gotrue:v2\.198\.0/);
+ assert.match(fixture,/MP_SMTP_REQUIRE_STARTTLS=true/);
+ assert.match(fixture,/timeout 150s docker wait/);
+ assert.match(fixture,/auth\.sessions\)=0/);
+ assert.match(fixture,/docker rm -f "\$\{ids\[idx\]\}"/);
+ assert.doesNotMatch(fixture,/--publish[= ]|--network host|iberfit_recovery_test|pg_dump|docker network connect/);
+ assert.equal(spawnSync('bash',['-n',path],{encoding:'utf8'}).status,0);
+ const refusal=spawnSync('bash',[path],{encoding:'utf8',env:{PATH:process.env.PATH,GITHUB_ACTIONS:'true',RUNNER_OS:'Linux',
+  GITHUB_REPOSITORY:'iberfit/iberfit-m26-app',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ID:'1',GITHUB_RUN_ATTEMPT:'1',RUNNER_TEMP:'/tmp'}});
+ assert.equal(refusal.status,79);assert.match(refusal.stderr,/M44_SYNTHETIC_AUTH_HTTP_CONTEXT/);
+});

@@ -193,6 +193,7 @@ on:
       - 'scripts/ops/m44_hosted_auth_runtime_restore_drill.sh'
       - 'scripts/ops/m44_smtp_tls_preflight.sh'
       - 'scripts/ops/m44_isolated_auth_roundtrip.mjs'
+      - 'scripts/ops/m44_synthetic_auth_http.sh'
       - 'tests/m44_hosted_auth_runtime_restore_drill.test.mjs'
       - 'scripts/ops/m44_disaster_reauth_isolated_drill.sh'
       - 'scripts/ops/m44_disaster_jwt_reissue_drill.mjs'
@@ -265,6 +266,7 @@ on:
       - 'scripts/ops/m44_hosted_auth_runtime_restore_drill.sh'
       - 'scripts/ops/m44_smtp_tls_preflight.sh'
       - 'scripts/ops/m44_isolated_auth_roundtrip.mjs'
+      - 'scripts/ops/m44_synthetic_auth_http.sh'
       - 'scripts/ops/m44_disaster_reauth_isolated_drill.sh'
       - 'scripts/ops/m44_disaster_jwt_reissue_drill.mjs'
       - 'scripts/ops/m44_real_global_roles_replay.sh'
@@ -433,6 +435,11 @@ jobs:
             tests/m44_consistent_source_dump.test.mjs \
             tests/m44_synthetic_recovery_service.test.mjs \
             tests/m44_offsite_archive_guard.test.mjs
+      - name: Verify real isolated GoTrue HTTP signup and session revocation
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 8
+        shell: bash
+        run: bash scripts/ops/m44_synthetic_auth_http.sh
 
   synthetic-restore:
     name: m44-synthetic-postgresql17-restore-proof
