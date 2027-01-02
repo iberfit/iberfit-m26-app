@@ -272,6 +272,11 @@ test('real HTTP fixture is PR-only, uses isolated fresh synthetic data and owns 
  assert.match(fixture,/docker network create --internal/);
  assert.match(fixture,/docker port "\$id"/);
  assert.match(fixture,/GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED=true/);
+ assert.match(fixture,/GOTRUE_MFA_TOTP_ENROLL_ENABLED=true/);
+ assert.match(fixture,/GOTRUE_MFA_TOTP_VERIFY_ENABLED=true/);
+ assert.match(fixture,/node \/work\/probe\.mjs --extended-synthetic/);
+ assert.match(fixture,/auth\.mfa_factors\)=0/);
+ assert.match(fixture,/M44_SYNTHETIC_AUTH_HTTP_TOTP_AND_PASSWORD_RECOVERY_VERIFIED_ONLY/);
  assert.match(fixture,/supabase\/postgres:17\.6\.1\.147/);
  assert.match(fixture,/M44_SYNTHETIC_AUTH_HTTP_NATIVE_PG17_LAYOUT_VERIFIED/);
  assert.match(fixture,/M44_SYNTHETIC_AUTH_HTTP_PRIVATE_CAUSE_/);
@@ -286,4 +291,95 @@ test('real HTTP fixture is PR-only, uses isolated fresh synthetic data and owns 
  const refusal=spawnSync('bash',[path],{encoding:'utf8',env:{PATH:process.env.PATH,GITHUB_ACTIONS:'true',RUNNER_OS:'Linux',
   GITHUB_REPOSITORY:'iberfit/iberfit-m26-app',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_RUN_ID:'1',GITHUB_RUN_ATTEMPT:'1',RUNNER_TEMP:'/tmp'}});
  assert.equal(refusal.status,79);assert.match(refusal.stderr,/M44_SYNTHETIC_AUTH_HTTP_CONTEXT/);
+});
+
+const {totpCode,verifyMfaLifecycle,verifyPasswordRecovery,recoveryRedirect,safeUrl}=await import('../scripts/ops/m44_isolated_auth_roundtrip.mjs');
+const totpVector='GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+test('TOTP follows the published HOTP/TOTP time-counter vector and rejects malformed secrets',()=>{
+ assert.equal(totpCode(totpVector,59000),'287082');
+ assert.equal(totpCode(totpVector,1111111109000),'081804');
+ assert.throws(()=>totpCode('not a base32 secret',59000),/TOTP_SECRET_INVALID/);
+ assert.throws(()=>totpCode(totpVector,-1),/TOTP_SECRET_INVALID/);
+});
+function mfaFixture(options={}){
+ let logins=0,attempts=0,removed=false,loggedOut=false;
+ const factor='b0024d00-0000-4000-8000-000000000004';
+ const challenge='b0024d00-0000-4000-8000-000000000005';
+ const request=async(url,opts={})=>{
+  const p=new URL(url),payload=opts.body?JSON.parse(opts.body):null;
+  if(p.pathname==='/.well-known/jwks.json')return keys();
+  if(p.pathname==='/user')return response({id:user});
+  if(p.pathname==='/factors')return response({id:factor,type:'totp',totp:{secret:totpVector}});
+  if(p.pathname.endsWith('/challenge'))return response({id:challenge});
+  if(p.pathname.endsWith('/verify')){
+   if(attempts++===0){
+    assert.notEqual(payload.code,totpCode(totpVector,59000));
+    return response({error_code:'mfa_verification_failed'},options.wrongStatus??400);
+   }
+   assert.equal(payload.code,totpCode(totpVector,59000));
+   return response({access_token:signed({aal:options.noAal2?'aal1':'aal2'}),refresh_token:'mfa'});
+  }
+  if(p.pathname==='/factors/'+factor&&opts.method==='DELETE'){
+   if(!removed){removed=true;return response({error_code:'insufficient_aal'},options.badUnenroll?200:403);}
+   return response({});
+  }
+  if(p.pathname==='/logout'){loggedOut=true;return response({});}
+  if(p.searchParams.get('grant_type')==='password'){
+   const first=logins++===0;
+   return response({user:{id:user},access_token:signed({session_id:first?session:other}),refresh_token:first?'first':'second'});
+  }
+  if(loggedOut&&p.searchParams.get('grant_type')==='refresh_token')return response({error_code:'refresh_token_not_found'},400);
+  throw Error('unexpected fixture call');
+ };
+ return request;
+}
+test('MFA requires explicit wrong-code denial, AAL2 promotion and denial of password-only removal',async()=>{
+ assert.equal(await verifyMfaLifecycle({email:'fixture',password:randomUUID()},mfaFixture(),()=>59000),user);
+ for(const [options,code] of [[{wrongStatus:500},'MFA_WRONG_CODE_NOT_DENIED'],[{noAal2:true},'JWT_IDENTITY_INVALID'],[{badUnenroll:true},'MFA_AAL1_UNENROLL_NOT_DENIED']]){
+  await assert.rejects(verifyMfaLifecycle({email:'fixture',password:randomUUID()},mfaFixture(options),()=>59000),new RegExp(code));
+ }
+});
+const recoveryLink='http://m44-auth:9999/verify?token=synthetic-token&type=recovery';
+const recoveryResponse=(fragment='type=recovery&access_token=fixture-access&refresh_token=fixture-refresh',origin='http://m44-auth:9999')=>new Response(null,{status:302,headers:{location:origin+'/#'+fragment}});
+test('recovery links are scoped to local origin and recovery type; redirect must contain a clean token pair',()=>{
+ assert.equal(safeUrl('http://m44-auth:9999/verify?token=signup&type=signup '+recoveryLink,'recovery').href,recoveryLink);
+ assert.equal(safeUrl('http://m44-auth:9999/verify?token=signup&type=signup','recovery'),null);
+ assert.equal(safeUrl('https://foreign.invalid/verify?token=x&type=recovery','recovery'),null);
+ assert.deepEqual(recoveryRedirect(recoveryResponse()),{access_token:'fixture-access',refresh_token:'fixture-refresh'});
+ for(const r of [recoveryResponse('type=signup&access_token=a&refresh_token=b'),recoveryResponse('type=recovery&access_token=a'),recoveryResponse('type=recovery&access_token=a&refresh_token=b&error=bad'),recoveryResponse(undefined,'https://foreign.invalid'),response({})])
+  assert.throws(()=>recoveryRedirect(r),/RECOVERY_REDIRECT_INVALID/);
+});
+function recoveryFixture(old,options={}){
+ let passwordNow=old,changed=false,loggedOut=false,loginNumber=0;
+ const request=async(url,opts={})=>{
+  const p=new URL(url),payload=opts.body?JSON.parse(opts.body):null;
+  if(p.pathname==='/.well-known/jwks.json')return keys();
+  if(p.pathname==='/recover')return response({});
+  if(p.pathname==='/verify')return recoveryResponse('type=recovery&access_token='+signed()+'&refresh_token=recovery');
+  if(p.pathname==='/user'){
+   if(opts.method==='PUT'){passwordNow=payload.password;changed=true;return response({id:options.foreignUpdate?other:user});}
+   return response({id:user});
+  }
+  if(p.pathname==='/logout'){loggedOut=true;return response({});}
+  if(p.searchParams.get('grant_type')==='password'){
+   if(payload.password!==passwordNow)return response({error_code:'invalid_credentials'},options.oldStatus??400);
+   loggedOut=false;return response({user:{id:user},access_token:signed(),refresh_token:'login-'+(++loginNumber)});
+  }
+  if(p.searchParams.get('grant_type')==='refresh_token'){
+   if(loggedOut)return response({error_code:'refresh_token_not_found'},400);
+   return response({user:{id:user},access_token:signed(),refresh_token:'fresh'});
+  }
+  throw Error('unexpected fixture call');
+ };
+ return {request,changed:()=>changed};
+}
+test('account recovery rejects original credentials and old sessions, then proves a new login',async()=>{
+ const old=randomUUID(),f=recoveryFixture(old);
+ const provide=async()=>new URL(recoveryLink);
+ assert.equal(await verifyPasswordRecovery({email:'fixture',password:old},user,f.request,provide),true);
+ assert.equal(f.changed(),true);
+ for(const [options,code] of [[{foreignUpdate:true},'RECOVERY_USER_MISMATCH'],[{oldStatus:500},'RECOVERY_OLD_PASSWORD_NOT_DENIED']]){
+  await assert.rejects(verifyPasswordRecovery({email:'fixture',password:old},user,recoveryFixture(old,options).request,provide),new RegExp(code));
+ }
+ await assert.rejects(verifyPasswordRecovery({email:'fixture',password:old},user,recoveryFixture(old).request,async()=>new URL('https://foreign.invalid/verify?token=x&type=recovery')),/RECOVERY_LINK_INVALID/);
 });

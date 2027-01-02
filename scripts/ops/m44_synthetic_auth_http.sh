@@ -106,12 +106,13 @@ start --network-alias m44-auth --cap-drop ALL --tmpfs /tmp:rw,nosuid,size=32m \
  -e GOTRUE_JWT_ISSUER=http://m44-auth:9999 -e GOTRUE_JWT_AUD=authenticated -e GOTRUE_JWT_EXP=3600 \
  -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated -e GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED=true \
  -e GOTRUE_DISABLE_SIGNUP=false -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=false \
- -e GOTRUE_MAILER_URLPATHS_CONFIRMATION=/verify -e GOTRUE_MAILER_SECURE_EMAIL_CHANGE_ENABLED=true -e GOTRUE_SMTP_HOST=iberfit-m44-smtp-isolated \
+ -e GOTRUE_MFA_TOTP_ENROLL_ENABLED=true -e GOTRUE_MFA_TOTP_VERIFY_ENABLED=true \
+ -e GOTRUE_SMTP_MAX_FREQUENCY=1s -e GOTRUE_MAILER_URLPATHS_RECOVERY=/verify -e GOTRUE_MAILER_URLPATHS_CONFIRMATION=/verify -e GOTRUE_MAILER_SECURE_EMAIL_CHANGE_ENABLED=true -e GOTRUE_SMTP_HOST=iberfit-m44-smtp-isolated \
  -e GOTRUE_SMTP_PORT=1025 -e GOTRUE_SMTP_USER=only-local -e GOTRUE_SMTP_ADMIN_EMAIL=m44-recovery-sink@gmail.com \
  -e GOTRUE_SMTP_SENDER_NAME=IBERFIT-DR-LOCAL supabase/gotrue:v2.198.0
 auth="${ids[2]}"
 unset POSTGRES_PASSWORD GOTRUE_JWT_KEYS GOTRUE_JWT_SECRET GOTRUE_SMTP_PASS GOTRUE_DB_DATABASE_URL
-start --cap-drop ALL --read-only -v "$PWD/scripts/ops/m44_isolated_auth_roundtrip.mjs:/work/probe.mjs:ro"  node:22-alpine node /work/probe.mjs
+start --cap-drop ALL --read-only -v "$PWD/scripts/ops/m44_isolated_auth_roundtrip.mjs:/work/probe.mjs:ro"  node:22-alpine node /work/probe.mjs --extended-synthetic
 probe="${ids[3]}"
 status="$(timeout 150s docker wait "$probe")" || fail PROBE_TIMEOUT
 docker logs "$probe" >"$scratch/probe-private.log" 2>&1 || fail PROBE_LOG
@@ -138,8 +139,11 @@ if [[ "$status" != 0 ]]; then
  esac
  fail PROBE_FAILED
 fi
-grep -qx 'M44_ISOLATED_GOTRUE_NEW_ES256_SIGNUP_SMTP_REFRESH_LOGOUT_PASS' "$scratch/probe-private.log" || fail PROBE_EVIDENCE
+for marker in M44_ISOLATED_GOTRUE_NEW_ES256_SIGNUP_SMTP_REFRESH_LOGOUT_PASS M44_SYNTHETIC_TOTP_AAL2_AND_UNENROLL_VERIFIED M44_SYNTHETIC_PASSWORD_RECOVERY_AND_OLD_SESSION_DENIAL_VERIFIED; do
+ grep -qx "$marker" "$scratch/probe-private.log" || fail PROBE_EVIDENCE
+done
 docker exec "$db" psql -X -qAt -v ON_ERROR_STOP=1 -U supabase_admin -d postgres \
- -c 'SELECT ((SELECT count(*) FROM auth.users WHERE email_confirmed_at IS NOT NULL)=1 AND (SELECT count(*) FROM auth.sessions)=0)::int'  >"$scratch/db-proof-private.log" 2>&1 || fail DB_PROOF
+ -c 'SELECT ((SELECT count(*) FROM auth.users WHERE email_confirmed_at IS NOT NULL)=1 AND (SELECT count(*) FROM auth.sessions)=0 AND (SELECT count(*) FROM auth.mfa_factors)=0)::int'  >"$scratch/db-proof-private.log" 2>&1 || fail DB_PROOF
 grep -qx 1 "$scratch/db-proof-private.log" || fail DB_STATE
 echo M44_SYNTHETIC_AUTH_HTTP_SIGNUP_SESSION_REVOCATION_VERIFIED_ONLY
+echo M44_SYNTHETIC_AUTH_HTTP_TOTP_AND_PASSWORD_RECOVERY_VERIFIED_ONLY

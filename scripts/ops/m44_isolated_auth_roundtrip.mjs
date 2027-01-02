@@ -1,6 +1,6 @@
 // Real GoTrue + Mailpit exercise inside an internal-only Docker network.
 // Contains only synthetic data. Tokens, SMTP message bodies and identities never log.
-import {randomBytes,createPublicKey,verify} from 'node:crypto';
+import {randomBytes,createPublicKey,verify,createHmac} from 'node:crypto';
 import {connect} from 'node:net';
 import {pathToFileURL} from 'node:url';
 // Explicit narrow Sonar exception: HTTP here only crosses a Docker --internal
@@ -92,7 +92,7 @@ async function waitHealth(){
  }
  refuse('GOTRUE_UNHEALTHY');
 }
-function safeUrl(s){
+export function safeUrl(s,expectedType){
  if(typeof s!=='string'||s.length>200000)return null;
  const prefix=A+'/verify?';
  const delimiters=new Set([' ', '\n', '\r', '\t', '"', "'", '<', '>']);
@@ -108,7 +108,7 @@ function safeUrl(s){
   candidate=candidate.slice(0,finish);
   try{
    const url=new URL(candidate);
-   if(url.origin===A&&url.pathname==='/verify'&&url.searchParams.has('token'))return url;
+   if(url.origin===A&&url.pathname==='/verify'&&url.searchParams.has('token')&&(!expectedType||url.searchParams.get('type')===expectedType))return url;
   }catch{}
   from=start+prefix.length;
  }
@@ -149,7 +149,7 @@ async function confirmFromSmtp(){
  refuse('SMTP_CONFIRMATION_NOT_DELIVERED');
 }
 const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
-export async function verifySignature(access,expectedUser,expectedSession,requestImpl=request,now=Math.floor(Date.now()/1000)){
+export async function verifySignature(access,expectedUser,expectedSession,requestImpl=request,now=Math.floor(Date.now()/1000),expectedAal='aal1'){
  if(typeof access!=='string'||access.length>16384)refuse('JWT_FORMAT_INVALID');
  const parts=access.split('.');
  if(parts.length!==3||parts.some(x=>!x||!/^[A-Za-z0-9_-]+$/.test(x)))refuse('JWT_FORMAT_INVALID');
@@ -174,7 +174,7 @@ export async function verifySignature(access,expectedUser,expectedSession,reques
  if(!valid)refuse('ISSUED_JWT_SIGNATURE_INVALID');
  const audience=claims?.aud;
  const correctAudience=audience==='authenticated'||(Array.isArray(audience)&&audience.length===1&&audience[0]==='authenticated');
- if(!claims||claims.iss!==A||!correctAudience||claims.role!=='authenticated'||claims.aal!=='aal1'||
+ if(!claims||claims.iss!==A||!correctAudience||claims.role!=='authenticated'||claims.aal!==expectedAal||
    !uuid(expectedUser)||claims.sub!==expectedUser||!uuid(claims.session_id)||
    (expectedSession!==undefined&&claims.session_id!==expectedSession))refuse('JWT_IDENTITY_INVALID');
  if(!Number.isSafeInteger(claims.exp)||!Number.isSafeInteger(claims.iat)||claims.exp<=now||
@@ -196,7 +196,7 @@ async function assertSessionUser(access,userId,requestImpl){
  if(!response.ok)await authFailure(response,'SESSION_USER');
  if((await json(response))?.id!==userId)refuse('SESSION_USER_MISMATCH');
 }
-export async function verifySessionLifecycle(body,requestImpl=request){
+export async function verifySessionLifecycle(body,requestImpl=request,expectedUser){
  const post=(endpoint,payload,access)=>requestImpl(A+endpoint,{method:'POST',headers:{
   'Content-Type':'application/json',...(access?{Authorization:'Bearer '+access}:{})},body:JSON.stringify(payload)});
  const signin=await post('/token?grant_type=password',body);
@@ -205,6 +205,7 @@ export async function verifySessionLifecycle(body,requestImpl=request){
  if(typeof tokens?.access_token!=='string'||typeof tokens?.refresh_token!=='string'||!tokens.refresh_token||!uuid(tokens?.user?.id))
   refuse('NEW_SESSION_TOKENS_MISSING');
  const userId=tokens.user.id;
+ if(expectedUser!==undefined&&userId!==expectedUser)refuse('SESSION_USER_MISMATCH');
  const session=await verifySignature(tokens.access_token,userId,undefined,requestImpl);
  await assertSessionUser(tokens.access_token,userId,requestImpl);
  const refreshed=await post('/token?grant_type=refresh_token',{refresh_token:tokens.refresh_token});
@@ -222,6 +223,135 @@ export async function verifySessionLifecycle(body,requestImpl=request){
   const replay=await post('/token?grant_type=refresh_token',{refresh_token});
   await assertRefreshDenied(replay);
  }
+ return true;
+}
+// Extended mode is invoked only by the fresh, PR-only synthetic fixture.
+// The protected restored-schema probe retains its existing scope.
+function authCall(requestImpl,endpoint,method,payload,access){
+ return requestImpl(A+endpoint,{method,headers:{'Content-Type':'application/json',...(access?{Authorization:'Bearer '+access}:{})},
+  ...(payload===undefined?{}:{body:JSON.stringify(payload)})});
+}
+async function requireAuth(response,phase){
+ if(!response.ok)await authFailure(response,phase);
+ return json(response);
+}
+function tokenPair(data){
+ if(typeof data?.access_token!=='string'||typeof data?.refresh_token!=='string'||!data.refresh_token||!uuid(data?.user?.id))
+  refuse('SESSION_TOKEN_PAIR_INVALID');
+ return data;
+}
+async function login(body,requestImpl){
+ return tokenPair(await requireAuth(await authCall(requestImpl,'/token?grant_type=password','POST',body),'SYNTHETIC_LOGIN'));
+}
+export function totpCode(secret,epochMs=Date.now()){
+ // RFC 6238/HOTP uses HMAC-SHA-1 with a 30s counter, not a password hash.
+ if(typeof secret!=='string'||!/^[A-Z2-7]{16,128}$/.test(secret)||!Number.isSafeInteger(epochMs)||epochMs<0)
+  refuse('TOTP_SECRET_INVALID');
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+ let acc=0,bits=0;
+ const bytes=[];
+ for(const ch of secret){
+  acc=(acc<<5)|alphabet.indexOf(ch);bits+=5;
+  if(bits>=8){bits-=8;bytes.push((acc>>bits)&255);}
+ }
+ const counter=Buffer.alloc(8);
+ counter.writeBigUInt64BE(BigInt(Math.floor(epochMs/30000)));
+ const digest=createHmac('sha1',Buffer.from(bytes)).update(counter).digest();
+ return String((digest.readUInt32BE(digest.at(-1)&15)&0x7fffffff)%1000000).padStart(6,'0');
+}
+async function requireDenial(response,codes,phase){
+ if(response.ok||![400,401,403,422].includes(response.status))refuse(phase);
+ const data=await json(response);
+ const code=String(data?.error_code||data?.code||'').toLowerCase();
+ if(!codes.includes(code))refuse(phase);
+}
+async function logoutAndProve(tokens,requestImpl){
+ const response=await authCall(requestImpl,'/logout','POST',{},tokens.access_token);
+ if(!response.ok)refuse('EXTENDED_LOGOUT_FAILED');
+ await assertRefreshDenied(await authCall(requestImpl,'/token?grant_type=refresh_token','POST',{refresh_token:tokens.refresh_token}));
+}
+export async function verifyMfaLifecycle(body,requestImpl=request,clock=Date.now){
+ const initial=await login(body,requestImpl),userId=initial.user.id;
+ const session=await verifySignature(initial.access_token,userId,undefined,requestImpl);
+ const enrolled=await requireAuth(await authCall(requestImpl,'/factors','POST',{factor_type:'totp',friendly_name:'M44 synthetic TOTP'},initial.access_token),'MFA_ENROLL');
+ if(!uuid(enrolled?.id)||enrolled?.type!=='totp'||typeof enrolled?.totp?.secret!=='string')refuse('MFA_ENROLL_INVALID');
+ const factor='/factors/'+enrolled.id;
+ const challenge=async()=>{
+  const data=await requireAuth(await authCall(requestImpl,factor+'/challenge','POST',{},initial.access_token),'MFA_CHALLENGE');
+  if(!uuid(data?.id))refuse('MFA_CHALLENGE_INVALID');
+  return data.id;
+ };
+ const wrongId=await challenge();
+ const now=clock();
+ const adjacent=new Set([-1,0,1].map(n=>totpCode(enrolled.totp.secret,now+n*30000)));
+ let wrong=0;
+ while(adjacent.has(String(wrong).padStart(6,'0')))wrong++;
+ const wrongResponse=await authCall(requestImpl,factor+'/verify','POST',{challenge_id:wrongId,code:String(wrong).padStart(6,'0')},initial.access_token);
+ await requireDenial(wrongResponse,['mfa_verification_failed','mfa_verification_rejected'],'MFA_WRONG_CODE_NOT_DENIED');
+ const validId=await challenge();
+ const verified=await requireAuth(await authCall(requestImpl,factor+'/verify','POST',{challenge_id:validId,code:totpCode(enrolled.totp.secret,clock())},initial.access_token),'MFA_VERIFY');
+ if(typeof verified?.access_token!=='string'||typeof verified?.refresh_token!=='string'||!verified.refresh_token)refuse('MFA_TOKENS_INVALID');
+ await verifySignature(verified.access_token,userId,session,requestImpl,undefined,'aal2');
+ await assertSessionUser(verified.access_token,userId,requestImpl);
+ const second=await login(body,requestImpl);
+ if(second.user.id!==userId||await verifySignature(second.access_token,userId,undefined,requestImpl)===session)refuse('MFA_SECOND_SESSION_INVALID');
+ // A password-only session must not remove a verified factor.
+ await requireDenial(await authCall(requestImpl,factor,'DELETE',undefined,second.access_token),
+  ['insufficient_aal'],'MFA_AAL1_UNENROLL_NOT_DENIED');
+ const removed=await authCall(requestImpl,factor,'DELETE',undefined,verified.access_token);
+ if(!removed.ok)await authFailure(removed,'MFA_UNENROLL');
+ // Global logout invalidates the other active session as well.
+ await logoutAndProve(verified,requestImpl);
+ await assertRefreshDenied(await authCall(requestImpl,'/token?grant_type=refresh_token','POST',{refresh_token:second.refresh_token}));
+ return userId;
+}
+export async function findRecoveryLink(requestImpl=request){
+ for(let n=0;n<20;n++){
+  const resp=await requestImpl(M+'/api/v1/messages');
+  if(resp.ok){
+   const data=await json(resp);
+   for(const item of data.messages||[]){
+    if(!/^[a-zA-Z0-9-]{1,150}$/.test(item.ID||''))continue;
+    const full=await requestImpl(M+'/api/v1/message/'+encodeURIComponent(item.ID));
+    if(!full.ok)continue;
+    const mail=await json(full);
+    const url=safeUrl((mail.Text||'')+' '+(mail.HTML||''),'recovery');
+    if(url)return url;
+   }
+  }
+  await sleep(750);
+ }
+ refuse('RECOVERY_EMAIL_NOT_DELIVERED');
+}
+export function recoveryRedirect(response){
+ if(![302,303].includes(response.status))refuse('RECOVERY_REDIRECT_INVALID');
+ let target;
+ try{target=new URL(response.headers.get('location'),A);}catch{refuse('RECOVERY_REDIRECT_INVALID');}
+ if(target.origin!==A)refuse('RECOVERY_REDIRECT_INVALID');
+ const fragment=new URLSearchParams(target.hash.slice(1));
+ const access=fragment.get('access_token'),refresh=fragment.get('refresh_token');
+ if(fragment.has('error')||fragment.has('error_code')||target.searchParams.has('error')||
+   target.searchParams.has('error_code')||fragment.get('type')!=='recovery'||!access||!refresh)refuse('RECOVERY_REDIRECT_INVALID');
+ return {access_token:access,refresh_token:refresh};
+}
+export async function verifyPasswordRecovery(body,userId,requestImpl=request,linkProvider=findRecoveryLink){
+ const pre=await login(body,requestImpl);
+ if(pre.user.id!==userId)refuse('RECOVERY_USER_MISMATCH');
+ const issued=await authCall(requestImpl,'/recover','POST',{email:body.email});
+ if(!issued.ok)await authFailure(issued,'RECOVERY_REQUEST');
+ const link=await linkProvider(requestImpl);
+ if(!(link instanceof URL)||link.origin!==A||link.pathname!=='/verify'||link.searchParams.get('type')!=='recovery'||!link.searchParams.has('token'))
+  refuse('RECOVERY_LINK_INVALID');
+ const recovery=recoveryRedirect(await requestImpl(link.href));
+ await verifySignature(recovery.access_token,userId,undefined,requestImpl);
+ await assertSessionUser(recovery.access_token,userId,requestImpl);
+ const replacement='M44#'+randomBytes(20).toString('base64url');
+ const updated=await requireAuth(await authCall(requestImpl,'/user','PUT',{password:replacement},recovery.access_token),'RECOVERY_UPDATE');
+ if(updated?.id!==userId)refuse('RECOVERY_USER_MISMATCH');
+ await logoutAndProve(recovery,requestImpl);
+ await assertRefreshDenied(await authCall(requestImpl,'/token?grant_type=refresh_token','POST',{refresh_token:pre.refresh_token}));
+ await requireDenial(await authCall(requestImpl,'/token?grant_type=password','POST',body),['invalid_credentials'],'RECOVERY_OLD_PASSWORD_NOT_DENIED');
+ await verifySessionLifecycle({email:body.email,password:replacement},requestImpl,userId);
  return true;
 }
 async function run(){
@@ -262,6 +392,12 @@ async function run(){
  }
  await confirmFromSmtp();
  await verifySessionLifecycle(body);
+ if(process.argv[2]==='--extended-synthetic'){
+  const userId=await verifyMfaLifecycle(body);
+  console.log('M44_SYNTHETIC_TOTP_AAL2_AND_UNENROLL_VERIFIED');
+  await verifyPasswordRecovery(body,userId);
+  console.log('M44_SYNTHETIC_PASSWORD_RECOVERY_AND_OLD_SESSION_DENIAL_VERIFIED');
+ }
  return true;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)try{
