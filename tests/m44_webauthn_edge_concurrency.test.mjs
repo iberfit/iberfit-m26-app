@@ -69,9 +69,9 @@ function fixture(options={}){
   console:{error(){}}
  },{filename:sourcePath,timeout:1000});
  assert.equal(typeof handler,'function');
- async function send({requestOrigin=origin,id=challengeId,method='POST'}={}){
-  const req=new Request('https://fixture.invalid',{method,headers:{origin:requestOrigin,authorization:'Bearer '+token},
-   ...(method==='POST'?{body:JSON.stringify({action:'authentication-verify',challengeId:id,
+ async function send({requestOrigin=origin,id=challengeId,method='POST',rawBody,bodyHeaders={}}={}){
+  const req=new Request('https://fixture.invalid',{method,headers:{origin:requestOrigin,authorization:'Bearer '+token,...bodyHeaders},
+   ...(method==='POST'?{duplex:'half',body:rawBody??JSON.stringify({action:'authentication-verify',challengeId:id,
     credentialResponse:{id:credential,type:'public-key',response:{}}})}:{})});
   const res=await handler(req);return {status:res.status,body:res.status===204?null:await res.json(),cors:res.headers.get('access-control-allow-origin')};
  }
@@ -114,4 +114,58 @@ test('immutable observed production WebAuthn source remains separately hash-pinn
  assert.equal(createHash('sha256').update(old).digest('hex'),observation.sha256);
  assert.notEqual(createHash('sha256').update(code).digest('hex'),observation.sha256);
  assert.equal(snapshot.source_git_blob_sha1,observation.git_blob_sha1);
+});
+
+test('WebAuthn rejects oversize streaming requests before consuming the remaining body or touching credentials',async()=>{
+ let pulls=0,cancelled=false;
+ const stream=new ReadableStream({
+  pull(controller){
+   pulls++;
+   if(pulls<=8)controller.enqueue(new Uint8Array(100_000).fill(32));
+   else controller.close();
+  },
+  cancel(){cancelled=true;}
+ });
+ const f=fixture(),r=await f.send({rawBody:stream,bodyHeaders:{'content-length':'1'}});
+ assert.equal(r.status,413);assert.equal(r.body.code,'M26_WEBAUTHN_BODY_TOO_LARGE');
+ assert.ok(cancelled);assert.ok(pulls<9,'must not consume the entire request');
+ assert.equal(f.queries.length,0);assert.equal(f.state.assurances,0);
+});
+test('WebAuthn preserves character limit for valid UTF-8, including split multibyte codepoints',async()=>{
+ const body=JSON.stringify({action:'authentication-verify',challengeId,
+  credentialResponse:{id:credential,type:'public-key',response:{}},padding:'é'.repeat(310_000)});
+ const bytes=new TextEncoder().encode(body);
+ assert.ok(bytes.length>600_000);assert.ok(body.length<600_000);
+ const first=bytes.indexOf(195);
+ const stream=new ReadableStream({start(c){c.enqueue(bytes.slice(0,first+1));c.enqueue(bytes.slice(first+1));c.close();}});
+ const f=fixture(),r=await f.send({rawBody:stream});
+ assert.equal(r.status,200);assert.equal(f.state.assurances,1);
+});
+test('WebAuthn rejects invalid UTF-8, malformed JSON and incomplete bodies without consuming challenges',async()=>{
+ const prefix=new TextEncoder().encode('{"action":"authentication-verify","padding":"');
+ const suffix=new TextEncoder().encode('"}');
+ const badBytes=Uint8Array.from([...prefix,255,...suffix]);
+ for(const rawBody of [badBytes,'{','[]','null','']){
+  const f=fixture(),r=await f.send({rawBody});
+  assert.equal(r.status,400);assert.equal(r.body.code,'M26_WEBAUTHN_BODY_INVALID');
+  assert.equal(f.queries.length,0);assert.equal(f.state.assurances,0);
+ }
+});
+test('WebAuthn accepts the exact historical character boundary and rejects one extra character',async()=>{
+ const payload=JSON.stringify({action:'authentication-verify',challengeId,
+  credentialResponse:{id:credential,type:'public-key',response:{}},padding:''});
+ const body=payload.slice(0,-2)+'界'.repeat(600_000-payload.length)+payload.slice(-2);
+ assert.equal(body.length,600_000);
+ const good=fixture(),accepted=await good.send({rawBody:body});
+ assert.equal(accepted.status,200);assert.equal(good.state.assurances,1);
+ const bad=fixture(),rejected=await bad.send({rawBody:body+' '});
+ assert.equal(rejected.status,413);assert.equal(bad.queries.length,0);
+});
+test('WebAuthn bounds a single oversized byte chunk and fails closed on stream interruption',async()=>{
+ const oversized=fixture(),large=await oversized.send({rawBody:new Uint8Array(1_800_004).fill(32)});
+ assert.equal(large.status,413);assert.equal(oversized.queries.length,0);
+ const broken=new ReadableStream({start(c){c.error(new Error('fixture private stream failure'));}});
+ const f=fixture(),r=await f.send({rawBody:broken});
+ assert.equal(r.status,400);assert.equal(r.body.code,'M26_WEBAUTHN_BODY_INVALID');
+ assert.equal(f.queries.length,0);assert.equal(f.state.assurances,0);
 });

@@ -11,6 +11,10 @@ const FUNCTION_VERSION='rc74-webauthn-multihost-rp-v5';
 const CHALLENGE_TTL_MS=5*60*1000;
 const ASSURANCE_TTL_MS=12*60*60*1000;
 const MAX_BODY_CHARS=600_000;
+// UTF-8 requires at most three bytes per UTF-16 code unit, plus an optional BOM.
+const MAX_BODY_BYTES=3*MAX_BODY_CHARS+3;
+const BODY_TOO_LARGE='M26_WEBAUTHN_BODY_TOO_LARGE';
+const BODY_INVALID='M26_WEBAUTHN_BODY_INVALID';
 const UUID_PATTERN=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const BASE64URL_PATTERN=/^[A-Za-z0-9_-]+$/u;
 const SAFE_TRANSPORTS=new Set(['ble','cable','hybrid','internal','nfc','smart-card','usb']);
@@ -87,10 +91,32 @@ function normalizedTransports(value){
   return [...new Set(value.map((item)=>String(item)).filter((item)=>SAFE_TRANSPORTS.has(item)))].slice(0,8);
 }
 async function parseBody(req){
-  const text=await req.text();
-  if(!text||text.length>MAX_BODY_CHARS)throw new Error('M26_WEBAUTHN_BODY_INVALID');
-  let body;try{body=JSON.parse(text);}catch{throw new Error('M26_WEBAUTHN_BODY_INVALID');}
-  if(!body||typeof body!=='object'||Array.isArray(body))throw new Error('M26_WEBAUTHN_BODY_INVALID');
+  if(!req.body)throw new Error(BODY_INVALID);
+  const reader=req.body.getReader();
+  const decoder=new TextDecoder('utf-8',{fatal:true});
+  let text='',bytes=0,ended=false;
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done){ended=true;break;}
+      bytes+=value.byteLength;
+      if(bytes>MAX_BODY_BYTES)throw new Error(BODY_TOO_LARGE);
+      text+=decoder.decode(value,{stream:true});
+      if(text.length>MAX_BODY_CHARS)throw new Error(BODY_TOO_LARGE);
+    }
+    text+=decoder.decode();
+  }catch(error){
+    if(error?.message===BODY_TOO_LARGE)throw error;
+    throw new Error(BODY_INVALID);
+  }finally{
+    // Do not wait for a peer-controlled cancellation to settle.
+    if(!ended)void reader.cancel().catch(()=>{});
+    reader.releaseLock();
+  }
+  if(text.length>MAX_BODY_CHARS)throw new Error(BODY_TOO_LARGE);
+  if(!text)throw new Error(BODY_INVALID);
+  let body;try{body=JSON.parse(text);}catch{throw new Error(BODY_INVALID);}
+  if(!body||typeof body!=='object'||Array.isArray(body))throw new Error(BODY_INVALID);
   return body;
 }
 function credentialResponse(value){
@@ -170,7 +196,13 @@ async function main(req){
   const roles=Array.isArray(appContext.roles)?appContext.roles.map((role)=>String(role)):[];
   const privilegedRole=roles.includes('admin')?'admin':roles.includes('coach')?'coach':null;
   if(!privilegedRole)return fail(403,'M26_PRIVILEGED_ROLE_REQUIRED',origin);
-  const body=await parseBody(req);const action=String(body.action||'').trim();
+  let body;
+  try{body=await parseBody(req);}catch(error){
+    if(error?.message===BODY_TOO_LARGE)return fail(413,BODY_TOO_LARGE,origin);
+    if(error?.message===BODY_INVALID)return fail(400,BODY_INVALID,origin);
+    throw error;
+  }
+  const action=String(body.action||'').trim();
 
   if(action==='registration-options'){
     const {data:existing,error:existingError}=await admin.from('iberfit_webauthn_credentials_v1').select('credential_id,transports').eq('user_id',user.id).eq('rp_id',rpID).is('revoked_at',null).limit(20);
