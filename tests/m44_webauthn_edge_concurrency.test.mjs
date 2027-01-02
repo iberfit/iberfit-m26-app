@@ -15,10 +15,10 @@ const user='b0024d00-0000-4000-8000-000000000001';
 const session='b0024d00-0000-4000-8000-000000000002';
 const credential='syntheticCredential';
 const challengeId='b0024d00-0000-4000-8000-000000000003';
-const token=['fixture',Buffer.from(JSON.stringify({sub:user,session_id:session})).toString('base64url'),'fixture'].join('.');
+const tokenFor=sessionId=>['fixture',Buffer.from(JSON.stringify({sub:user,session_id:sessionId})).toString('base64url'),'fixture'].join('.');
 function fixture(options={}){
  let handler;
- const state={counter:options.counter??3,revoked:false,consumed:new Set(),assurances:0,updates:0};
+ const state={counter:options.counter??3,revoked:false,consumed:new Set(),assurances:0,updates:0,registrations:new Set(),verifiedSessions:new Set()};
  const queries=[];
  function query(table){
   const q={table,filters:[],mode:'read',value:null};
@@ -27,8 +27,12 @@ function fixture(options={}){
    eq(key,value){q.filters.push([key,value]);return chain;},
    is(key,value){q.filters.push([key,value]);return chain;},
    gt(key,value){q.filters.push([key,value]);return chain;},
-   update(value){q.mode='update';q.value=value;return chain;},
-   upsert(value){state.assurances++;queries.push({...q,value});return Promise.resolve({error:null});},
+   update(value){assert.equal(table,'iberfit_webauthn_challenges_v1');q.mode='update';q.value=value;return chain;},
+   then(resolve,reject){
+    assert.equal(table,'iberfit_webauthn_credentials_v1');
+    const count=state.registrations.size;
+    return Promise.resolve({count,error:null}).then(resolve,reject);
+   },
    async maybeSingle(){
     queries.push(q);
     const field=key=>q.filters.find(x=>x[0]===key)?.[1];
@@ -37,26 +41,45 @@ function fixture(options={}){
      if(state.consumed.has(id))return {data:null,error:null};
      state.consumed.add(id);return {data:{challenge:'fixtureChallenge'},error:null};
     }
+    if(table==='iberfit_privileged_assurance_v1')return {data:state.verifiedSessions.has(field('session_id'))?{credential_id:credential}:null,error:null};
     assert.equal(table,'iberfit_webauthn_credentials_v1');
-    if(q.mode==='read')return {data:{credential_id:credential,public_key_b64:'AQID',counter:state.counter,transports:[]},error:null};
-    state.updates++;
-    assert.equal(field('user_id'),user);
+    assert.equal(q.mode,'read');assert.equal(field('user_id'),user);
     assert.equal(field('rp_id'),'app.iberfit.cl');
-    assert.equal(field('credential_id'),credential);
-    assert.equal(q.selected,'credential_id');assert.ok(q.filters.some(([k,v])=>k==='revoked_at'&&v===null));
-    if(options.revokeOnUpdate)state.revoked=true;
-    if(options.databaseError)return {error:{code:'fixture'},data:null};
-    if(options.noMatch||state.revoked||field('counter')!==state.counter)return {data:null,error:null};
-    state.counter=q.value.counter;
-    return {data:{credential_id:credential},error:null};
+    assert.ok(q.filters.some(([k,v])=>k==='revoked_at'&&v===null));
+    return {data:{credential_id:credential,public_key_b64:'AQID',counter:state.counter,transports:[]},error:null};
    }
   };
   return chain;
  }
+ const denied=code=>({data:{ok:false,code},error:null});
+ async function rpc(name,args){
+  queries.push({rpc:name,args});
+  assert.equal(args.p_user,user);assert.equal(args.p_rp,'app.iberfit.cl');
+  assert.ok(args.p_session);
+  if(options.missingRpc)return {data:null,error:{code:'PGRST202'}};
+  if(options.databaseError)return {data:null,error:{code:'fixture'}};
+  if(options.malformedResult)return {data:{ok:true,expiresAt:'bad'},error:null};
+  if(options.invalidSession)return denied('M26_AUTH_SESSION_INVALID');
+  if(name==='iberfit_webauthn_finalize_authentication_v1'){
+   state.updates++;
+   assert.equal(args.p_credential,credential);
+   if(options.revokeOnUpdate)state.revoked=true;
+   if(options.noMatch||state.revoked||args.p_expected_counter!==state.counter)return denied('M26_WEBAUTHN_CREDENTIAL_CHANGED_RETRY');
+   state.counter=args.p_new_counter;
+  }else{
+   assert.equal(name,'iberfit_webauthn_finalize_registration_v1');
+   assert.equal(args.p_public_key,'AQID');assert.equal(args.p_counter,0);
+   if(state.registrations.size&&!state.verifiedSessions.has(args.p_session))return denied('M26_WEBAUTHN_EXISTING_VERIFICATION_REQUIRED');
+   if(state.registrations.has(args.p_credential))return denied('M26_WEBAUTHN_CREDENTIAL_ALREADY_REGISTERED');
+   state.registrations.add(args.p_credential);
+  }
+  state.assurances++;state.verifiedSessions.add(args.p_session);
+  return {data:{ok:true,expiresAt:new Date(Date.now()+43_200_000).toISOString()},error:null};
+ }
  const createClient=(_url,_key,opts)=>opts.global?{
   auth:{getUser:async()=>({data:{user:{id:user,email:'synthetic-user'}},error:null})},
   rpc:async()=>({data:{ok:true,roles:[options.role??'coach']},error:null})
- }:{from:query};
+ }:{from:query,rpc};
  const verifier=async()=>({verified:true,authenticationInfo:{newCounter:options.missingCounter?undefined:(options.newCounter??4)}});
  // Only replace the pinned import prefix with controlled doubles; all handler
  // branches and query construction execute from the exact candidate source.
@@ -65,14 +88,14 @@ function fixture(options={}){
  assert.ok(start>0);
  runInNewContext(code.slice(start),{
   Deno:{env:{get:()=> 'synthetic-fixture'},serve:fn=>{handler=fn;}},
-  createClient,verifyAuthenticationResponse:verifier,Request,Response,URL,TextEncoder,TextDecoder,atob,btoa,
+  createClient,verifyAuthenticationResponse:verifier,verifyRegistrationResponse:async({response})=>({verified:true,registrationInfo:{credential:{id:response.id,publicKey:new Uint8Array([1,2,3]),counter:0},credentialDeviceType:'singleDevice'}}),Request,Response,URL,TextEncoder,TextDecoder,atob,btoa,
   console:{error(){}}
  },{filename:sourcePath,timeout:1000});
  assert.equal(typeof handler,'function');
- async function send({requestOrigin=origin,id=challengeId,method='POST',rawBody,bodyHeaders={}}={}){
-  const req=new Request('https://fixture.invalid',{method,headers:{origin:requestOrigin,authorization:'Bearer '+token,...bodyHeaders},
-   ...(method==='POST'?{duplex:'half',body:rawBody??JSON.stringify({action:'authentication-verify',challengeId:id,
-    credentialResponse:{id:credential,type:'public-key',response:{}}})}:{})});
+ async function send({requestOrigin=origin,id=challengeId,method='POST',rawBody,bodyHeaders={},action='authentication-verify',sessionId=session,credentialId=credential}={}){
+  const req=new Request('https://fixture.invalid',{method,headers:{origin:requestOrigin,authorization:'Bearer '+tokenFor(sessionId),...bodyHeaders},
+   ...(method==='POST'?{duplex:'half',body:rawBody??JSON.stringify({action,challengeId:id,
+    credentialResponse:{id:credentialId,type:'public-key',response:{}}})}:{})});
   const res=await handler(req);return {status:res.status,body:res.status===204?null:await res.json(),cors:res.headers.get('access-control-allow-origin')};
  }
  return {send,state,queries};
@@ -168,4 +191,36 @@ test('WebAuthn bounds a single oversized byte chunk and fails closed on stream i
  const f=fixture(),r=await f.send({rawBody:broken});
  assert.equal(r.status,400);assert.equal(r.body.code,'M26_WEBAUTHN_BODY_INVALID');
  assert.equal(f.queries.length,0);assert.equal(f.state.assurances,0);
+});
+
+test('atomic RPC is the sole finalization path and fails closed on missing backend or malformed result',async()=>{
+ for(const [opts,status,code] of [
+  [{missingRpc:true},503,'M26_WEBAUTHN_ATOMIC_BACKEND_UNAVAILABLE'],
+  [{invalidSession:true},401,'M26_AUTH_SESSION_INVALID'],
+  [{malformedResult:true},500,'M26_WEBAUTHN_ATOMIC_RESULT_INVALID'],
+  [{databaseError:true},500,'M26_WEBAUTHN_ATOMIC_FINALIZATION_FAILED'],
+ ]){
+  const f=fixture(opts),r=await f.send();
+  assert.equal(r.status,status);assert.equal(r.body.code,code);
+  assert.equal(f.state.assurances,0);
+  assert.equal(f.queries.filter(q=>q.rpc).length,1);
+ }
+});
+test('registration sends verified material to atomic RPC, never a separate credential write',async()=>{
+ const f=fixture(),r=await f.send({action:'registration-verify'});
+ assert.equal(r.status,200);assert.equal(f.state.registrations.size,1);assert.equal(f.state.assurances,1);
+ const tx=f.queries.find(q=>q.rpc);
+ assert.equal(tx.rpc,'iberfit_webauthn_finalize_registration_v1');assert.equal(tx.args.p_session,session);
+ const failed=fixture({databaseError:true}),rejected=await failed.send({action:'registration-verify'});
+ assert.equal(rejected.status,500);assert.equal(failed.state.registrations.size,0);assert.equal(failed.state.assurances,0);
+});
+test('concurrent first enrollment delegates the definitive decision to one atomic RPC per ceremony',async()=>{
+ const f=fixture();
+ const results=await Promise.all([
+  f.send({action:'registration-verify'}),
+  f.send({action:'registration-verify',id:'b0024d00-0000-4000-8000-000000000004',sessionId:'b0024d00-0000-4000-8000-000000000005',credentialId:'syntheticSecond'}),
+ ]);
+ assert.deepEqual(results.map(r=>r.status).sort((a,b)=>a-b),[200,403]);
+ assert.equal(f.state.registrations.size,1);assert.equal(f.state.assurances,1);
+ assert.equal(f.queries.filter(q=>q.rpc).length,2);
 });

@@ -35,5 +35,10 @@ test('CP30 lab executes only within the existing isolated PR fixture, with obser
  const job=workflow.split('  synthetic-restore:')[1].split('  production-backup:')[0];
  assert.match(job,/if: github.event_name == 'pull_request'\s+shell: bash\s+run: bash scripts\/ops\/cp30\/webauthn_atomic_drill\.sh/);
  assert.doesNotMatch(job,/secrets\./);
- assert.doesNotMatch(read('supabase/functions/iberfit-webauthn-v1/index.ts'),/iberfit_webauthn_finalize_(registration|authentication)_v1/);
+ const edge=read('supabase/functions/iberfit-webauthn-v1/index.ts');
+ assert.match(edge,/finalizeCeremony\(admin,'iberfit_webauthn_finalize_registration_v1'/);
+ assert.match(edge,/finalizeCeremony\(admin,'iberfit_webauthn_finalize_authentication_v1'/);
+ assert.doesNotMatch(edge,/from\('iberfit_webauthn_credentials_v1'\)\s*\.(?:insert|update|upsert)/);
+ assert.doesNotMatch(edge,/from\('iberfit_privileged_assurance_v1'\)\s*\.upsert/);
+ assert.match(edge,/M26_WEBAUTHN_ATOMIC_BACKEND_UNAVAILABLE/);
 });
