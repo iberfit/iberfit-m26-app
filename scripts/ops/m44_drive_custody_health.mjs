@@ -14,9 +14,9 @@ const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,200}$/.test(x);
 const decimal=x=>typeof x==='string'&&/^(?:0|[1-9][0-9]{0,29})$/.test(x);
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const utc=x=>{
- if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(x))return NaN;
+ if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(x))return Number.NaN;
  const ms=Date.parse(x);
- return Number.isFinite(ms)&&new Date(ms).toISOString()===(x.includes('.')?x:x.replace(/Z$/,'.000Z'))?ms:NaN;
+ return Number.isFinite(ms)&&new Date(ms).toISOString()===(x.includes('.')?x:x.replace(/Z$/,'.000Z'))?ms:Number.NaN;
 };
 export function requireHealthContext(e){
  if(e.GITHUB_ACTIONS!=='true'||e.RUNNER_OS!=='Linux'||e.GITHUB_REPOSITORY!=='iberfit/iberfit-m26-app'||
@@ -97,7 +97,7 @@ export async function observeDriveCustodyHealth({token,expectedFolderId,fetchImp
   return result.sort((a,b)=>a.id.localeCompare(b.id));
  }
  // Canonicalize only observed fields, with stable object key order.
- const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
+ const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort((a,b)=>a.localeCompare(b,'en')||(a<b?-1:a>b?1:0)).map(k=>[k,canonical(x[k])])):x;
  const snapshot=rows=>JSON.stringify(canonical(rows));
  async function path(){
   const p=await findPrivateCustodyPath({token,fetchImpl:readonly});
