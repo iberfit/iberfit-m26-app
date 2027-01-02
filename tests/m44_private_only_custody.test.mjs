@@ -44,7 +44,7 @@ test('private-only workflow forbids public artifact and credentials, preserves e
  const good={M44_PRIVATE_ONLY_MODE:'true',M44_PRIVATE_ONLY_CUSTODY_OUTCOME:'success',M44_RESTORE_OUTCOME:'success',M44_ARTIFACT_OUTCOME:'skipped',M44_CUSTODY_OUTCOME:'skipped',M44_BACKEND_GATE_OUTCOME:'failure',M44_VAULT_KEY_OUTCOME:'success'};
  const r=recoveryScope(good);
  assert.equal(r.privateOnlyCiphertextCustody,'VERIFIED');
- assert.equal(r.independentCiphertextCustody,'NOT_VERIFIED');
+ assert.equal(r.independentCiphertextCustody,'NOT_RUN');
  assert.equal(r.isolatedArchivedVaultKeyDecryption,'VERIFIED');
  assert.equal(r.backendRlsRollback,'FAILED');assert.equal(r.platformRecoveryVerified,false);
  assert.equal(recoveryScope({...good,M44_ARTIFACT_OUTCOME:'success'}).privateOnlyCiphertextCustody,'NOT_VERIFIED');
