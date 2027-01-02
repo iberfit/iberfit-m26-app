@@ -168,7 +168,21 @@ jobs:
                   timeout=150
               )
 
-              assert response.ok, f"Provider HTTP {response.status_code}"
+              if not response.ok:
+                  try:
+                      errors = response.json().get("errors", [])
+                      for error in errors:
+                          message = str(error.get("message", ""))[:500]
+                          message = message.replace(token, "[REDACTED]")
+                          print(json.dumps({
+                              "phase": phase,
+                              "http": response.status_code,
+                              "code": error.get("code"),
+                              "message": message
+                          }), flush=True)
+                  except (ValueError, TypeError, AttributeError):
+                      pass
+                  raise RuntimeError(f"{phase}: Provider HTTP {response.status_code}")
               payload = response.json()
               assert payload.get("success") is True
               data = base64.b64decode(payload["result"]["image"], validate=True)
@@ -178,6 +192,21 @@ jobs:
               output = io.BytesIO()
               decoded.convert("RGB").save(output, format="PNG")
               results[phase + ".png"] = output.getvalue()
+
+              phase_archive = io.BytesIO()
+              with tarfile.open(fileobj=phase_archive, mode="w:gz") as tar:
+                  entry = tarfile.TarInfo(phase + ".png")
+                  entry.size = len(output.getvalue())
+                  tar.addfile(entry, io.BytesIO(output.getvalue()))
+
+              phase_iv = os.urandom(12)
+              sealed = AESGCM(key).encrypt(
+                  phase_iv, phase_archive.getvalue(), None
+              )
+              Path(phase + ".enc").write_bytes(
+                  phase_iv + sealed[-16:] + sealed[:-16]
+              )
+              print(phase + " ENCRYPTED AND SAVED", flush=True)
               print(phase + " GENERATION PASS")
 
           archive = io.BytesIO()
@@ -196,9 +225,10 @@ jobs:
           PY
 
       - name: Upload encrypted candidates
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: hip-thrust-encrypted-candidate
-          path: candidate.enc
+          path: "*.enc"
           retention-days: 2
-          if-no-files-found: error
+          if-no-files-found: warn
