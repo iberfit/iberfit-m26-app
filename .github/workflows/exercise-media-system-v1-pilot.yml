@@ -84,7 +84,59 @@ jobs:
                               raw = candidate
                               break
 
+          if raw is None:
+              for item, folder in matches:
+                  if item.get("human_approved") is not True:
+                      continue
+
+                  parts = item.get("source_base64_parts", [])
+                  resolved = []
+
+                  for part in parts:
+                      if isinstance(part, dict):
+                          part = part.get("path") or part.get("file") or part.get("local_path")
+                      if not isinstance(part, str):
+                          resolved = []
+                          break
+
+                      candidates = [Path(part), folder / part, folder / Path(part).name]
+                      found = next((p for p in candidates if p.is_file()), None)
+
+                      if found is None:
+                          resolved = []
+                          break
+
+                      resolved.append(found)
+
+                  groups = []
+                  if resolved:
+                      groups.append(resolved)
+
+                  chunks = sorted(
+                      p for p in folder.iterdir()
+                      if p.is_file() and p.name != "approved-batch.json"
+                      and (".b64" in p.name or ".base64" in p.name or ".part" in p.name)
+                  )
+
+                  if chunks:
+                      groups.append(chunks)
+
+                  for group in groups:
+                      try:
+                          candidate = base64.b64decode(
+                              "".join(p.read_text().strip() for p in group)
+                          )
+                          if hashlib.sha256(candidate).hexdigest() == expected:
+                              raw = candidate
+                              break
+                      except (ValueError, UnicodeError):
+                          continue
+
+                  if raw is not None:
+                      break
+
           assert raw is not None, "Approved reference unavailable"
+          print("APPROVED REFERENCE SHA256: PASS")
           image = Image.open(io.BytesIO(raw)).convert("RGB")
           assert image.size == (640, 800)
 
